@@ -11,7 +11,7 @@ Tip: tell your Claude Code "answer my section of docs/ideas/team-questions.md by
 - **Time per week:** 15-30 hours
 - **Money goal:** side income soon
 
-## Lucas (AstralaReal)
+## Lucas (AstralaReal) — answered
 
 1. What are you best at? (frontend/design, backend/data, business/sales, something else)
 2. Which communities, hobbies, jobs or games do you know well enough to sell into?
@@ -21,6 +21,13 @@ Tip: tell your Claude Code "answer my section of docs/ideas/team-questions.md by
 6. Anything you refuse to build or don't want to work on?
 
 **Answers:**
+
+- **Best at:** frontend / design
+- **Could sell into:** gaming communities, creators / streamers
+- **Time per week:** 15-30 hours
+- **Money goal:** side income soon
+- **Problem people pay for badly:** none yet, will add later
+- **Won't build:** no limits (anything legal)
 
 ## Charlie (zZero111) — answered
 
