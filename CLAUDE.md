@@ -51,4 +51,6 @@ When the stack is chosen, update this section in the same PR that adds it.
 
 Log of team-wide choices, newest first. One line each: date, decision, why.
 
+- 2026-12-02 — Vendor Matt Pocock's skills (github.com/mattpocock/skills @ fe3b143, MIT) into
+  `.claude/skills/` so all three of us get the same skills. Update by re-copying from upstream.
 - 2026-12-02 — Use feature branches + PRs with review; `main` stays working.
