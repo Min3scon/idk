@@ -1,0 +1,7 @@
+# Personal Claude Code files (not shared)
+CLAUDE.local.md
+.claude/settings.local.json
+
+# Secrets
+.env
+.env.*
