@@ -9,8 +9,13 @@ Personal preferences go in `CLAUDE.local.md` (gitignored), not here.
 ## Project
 
 <!-- TODO: fill in once decided -->
-- **What it is:** _not decided yet_
-- **Stack:** _not decided yet_
+- **What it is:** a league and tournament platform for gaming communities (Discord servers,
+  creator-run events, university esports societies): signups, brackets, scheduling, results,
+  and player stats history. Organisers pay a monthly subscription. The moat is the history.
+- **Stack (proposed, change in a PR if you disagree):** TypeScript everywhere; Next.js frontend;
+  Postgres database; Stripe for billing.
+- **Who does what:** Jack = backend, results and stats engine. Lucas = public league pages and
+  streamer overlays. Charlie = organiser dashboard and the student/society side.
 - **How to install:** _TBD_
 - **How to run:** _TBD_
 - **How to test:** _TBD_
@@ -51,6 +56,9 @@ When the stack is chosen, update this section in the same PR that adds it.
 
 Log of team-wide choices, newest first. One line each: date, decision, why.
 
+- 2026-12-02 — Build a league/tournament platform for gaming communities, picked from our
+  three answers in docs/ideas/team-questions.md (all know gaming; Jack backend, Lucas and
+  Charlie frontend). Stack proposed: TypeScript, Next.js, Postgres, Stripe.
 - 2026-12-02 — Vendor Matt Pocock's skills (github.com/mattpocock/skills @ fe3b143, MIT) into
   `.claude/skills/` so all three of us get the same skills. Update by re-copying from upstream.
 - 2026-12-02 — Use feature branches + PRs with review; `main` stays working.
