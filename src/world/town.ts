@@ -1,0 +1,462 @@
+// The open town outside the casino (data in shared/town.ts). Night-time, neon, cheap: everything static is merged
+// into a handful of big meshes (ground, roads, markings, buildings, details, glow, signs, water), ~12 draw calls total.
+import {
+  CanvasTexture, Color, DirectionalLight, DoubleSide, EquirectangularReflectionMapping, Fog, Group, HemisphereLight, Light,
+  Mesh, MeshBasicMaterial, MeshToonMaterial, PlaneGeometry, RepeatWrapping, Scene, SRGBColorSpace, Texture,
+} from "three";
+import {
+  ROADS, SIDEWALK_W, TOWN_AREAS, TOWN_BOUNDS, TOWN_BUILDINGS, TOWN_PROPS, CASINO_DOOR, type TownBuilding, type AreaKind,
+} from "../../shared/town";
+import { gradientMap } from "./materials";
+import { P, VB } from "./town-geo";
+
+export interface Town {
+  root: Group;
+  update(t: number, dt: number, viewer: { x: number; z: number }): void;
+  setOutside(outside: boolean): void;
+}
+
+// layer heights (flat town; small steps + polygon offset keep the layers from fighting)
+const Y_BASE = -0.14, Y_AREA = -0.1, Y_WALK = -0.06, Y_ROAD = -0.035, Y_MARK = -0.02;
+const AREA_COL: Record<AreaKind, number> = {
+  lawn: 0x4f9a48, park: 0x3f8a44, path: 0xd8c49a, sand: 0xe8d29a, lot: 0x7a7480, parking: 0x6a6672, plaza: 0xa88a9a,
+  yard: 0x7a766e, pond: 0x1f4f8a, carpet: 0xc0202a, dirt: 0x6a5a40, boardwalk: 0x9a6a3a,
+};
+const FOG_OUT = { color: 0x2a1c46, near: 60, far: 290 };
+
+// ---------------------------------------------------------------- textures
+function canvas(w: number, h: number) { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; }
+function tex(c: HTMLCanvasElement, repeat = false): CanvasTexture {
+  const t = new CanvasTexture(c); t.colorSpace = SRGBColorSpace; t.anisotropy = 4;
+  if (repeat) t.wrapS = t.wrapT = RepeatWrapping;
+  return t;
+}
+/** Window grid: 4x4 windows per tile. Returns the wall map (white walls, dark glass) and the lit-window emissive map. */
+function windowTextures(): { map: Texture; lit: Texture } {
+  const S = 256, cell = 64;
+  const a = canvas(S, S), b = canvas(S, S), g = a.getContext("2d")!, e = b.getContext("2d")!;
+  g.fillStyle = "#ffffff"; g.fillRect(0, 0, S, S);
+  e.fillStyle = "#000000"; e.fillRect(0, 0, S, S);
+  let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
+    const x = i * cell + 14, y = j * cell + 12, w = cell - 28, h = cell - 22;
+    g.fillStyle = "#d8d4dc"; g.fillRect(i * cell, j * cell + cell - 6, cell, 6); // floor band
+    g.fillStyle = "#1c2238"; g.fillRect(x, y, w, h);
+    g.fillStyle = "#c8c4cc"; g.fillRect(x + w / 2 - 1, y, 2, h);
+    const r = rnd();
+    if (r < 0.42) {
+      const col = r < 0.06 ? "#7fe8ff" : r < 0.1 ? "#ff9fe0" : r < 0.3 ? "#ffd27a" : "#ffe9b8";
+      e.fillStyle = col; e.fillRect(x, y, w, h);
+      e.fillStyle = "rgba(0,0,0,0.35)"; e.fillRect(x, y + h * 0.6, w, h * 0.4); // half-drawn blind
+    }
+  }
+  const map = tex(a, true), lit = tex(b, true);
+  return { map, lit };
+}
+
+/** One shared sign atlas: 4 x 16 slots of 256x64. */
+function signAtlas(texts: { text: string; color: string; neon: boolean }[]) {
+  const c = canvas(1024, 1024), g = c.getContext("2d")!;
+  g.fillStyle = "#000"; g.fillRect(0, 0, 1024, 1024);
+  const slots = new Map<string, number>();
+  texts.slice(0, 64).forEach(({ text, color, neon }, i) => {
+    const x = (i % 4) * 256, y = Math.floor(i / 4) * 64;
+    g.save(); g.translate(x, y);
+    g.fillStyle = neon ? "#140a1c" : "#f0e8d6"; g.fillRect(2, 2, 252, 60);
+    if (neon) { g.strokeStyle = color; g.lineWidth = 3; g.strokeRect(6, 6, 244, 52); }
+    let fs = 34; g.font = `bold ${fs}px "Arial Black", Arial, sans-serif`;
+    while (g.measureText(text).width > 232 && fs > 10) { fs -= 1; g.font = `bold ${fs}px "Arial Black", Arial, sans-serif`; }
+    g.textAlign = "center"; g.textBaseline = "middle";
+    if (neon) { g.shadowColor = color; g.shadowBlur = 10; }
+    g.fillStyle = neon ? color : "#2a2030"; g.fillText(text, 128, 33);
+    g.restore();
+    slots.set(text, i);
+  });
+  const t = tex(c);
+  const uv = (i: number) => { const u0 = (i % 4) / 4, v1 = 1 - Math.floor(i / 4) / 16; return { u0: u0 + 0.002, u1: u0 + 0.25 - 0.002, v0: v1 - 1 / 16 + 0.002, v1: v1 - 0.002 }; };
+  return { tex: t, slots, uv };
+}
+
+/** Night sky (equirectangular canvas): deep blue to a purple city-glow horizon, stars and a big goofy moon. */
+function skyTexture(): Texture {
+  const W = 2048, H = 1024, c = canvas(W, H), g = c.getContext("2d")!;
+  const grd = g.createLinearGradient(0, 0, 0, H);
+  grd.addColorStop(0, "#04040f"); grd.addColorStop(0.35, "#0d0d2a"); grd.addColorStop(0.49, "#2a1c46"); grd.addColorStop(0.52, "#2a1c46"); grd.addColorStop(1, "#120a1c");
+  g.fillStyle = grd; g.fillRect(0, 0, W, H);
+  let seed = 3; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 900; i++) { const y = rnd() * H * 0.42; g.fillStyle = `rgba(255,255,${200 + rnd() * 55},${0.25 + rnd() * 0.6})`; g.beginPath(); g.arc(rnd() * W, y, rnd() < 0.08 ? 1.3 : 0.7, 0, Math.PI * 2); g.fill(); }
+  // moon with a smiley crater pattern
+  const mx = W * 0.62, my = H * 0.2;
+  g.shadowColor = "#fff6c8"; g.shadowBlur = 30; g.fillStyle = "#fff3c4"; g.beginPath(); g.arc(mx, my, 30, 0, Math.PI * 2); g.fill();
+  g.shadowBlur = 0; g.fillStyle = "#e0d29a";
+  for (const [dx, dy, r] of [[-10, -7, 5], [10, -8, 4], [0, 10, 7]] as const) { g.beginPath(); g.arc(mx + dx, my + dy, r, 0, Math.PI * 2); g.fill(); }
+  const t = tex(c); t.mapping = EquirectangularReflectionMapping;
+  return t;
+}
+
+// ---------------------------------------------------------------- props
+function addProp(d: VB, glow: VB, pools: VB, k: (typeof TOWN_PROPS)[number], high: boolean) {
+  const { x, z, ry, s } = k;
+  const leaf = high ? P.ico1 : P.ico;
+  switch (k.kind) {
+    case "tree":
+      d.add(P.cyl6, 0x5a3a22, x, 1.2 * s, z, 0, 0, 0, 0.22 * s, 2.4 * s, 0.22 * s);
+      d.add(leaf, 0x2f7a3a, x, 3.2 * s, z, 0, ry, 0, 1.7 * s, 1.5 * s, 1.7 * s);
+      d.add(leaf, 0x3f8f44, x + 0.5 * s, 3.9 * s, z + 0.3 * s, 0, ry, 0, 1.1 * s);
+      break;
+    case "pine":
+      d.add(P.cyl6, 0x4a2e1a, x, 0.8 * s, z, 0, 0, 0, 0.2 * s, 1.6 * s, 0.2 * s);
+      d.add(P.cone6, 0x1f5a3a, x, 2.6 * s, z, 0, ry, 0, 1.6 * s, 2.6 * s, 1.6 * s);
+      d.add(P.cone6, 0x2a6a44, x, 4.0 * s, z, 0, ry, 0, 1.1 * s, 2.0 * s, 1.1 * s);
+      break;
+    case "palm": {
+      const lean = 0.18, tx = x + Math.sin(ry) * 1.0 * s, tz = z + Math.cos(ry) * 1.0 * s;
+      d.add(P.cyl6, 0x8a6a42, (x + tx) / 2, 2.6 * s, (z + tz) / 2, Math.cos(ry) * lean, 0, -Math.sin(ry) * lean, 0.2 * s, 5.4 * s, 0.2 * s);
+      for (let i = 0; i < 6; i++) { const a = ry + (i / 6) * Math.PI * 2; d.add(P.cone4, i % 2 ? 0x2f9a4a : 0x3fb05a, tx + Math.sin(a) * 1.1 * s, 5.2 * s, tz + Math.cos(a) * 1.1 * s, Math.PI / 2 + 0.35, a, 0, 0.45 * s, 2.6 * s, 0.12 * s); }
+      d.add(P.sph, 0x6a4a2a, tx, 5.3 * s, tz, 0, 0, 0, 0.35 * s);
+      break;
+    }
+    case "bush": d.add(leaf, 0x2f7a3a, x, 0.4 * s, z, 0, ry, 0, 0.9 * s, 0.7 * s, 0.9 * s); break;
+    case "lamp": {
+      const ax = Math.sin(ry + Math.PI / 2), az = Math.cos(ry + Math.PI / 2);
+      d.add(P.cyl6, 0x2a2a38, x, 2.6, z, 0, 0, 0, 0.09, 5.2, 0.09);
+      // the arm reaches out over the road: which side depends on where the road is (nearest centre line)
+      let sx = 0, sz = 0, best = Infinity;
+      for (const r of ROADS) {
+        const dx = r.bx - r.ax, dz = r.bz - r.az, l2 = dx * dx + dz * dz, t = Math.max(0, Math.min(1, ((x - r.ax) * dx + (z - r.az) * dz) / l2));
+        const px = r.ax + dx * t - x, pz = r.az + dz * t - z, dd = Math.hypot(px, pz);
+        if (dd < best) { best = dd; sx = px / dd; sz = pz / dd; }
+      }
+      void ax; void az;
+      d.add(P.box, 0x2a2a38, x + sx * 0.8, 5.15, z + sz * 0.8, 0, Math.atan2(sx, sz), 0, 0.08, 0.08, 1.6);
+      glow.add(P.sph, 0xffe2a0, x + sx * 1.5, 5.0, z + sz * 1.5, 0, 0, 0, 0.32, 0.18, 0.32);
+      pools.add(P.disc, 0xffb860, x + sx * 1.5, Y_MARK + 0.012, z + sz * 1.5, -Math.PI / 2, 0, 0, 4.2, 4.2, 1);
+      break;
+    }
+    case "hydrant":
+      d.add(P.cyl6, 0xd7263d, x, 0.35, z, 0, 0, 0, 0.18, 0.7, 0.18);
+      d.add(P.sph, 0xd7263d, x, 0.72, z, 0, 0, 0, 0.17);
+      d.add(P.cyl6, 0xf2c230, x, 0.45, z, 0, 0, Math.PI / 2, 0.07, 0.5, 0.07);
+      break;
+    case "bench":
+      d.add(P.box, 0x8a5a2a, x, 0.45, z, 0, ry, 0, 1.7, 0.08, 0.55);
+      d.add(P.box, 0x8a5a2a, x - Math.sin(ry) * 0.25, 0.8, z - Math.cos(ry) * 0.25, 0, ry, 0, 1.7, 0.4, 0.06);
+      d.add(P.box, 0x2a2a30, x, 0.22, z, 0, ry, 0, 1.5, 0.44, 0.45);
+      break;
+    case "container": {
+      const level = k.s >= 2 ? k.s - 1 : 0, y = 1.3 + level * 2.6, col = k.color ?? 0x8a8f96;
+      d.add(P.box, col, x, y, z, 0, 0, 0, 12, 2.55, 2.45);
+      for (let i = -5; i <= 5; i += 1) d.add(P.box, new Color(col).multiplyScalar(0.75).getHex(), x + i, y, z, 0, 0, 0, 0.12, 2.5, 2.52);
+      break;
+    }
+    case "dumpster": d.add(P.box, 0x2f6a3a, x, 0.65, z, 0, ry, 0, 2, 1.3, 1.2); d.add(P.box, 0x1f4a2a, x, 1.35, z, 0.15, ry, 0, 2.05, 0.08, 1.25); break;
+    case "umbrella": d.add(P.cyl6, 0xffffff, x, 1.2, z, 0, 0, 0, 0.04, 2.4, 0.04); d.add(P.cone6, k.color ?? 0xff4fa3, x, 2.4, z, 0, 0, 0, 1.4, 0.6, 1.4); break;
+    case "pump": d.add(P.box, 0xff6b00, x, 0.8, z, 0, 0, 0, 0.8, 1.6, 0.5); glow.add(P.box, 0xfff35c, x, 1.3, z + 0.26, 0, 0, 0, 0.5, 0.25, 0.02); break;
+    case "canopyPost": d.add(P.cyl6, 0xf5f0e6, x, 2.5, z, 0, 0, 0, 0.3, 5, 0.3); break;
+    case "column": d.add(P.cyl10, 0xf2c230, x, 4.5, z, 0, 0, 0, 0.7 * s, 9, 0.7 * s); d.add(P.box, 0x3a1a4a, x, 0.2, z, 0, 0, 0, 1.8 * s, 0.4, 1.8 * s); break;
+    case "pylon": {
+      d.add(P.box, 0x2a1240, x, 5, z, 0, 0, 0, 1.6 * s, 10, 1.6 * s);
+      glow.add(P.box, 0xff3fbf, x, 5, z, 0, 0, 0, 1.7 * s, 0.15, 1.7 * s);
+      glow.add(P.box, 0x3ff6ff, x, 8, z, 0, 0, 0, 1.7 * s, 0.15, 1.7 * s);
+      glow.add(P.sph, 0xfff35c, x, 10.8 * s, z, 0, 0, 0, 1.1 * s);
+      break;
+    }
+    case "rock": d.add(P.ico, 0x6a6a72, x, 0.5 * s, z, 0.3, ry, 0.2, 1.2 * s, 0.9 * s, 1.0 * s); break;
+    case "fountain":
+      d.add(P.cyl10, 0xd8d0c0, x, 0.35, z, 0, 0, 0, 4.2 * s, 0.7, 4.2 * s);
+      glow.add(P.disc, 0x2a8ad8, x, 0.66, z, -Math.PI / 2, 0, 0, 3.9 * s, 3.9 * s, 1);
+      d.add(P.cyl10, 0xd8d0c0, x, 1.4, z, 0, 0, 0, 0.5, 2.0, 0.5);
+      glow.add(P.sph, 0x7fe8ff, x, 2.7, z, 0, 0, 0, 0.6, 0.9, 0.6);
+      break;
+    case "bandstand":
+      d.add(P.cyl10, 0xf5f0e6, x, 0.4, z, 0, 0, 0, 5 * s, 0.8, 5 * s);
+      for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; d.add(P.cyl6, 0xf5f0e6, x + Math.sin(a) * 4.4, 2.4, z + Math.cos(a) * 4.4, 0, 0, 0, 0.15, 3.2, 0.15); }
+      d.add(P.cone6, 0xd7263d, x, 4.8, z, 0, 0, 0, 5.6, 1.8, 5.6);
+      break;
+    case "billboard": {
+      const c = Math.cos(ry), sn = Math.sin(ry);
+      for (const o of [-4, 4]) d.add(P.box, 0x3a3a44, x + o * c, 3, z - o * sn, 0, 0, 0, 0.3, 6, 0.3);
+      d.add(P.box, 0x2a2030, x, 7.2, z, 0, ry, 0, 10.4, 4.4, 0.3);
+      break;
+    }
+    case "valet":
+      d.add(P.box, 0xd7263d, x, 0.6, z, 0, 0, 0, 0.9, 1.2, 0.7);
+      d.add(P.box, 0xf2c230, x, 1.25, z, 0, 0, 0, 1.0, 0.1, 0.8);
+      break;
+    case "lifeguard": d.add(P.box, 0xffffff, x, 2, z, 0, 0, 0, 2.2, 0.2, 2.2); break;
+  }
+}
+
+const BILLBOARDS = ["EAT MORE PIE", "LAWYER? PROBABLY.", "TRY OUR NEW GRAVY", "YOU LOOK LUCKY"];
+
+// ---------------------------------------------------------------- buildings
+function addBuilding(B: VB, D: VB, G: VB, b: TownBuilding, high: boolean) {
+  const x0 = b.x - b.w / 2, x1 = b.x + b.w / 2, z0 = b.z - b.d / 2, z1 = b.z + b.d / 2;
+  const plainWalls = b.style === "warehouse" || b.style === "stadium" || b.style === "gas" || b.style === "shack";
+  const h = b.h;
+  // windows: 3 m wide, one floor = 3.2 m; texture tile = 4 x 4 windows; random tile offset per building
+  const ou = (b.seed % 4) / 4, ov = ((b.seed >> 2) % 4) / 4;
+  const U = (m: number) => ou + m / 12, V = (y: number) => ov + y / 12.8;
+  const wall = (ax: number, az: number, bx: number, bz: number) => {
+    const len = Math.hypot(bx - ax, bz - az);
+    const uv = plainWalls ? undefined : [[U(0), V(0)], [U(len), V(0)], [U(len), V(h)], [U(0), V(h)]];
+    B.quad(b.color, [[ax, 0, az], [bx, 0, bz], [bx, h, bz], [ax, h, az]], uv);
+  };
+  wall(x0, z1, x1, z1); wall(x1, z1, x1, z0); wall(x1, z0, x0, z0); wall(x0, z0, x0, z1);
+  const roofCol = new Color(b.color).multiplyScalar(0.55).getHex();
+  B.quad(roofCol, [[x0, h, z1], [x1, h, z1], [x1, h, z0], [x0, h, z0]]);
+
+  // front-face helpers: point on the front at lateral offset u, height y, out by o
+  const fx = [0, 1, 0, -1][b.front], fz = [1, 0, -1, 0][b.front];
+  const ry = [0, Math.PI / 2, Math.PI, -Math.PI / 2][b.front];
+  const half = b.front % 2 === 0 ? b.d / 2 : b.w / 2, width = b.front % 2 === 0 ? b.w : b.d;
+  const at = (u: number, o: number) => ({ x: b.x + fx * (half + o) + (b.front % 2 === 0 ? u : 0), z: b.z + fz * (half + o) + (b.front % 2 === 0 ? 0 : -u * fx) });
+  const door = at(0, 0.04);
+  if (b.style !== "stadium") D.add(P.box, 0x2a1a14, door.x, 1.2, door.z, 0, ry, 0, Math.min(2.4, width * 0.3), 2.4, 0.08);
+
+  switch (b.style) {
+    case "house": {
+      // gable roof: a stretched 4-sided cone reads as a hip roof and costs nothing
+      const span = Math.max(b.w, b.d);
+      D.add(P.cone4, b.trim, b.x, h + 1.3, b.z, 0, Math.PI / 4, 0, (b.w / 2 + 0.6) * Math.SQRT2, 2.6, (b.d / 2 + 0.6) * Math.SQRT2);
+      void span;
+      D.add(P.box, 0x8a3a2a, b.x + b.w * 0.25, h + 1.8, b.z, 0, 0, 0, 0.6, 1.6, 0.6);
+      // lit window either side of the door
+      for (const u of [-width * 0.3, width * 0.3]) { const p = at(u, 0.05); G.add(P.box, (b.seed + u) % 3 ? 0xffd27a : 0x2a3050, p.x, 1.6, p.z, 0, ry, 0, 1.2, 1.0, 0.05); }
+      break;
+    }
+    case "warehouse": {
+      const p = at(0, 0.06);
+      D.add(P.box, 0x6a6a72, p.x, 2.2, p.z, 0, ry, 0, Math.min(6, width * 0.4), 4.4, 0.1);
+      for (let i = 0; i < 6; i++) D.add(P.box, 0x55555e, p.x, 0.4 + i * 0.7, p.z, 0, ry, 0, Math.min(6, width * 0.4) + 0.05, 0.06, 0.14);
+      D.boxMM(new Color(b.color).multiplyScalar(0.7).getHex(), x0, h, z0, x1, h + 0.6, z1);
+      for (let u = -width / 2 + 3; u < width / 2 - 2; u += 6) { const q = at(u, 0.05); G.add(P.box, 0xfff0b0, q.x, h - 1.4, q.z, 0, ry, 0, 2.4, 0.8, 0.04); }
+      break;
+    }
+    case "tower": case "office": case "hotel": case "apartment": case "shop": case "pawn": case "diner": case "motel": {
+      // roof clutter
+      D.boxMM(new Color(b.color).multiplyScalar(0.8).getHex(), x0 - 0.2, h, z0 - 0.2, x1 + 0.2, h + 0.5, z1 + 0.2);
+      if (b.h > 14) {
+        D.add(P.box, 0x8a8f96, b.x - b.w * 0.2, h + 1.2, b.z + b.d * 0.15, 0, 0, 0, 3, 2, 3);
+        if (b.seed % 3 === 0) { D.add(P.cyl10, 0x7a5a3a, b.x + b.w * 0.2, h + 3, b.z - b.d * 0.2, 0, 0, 0, 1.6, 3, 1.6); D.add(P.cone6, 0x5a3a2a, b.x + b.w * 0.2, h + 5, b.z - b.d * 0.2, 0, 0, 0, 1.8, 1.2, 1.8); }
+        if (b.style === "tower") { D.add(P.cyl6, 0xb0b0b8, b.x, h + 6, b.z, 0, 0, 0, 0.12, 12, 0.12); G.add(P.sph, 0xff2040, b.x, h + 12.2, b.z, 0, 0, 0, 0.35); }
+      }
+      // ground-floor awning for shops
+      if (b.style === "shop" || b.style === "diner" || b.style === "pawn") {
+        const p = at(0, 0.8);
+        D.add(P.box, (b.seed & 1) ? 0xd7263d : 0x1fb5a8, p.x, 3.1, p.z, 0.35, ry, 0, width * 0.85, 0.12, 1.7);
+      }
+      if (b.style === "motel") for (let u = -width / 2 + 2.5; u < width / 2 - 1; u += 4) { const q = at(u, 0.05); D.add(P.box, b.trim, q.x, 1.1, q.z, 0, ry, 0, 1.1, 2.2, 0.06); G.add(P.box, (b.seed + u * 7) % 3 ? 0xffd27a : 0x303040, at(u + 1.4, 0.06).x, 1.6, at(u + 1.4, 0.06).z, 0, ry, 0, 1.0, 0.8, 0.04); }
+      // neon outline on strip buildings
+      if (b.neon && (b.district === "strip" || b.style === "hotel" || b.district === "plaza")) {
+        const col = new Color(b.signColor ?? "#ff3fbf").getHex();
+        for (const [cx, cz] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) G.add(P.box, col, cx, h / 2, cz, 0, 0, 0, 0.25, h, 0.25);
+        G.boxMM(col, x0 - 0.15, h + 0.5, z1 - 0.1, x1 + 0.15, h + 0.75, z1 + 0.15);
+        G.boxMM(col, x0 - 0.15, h + 0.5, z0 - 0.15, x1 + 0.15, h + 0.75, z0 + 0.1);
+      }
+      break;
+    }
+    case "chapel": {
+      D.add(P.cone4, b.trim, b.x, h + 2, b.z, 0, Math.PI / 4, 0, (b.w / 2 + 0.5) * Math.SQRT2, 4, (b.d / 2 + 0.5) * Math.SQRT2);
+      const p = at(0, -2);
+      D.add(P.box, 0xfff4f8, p.x, h + 4, p.z, 0, 0, 0, 3, 8, 3);
+      D.add(P.cone4, b.trim, p.x, h + 10, p.z, 0, Math.PI / 4, 0, 2.4, 4, 2.4);
+      G.add(P.torus, 0xff8fd8, p.x, h + 13.2, p.z, 0, ry, 0, 1.1, 1.1, 2);   // a giant neon heart-ish ring
+      G.add(P.sph, 0xffffff, p.x, h + 14.5, p.z, 0, 0, 0, 0.4);
+      break;
+    }
+    case "gas": {
+      // the canopy over the pumps is drawn here (the pumps/posts are props)
+      D.boxMM(0xf5f0e6, 38.5, 5, 127.5, 61.5, 5.8, 142.5);
+      G.boxMM(0xff6b00, 38.4, 5.0, 127.4, 61.6, 5.3, 142.6);
+      G.boxMM(0xfff3c0, 40, 4.96, 129, 60, 5.0, 141);
+      break;
+    }
+    case "shack": D.add(P.cone4, 0x1fb5a8, b.x, h + 0.6, b.z, 0, Math.PI / 4, 0, (b.w / 2 + 0.5) * Math.SQRT2, 1.2, (b.d / 2 + 0.5) * Math.SQRT2); break;
+    case "stadium": {
+      // striped outer wall with a gold rim and a bulb line
+      D.boxMM(b.trim, x0 - 0.2, h, z0 - 0.2, x1 + 0.2, h + 0.4, z1 + 0.2);
+      for (let xx = x0 + 2; xx < x1; xx += 4) for (const zz of [z0 - 0.05, z1 + 0.05]) D.add(P.box, (Math.round(xx) & 4) ? 0x1fb5a8 : 0xff4fa3, xx, h / 2, zz, 0, 0, 0, 1.2, h - 1, 0.1);
+      break;
+    }
+  }
+  void high;
+}
+
+// ---------------------------------------------------------------- main
+export function createTown(scene: Scene, quality: "low" | "high"): Town {
+  const high = quality === "high";
+  const root = new Group(); root.name = "town";
+  scene.add(root);
+  const vcToon = (opts: { map?: Texture; emissiveMap?: Texture; polygonOffset?: number } = {}) => {
+    const m = new MeshToonMaterial({ color: 0xffffff, vertexColors: true, gradientMap: gradientMap(), map: opts.map ?? null });
+    if (opts.emissiveMap) { m.emissive = new Color(0xffffff); m.emissiveMap = opts.emissiveMap; }
+    if (opts.polygonOffset) { m.polygonOffset = true; m.polygonOffsetFactor = -opts.polygonOffset; m.polygonOffsetUnits = -opts.polygonOffset * 2; }
+    return m;
+  };
+  const vcGlow = new MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+  const mesh = (vb: VB, mat: MeshToonMaterial | MeshBasicMaterial, name: string) => {
+    if (vb.empty) return null;
+    const m = new Mesh(vb.build(), mat); m.name = name; m.matrixAutoUpdate = false; m.updateMatrix(); root.add(m); return m;
+  };
+
+  // ---- ground: base, areas and sidewalks in one mesh; roads and markings on top with polygon offset
+  const ground = new VB(), roads = new VB(), marks = new VB();
+  const E = 700;
+  ground.rect(0x34402a, -E, -E, E, E, Y_BASE);
+  for (const a of TOWN_AREAS) {
+    if (a.kind === "pond") { ground.add(P.disc, AREA_COL.pond, (a.minX + a.maxX) / 2, Y_AREA + 0.01, (a.minZ + a.maxZ) / 2, -Math.PI / 2, 0, 0, (a.maxX - a.minX) / 2, (a.maxZ - a.minZ) / 2, 1); continue; }
+    const y = a.kind === "carpet" ? Y_WALK + 0.012 : a.kind === "plaza" || a.kind === "boardwalk" ? Y_WALK + 0.005 : a.kind === "path" ? Y_AREA + 0.01 : Y_AREA;
+    ground.rect(AREA_COL[a.kind], a.minX, a.minZ, a.maxX, a.maxZ, y);
+    if (a.kind === "parking") for (let x = a.minX + 3; x < a.maxX - 1; x += 3) marks.strip(0xe8e8e8, x, a.minZ + 1, x, a.minZ + 6, 0.15, Y_AREA + 0.01), marks.strip(0xe8e8e8, x, a.maxZ - 6, x, a.maxZ - 1, 0.15, Y_AREA + 0.01);
+    if (a.kind === "boardwalk") for (let x = a.minX; x < a.maxX; x += 1.2) marks.strip(0x6a4422, x, a.minZ, x, a.maxZ, 0.08, Y_WALK + 0.01);
+  }
+  for (const r of ROADS) ground.strip(0x9a94a4, r.ax, r.az, r.bx, r.bz, r.width + SIDEWALK_W * 2, Y_WALK, SIDEWALK_W);
+  for (const r of ROADS) {
+    roads.strip(0x3a3842, r.ax, r.az, r.bx, r.bz, r.width, Y_ROAD, r.width / 2);
+    // curbs
+    const len = Math.hypot(r.bx - r.ax, r.bz - r.az), ux = (r.bx - r.ax) / len, uz = (r.bz - r.az) / len, nx = -uz, nz = ux;
+    // crossings with other roads (for skipping dashes + crosswalks)
+    const cross: { t: number; hw: number }[] = [];
+    for (const o of ROADS) {
+      if (o === r) continue;
+      const dx = o.bx - o.ax, dz = o.bz - o.az, den = (r.bx - r.ax) * dz - (r.bz - r.az) * dx;
+      if (Math.abs(den) < 1e-6) continue;
+      const t = ((o.ax - r.ax) * dz - (o.az - r.az) * dx) / den, u = ((o.ax - r.ax) * (r.bz - r.az) - (o.az - r.az) * (r.bx - r.ax)) / den;
+      if (t < -0.01 || t > 1.01 || u < -0.01 || u > 1.01) continue;
+      cross.push({ t: t * len, hw: o.width / 2 });
+    }
+    const nearCross = (s: number, pad: number) => cross.some((c) => Math.abs(c.t - s) < c.hw + pad);
+    for (let s = 0; s < len; s += 6) {
+      if (nearCross(s, 4) || nearCross(s + 3, 4)) continue;
+      marks.strip(0xf2c230, r.ax + ux * s, r.az + uz * s, r.ax + ux * (s + 3), r.az + uz * (s + 3), 0.22, Y_MARK);
+    }
+    // zebra crossings either side of each junction
+    for (const c of cross) for (const sgn of [-1, 1]) {
+      const s = c.t + sgn * (c.hw + 2.2);
+      if (s < 0 || s > len) continue;
+      for (let w = -r.width / 2 + 0.8; w < r.width / 2 - 0.5; w += 1.2) {
+        const px = r.ax + ux * s + nx * w, pz = r.az + uz * s + nz * w;
+        marks.strip(0xf0f0f0, px - ux * 1.4, pz - uz * 1.4, px + ux * 1.4, pz + uz * 1.4, 0.55, Y_MARK);
+      }
+    }
+  }
+  mesh(ground, vcToon(), "town-ground");
+  mesh(roads, vcToon({ polygonOffset: 1 }), "town-roads");
+  mesh(marks, vcToon({ polygonOffset: 2 }), "town-marks");
+
+  // ---- sign atlas (every unique sign + billboards + casino bits)
+  const signTexts: { text: string; color: string; neon: boolean }[] = [];
+  const seen = new Set<string>();
+  const want = (text: string, color: string, neon: boolean) => { if (!seen.has(text)) { seen.add(text); signTexts.push({ text, color, neon }); } };
+  BILLBOARDS.forEach((t, i) => want(t, ["#ff3fbf", "#3ff6ff", "#fff35c", "#7dff5c"][i], true));
+  want("VALET", "#fff35c", true);
+  for (const b of TOWN_BUILDINGS) if (b.sign) want(b.sign, b.signColor ?? "#ffffff", b.neon ?? true);
+  const atlas = signAtlas(signTexts);
+  const signs = new VB(true);
+  const signQuad = (text: string, cx: number, cy: number, cz: number, ry: number, w: number, h: number) => {
+    const i = atlas.slots.get(text); if (i === undefined) return;
+    const { u0, u1, v0, v1 } = atlas.uv(i), c = Math.cos(ry), s = Math.sin(ry), hw = w / 2, hh = h / 2;
+    const P0 = (lx: number, ly: number) => [cx + lx * c, cy + ly, cz - lx * s];
+    signs.quad(0xffffff, [P0(-hw, -hh), P0(hw, -hh), P0(hw, hh), P0(-hw, hh)], [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]);
+  };
+
+  // ---- buildings + details + glow
+  const { map, lit } = windowTextures();
+  const bld = new VB(true), det = new VB(), glw = new VB(), blink = new VB(), pools = new VB();
+  for (const b of TOWN_BUILDINGS) {
+    addBuilding(bld, det, glw, b, high);
+    if (!b.sign) continue;
+    const ry = [0, Math.PI / 2, Math.PI, -Math.PI / 2][b.front], fx = [0, 1, 0, -1][b.front], fz = [1, 0, -1, 0][b.front];
+    const half = b.front % 2 === 0 ? b.d / 2 : b.w / 2, width = b.front % 2 === 0 ? b.w : b.d;
+    const big = b.style === "tower" || b.style === "hotel" || b.style === "office" || b.style === "stadium";
+    const w = big ? Math.min(width * 0.9, 28) : Math.min(width * 0.85, b.style === "shack" ? 6 : 12), h = w / 4;
+    const y = big ? b.h - h / 2 - 1 : b.style === "shack" ? b.h - 0.9 : Math.min(b.h - h / 2 - 0.2, 4.6);
+    signQuad(b.sign, b.x + fx * (half + 0.12), y, b.z + fz * (half + 0.12), ry, w, h);
+  }
+  // billboard faces
+  let bi = 0;
+  for (const p of TOWN_PROPS) if (p.kind === "billboard") { const t = BILLBOARDS[bi++ % BILLBOARDS.length]; signQuad(t, p.x + Math.sin(p.ry) * 0.17, 7.2, p.z + Math.cos(p.ry) * 0.17, p.ry, 10, 4); signQuad(t, p.x - Math.sin(p.ry) * 0.17, 7.2, p.z - Math.cos(p.ry) * 0.17, p.ry + Math.PI, 10, 4); }
+  for (const p of TOWN_PROPS) addProp(det, glw, pools, p, high);
+  // boardwalk railing and a pier out to sea (beyond the walkable edge)
+  {
+    const z = TOWN_BOUNDS.maxZ;
+    det.boxMM(0xf5f0e6, TOWN_BOUNDS.minX, 0.9, z - 0.1, TOWN_BOUNDS.maxX, 1.0, z + 0.05);
+    for (let x = TOWN_BOUNDS.minX; x <= TOWN_BOUNDS.maxX; x += 3) det.boxMM(0xf5f0e6, x - 0.06, Y_WALK, z - 0.1, x + 0.06, 0.95, z + 0.02);
+    det.boxMM(0x9a6a3a, 20, -0.1, z, 30, 0.1, z + 70);
+    for (let zz = z + 4; zz < z + 70; zz += 6) for (const x of [20.3, 29.7]) det.boxMM(0x5a3a1a, x - 0.25, -3, zz - 0.25, x + 0.25, 0.05, zz + 0.25);
+    det.add(P.torus, 0xff4fa3, 25, 9, z + 64, 0, 0, 0, 7, 7, 3); // a ferris-wheel-ish ring at the pier end
+    for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; blink.add(P.sph, i % 2 ? 0xfff35c : 0x3ff6ff, 25 + Math.cos(a) * 7, 9 + Math.sin(a) * 7, z + 64, 0, 0, 0, 0.35); }
+    det.boxMM(0x5a3a1a, 24.6, 0, z + 63.8, 25.4, 9, z + 64.2);
+  }
+  const bMat = vcToon({ map, emissiveMap: lit });
+  mesh(bld, bMat, "town-buildings");
+  mesh(det, vcToon(), "town-details");
+  mesh(glw, vcGlow, "town-glow");
+  const blinkMesh = mesh(blink, vcGlow, "town-blink");
+  const poolMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.18, depthWrite: false, toneMapped: false });
+  poolMat.polygonOffset = true; poolMat.polygonOffsetFactor = -3; poolMat.polygonOffsetUnits = -6;
+  mesh(pools, poolMat, "town-lamp-pools");
+  const signMat = new MeshBasicMaterial({ map: atlas.tex, toneMapped: false, side: DoubleSide });
+  mesh(signs, signMat, "town-signs");
+
+  // ---- the sea
+  const water = new Mesh(new PlaneGeometry(1600, 500), new MeshBasicMaterial({ color: 0x0c1f3e }));
+  water.rotation.x = -Math.PI / 2; water.position.set(0, -0.4, TOWN_BOUNDS.maxZ + 250); water.name = "town-sea";
+  root.add(water);
+  // moon glitter on the water: a few flat glow streaks
+  const glitter = new VB();
+  for (let i = 0; i < 40; i++) glitter.strip(0xfff3c4, 40 + Math.sin(i * 2.3) * 8, TOWN_BOUNDS.maxZ + 20 + i * 6, 46 + Math.sin(i * 2.3) * 8, TOWN_BOUNDS.maxZ + 20 + i * 6, 0.3, -0.38);
+  const glitterMesh = mesh(glitter, new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.5, toneMapped: false }), "town-glitter");
+
+  // ---- outdoor lights (only on while outside)
+  const hemi = new HemisphereLight(0x9aa4ff, 0x4a3a5a, 2.6);
+  const moon = new DirectionalLight(0xc0d0ff, 1.6);
+  moon.position.set(-60, 120, -40); moon.target.position.set(0, 0, 0);
+  root.add(hemi, moon, moon.target);
+
+  // ---- atmosphere switching
+  const sky = skyTexture();
+  const fogOut = new Fog(FOG_OUT.color, FOG_OUT.near, FOG_OUT.far);
+  let casinoFog: Scene["fog"] = null, casinoBg: Scene["background"] = null;
+  let casinoLights: { l: Light; i: number }[] | null = null;
+  const findCasinoLights = () => {
+    if (casinoLights) return casinoLights;
+    const c = scene.getObjectByName("casino");
+    casinoLights = [];
+    c?.children.forEach((o) => { if ((o as Light).isLight) casinoLights!.push({ l: o as Light, i: (o as Light).intensity }); });
+    return casinoLights;
+  };
+  let outside: boolean | null = null;
+  function setOutside(o: boolean) {
+    if (o === outside) return;
+    outside = o;
+    if (o) {
+      if (scene.fog !== fogOut) casinoFog = scene.fog;
+      if (scene.background !== sky) casinoBg = scene.background;
+      scene.fog = fogOut; scene.background = sky;
+      for (const { l, i } of findCasinoLights()) l.intensity = i * 0.2;
+      hemi.visible = moon.visible = true;
+    } else {
+      scene.fog = casinoFog ?? new Fog(0x1a1024, 30, 95);
+      scene.background = casinoBg ?? new Color(0x140c1e);
+      for (const { l, i } of findCasinoLights()) l.intensity = i;
+      hemi.visible = moon.visible = false;
+    }
+  }
+  setOutside(false);
+
+  let blinkT = 0;
+  return {
+    root,
+    setOutside,
+    update(t, dt, viewer) {
+      // from deep inside the casino nothing of the town can be seen: skip it all
+      root.visible = !!outside || viewer.z > CASINO_DOOR.z - 14;
+      blinkT += dt;
+      if (blinkMesh) blinkMesh.visible = Math.floor(t * 2.5) % 2 === 0;
+      if (glitterMesh) glitterMesh.position.x = Math.sin(t * 0.7) * 1.5;
+      void blinkT;
+    },
+  };
+}

@@ -43,6 +43,8 @@ import { createCarMesh } from "./vehicles/models";
 import { carSpec, CAR_ENTER_RANGE } from "../shared/cars";
 import { createDealership } from "./world/dealership";
 import { createTownLife } from "./world/townlife";
+import { createTown } from "./world/town";
+import { createCasinoExterior } from "./world/town-exterior";
 import { openDealership } from "./ui/dealership";
 import { DEALERSHIP, isIndoors } from "../shared/town";
 import { npcLine, type NpcGag } from "./npc/reactions";
@@ -108,7 +110,10 @@ const props = createProps(scene, quality);
 const bank = createBank(scene, quality);
 const extras = createExtras(scene, quality);
 const dealership = createDealership(scene, quality);
+const town = createTown(scene, quality);
+const casinoExt = createCasinoExterior(scene, quality);
 const townLife = createTownLife(scene, quality);
+let wasOutside = false;
 let nearTownGag: (typeof townLife.interactables)[number] | null = null;
 const vehicles = createVehicles(scene, quality, {
   send: (m) => net?.send(m),
@@ -1072,7 +1077,7 @@ fpsEl.style.cssText = "position:fixed;left:8px;bottom:56px;z-index:30;font:700 1
 document.body.append(fpsEl);
 const debug = params.has("debug");
 // Test hook for automated browser checks (?debug=1 only).
-if (debug) (window as unknown as { __ll: unknown }).__ll = { me, remotes, extras, props, get carries() { return carries; }, get cam() { return cam; }, get net() { return net; }, get ko() { return myKoUntil; } };
+if (debug) (window as unknown as { __ll: unknown }).__ll = { me, remotes, extras, props, vehicles, get carries() { return carries; }, get cam() { return cam; }, get net() { return net; }, get ko() { return myKoUntil; } };
 function applySettings() {
   fpsEl.style.display = settings.showFps || debug ? "block" : "none";
   LOOK_SCALE.v = settings.lookSensitivity * (settings.invertY ? -1 : 1);
@@ -1344,6 +1349,13 @@ function frame(now: number) {
   extras.update(t, dt);
   dealership.update(t, dt);
   townLife.update(t, dt, me);
+  town.update(t, dt, me);
+  casinoExt.update(t, dt);
+  const outside = !!net && !challenge && !isIndoors(camera.position.x, camera.position.z);
+  if (outside !== wasOutside) {
+    wasOutside = outside;
+    town.setOutside(outside);
+  }
   dealershipUi?.update();
   if (net) bank.update(t, net.state.savings ?? 0);
   poker3d.update(t, dt);

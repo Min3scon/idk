@@ -61,7 +61,7 @@ export const SEA_Z = TOWN_BOUNDS.maxZ;
 /** The casino building shell (interior FLOOR plus walls), outer faces. The south face holds the entrance. */
 export const CASINO_SHELL: Rect = { minX: FLOOR.minX - 1.5, maxX: FLOOR.maxX + 1.5, minZ: FLOOR.minZ - 1.5, maxZ: FLOOR.maxZ + 3.4 };
 /** Entrance gap (matches casino.ts: south wall at FLOOR.maxZ + 2.4, door gap ±2.6 around SPAWN.x = 0). */
-export const CASINO_DOOR = { x: 0, halfWidth: 2.6, z: FLOOR.maxZ + 2.4 };
+export const CASINO_DOOR = { x: 0, halfWidth: 3, z: FLOOR.maxZ + 2.4 };
 /** Interior (for atmosphere switching): the floor plus the entrance hall up to the doors. */
 const INDOOR: Rect = { minX: FLOOR.minX - 0.5, maxX: FLOOR.maxX + 0.5, minZ: FLOOR.minZ - 0.5, maxZ: CASINO_DOOR.z + 0.25 };
 export function isIndoors(x: number, z: number): boolean {
@@ -268,7 +268,7 @@ function generate(): TownData {
     return k as Facing;
   };
 
-  // ---- casino building and its forecourt (rendered by src/world/town-casino.ts)
+  // ---- casino building walls (the exterior is rendered by src/world/town-exterior.ts)
   {
     const S = CASINO_SHELL, D = CASINO_DOOR;
     const wallIn = D.z; // inner face of the south wall
@@ -279,18 +279,11 @@ function generate(): TownData {
       box(FLOOR.maxX + 0.01, S.maxX, S.minZ, S.maxZ),                // east
       box(S.minX, D.x - D.halfWidth, wallIn, S.maxZ),                // south, west of the doors
       box(D.x + D.halfWidth, S.maxX, wallIn, S.maxZ),                // south, east of the doors
-      // the glass doors stand swung open against the facade, either side of the opening
-      box(D.x - D.halfWidth - 0.2, D.x - D.halfWidth, S.maxZ, S.maxZ + 2.5),
-      box(D.x + D.halfWidth, D.x + D.halfWidth + 0.2, S.maxZ, S.maxZ + 2.5),
     );
-    // facade columns, valet stand, sign pylon, porte-cochère posts
-    for (const x of [-26, -18, -10, 10, 18, 26]) addProp("column", x, S.maxZ + 0.9, 0, 0.8);
-    for (const x of [-7, 7]) addProp("canopyPost", x, 32);
-    addProp("valet", 5, 29.5, 0);
-    addProp("pylon", -24, 36, 0, 1.2);
+    // the facade, doors, canopy, valet stand and carpet belong to src/world/town-exterior.ts (and its own colliders);
+    // the forecourt in front of the doors is left open for it.
     taken.push({ minX: -40, maxX: 40, minZ: S.maxZ, maxZ: 48.5 });
     areas.push({ kind: "plaza", minX: -40, maxX: 40, minZ: S.maxZ, maxZ: 48.5 });
-    areas.push({ kind: "carpet", minX: -1.6, maxX: 1.6, minZ: S.maxZ, maxZ: 40 });
     for (const x of [-36, 36]) for (const z of [30, 44]) addProp("palm", x, z, 0, 1.1);
     // parking lot west, loading dock behind
     areas.push({ kind: "parking", minX: -88, maxX: -42, minZ: -40, maxZ: 20 });
@@ -418,8 +411,8 @@ function generate(): TownData {
     switch (dist) {
       case "casino": case "edge": case "beach": return;
       case "downtown": {
-        grid(blk, 24, 5, (cx, cz, lw, ld) => {
-          const w = lw - R(0, 5), d = ld - R(0, 5), q = { minX: cx - w / 2, maxX: cx + w / 2, minZ: cz - d / 2, maxZ: cz + d / 2 };
+        grid(blk, 18, 3, (cx, cz, lw, ld) => {
+          const w = lw - R(0, 3), d = ld - R(0, 3), q = { minX: cx - w / 2, maxX: cx + w / 2, minZ: cz - d / 2, maxZ: cz + d / 2 };
           if (!free(q)) return;
           const h = Math.round(R(30, 60) + (cz < -60 ? R(15, 50) : 0));
           const tall = h > 60;
@@ -429,17 +422,17 @@ function generate(): TownData {
       }
       case "strip": case "plaza": {
         areas.push({ kind: "lot", ...blk });
-        grid(blk, dist === "plaza" ? 18 : 26, 4, (cx, cz, lw, ld) => {
-          const w = lw - R(1, 4), d = ld - R(1, 4), q = { minX: cx - w / 2, maxX: cx + w / 2, minZ: cz - d / 2, maxZ: cz + d / 2 };
-          if (!free(q, 2)) return;
+        grid(blk, dist === "plaza" ? 15 : 19, 3, (cx, cz, lw, ld) => {
+          const w = lw - R(0.5, 3), d = ld - R(0.5, 3), q = { minX: cx - w / 2, maxX: cx + w / 2, minZ: cz - d / 2, maxZ: cz + d / 2 };
+          if (!free(q, 1)) return;
           const big = dist === "strip" && rng() < 0.4;
           addBuilding({ x: cx, z: cz, w, d, h: Math.round(big ? R(24, 40) : R(8, 16)), style: big ? "hotel" : "shop", district: dist, color: pick(PALETTES.strip), trim: 0xf2c230, front: facingFor(cx, cz, blk), sign: pick(big ? STRIP_NAMES : SHOP_NAMES), signColor: pick(["#ff3fbf", "#3ff6ff", "#fff35c", "#7dff5c", "#ff8c1a"]), neon: true });
         });
         break;
       }
       case "oldtown": case "midtown": {
-        const lot = dist === "oldtown" ? 17 : 21;
-        grid(blk, lot, 3, (cx, cz, lw, ld) => {
+        const lot = dist === "oldtown" ? 15 : 14;
+        grid(blk, lot, 2.5, (cx, cz, lw, ld) => {
           if (rng() < 0.1) { areas.push({ kind: "parking", minX: cx - lw / 2, maxX: cx + lw / 2, minZ: cz - ld / 2, maxZ: cz + ld / 2 }); return; }
           const w = lw - R(0, 3), d = ld - R(0, 3), q = { minX: cx - w / 2, maxX: cx + w / 2, minZ: cz - d / 2, maxZ: cz + d / 2 };
           if (!free(q, 0.5)) return;
@@ -453,15 +446,15 @@ function generate(): TownData {
       }
       case "suburb": {
         areas.push({ kind: "lawn", ...blk });
-        grid(blk, 21, 2, (cx, cz) => {
+        grid(blk, 15, 1, (cx, cz) => {
           const front = facingFor(cx, cz, blk);
           const alongX = front === 0 || front === 2;
-          const w = alongX ? R(9, 11) : R(8, 9.5), d = alongX ? R(8, 9.5) : R(9, 11);
+          const w = alongX ? R(8, 10) : R(7, 8.5), d = alongX ? R(7, 8.5) : R(8, 10);
           // set the house back from the street so it has a front lawn
-          const back = 3;
+          const back = 2;
           const hx = front === 1 ? cx - back : front === 3 ? cx + back : cx, hz = front === 0 ? cz - back : front === 2 ? cz + back : cz;
           const q = { minX: hx - w / 2, maxX: hx + w / 2, minZ: hz - d / 2, maxZ: hz + d / 2 };
-          if (!free(q, 1.5)) return;
+          if (!free(q, 1)) return;
           addBuilding({ x: hx, z: hz, w, d, h: R(3.2, 4.2), style: "house", district: dist, color: pick(PALETTES.house), trim: pick(PALETTES.roof), front });
           if (rng() < 0.6) { const tx = cx + R(-8, 8), tz = cz + R(-8, 8), tq = { minX: tx - 1, maxX: tx + 1, minZ: tz - 1, maxZ: tz + 1 }; if (free(tq, 0.5)) { addProp("tree", tx, tz, R(0, 6), R(0.8, 1.2)); taken.push(tq); } }
           for (let k = 0; k < 2; k++) { const bx = hx + R(-w / 2, w / 2), bz = hz + (front === 0 ? d / 2 + 1 : front === 2 ? -d / 2 - 1 : R(-d / 2, d / 2)); props.push({ kind: "bush", x: bx, z: bz, ry: R(0, 6), s: R(0.7, 1.1) }); }
@@ -507,7 +500,7 @@ function generate(): TownData {
           const stack = rng() < 0.5 ? 1 + Math.floor(rng() * 2) : 0;
           for (let k = 0; k < stack; k++) props.push({ kind: "container", x, z, ry: 0, s: k + 2, color: pick(cols) }); // s = stack level (2, 3)
         }
-        grid({ ...blk, minX: split + 3 }, 30, 6, (cx, cz, lw, ld) => {
+        grid({ ...blk, minX: split + 3 }, 15, 4, (cx, cz, lw, ld) => {
           const w = lw - R(1, 4), d = ld - R(2, 6), q = { minX: cx - w / 2, maxX: cx + w / 2, minZ: cz - d / 2, maxZ: cz + d / 2 };
           if (!free(q, 1)) return;
           const front = facingFor(cx, cz, blk);
