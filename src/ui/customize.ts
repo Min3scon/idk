@@ -5,6 +5,8 @@ import { AmbientLight, DirectionalLight, PerspectiveCamera, Scene, WebGLRenderer
 import { ACCESSORIES, COLORS, HATS, OUTFITS } from "../../shared/cosmetics";
 import type { Look } from "../../shared/protocol";
 import { createAvatar } from "../avatar/avatar";
+import { achievementName, type AchievementsStore } from "../progress/achievements";
+import { isItemAvailable, priceOf, unlockHint } from "../progress/unlocks";
 
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -21,7 +23,8 @@ export function openCustomizer(opts: {
   root: HTMLElement;
   name: string;
   look: Look;
-  level: number;
+  /** Owned cosmetics: locked items show how to unlock them (chips or an achievement). */
+  ach: AchievementsStore;
   title?: string;
   doneLabel?: string;
   onDone(name: string, look: Look): void;
@@ -131,9 +134,10 @@ export function openCustomizer(opts: {
     el.querySelectorAll<HTMLButtonElement>(".cz-tabs button").forEach((b) => b.classList.toggle("cz-on", b.dataset.tab === tab));
     if (tab === "color") {
       grid.className = "cz-grid cz-colors";
-      grid.innerHTML = COLORS.map(
-        (c) => `<button class="cz-tile cz-swatch${look.color === c ? " cz-sel" : ""}" data-v="${c}" style="background:${c}" aria-label="colour ${c}"></button>`,
-      ).join("");
+      grid.innerHTML = COLORS.map((c) => {
+        const locked = !isItemAvailable(c, opts.ach);
+        return `<button class="cz-tile cz-swatch${look.color === c ? " cz-sel" : ""}${locked ? " cz-locked" : ""}" data-v="${c}" style="background:${c}" aria-label="colour ${c}${locked ? " (locked)" : ""}" ${locked ? `disabled title="${esc(unlockHint(c, achievementName))}"` : ""}>${locked ? `<span class="cz-lock">🔒</span>` : ""}</button>`;
+      }).join("");
       return;
     }
     const list = tab === "hat" ? HATS : tab === "outfit" ? OUTFITS : ACCESSORIES;
@@ -141,11 +145,12 @@ export function openCustomizer(opts: {
     grid.className = "cz-grid";
     grid.innerHTML = list
       .map((it) => {
-        const locked = opts.level < it.level;
-        return `<button class="cz-tile${cur === it.id ? " cz-sel" : ""}${locked ? " cz-locked" : ""}" data-v="${it.id}" ${locked ? "disabled" : ""}>
+        const locked = !isItemAvailable(it.id, opts.ach);
+        const price = priceOf(it.id);
+        return `<button class="cz-tile${cur === it.id ? " cz-sel" : ""}${locked ? " cz-locked" : ""}" data-v="${it.id}" ${locked ? `disabled title="${esc(unlockHint(it.id, achievementName))}"` : ""}>
           <span class="cz-ico">${ICONS[it.id] ?? "❔"}</span>
           <span class="cz-lbl">${esc(it.name)}</span>
-          ${locked ? `<span class="cz-lock">🔒 Lv ${it.level}</span>` : ""}
+          ${locked ? `<span class="cz-lock">🔒 ${price !== undefined ? `${price} chips` : "Achievement"}</span>` : ""}
         </button>`;
       })
       .join("");
@@ -168,12 +173,13 @@ export function openCustomizer(opts: {
     changed();
   });
 
-  function pick<T extends { id: string; level: number }>(list: readonly T[]): T["id"] {
-    const ok = list.filter((i) => i.level <= opts.level);
+  function pick<T extends { id: string }>(list: readonly T[]): T["id"] {
+    const ok = list.filter((i) => isItemAvailable(i.id, opts.ach));
     return ok[Math.floor(Math.random() * ok.length)].id;
   }
   el.querySelector(".cz-rand")!.addEventListener("click", () => {
-    look.color = COLORS[Math.floor(Math.random() * COLORS.length)];
+    const colors = COLORS.filter((c) => isItemAvailable(c, opts.ach));
+    look.color = colors[Math.floor(Math.random() * colors.length)];
     look.hat = pick(HATS);
     look.outfit = pick(OUTFITS);
     look.accessory = pick(ACCESSORIES);

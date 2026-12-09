@@ -172,10 +172,13 @@ export function openAchievements(root: HTMLElement, ach: AchievementsStore, onCl
     close();
     onClose();
   };
+  // Capture-phase: keys don't reach the menu or the game underneath while this is open
+  // (default actions like Enter/Space on a focused button and Tab still work).
   function onKey(e: KeyboardEvent) {
+    if (e.key === "Tab") return;
+    e.stopImmediatePropagation();
     if (e.key !== "Escape") return;
     e.preventDefault();
-    e.stopImmediatePropagation();
     done();
   }
   closeBtn.addEventListener("click", done);

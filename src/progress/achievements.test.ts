@@ -126,6 +126,14 @@ test("corrupt or future-version saves start fresh instead of crashing", () => {
   assert.equal(createAchievements("test-key", st).chips(), 0);
 });
 
+test("piggy bank and tax man", () => {
+  const { ach } = make();
+  assert.deepEqual(ach.record({ type: "savings", amount: 900 }), []);
+  assert.deepEqual(ids(ach.record({ type: "savings", amount: 1000 })), ["piggy"]);
+  assert.deepEqual(ach.record({ type: "casino_event", kind: "happy_hour" }), []);
+  assert.deepEqual(ids(ach.record({ type: "casino_event", kind: "tax_man" })), ["taxed"]);
+});
+
 test("works with no storage at all", () => {
   const ach = createAchievements("x", null);
   assert.deepEqual(ids(ach.record({ type: "blackjack" })), ["natural"]);
