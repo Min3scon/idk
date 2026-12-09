@@ -765,7 +765,7 @@ def finish(cat, name, need=(), view=(0.9, -1.4, 0.8), zoom=1.0, spread=()):
     return rep
 
 
-CAPS = {"top": 560, "bottom": 480, "shoes": 300, "under": 420, "glasses": 260, "hat": 420, "hair": 400}
+CAPS = {"top": 560, "bottom": 480, "shoes": 300, "under": 420, "glasses": 260, "hat": 420, "hair": 360}
 
 
 def make_piece(cat, name, fn, kind="head"):

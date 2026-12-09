@@ -7,6 +7,13 @@ import { glow, toon } from "../world/materials";
 /** Every GLB in public/models as "<category>/<name>"; budget.test.ts keeps this in sync with the files. */
 export const MODELS = [
   "rv/rv", "rv/rv_interior",
+  "character/body", "character/eyes", "character/mouths",
+  "clothing/top_tee", "clothing/top_hoodie", "clothing/top_shirt", "clothing/top_tank", "clothing/top_puffer", "clothing/top_suit",
+  "clothing/bottom_jeans", "clothing/bottom_shorts", "clothing/bottom_trackies", "clothing/bottom_skirt", "clothing/bottom_suit",
+  "clothing/shoes_sneakers", "clothing/shoes_boots", "clothing/shoes_flipflops", "clothing/shoes_dress",
+  "clothing/under_vest", "clothing/under_boxers", "clothing/glasses_shades", "clothing/glasses_round", "clothing/glasses_visor",
+  "hat/cap", "hat/beanie", "hat/party", "hat/tophat", "hat/cowboy", "hat/visor", "hat/crown",
+  "hair/buzz", "hair/messy", "hair/quiff", "hair/bob", "hair/ponytail", "hair/afro", "hair/mohawk",
   "handheld/bat", "handheld/knife", "handheld/pistol", "handheld/smg", "handheld/shotgun",
   "handheld/rifle", "handheld/launcher", "handheld/phone", "handheld/cashbag", "handheld/potion",
 ] as const;
@@ -52,6 +59,9 @@ export async function preload(names: readonly ModelName[] = MODELS, onProgress?:
   onProgress?.(0, names.length);
   await Promise.all(names.map((n) => load(n).then(() => onProgress?.(++done, names.length))));
 }
+
+/** The cached source scene of a loaded model (read-only), or undefined while it loads. */
+export const peek = (name: ModelName): Object3D | undefined => ready.get(name);
 
 /** A new copy that shares geometry and materials with the cached model. Preload it first. */
 export function instance(name: ModelName): Object3D {

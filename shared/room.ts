@@ -6,7 +6,7 @@
 import type { Anim, ClientMsg, Look, RoomState, ServerMsg } from "./protocol";
 import { TOWN_BOUNDS } from "./town";
 import { ARENA, SPAWN } from "./layout";
-import { ACCESSORIES, HATS, OUTFITS } from "./cosmetics";
+import { normalizeLook, randomLook } from "./look";
 import type { CreateTable } from "./tables/types";
 import { clamp, num, pub, quant, strip, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./room/module";
 import { EconomyModule } from "./room/economy";
@@ -42,15 +42,7 @@ const SNAP_MS = 80; // ~12/s
 export const PLAYER_VIEW = 250;
 const ANIMS: Anim[] = ["idle", "walk", "sit", "cheer", "sad"];
 
-function validLook(l: unknown): Look | null {
-  if (!l || typeof l !== "object") return null;
-  const o = l as Record<string, unknown>;
-  if (typeof o.color !== "string" || !/^#[0-9a-f]{6}$/i.test(o.color)) return null;
-  if (!HATS.some((h) => h.id === o.hat)) return null;
-  if (!OUTFITS.some((h) => h.id === o.outfit)) return null;
-  if (!ACCESSORIES.some((h) => h.id === o.accessory)) return null;
-  return { color: o.color, hat: o.hat, outfit: o.outfit, accessory: o.accessory } as Look;
-}
+const validLook = normalizeLook;
 
 export class Room {
   readonly code: string;
@@ -138,7 +130,7 @@ export class Room {
     const key = typeof msg.key === "string" ? msg.key.slice(0, 64) : "";
     const pkey = typeof msg.pkey === "string" && msg.pkey ? msg.pkey.slice(0, 64) : key;
     const name = strip(msg.name, 16) ?? "Player";
-    const look = validLook(msg.look) ?? { color: "#5ad1ff", hat: "none", outfit: "tee", accessory: "none" };
+    const look = validLook(msg.look) ?? randomLook();
     const level = num(msg.level) ? clamp(Math.floor(msg.level), 1, 99) : 1;
 
     let p = key ? [...this.players.values()].find((q) => q.key === key) : undefined;

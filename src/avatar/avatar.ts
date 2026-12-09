@@ -26,6 +26,8 @@ import { ANIMS, type Anim, type EmoteId, type Look } from "../../shared/protocol
 import { type Quality, geo, mat, merge, seg } from "./toon";
 import { EMOTE_TRACKS, P, SHOT_TRACKS, addFlinch, addRecoil, poseFor, sampleTrack, shotWeight, FLINCH, type FireKind, type Fx, type Mouth, type Shot, type Track } from "./poses";
 import { HELD_PARTS, type HeldItem } from "./props";
+import { avatarModelsReady, buildLook, loadAvatarModels } from "./look-parts";
+import { toon } from "../world/materials";
 
 export interface Avatar {
   root: Group;
@@ -591,8 +593,43 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
   let bubT = 0;
 
   let current: Look = { ...look };
+  // Blender character kit (look-parts.ts): 8 draw calls; the procedural body above is the fallback.
+  let glb = false;
+  let eyeY0 = 0, eyeX0 = 0, eyeSq = EYE_Y, mouthY0 = 0, mouthZ0 = 0, mouthSq = MOUTH_Y, mouthK = 1;
+  let mouthGeos: Record<Mouth, BufferGeometry> | null = null;
+  function useModels(l: Look): boolean {
+    if (!avatarModelsReady()) return false;
+    const b = buildLook(l);
+    const vc = toon(0xffffff, { vertexColors: true });
+    const p = b.pivots, hy = p.torso[1];
+    hips.position.y = hy;
+    for (const [m, node] of [[torso, "torso"], [head, "head"], [armL, "arm_l"], [armR, "arm_r"], [legL, "leg_l"], [legR, "leg_r"]] as const) {
+      m.geometry = b.nodes[node];
+      m.material = vc;
+    }
+    legL.position.x = p.leg_l[0];
+    legR.position.x = p.leg_r[0];
+    armL.position.set(p.arm_l[0], p.arm_l[1] - hy, 0);
+    armR.position.set(p.arm_r[0], p.arm_r[1] - hy, 0);
+    headG.position.y = p.head[1] - hy;
+    headInner.position.set(0, 0, 0);
+    eyes.geometry = b.eyes;
+    eyes.material = mouth.material = vc;
+    [eyeX0, eyeY0] = b.eyesAt;
+    eyes.position.z = b.eyesAt[2];
+    [, mouthY0, mouthZ0] = b.mouthAt;
+    mouth.position.x = b.mouthAt[0];
+    eyeSq = mouthSq = 0;
+    mouthK = 1 / 0.75; // the procedural mouth is modelled big and shown at 0.75
+    mouthGeos = b.mouths;
+    mouth.geometry = mouthGeos.grin; // curMouth is declared further down (TDZ on the first call)
+    for (const m of [hair, pupils, brows, outfitExtra, hatMeshes[0], hatMeshes[1], accMesh]) m.visible = false;
+    glb = true;
+    return true;
+  }
   function setLook(l: Look) {
     current = { ...l };
+    if (useModels(l)) return;
     const skin = mat(l.color);
     head.material = skin;
     armL.material = skin;
@@ -632,6 +669,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     }
   }
   setLook(look);
+  if (!glb) loadAvatarModels().then(() => setLook(current), () => {}); // upgrade once the kit loads; stay procedural if it fails
 
   // animation state
   const weights = new Float32Array(ANIMS.length);
@@ -672,7 +710,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
   let sqVel = 0;
   let curMouth: Mouth = "grin";
   function setMouth(m: Mouth) {
-    if (m !== curMouth) { curMouth = m; mouth.geometry = mouthGeo(m, q); }
+    if (m !== curMouth) { curMouth = m; mouth.geometry = mouthGeos ? mouthGeos[m] : mouthGeo(m, q); }
   }
   let aim = 0;
   const held = new Mesh<BufferGeometry, MeshToonMaterial | MeshToonMaterial[]>(undefined, mat("#ffffff"));
@@ -937,7 +975,8 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     const ws0 = weights[4];
     lid *= 1 - ws0 * 0.3; // droopy when sad
     eyes.scale.set(lid > 1 ? lid : 1, lid, 1);
-    eyes.position.y = EYE_Y * (1 - lid);
+    eyes.position.y = eyeY0 + eyeSq * (1 - lid);
+    if (glb) eyes.position.x = eyeX0 + (pup[0] + lookY * 0.06) * 0.25;
     pupils.scale.set(1, lid, 1);
     pupils.position.x = pup[0] + lookY * 0.06;
     pupils.position.y = pup[1] + EYE_Y * (1 - lid) - ws0 * 0.03;
@@ -960,9 +999,9 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     let ms = 0.75 + wc * 0.5 + weights[1] * Math.min(speed, 6) * 0.04 + Math.max(-0.4, pose[P.Mouth]) * 0.5;
     if (curMouth === "o") ms = 1 + Math.sin(t * 20) * 0.08 + Math.max(0, pose[P.Mouth]) * 0.4;
     const talk = bubT > 0 && bubT > 1 ? 0.5 + Math.abs(Math.sin(t * 16)) * 0.7 : 1;
-    mouth.scale.set(ms, ms * talk, 1);
-    mouth.position.y = MOUTH_Y * (1 - ms * talk) + (curMouth === "frown" ? -0.01 : 0);
-    mouth.position.z = 0;
+    mouth.scale.set(ms * mouthK, ms * talk * mouthK, 1);
+    mouth.position.y = mouthY0 + mouthSq * (1 - ms * talk) + (curMouth === "frown" ? -0.01 : 0);
+    mouth.position.z = mouthZ0;
 
     // flop: tumble forward, bounce, get back up
     if (flopT >= 0) {
