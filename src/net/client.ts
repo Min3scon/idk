@@ -19,8 +19,31 @@ function reconnectKey(): string {
   }
 }
 
+/**
+ * Where the game server lives, in order: `?server=` URL param, the VITE_SERVER_URL build variable
+ * (e.g. wss://lucky-lobby.onrender.com/ws, needed when the page is on GitHub Pages), else this host's /ws.
+ * http(s):// URLs are turned into ws(s)://, and a bare host gets /ws added.
+ */
+export function serverUrl(): string {
+  let raw = "";
+  try {
+    raw = new URLSearchParams(location.search).get("server") ?? "";
+  } catch {
+    /* ignore */
+  }
+  if (!raw) raw = (import.meta.env.VITE_SERVER_URL as string | undefined) ?? "";
+  raw = raw.trim();
+  if (!raw) return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
+  if (!/^[a-z]+:\/\//i.test(raw)) raw = `${location.protocol === "https:" ? "wss" : "ws"}://${raw}`;
+  const u = new URL(raw);
+  if (u.protocol === "https:") u.protocol = "wss:";
+  else if (u.protocol === "http:") u.protocol = "ws:";
+  if (u.pathname === "/" || u.pathname === "") u.pathname = "/ws";
+  return u.toString();
+}
+
 export async function connect(room: string, profile: { name: string; look: Look; level: number }): Promise<Net> {
-  const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
+  const url = serverUrl();
   const key = reconnectKey();
   const subs = new Map<string, Set<(m: ServerMsg) => void>>();
   const statusSubs = new Set<(s: "online" | "reconnecting") => void>();
@@ -132,6 +155,7 @@ export async function connect(room: string, profile: { name: string; look: Look;
     }, FIRST_CONNECT_TIMEOUT_MS);
 
     const open = () => {
+      if (settled && !everWelcomed) return; // first connect already gave up
       const sock = new WebSocket(url);
       ws = sock;
       sock.onopen = () => sock.send(JSON.stringify({ t: "join", room: roomCode, key, ...profile } satisfies ClientMsg));

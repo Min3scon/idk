@@ -1,75 +1,85 @@
+/* Shared tokens + fonts (also in src/style.css): repeated so this file works standalone on dev pages. Keep in sync. */
+@font-face { font-family: "Bowlby One"; src: url("/fonts/bowlby-one-latin.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Nunito"; src: url("/fonts/nunito-latin-var.woff2") format("woff2"); font-weight: 200 1000; font-style: normal; font-display: swap; }
+
+:root {
+  --ink: #1b0f2e; --cream: #fff1d6; --mustard: #f2b632; --burgundy: #7a1730; --burgundy-dk: #4d0c1d;
+  --felt: #1f6b3a; --felt-dk: #134726; --teal: #2bb3a3; --pink: #ff3d7f; --paper: #f6e3bd;
+  --display: "Bowlby One", "Arial Black", Impact, sans-serif;
+  --body: "Nunito", "Trebuchet MS", "Segoe UI", sans-serif;
+  --line: 3px solid var(--ink); --drop: 4px 4px 0 var(--ink);
+}
 .pk-panel {
   position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%);
   width: min(960px, calc(100vw - 24px)); max-height: 72vh; overflow: auto; box-sizing: border-box;
   padding: 14px 16px 16px; z-index: 50;
-  background: linear-gradient(160deg, #4a1d5e, #2b0f3d 60%, #123c45);
-  border: 4px solid #ffcc33; border-radius: 22px;
-  box-shadow: 0 8px 0 #1a0826, 0 14px 30px rgba(0, 0, 0, 0.5);
-  color: #fff; font-family: "Fredoka", "Baloo 2", system-ui, sans-serif;
+  background: var(--felt, #1f6b3a); color: var(--cream, #fff1d6);
+  border: 3px solid var(--ink, #1b0f2e); border-radius: 6px 18px 6px 6px; box-shadow: 7px 7px 0 var(--ink, #1b0f2e);
+  font-family: var(--body, sans-serif); font-weight: 700;
 }
 .pk-close {
-  position: absolute; top: 8px; right: 8px; width: 44px; height: 44px; border-radius: 50%;
-  border: 3px solid #ffcc33; background: #7a2a8c; color: #fff; font-size: 20px; font-weight: 900; cursor: pointer;
+  position: absolute; top: 8px; right: 8px; min-width: 44px; height: 44px; padding: 0 10px; border-radius: 4px;
+  border: 3px solid var(--ink); background: var(--cream); color: var(--ink); font-size: 14px; font-weight: 900; cursor: pointer; box-shadow: 3px 3px 0 var(--ink);
 }
-.pk-head { display: flex; gap: 14px; align-items: baseline; flex-wrap: wrap; padding-right: 50px; }
-.pk-title { font-size: 26px; font-weight: 900; color: #ffcc33; text-shadow: 0 3px 0 #1a0826; }
-.pk-rules { font-size: 14px; color: #9ff3e6; font-weight: 700; }
-.pk-timer { position: relative; height: 24px; margin: 10px 0; border-radius: 12px; background: #1a0826; border: 2px solid #2fd3c0; overflow: hidden; }
-.pk-timer-fill { height: 100%; width: 0; background: linear-gradient(90deg, #2fd3c0, #7cf5a8); transition: width 0.1s linear; }
-.pk-timer-fill.pk-hurry { background: linear-gradient(90deg, #ff5a5a, #ffb03a); }
-.pk-timer-label { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 14px; text-shadow: 0 2px 0 #000; }
+.pk-head { display: flex; gap: 14px; align-items: baseline; flex-wrap: wrap; padding-right: 80px; }
+.pk-title { font-family: var(--display); font-size: 24px; color: var(--mustard); text-shadow: 3px 3px 0 var(--ink); display: inline-block; transform: rotate(-1.5deg); }
+.pk-rules { font-size: 14px; color: var(--cream); opacity: .8; font-style: italic; font-weight: 700; }
+.pk-timer { position: relative; height: 24px; margin: 10px 0; border-radius: 3px; background: var(--ink); border: 3px solid var(--ink); overflow: hidden; }
+.pk-timer-fill { height: 100%; width: 0; background: repeating-linear-gradient(-45deg, var(--teal) 0 10px, #229a8c 10px 20px); transition: width 0.1s linear; }
+.pk-timer-fill.pk-hurry { background: var(--pink); }
+.pk-timer-label { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 14px; text-shadow: 2px 2px 0 var(--ink); }
 .pk-top { display: flex; gap: 22px; align-items: flex-start; flex-wrap: wrap; }
-.pk-label { font-size: 13px; font-weight: 900; text-transform: uppercase; letter-spacing: 1px; color: #ffcc33; margin-bottom: 4px; }
+.pk-label { font-size: 13px; font-weight: 900; text-transform: uppercase; letter-spacing: 1px; color: var(--mustard); margin-bottom: 4px; }
 .pk-cards { display: flex; gap: 6px; min-height: 30px; }
 .pk-card {
-  width: 54px; height: 76px; border-radius: 9px; background: #fffdf3; color: #1d1d2b; border: 3px solid #1a0826;
+  width: 54px; height: 76px; border-radius: 9px; background: #fffaf0; color: var(--ink); border: 3px solid var(--ink);
   display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1;
-  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35); font-weight: 900;
+  box-shadow: 3px 3px 0 var(--ink); font-weight: 900;
 }
-.pk-card .pk-rank { font-size: 24px; }
+.pk-card .pk-rank { font-family: var(--display); font-weight: 400; font-size: 22px; }
 .pk-card .pk-suit { font-size: 24px; }
-.pk-card.pk-red { color: #e0263f; }
-.pk-card.pk-back { background: repeating-linear-gradient(45deg, #2fd3c0 0 6px, #188f85 6px 12px); border-color: #ffcc33; }
+.pk-card.pk-red { color: #c41e3a; }
+.pk-card.pk-back { background: repeating-linear-gradient(45deg, var(--burgundy) 0 5px, #5e1124 5px 10px); box-shadow: inset 0 0 0 3px var(--cream), 3px 3px 0 var(--ink); }
 .pk-card-sm { width: 40px; height: 56px; border-radius: 7px; }
 .pk-card-sm .pk-rank, .pk-card-sm .pk-suit { font-size: 17px; }
-.pk-dealer-hand { margin-top: 4px; font-weight: 900; color: #9ff3e6; min-height: 18px; }
-.pk-dealer-hand.pk-noqual { color: #7cf5a8; }
+.pk-dealer-hand { margin-top: 4px; font-weight: 900; color: var(--cream); min-height: 18px; }
+.pk-dealer-hand.pk-noqual { color: var(--mustard); }
 .pk-seats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 12px 0; }
-.pk-seat { position: relative; background: rgba(0, 0, 0, 0.28); border: 3px solid #5b2a70; border-radius: 14px; padding: 8px; min-height: 110px; }
-.pk-seat.pk-me { border-color: #ffcc33; }
-.pk-seat.pk-st-called { background: rgba(47, 211, 192, 0.2); }
+.pk-seat { position: relative; background: var(--felt-dk); border: 3px solid var(--ink); border-radius: 4px; padding: 8px; min-height: 110px; }
+.pk-seat.pk-me { border-color: var(--cream); box-shadow: 3px 3px 0 var(--ink); }
+.pk-seat.pk-st-called { background: #2a7d48; }
 .pk-seat.pk-st-folded { opacity: 0.55; }
 .pk-seat-name { font-weight: 900; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 4px; }
-.pk-dim { color: #a68bb3; font-weight: 600; }
-.pk-bets { font-size: 13px; color: #ffcc33; font-weight: 800; margin-top: 4px; min-height: 16px; }
-.pk-status { font-size: 13px; font-weight: 800; color: #9ff3e6; }
+.pk-dim { color: var(--cream); opacity: .6; font-weight: 600; }
+.pk-bets { font-size: 13px; color: var(--mustard); font-weight: 800; margin-top: 4px; min-height: 16px; }
+.pk-status { font-size: 13px; font-weight: 800; font-style: italic; color: var(--cream); opacity: .85; }
 .pk-hand { font-size: 13px; font-weight: 900; color: #fff; }
-.pk-payout { position: absolute; top: -10px; right: -6px; padding: 3px 9px; border-radius: 12px; font-weight: 900; font-size: 16px; border: 3px solid #1a0826; }
-.pk-payout.pk-win { background: #ffcc33; color: #3b1650; }
-.pk-payout.pk-lose { background: #6b5876; color: #fff; }
+.pk-payout { position: absolute; top: -10px; right: -6px; padding: 3px 9px; border-radius: 3px; font-family: var(--display); font-weight: 400; font-size: 15px; border: 3px solid var(--ink); transform: rotate(4deg); box-shadow: 2px 2px 0 var(--ink); }
+.pk-payout.pk-win { background: var(--mustard); color: var(--ink); }
+.pk-payout.pk-lose { background: var(--burgundy); color: var(--cream); }
 .pk-controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; min-height: 52px; }
 .pk-chip {
-  width: 60px; height: 60px; border-radius: 50%; border: 5px dashed #fff; font-weight: 900; font-size: 16px; color: #fff; cursor: pointer;
-  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.4); text-shadow: 0 2px 0 rgba(0, 0, 0, 0.5);
+  width: 60px; height: 60px; border-radius: 50%; border: 3px solid var(--ink); font-weight: 900; font-size: 16px; color: #fff; cursor: pointer;
+  box-shadow: inset 0 0 0 5px rgba(0,0,0,0), inset 0 0 0 6px #fff, 3px 3px 0 var(--ink); text-shadow: 1px 1px 0 var(--ink);
 }
-.pk-chip-10 { background: #2f7fe0; }
-.pk-chip-50 { background: #e0263f; }
-.pk-chip-100 { background: #1a9e5a; }
-.pk-chip-250 { background: #1d1d2b; }
-.pk-chip.pk-sel { outline: 4px solid #ffcc33; transform: translateY(-3px); }
+.pk-chip-10 { background: #2f6fb3; }
+.pk-chip-50 { background: #c8323c; }
+.pk-chip-100 { background: #2a2233; }
+.pk-chip-250 { background: var(--burgundy); }
+.pk-chip.pk-sel { outline: 3px solid var(--mustard); outline-offset: 2px; transform: translateY(-3px); }
 .pk-btn {
-  min-height: 52px; min-width: 120px; padding: 0 22px; border-radius: 16px; border: 3px solid #1a0826;
-  font-size: 20px; font-weight: 900; cursor: pointer; box-shadow: 0 5px 0 #1a0826;
+  min-height: 52px; min-width: 120px; padding: 0 20px; border-radius: 5px; border: 3px solid var(--ink);
+  font-family: var(--display); font-weight: 400; font-size: 18px; cursor: pointer; box-shadow: 4px 4px 0 var(--ink);
 }
-.pk-btn:active:not(:disabled), .pk-chip:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 2px 0 #1a0826; }
-.pk-ante { background: #ffcc33; color: #3b1650; }
-.pk-call { background: #2fd3c0; color: #12333a; }
-.pk-fold { background: #ff6b8b; color: #3b0d1a; }
+.pk-btn:active:not(:disabled), .pk-chip:active:not(:disabled) { transform: translate(3px, 3px); box-shadow: 1px 1px 0 var(--ink); }
+.pk-ante { background: var(--mustard); color: var(--ink); }
+.pk-call { background: var(--teal); color: var(--ink); }
+.pk-fold { background: var(--burgundy); color: var(--cream); }
 .pk-panel button:disabled { opacity: 0.45; cursor: not-allowed; }
-.pk-hint { font-weight: 800; color: #d9c4e6; font-size: 16px; }
+.pk-hint { font-weight: 800; font-style: italic; color: var(--cream); font-size: 16px; }
 .pk-error {
-  position: absolute; left: 50%; top: 8px; transform: translateX(-50%); padding: 6px 14px; border-radius: 12px;
-  background: #ff3b5c; color: #fff; font-weight: 900; opacity: 0; pointer-events: none; transition: opacity 0.2s;
+  position: absolute; left: 50%; top: 8px; transform: translateX(-50%); padding: 6px 14px; border-radius: 3px; border: 3px solid var(--ink); box-shadow: 3px 3px 0 var(--ink);
+  background: var(--pink); color: var(--ink); font-weight: 900; opacity: 0; pointer-events: none; transition: opacity 0.2s;
 }
 .pk-error.pk-show { opacity: 1; }
 @media (max-width: 640px) {

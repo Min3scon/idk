@@ -52,6 +52,15 @@ Note: `tsx` (which runs the server) is a devDependency, so `npm ci` must install
 dependencies. It does by default, unless `NODE_ENV=production` is set at install time
 (don't set it during the build, or use `npm ci --include=dev`).
 
+**GitHub Pages (static, solo mode):** `.github/workflows/pages.yml` builds and publishes the
+client on every push to `main`. One-time setup: repo **Settings → Pages → Build and deployment →
+Source = "GitHub Actions"** (then re-run the workflow from the Actions tab). Pages can't run the
+WebSocket server, so the page falls back to **solo mode** (the same room rules running in your
+browser, just you). For multiplayer, deploy the server on Render (above), then add a repo variable
+**Settings → Secrets and variables → Actions → Variables → `SERVER_URL`** =
+`wss://<your-service>.onrender.com/ws` and re-run the workflow. You can also point any build at a
+server with `?server=wss://host/ws` in the URL.
+
 ## Project layout
 
 - `shared/`: game rules, room state and network protocol used by both client and server.

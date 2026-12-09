@@ -71,7 +71,7 @@ export function openHorsePanel(root: HTMLElement, tableId: string, net: Net): ()
         <span class="hp-num" style="background:${h.color}">${i + 1}</span>
         <span class="hp-name">${esc(h.name)}</span>
         <span class="hp-odds">×${h.odds.toFixed(2)}</span>
-        <span class="hp-tot">${totals[i] ? `🪙${fmt(totals[i])}` : ""}${myTotals[i] ? `<b> (you ${fmt(myTotals[i])})</b>` : ""}</span>
+        <span class="hp-tot">${totals[i] ? `$${fmt(totals[i])}` : ""}${myTotals[i] ? `<b> (you ${fmt(myTotals[i])})</b>` : ""}</span>
       </button>`)
       .join("");
     const max = Math.max(HR_MIN_BET, net.state.money);
@@ -92,7 +92,7 @@ export function openHorsePanel(root: HTMLElement, tableId: string, net: Net): ()
       mine.innerHTML = `<div class="hp-result"><span class="hp-num" style="background:${h.color}">${winner + 1}</span> <b>${esc(h.name)}</b> wins!` +
         (pay ? `<div class="hp-pay">You won $${fmt(pay)}</div>` : myBetsTotal ? `<div class="hp-lost">No luck this time</div>` : "") + `</div>`;
     } else {
-      mine.innerHTML = myBetsTotal ? `Your bets: 🪙${fmt(myBetsTotal)}` : "";
+      mine.innerHTML = myBetsTotal ? `Your bets: $${fmt(myBetsTotal)}` : "";
     }
     // Race strip lanes
     const key = t.horses.map((h) => h.color).join();

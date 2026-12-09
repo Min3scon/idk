@@ -74,7 +74,7 @@ const G = {
 // ---------------------------------------------------------------- textures
 function carpetTex() {
   return canvasTex(512, 512, (g) => {
-    g.fillStyle = "#16245e"; g.fillRect(0, 0, 512, 512);
+    g.fillStyle = "#121c4a"; g.fillRect(0, 0, 512, 512);
     const blob = (x: number, y: number, r: number, rot: number, c: string, c2: string, c3: string) => {
       for (const [dx, dy] of [[0, 0], [512, 0], [-512, 0], [0, 512], [0, -512]]) {
         g.save(); g.translate(x + dx, y + dy); g.rotate(rot);
@@ -91,23 +91,38 @@ function carpetTex() {
       const p = pal[k++ % 4];
       blob(x * 128 + (y % 2) * 64 + 40, y * 128 + 50, 38, (x * 1.7 + y * 2.3) % 6.28, p[0], p[1], p[2]);
     }
-    g.fillStyle = "#ffd23f";
+    g.fillStyle = "#e0b43a";
     for (let i = 0; i < 40; i++) { g.beginPath(); g.arc((i * 97) % 512, (i * 211) % 512, 4, 0, Math.PI * 2); g.fill(); }
-  }, [5, 4]);
+  }, [10, 8]);
 }
 
 function wallTex() {
+  // 256 px tall = 6 m of wall. Bottom ~1.2 m is wood wainscot, then a brass chair rail, then wallpaper.
   return canvasTex(256, 256, (g) => {
-    g.fillStyle = "#8a3f9e"; g.fillRect(0, 0, 256, 256);
-    const rows = ["#b85fb0", "#e0a92a", "#6a2a86", "#c97fc0"];
-    for (let r = 0; r < 8; r++) {
-      g.strokeStyle = rows[r % 4]; g.lineWidth = 10; g.beginPath();
-      for (let x = 0; x <= 256; x += 32) g.lineTo(x, r * 24 + 12 + ((x / 32) % 2 ? 12 : -4));
-      g.stroke();
+    g.fillStyle = "#5a1430"; g.fillRect(0, 0, 256, 256);
+    // diamond lattice with little gold "fleur" dots: reads as wallpaper, not a gradient
+    g.strokeStyle = "#7a2440"; g.lineWidth = 6;
+    for (let k = -256; k <= 512; k += 64) {
+      g.beginPath(); g.moveTo(k, 0); g.lineTo(k + 205, 205); g.stroke();
+      g.beginPath(); g.moveTo(k, 0); g.lineTo(k - 205, 205); g.stroke();
     }
-    g.fillStyle = "#e0a92a"; g.fillRect(0, 196, 256, 8);
-    g.fillStyle = "#4a1d6a"; g.fillRect(0, 204, 256, 52);
-    for (let x = 8; x < 256; x += 32) { g.fillStyle = "#e0a92a"; g.fillRect(x, 214, 16, 32); }
+    g.fillStyle = "#c99a3a";
+    for (let y = 0; y < 205; y += 64) for (let x = 0; x < 256; x += 64) {
+      g.beginPath(); g.ellipse(x + 32, y + 32, 5, 9, 0, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.arc(x + 32, y + 18, 3, 0, Math.PI * 2); g.fill();
+    }
+    // faded patch where a poster used to hang
+    g.fillStyle = "rgba(255,220,200,0.08)"; g.fillRect(150, 60, 60, 80);
+    // chair rail
+    g.fillStyle = "#e0a92a"; g.fillRect(0, 200, 256, 7);
+    g.fillStyle = "#7a5212"; g.fillRect(0, 207, 256, 3);
+    // wainscot panels
+    g.fillStyle = "#3a1a10"; g.fillRect(0, 210, 256, 46);
+    for (let x = 6; x < 256; x += 64) {
+      g.fillStyle = "#53281a"; g.fillRect(x, 216, 52, 32);
+      g.fillStyle = "#2a120a"; g.fillRect(x, 246, 52, 2);
+    }
+    g.fillStyle = "#1a0a06"; g.fillRect(0, 250, 256, 6);
   }, [8, 1]);
 }
 
@@ -256,8 +271,9 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
   const root = new Group();
   root.name = "casino";
   scene.add(root);
-  scene.background = new Color(0x2a1a5a);
-  scene.fog = new Fog(0x2a1a5a, 35, 80);
+  // Dark, warm-ish room: the ceiling and far corners fall off so lit tables and neon pop.
+  scene.background = new Color(0x140c1e);
+  scene.fog = new Fog(0x1a1024, 24, 62);
 
   const vc = toon(0xffffff, { vertexColors: true });
   const vcGlow = glow(0xffffff, { vertexColors: true });
@@ -266,8 +282,9 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
   const W = FLOOR, H = 6;
 
   // ---- lights
-  root.add(new HemisphereLight(0xfff0ff, 0x8a70d0, high ? 2.2 : 2.8));
-  const sun = new DirectionalLight(0xfff0dd, high ? 2.2 : 1.8);
+  // Tungsten key from above, plum bounce from the carpet.
+  root.add(new HemisphereLight(0xffe2c4, 0x4a3266, high ? 2.0 : 2.5));
+  const sun = new DirectionalLight(0xffdcb0, high ? 2.0 : 1.7);
   sun.position.set(8, 20, 12);
   sun.target.position.set(0, 0, 0);
   root.add(sun, sun.target);
@@ -280,8 +297,12 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
     for (const [x, z, c] of [[0, -12, 0xff3fbf], [-9, -12, 0x3ff6ff], [8, -12, 0xfff35c]] as const) {
       const pl = new PointLight(c, 18, 14, 1.6); pl.position.set(x, 4, z); root.add(pl);
     }
+    // warm pools under the two busiest pendant lamps
+    for (const [x, z] of [[-8, -2], [7, -4]] as const) {
+      const pl = new PointLight(0xffb060, 14, 7, 1.8); pl.position.set(x, 3.0, z); root.add(pl);
+    }
   } else {
-    root.add(new AmbientLight(0xffffff, 0.4));
+    root.add(new AmbientLight(0xffe8d0, 0.35));
   }
 
   // ---- floor + walls (textured)
@@ -296,6 +317,34 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
   for (const [a, b] of [[W.minX, SPAWN.x - 2.5], [SPAWN.x + 2.5, W.maxX]]) {
     batch.add(G.box, vc, P.darkTeal, (a + b) / 2, 0.35, W.maxZ + 0.2, 0, 0, 0, b - a, 0.7, 0.4);
     batch.add(G.box, vc, P.gold, (a + b) / 2, 0.75, W.maxZ + 0.2, 0, 0, 0, b - a, 0.1, 0.5);
+  }
+  // South wall with the entrance doors, set back behind the rail so a third-person camera fits inside.
+  {
+    const SZ = W.maxZ + 2.4, gap = 2.6;
+    batch.add(G.plane, carpetMat, 0xffffff, 0, 0.001, (W.maxZ + SZ) / 2, -Math.PI / 2, 0, 0, W.maxX - W.minX, SZ - W.maxZ, 1);
+    for (const [a, b] of [[W.minX - 0.5, SPAWN.x - gap], [SPAWN.x + gap, W.maxX + 0.5]]) {
+      batch.add(G.box, wallMat, 0xffffff, (a + b) / 2, H / 2, SZ + wallT / 2, 0, 0, 0, b - a, H, wallT);
+    }
+    batch.add(G.box, wallMat, 0xffffff, SPAWN.x, (H + 3.2) / 2, SZ + wallT / 2, 0, 0, 0, gap * 2, H - 3.2, wallT);
+    // glass doors, slightly ajar: dark night outside with a sliver of neon
+    batch.add(G.box, vc, 0x10162e, SPAWN.x, 1.6, SZ + wallT + 0.3, 0, 0, 0, gap * 2, 3.2, 0.1);
+    batch.add(G.box, vc, P.gold, SPAWN.x, 3.25, SZ + wallT / 2, 0, 0, 0, gap * 2 + 0.3, 0.12, wallT + 0.1);
+    batch.add(G.box, vc, P.gold, SPAWN.x - gap, 1.6, SZ + wallT / 2, 0, 0, 0, 0.14, 3.2, wallT + 0.1);
+    batch.add(G.box, vc, P.gold, SPAWN.x + gap, 1.6, SZ + wallT / 2, 0, 0, 0, 0.14, 3.2, wallT + 0.1);
+    // side walls continue to meet it
+    batch.add(G.box, wallMat, 0xffffff, W.minX - wallT / 2, H / 2, (W.maxZ + SZ) / 2, 0, 0, 0, wallT, H, SZ - W.maxZ);
+    batch.add(G.box, wallMat, 0xffffff, W.maxX + wallT / 2, H / 2, (W.maxZ + SZ) / 2, 0, 0, 0, wallT, H, SZ - W.maxZ);
+  }
+  // Ceiling: dark coffered panels so the neon has something to glow against.
+  {
+    const SZ = W.maxZ + 2.4;
+    batch.add(G.plane, vc, 0x120b1a, 0, H, (W.minZ + SZ) / 2, Math.PI / 2, 0, 0, W.maxX - W.minX + 1, SZ - W.minZ + 1, 1);
+    for (let x = W.minX + 4; x < W.maxX; x += 8) {
+      batch.add(G.box, vc, 0x24182e, x, H - 0.15, (W.minZ + SZ) / 2, 0, 0, 0, 0.3, 0.3, SZ - W.minZ);
+    }
+    for (let z = W.minZ + 4; z < SZ; z += 7) {
+      batch.add(G.box, vc, 0x24182e, 0, H - 0.15, z, 0, 0, 0, W.maxX - W.minX, 0.3, 0.3);
+    }
   }
   // entrance arch + welcome mat
   for (const sx of [-2.6, 2.6]) batch.add(G.cyl, vc, P.gold, SPAWN.x + sx, 1.6, W.maxZ + 0.2, 0, 0, 0, 0.25, 3.2, 0.25);
@@ -387,7 +436,7 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
     spin.position.set(p.x, 0.5, p.z); spin.rotation.x = Math.PI / 2;
     root.add(spin); portalSpin.push(spin);
     const sign = new Sprite(new SpriteMaterial({ map: signTex(CHALLENGE_NAMES[p.kind], "#" + col.toString(16).padStart(6, "0"), 512, 96, 30), transparent: true, toneMapped: false }));
-    sign.position.set(p.x, 2.4, p.z); sign.scale.set(3.6, 0.68, 1);
+    sign.position.set(p.x, 3.1, p.z); sign.scale.set(2.8, 0.53, 1);
     root.add(sign); portalSpin.push(sign as unknown as Mesh);
     addRing(p.kind, p.x, p.z, p.r + 0.5);
   }
@@ -404,9 +453,9 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
   addSign("BLACKJACK", "#3ff6ff", -9, 3.4, W.minZ + 0.05, 0, 5, 1.25);
   addSign("ROULETTE", "#fff35c", 8, 3.4, W.minZ + 0.05, 0, 5, 1.25);
   addSign("NO REFUNDS", "#ff4040", W.minX + 0.05, 2.8, 2, Math.PI / 2, 4, 1);
-  addSign("CHALLENGES →", "#7dff5c", 0, 2.4, 6.2, 0, 3.6, 0.9, 60);
+  addSign("CHALLENGES →", "#7dff5c", 0, 4.3, 6.2, 0, 3.6, 0.9, 60);
+  for (const dx of [-1.5, 1.5]) batch.add(G.cyl8, vc, 0x2a2230, dx, (4.75 + H) / 2, 6.2, 0, 0, 0, 0.02, H - 4.75, 0.02);
   addSign("ARENA THIS WAY ↑", "#3ff6ff", W.maxX - 0.05, 2.8, 2, -Math.PI / 2, 4, 1, 52);
-  batch.add(G.cyl8, vc, P.gold, 0, 1, 6.2, 0, 0, 0, 0.07, 2, 0.07);
 
   // ---- decor
   // rubber duck statue on obstacle (3,-11)
@@ -465,12 +514,12 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
 
   // ---- cove glow strips (purple -> blue) along the wall tops
   for (let i = 0; i < 12; i++) {
-    const c = new Color(0x9a4dff).lerp(new Color(0x3f7dff), i / 11).getHex();
+    const c = i === 7 ? 0x5a3a20 : 0xffb35a; // one dead tube
     const seg = (W.maxX - W.minX) / 12;
     batch.add(G.box, vcGlow, c, W.minX + seg * (i + 0.5), H - 0.15, W.minZ + 0.1, 0, 0, 0, seg, 0.3, 0.1);
   }
   for (const wx of [W.minX + 0.1, W.maxX - 0.1]) for (let i = 0; i < 8; i++) {
-    const c = new Color(0x3f7dff).lerp(new Color(0x9a4dff), i / 7).getHex();
+    const c = i % 4 === 3 ? 0x3ff6e0 : 0xffb35a;
     const seg = (W.maxZ - W.minZ) / 8;
     batch.add(G.box, vcGlow, c, wx, H - 0.15, W.minZ + seg * (i + 0.5), 0, 0, 0, 0.1, 0.3, seg);
   }
@@ -512,11 +561,14 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
     for (let i = 0; i < 6; i++) put(i % 2 ? P.white : P.red, -1.25 + i * 0.5, 2.6, 0.3, -0.35, 0.5, 0.08, 1.3);
   }
   // chairs along the west wall
+  // (mismatched: someone bought them at three different auctions, and one has lost a leg)
   for (let i = 0; i < 3; i++) {
     const z = 5 + i * 1.6, x = W.minX + 0.6;
-    batch.add(G.box, vc, P.red, x, 0.45, z, 0, 0, 0, 0.8, 0.2, 0.8);
-    batch.add(G.box, vc, P.red, x - 0.35, 0.9, z, 0, 0, 0, 0.12, 0.9, 0.8);
-    batch.add(G.cyl8, vc, P.gold, x, 0.2, z, 0, 0, 0, 0.06, 0.4, 0.06);
+    const col = [P.red, P.darkTeal, 0xc9962a][i], tilt = i === 2 ? 0.12 : 0, ry = [0, 0.18, -0.1][i];
+    const seatY = [0.45, 0.5, 0.42][i];
+    batch.add(G.box, vc, col, x, seatY, z, tilt, ry, tilt, 0.8, 0.2, 0.8);
+    batch.add(G.box, vc, col, x - 0.35, seatY + 0.45 + i * 0.1, z, 0, ry, tilt, 0.12, 0.9 + i * 0.2, 0.8);
+    batch.add(G.cyl8, vc, i === 1 ? P.black : P.gold, x, seatY / 2, z, 0, 0, tilt, 0.06, seatY - 0.05, 0.06);
   }
 
   // ---- arena
@@ -552,6 +604,187 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
       batch.add(G.sph, vcGlow, P.neonCyan, x, 0.9, z, 0, 0, 0, 0.35, 0.35, 0.35);
     }
   }
+
+  // ---- wayfinding signs, pendant lamps and hand-made clutter (all batched)
+  // One 512x512 atlas holds every small sign: 2 columns x 8 rows of 256x64 slots.
+  // Neon slots are drawn on a dark backing (used with an unlit material), paper slots are opaque (used with toon).
+  const ATLAS: [string, string, "neon" | "paper"][] = [
+    ["BLACKJACK", "#3ff6ff", "neon"], ["ROULETTE", "#fff35c", "neon"],
+    ["POKER", "#ff3fbf", "neon"], ["SLOTS", "#ff3fbf", "neon"],
+    ["HIGH / LOW", "#7dff5c", "neon"], ["COIN FLIP", "#3ff6ff", "neon"],
+    ["EXIT", "#3fff7a", "neon"], ["DICE", "#ff8c1a", "neon"],
+    ["OUT OF ORDER", "#c0202a", "paper"], ["SNAX", "#ffd23f", "neon"],
+    ["NO REFUNDS", "#1a3a8a", "paper"], ["WET FLOOR", "#1a1a1a", "paper"],
+    ["CASH ONLY*", "#c0202a", "paper"], ["*no cash", "#555555", "paper"],
+  ];
+  const atlasTex = canvasTex(512, 512, (g) => {
+    g.clearRect(0, 0, 512, 512);
+    ATLAS.forEach(([text, col, kind], i) => {
+      const x = (i % 2) * 256, y = Math.floor(i / 2) * 64;
+      g.save(); g.translate(x, y);
+      if (kind === "neon") {
+        g.fillStyle = "#170c1e"; roundRect(g, 3, 3, 250, 58, 10); g.fill();
+        g.strokeStyle = col; g.lineWidth = 3; roundRect(g, 7, 7, 242, 50, 8); g.stroke();
+      } else {
+        g.fillStyle = text === "WET FLOOR" ? "#ffd23f" : "#f4ecd6"; g.fillRect(4, 4, 248, 56);
+        g.fillStyle = "rgba(120,90,40,0.18)"; g.fillRect(4, 44, 248, 16); // grubby bottom edge
+      }
+      let fs = 40; g.font = `bold ${fs}px "Arial Black", sans-serif`;
+      while (g.measureText(text).width > 220 && fs > 10) { fs -= 2; g.font = `bold ${fs}px "Arial Black", sans-serif`; }
+      g.textAlign = "center"; g.textBaseline = "middle";
+      if (kind === "neon") { g.shadowColor = col; g.shadowBlur = 12; g.fillStyle = "#ffffff"; } else g.fillStyle = col;
+      if (text === "SLOTS") {
+        // the last S burnt out years ago
+        const wAll = g.measureText("SLOTS").width, wS = g.measureText("S").width;
+        g.textAlign = "left"; g.fillText("SLOT", 128 - wAll / 2, 34);
+        g.shadowBlur = 0; g.fillStyle = "#3a2a40"; g.fillText("S", 128 + wAll / 2 - wS, 34);
+      } else g.fillText(text, 128, 34);
+      g.restore();
+    });
+  });
+  const slotGeo = (i: number): PlaneGeometry => {
+    const g = new PlaneGeometry(1, 1);
+    const u0 = (i % 2) / 2, u1 = u0 + 0.5, v1 = 1 - Math.floor(i / 2) / 8, v0 = v1 - 1 / 8;
+    const uv = g.getAttribute("uv") as BufferAttribute;
+    uv.setXY(0, u0 + 0.004, v1 - 0.004); uv.setXY(1, u1 - 0.004, v1 - 0.004); uv.setXY(2, u0 + 0.004, v0 + 0.004); uv.setXY(3, u1 - 0.004, v0 + 0.004);
+    return g;
+  };
+  const neonAtlas = new MeshBasicMaterial({ map: atlasTex, toneMapped: false, vertexColors: true });
+  const flickerAtlas = new MeshBasicMaterial({ map: atlasTex, toneMapped: false, vertexColors: true });
+  const paperAtlas = toon(0xffffff, { map: atlasTex, key: "sign-atlas-paper", vertexColors: true });
+  const slot = (name: string) => ATLAS.findIndex((a) => a[0] === name);
+  /** Double-sided hanging sign: dark backing box, two faces, two suspension rods to the ceiling. */
+  const hang = (name: string, x: number, y: number, z: number, w: number, ry = 0, mat: Material = neonAtlas) => {
+    const h = w / 4, geo = slotGeo(slot(name));
+    const cs = Math.cos(ry), sn = Math.sin(ry);
+    batch.add(G.box, vc, 0x1a1020, x, y, z, 0, ry, 0, w + 0.1, h + 0.1, 0.06);
+    batch.add(geo, mat, 0xffffff, x + sn * 0.035, y, z + cs * 0.035, 0, ry, 0, w, h, 1);
+    batch.add(geo, mat, 0xffffff, x - sn * 0.035, y, z - cs * 0.035, 0, ry + Math.PI, 0, w, h, 1);
+    for (const d of [-w * 0.4, w * 0.4]) batch.add(G.cyl8, vc, 0x3a3040, x + cs * d, (y + h / 2 + H) / 2, z - sn * d, 0, 0, 0, 0.018, H - y - h / 2, 0.018);
+    geo.dispose();
+  };
+  hang("BLACKJACK", -8, 4.15, -2.6, 3.2);
+  hang("BLACKJACK", -8, 4.15, -10.6, 3.2);
+  hang("ROULETTE", 7, 4.4, -4.4, 3.6);
+  hang("POKER", 0, 4.1, -3.2, 2.6, 0, flickerAtlas);
+  hang("SLOTS", 13, 4.4, -11.2, 3.6);
+  hang("HIGH / LOW", -15, 3.7, -4.6, 2.2);
+  hang("COIN FLIP", 15, 3.7, 3.2, 2.2);
+  hang("DICE", 15, 3.7, -3.6, 1.8);
+  {
+    // green EXIT box over the doors, inside face
+    const SZ = W.maxZ + 2.4, g = slotGeo(slot("EXIT"));
+    batch.add(G.box, vc, 0x1a1020, SPAWN.x, 3.75, SZ - 0.04, 0, 0, 0, 1.5, 0.42, 0.08);
+    batch.add(g, neonAtlas, 0xffffff, SPAWN.x, 3.75, SZ - 0.09, 0, Math.PI, 0, 1.4, 0.35, 1);
+    g.dispose();
+  }
+
+  // pendant lamps: brass-rimmed green shades with a soft cone of light and a warm pool on the carpet
+  const beamMat = glow(0xffc070, { opacity: 0.07 });
+  const poolMat = glow(0xffa848, { opacity: 0.14 });
+  const beamGeo = new ConeGeometry(1, 1, 20, 1, true);
+  const lampY = 3.25;
+  for (const t of TABLES) {
+    if (t.kind === "machine") continue;
+    const big = t.kind === "roulette" ? 1.3 : 1;
+    batch.add(G.cyl8, vc, 0x2a2230, t.x, (lampY + H) / 2, t.z, 0, 0, 0, 0.02, H - lampY, 0.02);
+    batch.add(G.cone, vc, 0x1f5a40, t.x, lampY, t.z, 0, 0, 0, 0.55 * big, 0.4, 0.55 * big);
+    batch.add(G.torus, vc, P.gold, t.x, lampY - 0.2, t.z, Math.PI / 2, 0, 0, 0.55 * big, 0.55 * big, 0.8);
+    batch.add(G.sph, vcGlow, 0xffe2a0, t.x, lampY - 0.22, t.z, 0, 0, 0, 0.16, 0.1, 0.16);
+    batch.add(beamGeo, beamMat, 0xffffff, t.x, (lampY - 0.2) / 2 + 0.5, t.z, 0, 0, 0, t.r * 0.9 * big, lampY - 1.2, t.r * 0.9 * big);
+    batch.add(G.disc, poolMat, 0xffffff, t.x, 0.015, t.z, -Math.PI / 2, 0, 0, t.r + 1.4, t.r + 1.4, 1);
+  }
+  beamGeo.dispose();
+
+  // brass sconces on pilasters around the entrance end (the walls you see when you turn around)
+  {
+    const SZ = W.maxZ + 2.4;
+    for (const x of [-15, -9, -4.2, 4.2, 9, 15]) {
+      batch.add(G.box, vc, 0x3a1a10, x, H / 2, SZ - 0.15, 0, 0, 0, 0.5, H, 0.3);
+      batch.add(G.box, vc, P.gold, x, 0.1, SZ - 0.2, 0, 0, 0, 0.6, 0.2, 0.4);
+      batch.add(G.sph, vcGlow, 0xffc070, x, 2.7, SZ - 0.38, 0, 0, 0, 0.18, 0.26, 0.12);
+      batch.add(G.cone, vc, P.gold, x, 2.45, SZ - 0.36, Math.PI, 0, 0, 0.14, 0.2, 0.1);
+    }
+    for (const wx of [W.minX + 0.15, W.maxX - 0.15]) for (const z of [11, 15]) {
+      batch.add(G.box, vc, 0x3a1a10, wx, H / 2, z, 0, 0, 0, 0.3, H, 0.5);
+      batch.add(G.sph, vcGlow, 0xffc070, wx + Math.sign(-wx) * 0.22, 2.7, z, 0, 0, 0, 0.12, 0.26, 0.18);
+    }
+    // cove strip on the south wall too
+    batch.add(G.box, vcGlow, 0xffb35a, 0, H - 0.15, SZ - 0.1, 0, 0, 0, W.maxX - W.minX, 0.3, 0.1);
+  }
+
+  // carpet stains (cola, mystery, more cola)
+  for (const [x, z, r, rot] of [[-4.5, 2.5, 0.7, 0.3], [9.5, 6.5, 0.5, 1.2], [-11, -6.5, 0.9, 2.1], [3.5, -8.6, 0.45, 0.7], [-1.8, 12.4, 0.6, 1.9]] as const) {
+    batch.add(G.disc, vc, 0x26305e, x, 0.006, z, -Math.PI / 2, 0, rot, r, r * 0.65, 1);
+  }
+
+  // roof leak: ceiling stain, bucket, puddle, yellow wet-floor sign
+  const leak = { x: 6.2, z: 8.6 };
+  {
+    batch.add(G.disc, vc, 0x3a2a1a, leak.x, H - 0.02, leak.z, Math.PI / 2, 0, 0, 0.8, 0.6, 1);
+    batch.add(G.cyl, vc, 0x8aa0b0, leak.x, 0.2, leak.z, 0, 0, 0, 0.26, 0.4, 0.26);
+    batch.add(G.torus, vc, 0x6a8090, leak.x, 0.4, leak.z, Math.PI / 2, 0, 0, 0.26, 0.26, 0.6);
+    batch.add(G.disc, vcGlow, 0x4a8ab0, leak.x, 0.38, leak.z, -Math.PI / 2, 0, 0, 0.23, 0.23, 1);
+    batch.add(G.disc, vc, 0x3a6a9a, leak.x + 0.4, 0.008, leak.z + 0.2, -Math.PI / 2, 0, 0.4, 0.7, 0.4, 1);
+    const wx = leak.x - 0.9, wz = leak.z + 0.5;
+    for (const s of [-1, 1]) batch.add(G.box, vc, P.yellow, wx, 0.42, wz + s * 0.12, s * 0.28, 0.3, 0, 0.5, 0.85, 0.03);
+    const ws = slotGeo(slot("WET FLOOR"));
+    batch.add(ws, paperAtlas, 0xffffff, wx + 0.07, 0.5, wz + 0.26, -0.28, 0.3, 0, 0.44, 0.11, 1);
+    ws.dispose();
+  }
+  const drip = new Mesh(new SphereGeometry(0.04, 6, 4), glow(0x9fd6ff));
+  drip.position.set(leak.x, H, leak.z);
+  root.add(drip);
+
+  // "SNAX" vending machine + overflowing bin against the back wall
+  {
+    const vx = -2.3, vz = W.minZ + 0.45;
+    batch.add(G.box, vc, 0xb81f2c, vx, 1.0, vz, 0, 0, 0, 1.1, 2.0, 0.8);
+    batch.add(G.box, vc, 0x1a2a44, vx - 0.12, 1.05, vz + 0.41, 0, 0, 0, 0.7, 1.3, 0.02);
+    const snacks = [P.yellow, P.orange, P.neonGreen, P.pink, P.teal];
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
+      if (r === 2 && c === 1) continue; // sold out
+      const stuck = r === 1 && c === 2; // the one that never drops
+      batch.add(G.box, vc, snacks[(r * 3 + c) % 5], vx - 0.36 + c * 0.16, 1.5 - r * 0.3, vz + 0.36, stuck ? 0.5 : 0, 0, stuck ? 0.3 : 0, 0.11, 0.18, 0.06);
+    }
+    batch.add(G.box, vc, P.black, vx + 0.4, 1.1, vz + 0.41, 0, 0, 0, 0.16, 0.5, 0.02);
+    batch.add(G.box, vc, P.black, vx - 0.12, 0.25, vz + 0.41, 0, 0, 0, 0.7, 0.22, 0.02);
+    const sg = slotGeo(slot("SNAX"));
+    batch.add(sg, neonAtlas, 0xffffff, vx, 1.86, vz + 0.42, 0, 0, 0, 1.0, 0.25, 1);
+    sg.dispose();
+    // bin
+    batch.add(G.cyl, vc, 0x3a4048, vx + 1.05, 0.42, vz + 0.1, 0, 0, 0, 0.28, 0.84, 0.28);
+    for (const [dx, dy, dz] of [[0, 0.88, 0], [0.1, 0.95, 0.06], [-0.08, 0.92, -0.05], [0.42, 0.06, 0.35], [0.25, 0.06, 0.55]] as const)
+      batch.add(G.sph, vc, P.white, vx + 1.05 + dx, dy, vz + 0.1 + dz, 0.4, dx * 3, 0, 0.1, 0.08, 0.09);
+  }
+
+  // ATM: "NO REFUNDS"
+  {
+    const ax = 7.7, az = W.minZ + 0.35;
+    batch.add(G.box, vc, 0x55606e, ax, 0.85, az, 0, 0, 0, 0.9, 1.7, 0.6);
+    batch.add(G.box, vc, 0x3a424c, ax, 1.05, az + 0.32, -0.35, 0, 0, 0.8, 0.12, 0.2);
+    batch.add(G.box, vcGlow, 0x2fd8b8, ax, 1.32, az + 0.31, 0, 0, 0, 0.5, 0.32, 0.02);
+    for (let i = 0; i < 9; i++) batch.add(G.box, vc, 0xd8d8d0, ax - 0.12 + (i % 3) * 0.12, 0.96 + 0.0 * i, az + 0.33 + Math.floor(i / 3) * 0.06, -0.35, 0, 0, 0.08, 0.02, 0.04);
+    const ng = slotGeo(slot("NO REFUNDS"));
+    batch.add(ng, paperAtlas, 0xffffff, ax, 1.62, az + 0.31, 0, 0, 0.04, 0.8, 0.2, 1);
+    ng.dispose();
+    const co = slotGeo(slot("CASH ONLY*")), nc = slotGeo(slot("*no cash"));
+    batch.add(co, paperAtlas, 0xffffff, ax - 0.9, 2.2, W.minZ + 0.03, 0, 0, -0.05, 0.7, 0.175, 1);
+    batch.add(nc, paperAtlas, 0xffffff, ax - 0.85, 2.0, W.minZ + 0.03, 0, 0, 0.03, 0.4, 0.1, 1);
+    co.dispose(); nc.dispose();
+  }
+
+  // taped "OUT OF ORDER" on the dead slot machine by the east wall
+  {
+    const og = slotGeo(slot("OUT OF ORDER")), x = W.maxX - 0.7 - 0.47, z = 5.5 + 1.6;
+    batch.add(og, paperAtlas, 0xffffff, x, 0.95, z, 0, -Math.PI / 2, 0.07, 0.8, 0.2, 1);
+    for (const dz of [-0.38, 0.38]) batch.add(G.box, vc, 0xe8dcb0, x - 0.005, 0.97 + dz * 0.07, z + dz, 0, 0, 0.6, 0.01, 0.05, 0.14);
+    og.dispose();
+  }
+
+  // a knocked-over velvet rope post
+  batch.add(G.cyl8, vc, P.gold, 4.7, 0.08, 14.0, 0, 0.6, Math.PI / 2, 0.06, 1, 0.06);
+  batch.add(G.sph, vc, P.gold, 5.15, 0.1, 13.7, 0, 0, 0, 0.1, 0.1, 0.1);
 
   batch.build(root, high);
 
@@ -597,6 +830,9 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
     update(t, dt) {
       now = t;
       if (bulbsMesh) (bulbsMesh.material as MeshBasicMaterial).color.setScalar(0.8 + 0.2 * Math.sin(t * 8));
+      // one shared material flickers (the POKER sign's ballast is dying); stutters in bursts, never strobes
+      flickerAtlas.color.setScalar(Math.sin(t * 0.9) > 0.6 && Math.sin(t * 31) > 0.2 ? 0.25 : 1);
+      { const k = (t * 0.55) % 1; drip.position.y = H - k * k * H; drip.visible = k < 0.97; }
       for (const s of signs) {
         const flick = Math.sin(t * 37 + s.seed * 13) > 0.985 || (s.seed > 8 && Math.sin(t * 3 + s.seed) > 0.93) ? 0.35 : 1;
         (s.mesh.material as MeshBasicMaterial).color.setScalar(flick);
@@ -605,7 +841,7 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
         const ring = portalSpin[i];
         ring.rotation.z = t * 1.5 + i;
         ring.position.y = 0.5 + Math.sin(t * 2 + i) * 0.2;
-        portalSpin[i + 1].position.y = 2.4 + Math.sin(t * 1.5 + i) * 0.12;
+        portalSpin[i + 1].position.y = 3.1 + Math.sin(t * 1.5 + i) * 0.1;
       }
       for (const d of dealers) {
         d.mesh.position.y = Math.abs(Math.sin(t * 2.2 + d.phase)) * 0.08;

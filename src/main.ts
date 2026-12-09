@@ -12,7 +12,7 @@ import { openMachinePanel } from "./games/machine-panel";
 import { openPokerPanel } from "./games/poker-panel";
 import { openTablePanel } from "./games/table-panel";
 import { Input } from "./input";
-import { connect } from "./net/client";
+import { openNet } from "./net";
 import type { Net } from "./net/types";
 import { PlayerController } from "./player";
 import { addXp, loadProfile, saveProfile } from "./progress";
@@ -643,7 +643,8 @@ function frame(now: number) {
     }
     myAvatar.root.position.set(me.x, challenge ? 0 : me.y, me.z);
     myAvatar.root.rotation.y = me.ry;
-    myAvatar.root.rotation.z = challenge ? 0 : me.lean;
+    myAvatar.setLean?.(challenge ? 0 : -me.lean);
+    myAvatar.setAirborne?.(challenge ? 0 : me.y);
     myAvatar.update(dt, me.speed);
 
     moveTimer -= dt;
@@ -710,7 +711,16 @@ async function join() {
   loading.textContent = "Entering the casino…";
   loading.classList.add("on");
   try {
-    net = await connect(roomFromUrl(), { name: profile.name, look: profile.look, level: profile.level });
+    net = await openNet(roomFromUrl(), { name: profile.name, look: profile.look, level: profile.level }, {
+      onSolo: () => {
+        const b = document.createElement("div");
+        b.className = "ll-solo";
+        b.textContent = "Solo mode: no multiplayer server here, so it's just you.";
+        b.style.cssText = "position:fixed;left:50%;bottom:12px;transform:translateX(-50%);z-index:20;padding:6px 12px;background:#fff1d6;color:#1b0f2e;border:3px solid #1b0f2e;box-shadow:3px 3px 0 #1b0f2e;font:700 13px Nunito,system-ui,sans-serif;pointer-events:none";
+        document.body.append(b);
+        setTimeout(() => b.remove(), 12000);
+      },
+    });
   } catch (err) {
     loading.innerHTML = `<div class="ll-offline"><b>Can't reach the game server.</b><br>Start it with <code>npm run dev</code> (or <code>npm start</code> after a build), then reload.<br><small>${String((err as Error).message || err)}</small><br><button onclick="location.reload()">Retry</button></div>`;
     return;

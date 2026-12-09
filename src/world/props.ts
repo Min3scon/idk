@@ -125,7 +125,7 @@ export function createProps(scene: Scene, quality: "low" | "high"): { root: Grou
   const stat: Parts = [];
 
   // --- velvet rope posts along the entrance corridor ---
-  const posts: [number, number][] = [[-2.6, 9.6], [-2.6, 11.3], [-2.6, 13], [2.6, 9.6], [2.6, 11.3]];
+  const posts: [number, number][] = [[-2.6, 14.6], [-2.6, 16.3], [-2.6, 18], [2.6, 14.6], [2.6, 16.3]];
   for (const [x, z] of posts) {
     add(stat, C, PALETTE.gold, x, 0.05, z, 0, 0, 0, 0.25, 0.1, 0.25);
     add(stat, C, PALETTE.gold, x, 0.5, z, 0, 0, 0, 0.06, 0.95, 0.06);
@@ -156,15 +156,15 @@ export function createProps(scene: Scene, quality: "low" | "high"): { root: Grou
     }
     add(stat, C, PALETTE.gold, cx + 1.1, 0.25, cz + 0.6, 1.3, 0.3, 0.2, 0.42, 0.16, 0.42); // fallen chip
   };
-  chipPile(16.2, 12.2, 7);
-  chipPile(-16.3, -12.4, 3);
+  chipPile(30, 20, 7);
+  chipPile(-30, -24, 3);
 
   // --- giant inflatable chicken in the corner (chicken challenge teaser) ---
   {
-    const cx = -16.3, cz = 12.3;
+    const cx = -29.5, cz = 13;
     add(stat, C, PALETTE.red, cx, 0.1, cz, 0, 0, 0, 1.0, 0.2, 1.0);                         // inflation base
   }
-  const chicken = new Group(); chicken.position.set(-16.3, 0.2, 12.3); chicken.rotation.y = 0.6; root.add(chicken);
+  const chicken = new Group(); chicken.position.set(-29.5, 0.2, 13); chicken.rotation.y = 0.6; root.add(chicken);
   {
     const p: Parts = [];
     add(p, S, 0xfff8e8, 0, 1.4, 0, 0, 0, 0, 1.05, 1.15, 1.2);            // body
@@ -185,7 +185,7 @@ export function createProps(scene: Scene, quality: "low" | "high"): { root: Grou
   }
 
   // --- cat in a tiny tuxedo sleeping on a stool ---
-  const catPos = { x: -16.8, z: 1.5 };
+  const catPos = { x: -30.5, z: 4 };
   add(stat, C, PALETTE.darkWood, catPos.x, 0.45, catPos.z, 0, 0, 0, 0.08, 0.9, 0.08);
   add(stat, C, PALETTE.darkWood, catPos.x, 0.05, catPos.z, 0, 0, 0, 0.35, 0.1, 0.35);
   add(stat, C, PALETTE.red, catPos.x, 0.95, catPos.z, 0, 0, 0, 0.42, 0.14, 0.42);
@@ -205,7 +205,7 @@ export function createProps(scene: Scene, quality: "low" | "high"): { root: Grou
   }
 
   // --- bouncer in shades by the entrance ---
-  const bouncer = new Group(); bouncer.position.set(3.7, 0, 12.8); bouncer.rotation.y = -0.4; root.add(bouncer);
+  const bouncer = new Group(); bouncer.position.set(3.7, 0, 18.2); bouncer.rotation.y = -0.4; root.add(bouncer);
   {
     const p: Parts = [];
     humanoid(p, q, { skin: 0x8d5524, shirt: PALETTE.black, pants: 0x222233, scale: 1.25, belly: 1.35 });
@@ -220,7 +220,7 @@ export function createProps(scene: Scene, quality: "low" | "high"): { root: Grou
 
   // --- waiter robot gliding on a loop with a tray ---
   const waiter = new Group(); root.add(waiter);
-  const waiterPath = { cx: 6.5, cz: 8.2, rx: 2.6, rz: 1.3 };
+  const waiterPath = { cx: 0, cz: 8, rx: 4.2, rz: 3.2 };
   const waiterHead = new Group(); waiterHead.position.y = 1.55; waiter.add(waiterHead);
   {
     const p: Parts = [];
@@ -250,7 +250,7 @@ export function createProps(scene: Scene, quality: "low" | "high"): { root: Grou
 
   // --- nervous accountant pacing with a calculator ---
   const acct = new Group(); root.add(acct);
-  const acctPath = { x0: -9.2, x1: -4.8, z: 10.2 };
+  const acctPath = { x0: -8, x1: -3, z: -6 };
   {
     const p: Parts = [];
     humanoid(p, q, { skin: PALETTE.skin, shirt: 0xb0c4de, pants: 0x4a4a5a, hair: 0x6b4423, scale: 0.9 });

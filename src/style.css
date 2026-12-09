@@ -59,3 +59,20 @@ html, body {
 .ll-offline b { font: 400 24px var(--display); color: var(--burgundy); }
 .ll-offline code { background: var(--paper); border: 2px solid var(--ink); padding: 0 6px; border-radius: 3px; }
 .ll-offline button { margin-top: 14px; min-height: 48px; font: 400 18px var(--display); padding: 10px 22px; border-radius: 6px; border: var(--line); background: var(--mustard); color: var(--ink); cursor: pointer; box-shadow: var(--drop); }
+
+/* Challenge text: inline-styled in src/challenges/common.ts, so we override here. Bar sits under the wallet sign. */
+#challenge-hud > div { font-family: var(--body) !important; text-shadow: 2px 2px 0 var(--ink), -1px -1px 0 var(--ink), 1px -1px 0 var(--ink), -1px 1px 0 var(--ink) !important; }
+#challenge-hud > div > div:first-child {
+  top: calc(152px + env(safe-area-inset-top)) !important; left: 50% !important; right: auto !important; transform: translateX(-50%) rotate(-1deg);
+  width: max-content; max-width: calc(100vw - 20px); padding: 5px 16px; font-size: 18px !important; font-weight: 900 !important;
+  color: var(--ink); text-shadow: none !important; background: var(--mustard); border: var(--line); border-radius: 3px; box-shadow: var(--drop);
+}
+#challenge-hud > div > div:first-child:empty { display: none; }
+#challenge-hud > div > div:nth-child(2) { font-family: var(--display) !important; font-weight: 400 !important; color: var(--mustard); text-shadow: 4px 4px 0 var(--ink) !important; }
+
+/* Secondary hint inside the interaction prompt: "chat T" */
+#prompt .pr-alt {
+  display: inline-block; margin-left: 12px; padding-left: 12px; border-left: 3px solid var(--ink);
+  font: 800 13px var(--body); letter-spacing: 0; text-transform: lowercase; opacity: 0.8; vertical-align: 2px;
+}
+#prompt .pr-alt kbd { margin-left: 4px; }

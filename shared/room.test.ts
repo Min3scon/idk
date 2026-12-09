@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { Room } from "./room";
 import type { ClientMsg, ServerMsg, Look } from "./protocol";
 import type { CreateTable, TableLogic } from "./tables/types";
-import { TABLES } from "./layout";
+import { FLOOR, TABLES } from "./layout";
 
 const look: Look = { color: "#5ad1ff", hat: "cap", outfit: "tee", accessory: "none" };
 const join = (name: string, key: string): Extract<ClientMsg, { t: "join" }> => ({ t: "join", room: "ABCD", name, look, level: 1, key });
@@ -161,7 +161,7 @@ test("anti-cheat: arena is off-limits and challenge scores are capped by the obs
   s.advance(60_000);
   s.room.handle(a, { t: "move", x: 60, z: 0, ry: 0, anim: "walk" });
   s.advance(100);
-  assert.ok(s.last("snap")!.players[0].x <= 18);
+  assert.ok(s.last("snap")!.players[0].x <= FLOOR.maxX);
   // Claiming a perfect chicken race without running: no reward.
   s.room.handle(a, { t: "challenge_start", kind: "chicken" });
   const go = s.last("challenge_go", a)!;

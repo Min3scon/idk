@@ -13,10 +13,10 @@ export const PALETTE = {
 } as const;
 
 let gradient: DataTexture | null = null;
-/** 3-band toon gradient (nearest filtered). */
+/** 4-band toon gradient (nearest filtered): a deep core shadow, a mid band, a lit band and a small hot highlight. */
 export function gradientMap(): DataTexture {
   if (!gradient) {
-    gradient = new DataTexture(new Uint8Array([90, 170, 255]), 3, 1, RedFormat);
+    gradient = new DataTexture(new Uint8Array([78, 150, 210, 255]), 4, 1, RedFormat);
     gradient.minFilter = NearestFilter;
     gradient.magFilter = NearestFilter;
     gradient.generateMipmaps = false;

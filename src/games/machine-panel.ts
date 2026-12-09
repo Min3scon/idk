@@ -116,7 +116,7 @@ export function openMachinePanel(root: HTMLElement, tableId: string, net: Net): 
     if (!t) return;
     const spinning = animating();
     title.textContent = TITLES[t.game];
-    wallet.innerHTML = `💰 <b>${fmt(Math.floor(net.state.money))}</b>`;
+    wallet.innerHTML = `Pot <b>$${fmt(Math.floor(net.state.money))}</b>`;
     const who = seated();
     let st = "";
     if (net.state.phase !== "playing") st = `<span class="mp-dim">Machines are closed until the run starts</span>`;
