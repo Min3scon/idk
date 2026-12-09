@@ -303,3 +303,56 @@ test("picking up: grab in reach, carry moves them, throw lands ahead, struggle f
   s.advance(10500);
   assert.equal(s.sent.filter((x) => x.msg.t === "release").length, 3);
 });
+
+test("cars: buy in showroom with team money, drive with speed check, passengers, exit, sell", async () => {
+  const { DEALERSHIP } = await import("./town");
+  const { CARS, CAR_RESALE } = await import("./cars");
+  const s = setup();
+  const a = s.room.join("s1", join("Alice", "ka"))!;
+  const b = s.room.join("s2", join("Bob", "kb"))!;
+  s.room.handle(a, { t: "start" });
+  const players = (s.room as unknown as { players: Map<string, { x: number; z: number; lastMoveAt: number }> }).players;
+  const spec = CARS[0];
+  s.room.handle(a, { t: "buy_car", model: spec.model, color: spec.colors[0] });
+  assert.equal(s.last("car"), undefined, "must be in the showroom");
+  const sr = DEALERSHIP.showroom, cx = (sr.minX + sr.maxX) / 2, cz = (sr.minZ + sr.maxZ) / 2;
+  for (const id of [a, b]) Object.assign(players.get(id)!, { x: cx, z: cz });
+  const before = s.room.money;
+  s.room.handle(a, { t: "buy_car", model: spec.model, color: spec.colors[0] });
+  const car = s.last("car")!.car;
+  assert.equal(s.room.money, before - spec.price);
+  // get in: walk next to it
+  Object.assign(players.get(a)!, { x: car.x + 1, z: car.z });
+  Object.assign(players.get(b)!, { x: car.x - 1, z: car.z });
+  s.room.handle(a, { t: "car_enter", car: car.id });
+  s.room.handle(b, { t: "car_enter", car: car.id });
+  const inCar = s.last("car")!.car;
+  assert.equal(inCar.driver, a);
+  assert.deepEqual(inCar.passengers, spec.seats > 1 ? [b] : []);
+  // can't punch someone in a car
+  s.room.handle(b, { t: "punch", target: a });
+  // drive: legal step moves the car and riders, a teleport is refused
+  s.advance(1000);
+  s.room.handle(a, { t: "car_move", x: car.x + 5, z: car.z, ry: 0, speed: 5 });
+  s.advance(100);
+  s.room.handle(a, { t: "car_move", x: car.x + 500, z: car.z, ry: 0, speed: 5 });
+  s.advance(100);
+  const snap = s.last("snap")!;
+  assert.ok(Math.abs(snap.cars![0].x - (car.x + 5)) < 1e-6, "teleport refused");
+  assert.ok(Math.abs(players.get(a)!.x - (car.x + 5)) < 1e-6);
+  // passenger can't steer
+  s.room.handle(b, { t: "car_move", x: car.x, z: car.z, ry: 0, speed: 0 });
+  assert.ok(Math.abs(s.last("snap")!.cars![0].x - (car.x + 5)) < 1e-6);
+  // exit puts you beside the car
+  s.room.handle(a, { t: "car_exit" });
+  s.room.handle(b, { t: "car_exit" });
+  const out = s.last("car")!.car;
+  assert.equal(out.driver, null);
+  assert.ok(Math.hypot(players.get(a)!.x - out.x, players.get(a)!.z - out.z) > 0.5);
+  // sell from the showroom, half price back
+  for (const id of [a]) Object.assign(players.get(id)!, { x: cx, z: cz });
+  const m = s.room.money;
+  s.room.handle(a, { t: "sell_car", car: car.id });
+  assert.equal(s.last("car")!.gone, true);
+  assert.equal(s.room.money, m + Math.floor(spec.price * CAR_RESALE));
+});

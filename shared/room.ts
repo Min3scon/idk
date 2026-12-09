@@ -3,7 +3,9 @@
 // Money is fictional play money only.
 
 import { CARRY_MAX_MS, EMOTES, GRAB_IMMUNE_MS, GRAB_RANGE, KO_IMMUNE_MS, KO_MS, STRUGGLE_GAP_MS, STRUGGLES_TO_ESCAPE, THROW_DIST, PUNCH_COOLDOWN_MS, PUNCH_HP, PUNCH_RANGE, PUNCH_REGEN_MS } from "./protocol";
-import type { Anim, ChallengeInfo, ChallengeKind, ClientMsg, Look, PlayerPublic, RoomState, ServerMsg, Table } from "./protocol";
+import type { Anim, CarState, ChallengeInfo, ChallengeKind, ClientMsg, Look, PlayerPublic, RoomState, ServerMsg, Table } from "./protocol";
+import { TOWN_BOUNDS, DEALERSHIP } from "./town";
+import { CAR_ENTER_RANGE, CAR_RESALE, MAX_CAR_SPEED, MAX_CARS, carExitSpot, carSpec } from "./cars";
 import { ARENA, BANK, NPC_IDS, BANK_FEE, BANK_INTEREST, CHALLENGE_NAMES, FLOOR, SPAWN, TABLES } from "./layout";
 import { challengeRewardMultiplier, isEventActive, nextEventDelayMs, payoutMultiplier, pickEvent, walletEffect, type CasinoEvent } from "./events";
 import { ACCESSORIES, HATS, OUTFITS } from "./cosmetics";
@@ -81,6 +83,7 @@ interface Player extends PlayerPublic {
   lastStruggle: number;
   grabImmuneUntil: number;
   lastInteract: number;
+  lastHonk: number;
 }
 
 const strip = (s: unknown, max: number): string | null => {
@@ -119,6 +122,9 @@ export class Room {
   savings = 0;
   event: CasinoEvent | null = null;
   private nextEventAt = 0;
+  /** Team-owned cars. speed/lastMoveAt are server-side only. */
+  private cars = new Map<string, CarState & { speed: number; lastMoveAt: number }>();
+  private nextCarId = 1;
   /** Casino staff gags: who's holding them, punch hits left, knocked out until. Cosmetic only. */
   private npcs = new Map<string, { heldBy: string | null; hp: number; lastHitAt: number; koUntil: number }>(
     NPC_IDS.map((id) => [id, { heldBy: null, hp: PUNCH_HP, lastHitAt: 0, koUntil: 0 }]),
@@ -206,7 +212,7 @@ export class Room {
     return {
       code: this.code, phase: this.phase, money: this.money, target: this.target, round: this.round,
       roundEndsAt: this.roundEndsAt, brokeMode: this.brokeMode, stats: { ...this.stats },
-      savings: this.savings, event: this.event,
+      savings: this.savings, event: this.event, cars: [...this.cars.values()].map(carPub),
       bestRound: this.bestRound, endReason: this.endReason, hostId: this.hostId,
     };
   }
@@ -222,6 +228,9 @@ export class Room {
     this.phase = "playing";
     this.money = START_MONEY;
     this.savings = 0;
+    for (const p of this.players.values()) if (p.inCar) this.leaveCar(p);
+    for (const c of this.cars.values()) this.o.send(null, { t: "car", car: carPub(c), gone: true });
+    this.cars.clear();
     this.event = null;
     this.nextEventAt = this.o.now() + nextEventDelayMs(() => this.o.rng(), 1);
     this.target = START_TARGET;
@@ -337,7 +346,7 @@ export class Room {
         id, name, look, level, x: SPAWN.x + (this.o.rng() - 0.5) * 2, z: SPAWN.z, ry: Math.PI, anim: "idle", seat: null, connected: true,
         key, leftAt: 0, readyAt: { vault: now, lasers: now, courier: now, counter: now }, challenge: null, lastChat: 0, budget: 40, budgetAt: now, lastMoveAt: now, roundChallenges: 0, strikes: 0,
         hp: PUNCH_HP, lastHitAt: 0, lastPunchAt: 0, immuneUntil: 0, koUntil: 0,
-        carriedBy: null, carrying: null, carryStart: 0, struggles: 0, lastStruggle: 0, grabImmuneUntil: 0, lastInteract: 0,
+        carriedBy: null, carrying: null, carryStart: 0, struggles: 0, lastStruggle: 0, grabImmuneUntil: 0, lastInteract: 0, lastHonk: 0, inCar: null,
       };
       this.players.set(id, p);
       if (!this.hostId || !this.players.get(this.hostId)?.connected) this.hostId = id;
@@ -353,6 +362,7 @@ export class Room {
     if (!p || !p.connected) return;
     this.standUp(p);
     this.dropCarry(p);
+    if (p.inCar) this.leaveCar(p);
     p.connected = false;
     p.leftAt = this.o.now();
     p.challenge = null;
@@ -365,6 +375,7 @@ export class Room {
     if (!p) return;
     this.standUp(p);
     this.dropCarry(p);
+    if (p.inCar) this.leaveCar(p);
     this.players.delete(id);
     this.o.send(null, { t: "leave", id });
     if (this.hostId === id) this.reassignHost();
@@ -377,6 +388,36 @@ export class Room {
       this.hostId = nid;
       this.sendState();
     }
+  }
+
+  // ---- cars ----
+
+  private inShowroom(p: Player) {
+    const r = DEALERSHIP.showroom;
+    return p.x >= r.minX - 0.5 && p.x <= r.maxX + 0.5 && p.z >= r.minZ - 0.5 && p.z <= r.maxZ + 0.5;
+  }
+
+  /** p gets out of their car and stands beside it. */
+  private leaveCar(p: Player) {
+    const car = p.inCar ? this.cars.get(p.inCar) : undefined;
+    p.inCar = null;
+    if (!car) return;
+    const spec = carSpec(car.model)!;
+    let seat = 0;
+    if (car.driver === p.id) {
+      car.driver = null;
+      car.speed = 0;
+    } else {
+      seat = car.passengers.indexOf(p.id) + 1;
+      car.passengers = car.passengers.filter((id) => id !== p.id);
+    }
+    const spot = carExitSpot(car, spec, seat);
+    p.x = clamp(spot.x, TOWN_BOUNDS.minX, TOWN_BOUNDS.maxX);
+    p.z = clamp(spot.z, TOWN_BOUNDS.minZ, TOWN_BOUNDS.maxZ);
+    p.lastMoveAt = this.o.now();
+    p.anim = "idle";
+    this.o.send(null, { t: "car", car: carPub(car) });
+    this.o.send(null, { t: "player", player: pub(p) });
   }
 
   /** Put down (or throw) whatever carrier c is holding: a player or an NPC ("npc:<id>"). */
@@ -452,9 +493,9 @@ export class Room {
         if (!num(msg.x) || !num(msg.z) || !num(msg.ry)) return;
         // Anti-cheat: seated players are placed by the server; the arena is only reachable during a
         // challenge; and nobody may move faster than the game allows (no speed hacks or teleports).
-        if (p.seat || p.carriedBy) return;
+        if (p.seat || p.carriedBy || p.inCar) return;
         const inArena = !!p.challenge;
-        const b = inArena ? ARENA : FLOOR;
+        const b = inArena ? ARENA : TOWN_BOUNDS;
         const nx = clamp(msg.x, b.minX, b.maxX);
         const nz = clamp(msg.z, b.minZ, b.maxZ);
         const wasInBounds = p.x >= b.minX - 0.01 && p.x <= b.maxX + 0.01 && p.z >= b.minZ - 0.01 && p.z <= b.maxZ + 0.01;
@@ -501,7 +542,7 @@ export class Room {
         if (p.seat?.table === spot.id) return;
         if (Math.hypot(p.x - spot.x, p.z - spot.z) > spot.reach) return err("Walk closer to the table");
         if (p.challenge) return err("Finish your challenge first");
-        if (p.carrying || p.carriedBy) return err("Hands full");
+        if (p.carrying || p.carriedBy || p.inCar) return err("Hands full");
         this.standUp(p);
         const seat = table.sit(p.id);
         if (seat < 0) return err("Table full: you can watch");
@@ -606,7 +647,7 @@ export class Room {
         }
         const v = typeof msg.target === "string" ? this.players.get(msg.target) : undefined;
         if (!v || v === p || !v.connected) return;
-        if (p.seat || p.challenge || p.carriedBy || v.seat || v.challenge || v.carriedBy || v.carrying) return;
+        if (p.seat || p.challenge || p.carriedBy || p.inCar || v.seat || v.challenge || v.carriedBy || v.carrying || v.inCar) return;
         if (now < v.grabImmuneUntil) return err("They're still dizzy from the last ride");
         if (Math.hypot(v.x - p.x, v.z - p.z) > GRAB_RANGE) return;
         v.carriedBy = p.id;
@@ -616,6 +657,81 @@ export class Room {
         v.x = p.x;
         v.z = p.z;
         this.o.send(null, { t: "grab", by: p.id, target: v.id });
+        return;
+      }
+      case "buy_car": {
+        const spec = carSpec(msg.model);
+        if (!spec) return;
+        if (this.phase !== "playing") return err("The dealership opens when the run starts");
+        if (!this.inShowroom(p)) return err("Walk into the showroom to buy");
+        if (this.cars.size >= MAX_CARS) return err("The lot is full. Sell one first.");
+        const color = spec.colors.includes(msg.color) ? msg.color : spec.colors[0];
+        const used = new Set([...this.cars.values()].map((c) => `${c.x.toFixed(1)},${c.z.toFixed(1)}`));
+        const slot = DEALERSHIP.lot.find((l) => !used.has(`${l.x.toFixed(1)},${l.z.toFixed(1)}`)) ?? DEALERSHIP.lot[0];
+        if (!this.take(p.id, spec.price, `bought a ${spec.name}`)) return err("Not enough money in the pot");
+        const car = { id: `c${this.nextCarId++}`, model: spec.model, color, x: slot.x, z: slot.z, ry: slot.ry, driver: null, passengers: [], speed: 0, lastMoveAt: now };
+        this.cars.set(car.id, car);
+        this.o.send(null, { t: "car", car: carPub(car) });
+        this.o.send(null, { t: "feed", text: `${p.name} bought a ${spec.name} for the team!`, kind: "big" });
+        this.sendState();
+        return;
+      }
+      case "sell_car": {
+        const car = this.cars.get(String(msg.car));
+        if (!car) return;
+        if (!this.inShowroom(p)) return err("Sell it at the dealership");
+        if (car.driver || car.passengers.length) return err("Someone's in it!");
+        const spec = carSpec(car.model)!;
+        this.cars.delete(car.id);
+        this.o.send(null, { t: "car", car: carPub(car), gone: true });
+        this.give(p.id, Math.floor(spec.price * CAR_RESALE), `sold the ${spec.name}`);
+        return;
+      }
+      case "car_enter": {
+        const car = this.cars.get(String(msg.car));
+        if (!car || p.inCar || p.seat || p.challenge || p.carrying || p.carriedBy) return;
+        if (Math.hypot(car.x - p.x, car.z - p.z) > CAR_ENTER_RANGE + 1) return err("Walk up to the car");
+        const spec = carSpec(car.model)!;
+        if (!car.driver) car.driver = p.id;
+        else if (car.passengers.length < spec.seats - 1) car.passengers.push(p.id);
+        else return err("Car's full");
+        p.inCar = car.id;
+        p.x = car.x;
+        p.z = car.z;
+        this.o.send(null, { t: "car", car: carPub(car) });
+        this.o.send(null, { t: "player", player: pub(p) });
+        return;
+      }
+      case "car_exit":
+        if (p.inCar) this.leaveCar(p);
+        return;
+      case "car_move": {
+        const car = p.inCar ? this.cars.get(p.inCar) : undefined;
+        if (!car || car.driver !== p.id || !num(msg.x) || !num(msg.z) || !num(msg.ry)) return;
+        // Anti-cheat: no car goes faster than the fastest car (plus jitter slack), no teleports.
+        const elapsed = Math.max(now - car.lastMoveAt, 1) / 1000;
+        const nx = clamp(msg.x, TOWN_BOUNDS.minX, TOWN_BOUNDS.maxX);
+        const nz = clamp(msg.z, TOWN_BOUNDS.minZ, TOWN_BOUNDS.maxZ);
+        if (Math.hypot(nx - car.x, nz - car.z) > MAX_CAR_SPEED * elapsed + 2) {
+          p.strikes++;
+          this.o.send(playerId, { t: "car", car: carPub(car) }); // snap back
+          return;
+        }
+        car.x = nx;
+        car.z = nz;
+        car.ry = msg.ry % (Math.PI * 2);
+        car.speed = num(msg.speed) ? clamp(msg.speed, -MAX_CAR_SPEED, MAX_CAR_SPEED) : 0;
+        car.lastMoveAt = now;
+        for (const id of [car.driver, ...car.passengers]) {
+          const q = id ? this.players.get(id) : undefined;
+          if (q) { q.x = nx; q.z = nz; q.lastMoveAt = now; }
+        }
+        return;
+      }
+      case "honk": {
+        if (!p.inCar || now - p.lastHonk < 300) return;
+        p.lastHonk = now;
+        this.o.send(null, { t: "honk", car: p.inCar });
         return;
       }
       case "interact": {
@@ -662,7 +778,7 @@ export class Room {
         if (typeof msg.target === "string" && msg.target.startsWith("npc:")) {
           const n = this.npcs.get(msg.target.slice(4));
           if (!n || n.heldBy || n.koUntil > now) return;
-          if (p.seat || p.challenge || p.carrying || p.carriedBy || now - p.lastPunchAt < PUNCH_COOLDOWN_MS) return;
+          if (p.seat || p.challenge || p.carrying || p.carriedBy || p.inCar || now - p.lastPunchAt < PUNCH_COOLDOWN_MS) return;
           p.lastPunchAt = now;
           if (now - n.lastHitAt > PUNCH_REGEN_MS) n.hp = PUNCH_HP;
           n.lastHitAt = now;
@@ -676,8 +792,8 @@ export class Room {
         }
         const v = typeof msg.target === "string" ? this.players.get(msg.target) : undefined;
         if (!v || v === p || !v.connected) return;
-        if (p.seat || p.challenge || p.carrying || p.carriedBy || now - p.lastPunchAt < PUNCH_COOLDOWN_MS) return;
-        if (v.challenge || v.carriedBy || v.koUntil > now || v.immuneUntil > now) return;
+        if (p.seat || p.challenge || p.carrying || p.carriedBy || p.inCar || now - p.lastPunchAt < PUNCH_COOLDOWN_MS) return;
+        if (v.challenge || v.carriedBy || v.inCar || v.koUntil > now || v.immuneUntil > now) return;
         const d = Math.hypot(v.x - p.x, v.z - p.z);
         if (d > PUNCH_RANGE) return;
         p.lastPunchAt = now;
@@ -740,11 +856,16 @@ export class Room {
     if (now - this.lastSnap >= SNAP_MS && this.players.size > 0) {
       this.lastSnap = now;
       const players = [...this.players.values()].filter((p) => p.connected).map((p) => ({ id: p.id, x: p.x, z: p.z, ry: p.ry, anim: p.anim }));
-      this.o.send(null, { t: "snap", serverTime: now, players });
+      const cars = [...this.cars.values()].map((c) => ({ id: c.id, x: c.x, z: c.z, ry: c.ry, speed: c.speed }));
+      this.o.send(null, { t: "snap", serverTime: now, players, cars });
     }
   }
 }
 
+function carPub(c: CarState): CarState {
+  return { id: c.id, model: c.model, color: c.color, x: c.x, z: c.z, ry: c.ry, driver: c.driver, passengers: [...c.passengers] };
+}
+
 function pub(p: Player): PlayerPublic {
-  return { id: p.id, name: p.name, look: { ...p.look }, level: p.level, x: p.x, z: p.z, ry: p.ry, anim: p.anim, seat: p.seat ? { ...p.seat } : null, connected: p.connected, koUntil: p.koUntil, carriedBy: p.carriedBy };
+  return { id: p.id, name: p.name, look: { ...p.look }, level: p.level, x: p.x, z: p.z, ry: p.ry, anim: p.anim, seat: p.seat ? { ...p.seat } : null, connected: p.connected, koUntil: p.koUntil, carriedBy: p.carriedBy, inCar: p.inCar };
 }
