@@ -51,14 +51,14 @@ export class Input {
         this.lookPointer = e.pointerId;
         this.lx = e.clientX;
         this.ly = e.clientY;
-        area.setPointerCapture(e.pointerId);
+        try { area.setPointerCapture(e.pointerId); } catch { /* pointer lock already holds it */ }
         return;
       }
       if (this.pointer !== -1) return;
       this.pointer = e.pointerId;
       this.ox = e.clientX;
       this.oy = e.clientY;
-      area.setPointerCapture(e.pointerId);
+      try { area.setPointerCapture(e.pointerId); } catch { /* pointer lock already holds it */ }
       this.joy.style.transform = `translate(${this.ox - RADIUS}px, ${this.oy - RADIUS}px)`;
       this.joy.classList.add("on");
       this.moveKnob(0, 0);

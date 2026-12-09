@@ -729,7 +729,7 @@ let seatTurn = 0;
 function updateLook(dt: number) {
   const [dx, dy] = input.takeLook();
   cam.yaw -= dx * LOOK_SPEED * Math.abs(LOOK_SCALE.v);
-  cam.pitch = Math.min(1.1, Math.max(-0.15, cam.pitch + dy * LOOK_SPEED * LOOK_SCALE.v));
+  cam.pitch = Math.min(1.1, Math.max(0.05, cam.pitch + dy * LOOK_SPEED * LOOK_SCALE.v));
   input.idleLook += dt;
 }
 
