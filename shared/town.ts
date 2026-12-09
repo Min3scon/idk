@@ -5,8 +5,8 @@
 import { overlaps, type Collider } from "./colliders";
 import { ARENA, FLOOR } from "./layout";
 
-/** The whole walkable / drivable world. The casino interior (FLOOR) sits near the middle-north. */
-export const TOWN_BOUNDS = { minX: -500, maxX: 500, minZ: -480, maxZ: 520 };
+/** The whole walkable / drivable world: a compact town (about 400 m x 400 m) around the casino. */
+export const TOWN_BOUNDS = { minX: -200, maxX: 200, minZ: -140, maxZ: 260 };
 
 /** Casino front wall line (the inside doors are at FLOOR.maxZ + 2.4 in casino.ts). */
 const FRONT_Z = FLOOR.maxZ + 2.4;
@@ -20,14 +20,14 @@ export const ROADS: { ax: number; az: number; bx: number; bz: number; width: num
 {
   const W = 12;
   // east-west streets
-  for (const z of [60, 160, 260, 360, 460, -60, -160, -260, -360]) ROADS.push({ ax: -460, az: z, bx: 460, bz: z, width: W });
-  // north-south avenues (skip the casino block between z -60..60 for x = 0 lane)
-  for (const x of [-400, -300, -200, -100, 100, 200, 300, 400]) ROADS.push({ ax: x, az: -440, bx: x, bz: 480, width: W });
-  ROADS.push({ ax: 0, az: 60, bx: 0, bz: 480, width: 14 }); // the Strip, straight out of the casino
-  ROADS.push({ ax: 0, az: -440, bx: 0, bz: -60, width: W });
+  for (const z of [60, 160, -60]) ROADS.push({ ax: -185, az: z, bx: 185, bz: z, width: W });
+  // north-south avenues
+  for (const x of [-100, 100]) ROADS.push({ ax: x, az: -125, bx: x, bz: 245, width: W });
+  ROADS.push({ ax: 0, az: 60, bx: 0, bz: 245, width: 14 }); // the Strip, straight out of the casino
+  ROADS.push({ ax: 0, az: -125, bx: 0, bz: -60, width: W });
   // ring road
-  ROADS.push({ ax: -460, az: -440, bx: 460, bz: -440, width: 16 }, { ax: -460, az: 480, bx: 460, bz: 480, width: 16 });
-  ROADS.push({ ax: -460, az: -440, bx: -460, bz: 480, width: 16 }, { ax: 460, az: -440, bx: 460, bz: 480, width: 16 });
+  ROADS.push({ ax: -185, az: -125, bx: 185, bz: -125, width: 14 }, { ax: -185, az: 245, bx: 185, bz: 245, width: 14 });
+  ROADS.push({ ax: -185, az: -125, bx: -185, bz: 245, width: 14 }, { ax: 185, az: -125, bx: 185, bz: 245, width: 14 });
   // short drive from the casino doors to the first street
   ROADS.push({ ax: 0, az: FRONT_Z + 4, bx: 0, bz: 60, width: 10 });
 }
