@@ -1,0 +1,147 @@
+// Casino tables: sitting down, and the games (blackjack, roulette, machines, horses, poker) behind the
+// shared/tables TableLogic interface. Casino events scale payouts here.
+
+import type { ClientMsg, RoomState, RouletteBet, Table } from "../protocol";
+import { TABLES } from "../layout";
+import { isEventActive, payoutMultiplier } from "../events";
+import type { CreateTable, TableHost, TableLogic } from "../tables/types";
+import { createTable } from "../tables/index";
+import { pub, type Player, type RoomApi, type RoomModule } from "./module";
+import type { RunModule } from "./run";
+
+export type TablesClientMsg =
+  | { t: "sit"; table: string } // server picks a free seat (or says it's full: you can still spectate)
+  | { t: "stand" } // leave your seat
+  | { t: "bj_bet"; table: string; amount: number }
+  | { t: "bj_action"; table: string; action: "hit" | "stand" | "double" }
+  | { t: "rl_bet"; table: string; bet: RouletteBet; amount: number }
+  /** Play a machine game. choice: coinflip "heads"|"tails", highlow "higher"|"lower", dice "over" number 2..11 (as string or number), crash cash-out 1.2..10 (2 decimals), cups 0..2; ignored by slots/wheel/plinko. */
+  | { t: "play"; table: string; amount: number; choice?: string | number }
+  | { t: "horse_bet"; table: string; horse: number; amount: number }
+  | { t: "pk_ante"; table: string; amount: number }
+  | { t: "pk_action"; table: string; action: "call" | "fold" };
+
+export type TablesServerMsg = { t: "table"; table: Table };
+
+const MSGS = new Set<string>(["sit", "stand", "bj_bet", "bj_action", "rl_bet", "play", "horse_bet", "pk_ante", "pk_action"]);
+
+export class TablesModule implements RoomModule {
+  name = "tables";
+  private api!: RoomApi;
+  private tables: TableLogic[] = [];
+  constructor(private make: CreateTable = createTable) {}
+
+  init(api: RoomApi) {
+    this.api = api;
+    const run = () => api.mod<RunModule>("run");
+    const hostFor = (spot: (typeof TABLES)[number]): TableHost => ({
+      now: () => api.now(),
+      rng: () => api.rng(),
+      money: () => run().money,
+      take: (pid, amount, reason) => api.take(pid, amount, reason),
+      // Casino events (Happy Hour, Hot Table, Cold Deck…) scale real payouts, never refunds.
+      give: (pid, amount, reason) => {
+        const event = run().event;
+        const ev = event && isEventActive(event, api.now()) ? event : null;
+        const refund = /refund|returned/i.test(reason);
+        const m = ev && !refund ? payoutMultiplier(ev, spot.kind, (spot as { game?: string }).game, spot.id) : 1;
+        api.give(pid, amount * m, m !== 1 ? `${reason} (${ev!.name})` : reason);
+      },
+      broadcast: (table: Table) => api.send(null, { t: "table", table }),
+      feed: (text, kind) => api.send(null, { t: "feed", text, kind }),
+      nameOf: (pid) => api.player(pid)?.name ?? "Someone",
+      canBet: () => run().phase === "playing",
+    });
+    this.tables = TABLES.map((spot) => this.make(spot, hostFor(spot)));
+  }
+
+  state(full: boolean): Partial<RoomState> {
+    return full ? { tables: this.tables.map((t) => t.state) } : {};
+  }
+
+  tick() {
+    for (const t of this.tables) t.tick();
+  }
+
+  reset() {
+    for (const t of this.tables) t.reset();
+  }
+
+  broadcast() {
+    for (const t of this.tables) this.api.send(null, { t: "table", table: t.state });
+  }
+
+  /** No stakes on any table: safe to declare bankruptcy (pending bets might still pay out). */
+  noStakesPending(): boolean {
+    return this.tables.every((t) => {
+      const s = t.state;
+      if (s.kind === "blackjack") return s.phase === "betting" && s.seats.every((x) => x.bet === 0);
+      if (s.kind === "machine") return true; // machines pay out instantly: nothing pending
+      if (s.kind === "horses") return s.phase === "betting" && s.bets.length === 0;
+      if (s.kind === "poker") return s.phase === "ante" && s.seats.every((x) => x.ante === 0);
+      return s.phase === "betting" && s.bets.length === 0;
+    });
+  }
+
+  standUp(p: Player) {
+    if (!p.seat) return;
+    this.tables.find((t) => t.state.id === p.seat!.table)?.leave(p.id);
+    p.seat = null;
+    if (p.anim === "sit") p.anim = "idle";
+    this.api.send(null, { t: "player", player: pub(p) });
+  }
+
+  onLeave(p: Player) {
+    this.standUp(p);
+  }
+
+  handle(p: Player, msg: ClientMsg): boolean {
+    if (!MSGS.has(msg.t)) return false;
+    this.on(p, msg);
+    return true;
+  }
+
+  private on(p: Player, msg: ClientMsg) {
+    const err = (m: string) => this.api.error(p.id, m);
+    switch (msg.t) {
+      case "sit": {
+        const spot = TABLES.find((s) => s.id === msg.table);
+        const table = this.tables.find((t) => t.state.id === msg.table);
+        if (!spot || !table) return err("No such table");
+        if (p.seat?.table === spot.id) return;
+        if (Math.hypot(p.x - spot.x, p.z - spot.z) > spot.reach) return err("Walk closer to the table");
+        if (p.challenge) return err("Finish your challenge first");
+        if (p.carrying || p.carriedBy || p.inCar) return err("Hands full");
+        this.standUp(p);
+        const seat = table.sit(p.id);
+        if (seat < 0) return err("Table full: you can watch");
+        p.seat = { table: spot.id, seat };
+        p.anim = "sit";
+        const s = spot.seats[seat];
+        if (s) {
+          p.x = s.x;
+          p.z = s.z;
+        }
+        this.api.send(null, { t: "player", player: pub(p) });
+        return;
+      }
+      case "stand":
+        return this.standUp(p);
+      case "bj_bet":
+      case "bj_action":
+      case "rl_bet":
+      case "play":
+      case "horse_bet":
+      case "pk_ante":
+      case "pk_action": {
+        const table = this.tables.find((t) => t.state.id === msg.table);
+        if (!table) return err("No such table");
+        if (p.seat?.table !== table.state.id) return err("Sit down first");
+        if ((msg.t === "bj_bet" || msg.t === "rl_bet" || msg.t === "play" || msg.t === "horse_bet" || msg.t === "pk_ante") && this.api.mod<RunModule>("run").phase !== "playing") return err("Start the run first");
+        const e = table.handle(p.id, msg);
+        if (e) err(e);
+        return;
+      }
+    }
+  }
+}
