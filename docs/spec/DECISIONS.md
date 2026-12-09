@@ -3,6 +3,17 @@
 Newest first. Each: what, why, what else was considered. Made overnight on 2026-12-09 while Jack
 slept; he was asked these in chat with these defaults.
 
+## 0006 Jack's answers (19:45): Schedule 1 money, RV start, potions, clothes memory
+Supersedes 0003's shared crew bank. Each player has their own cash and bank and can give money to
+friends (in person or by phone transfer), like Schedule 1's co-op. The crew still shares one loan-shark
+debt (anyone pays; goons if a morning collection fails; never game over). The crew starts together in
+an RV at the trailer park; the main menu is 3D inside that RV with a crew lobby; late joiners spawn at
+the RV. A Schedule 1-style production loop uses made-up, school-safe products: bootleg fizzy potions
+brewed in the RV. Clothes can be changed or removed, and police and witnesses remember a suspect's
+outfit. Wanted heat is shared by anyone with the wanted player or in their car. PC only. Models are
+built in Blender (scripts in `assets-src/`) under strict triangle budgets. No LLM for NPCs (no free key).
+Teammates are play-testers, so merging to `main` needs no review.
+
 ## 0005 Merge milestones to main so GitHub Pages can be tested
 Pages deploys only from `main`. Jack asked for testing on the real Pages build, so finished,
 green milestones go to `main` through PRs on the `jack/open-world` integration branch, merged
