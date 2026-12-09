@@ -5,6 +5,7 @@
 
 import type { ClientMsg, RoomState } from "../protocol";
 import { BANK } from "../layout";
+import { PLACES } from "../town";
 import { isEventActive, nextEventDelayMs, pickEvent, walletEffect, type CasinoEvent } from "../events";
 import { num, pub, quant, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
 import { timeOfDay, type ClockModule } from "./clock";
@@ -39,10 +40,10 @@ export const START_CASH = 300;
 export const START_DEBT = 25_000;
 export const GIVE_RANGE = 3;
 export const ATM_RANGE = 3;
-// shortcut: shared/town.ts has no PLACES list yet, so the casino bank booth is the only ATM; use PLACES (atm/bank/casino) once it exists.
-export const ATMS: { x: number; z: number }[] = [BANK];
-// shortcut: no shark office place in shared/town.ts yet; a spot on the casino plaza until the city ticket adds one.
-export const SHARK_OFFICE = { x: 20, z: 40 };
+// ATMs: every atm/bank place in the city plus the casino bank booth; distance is to the door (where you stand).
+export const ATMS: { x: number; z: number }[] = [BANK, ...PLACES.filter((p) => p.kind === "atm" || p.kind === "bank").map((p) => p.door)];
+const shark = PLACES.find((p) => p.kind === "sharkOffice");
+export const SHARK_OFFICE = shark ? shark.door : { x: 20, z: 40 };
 export const DEBT_RANGE = 4;
 /** Starting debt multiplier per settings.shark ("off": no debt, no collections). */
 export const SHARK_SCALE: Record<SharkMode, number> = { off: 0, chill: 0.5, normal: 1, brutal: 2 };
