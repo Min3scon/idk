@@ -45,8 +45,8 @@ test("coinflip RTP 97.5%", () => assert.equal(0.5 * COINFLIP_MULT, 0.975));
 
 test("wheel RTP ~95%", () => {
   const T = WHEEL_WEIGHTS.reduce((a, b) => a + b, 0);
-  const rtp = WHEEL_SEGMENTS.reduce((s, m, i) => s + (m * WHEEL_WEIGHTS[i]) / T, 0);
-  console.log("wheel RTP", rtp, "uniform would be", WHEEL_SEGMENTS.reduce((a, b) => a + b, 0) / 12);
+  const rtp = WHEEL_SEGMENTS.reduce<number>((s, m, i) => s + (m * WHEEL_WEIGHTS[i]) / T, 0);
+  console.log("wheel RTP", rtp, "uniform would be", WHEEL_SEGMENTS.reduce<number>((a, b) => a + b, 0) / 12);
   assert.ok(rtp > 0.93 && rtp < 0.97, String(rtp));
 });
 
@@ -56,7 +56,7 @@ test("highlow RTP <= 96% for every card and guess, impossible guesses are 0", ()
     const m = highLowMultiplier(c, g);
     if (m === 0) { assert.ok((c === 13 && g === "higher") || (c === 1 && g === "lower")); continue; }
     const rtp = m * highLowWinChance(c, g);
-    assert.ok(rtp <= 0.96 && rtp > 0.9, `${c} ${g} ${rtp}`);
+    assert.ok(rtp <= 0.96 + 1e-9 && rtp > 0.9, `${c} ${g} ${rtp}`);
     tot += rtp; n++;
   }
   console.log("highlow mean RTP", tot / n);
@@ -65,7 +65,7 @@ test("highlow RTP <= 96% for every card and guess, impossible guesses are 0", ()
 test("dice RTP <= 96% for over 2..11", () => {
   for (let o = 2; o <= 11; o++) {
     const rtp = diceMultiplier(o) * diceWinChance(o);
-    assert.ok(rtp <= 0.96 && rtp > 0.93, `${o} ${rtp}`);
+    assert.ok(rtp <= 0.96 + 1e-9 && rtp > 0.93, `${o} ${rtp}`);
   }
   assert.equal(diceWinChance(7), 15 / 36);
 });
@@ -106,7 +106,7 @@ test("play: must be seated, min bet, busy refusal, payout reaches give", () => {
 });
 
 test("slots jackpot feeds big win", () => {
-  const h = fakeHost([0.999, 0.999, 0.999]);
+  const h = fakeHost([0.5, 0.999, 0.999, 0.999]); // first roll: initial high-low card
   const m = createMachine(spot("slots"), h.host);
   m.sit("a");
   m.handle("a", { t: "play", table: m.state.id, amount: 10, choice: undefined });

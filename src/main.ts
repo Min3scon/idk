@@ -121,6 +121,18 @@ let challenge: { kind: ChallengeKind; token: string; run: ChallengeRun; returnTo
 let portalCooldown = 0;
 let lastRunPhase = "lobby";
 
+const TABLE_NAMES: Record<string, string> = {
+  blackjack: "Blackjack",
+  roulette: "Roulette",
+  poker: "Poker",
+  horses: "Horse Racing",
+  slots: "Slots",
+  coinflip: "Coin Flip",
+  wheel: "Prize Wheel",
+  highlow: "High or Low",
+  dice: "Dice",
+};
+
 const mySeat = () => net.state.players.find((p) => p.id === net.myId)?.seat ?? null;
 
 function findNear() {
@@ -141,8 +153,8 @@ function findNear() {
   let label = "";
   if (!panelTable && !challenge && nearTable) {
     const t = net.state.tables.find((x) => x.id === nearTable!.id);
-    const full = t ? (t.kind === "blackjack" ? t.seats.every((s) => s.playerId) : t.seats.every((s) => s)) : false;
-    const name = nearTable.kind === "blackjack" ? "Blackjack" : "Roulette";
+    const full = t ? (t.seats as unknown[]).every((s) => (typeof s === "object" && s ? !!(s as { playerId: string | null }).playerId : !!s)) : false;
+    const name = TABLE_NAMES[nearTable.game ?? nearTable.kind] ?? "Table";
     label = full ? `👀 Watch ${name}` : `🪑 Sit at ${name}`;
   }
   if (label) {
@@ -252,16 +264,21 @@ const pick = (a: string[]) => a[Math.floor(Math.random() * a.length)];
 const lastPhase = new Map<string, string>();
 const cardCounts = new Map<string, number>();
 
+/** Extra 3D renderers for newer table kinds (machines, horses, poker) register here. */
+const tableViews: ((t: Table) => void)[] = [];
+
 function applyTable(t: Table) {
+  for (const view of tableViews) view(t);
   if (t.kind === "roulette") {
     casino.setRoulette(t.id, t.phase, t.result, t.deadline, net.serverNow());
     if (t.phase === "spinning" && lastPhase.get(t.id) !== "spinning") playSound("spin");
-  } else {
+  } else if (t.kind === "blackjack") {
     const count = t.seats.reduce((n, s) => n + s.cards.length, t.dealer.length);
     if (count > (cardCounts.get(t.id) ?? 0)) cardDeal();
     cardCounts.set(t.id, count);
     casino.setBlackjackCards(t.id, t.seats.map((s) => s.cards), t.dealer);
   }
+  if (t.kind !== "blackjack" && t.kind !== "roulette") return;
   const prev = lastPhase.get(t.id);
   if (prev !== t.phase) {
     lastPhase.set(t.id, t.phase);
