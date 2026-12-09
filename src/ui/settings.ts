@@ -7,6 +7,8 @@ export interface Settings {
   lookSensitivity: number; // 0.3..3, default 1
   invertY: boolean;
   showFps: boolean;
+  /** Show the full-screen BIG WIN / big loss celebrations. */
+  winScreens: boolean;
   reduceMotion: boolean;
 }
 
@@ -20,6 +22,7 @@ export const DEFAULT_SETTINGS: Settings = {
   lookSensitivity: 1,
   invertY: false,
   showFps: false,
+  winScreens: true,
   reduceMotion: typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches,
 };
 
@@ -48,6 +51,7 @@ export function loadSettings(): Settings {
     lookSensitivity: clamp(raw.lookSensitivity, 0.3, 3, d.lookSensitivity),
     invertY: bool(raw.invertY, d.invertY),
     showFps: bool(raw.showFps, d.showFps),
+    winScreens: bool(raw.winScreens, d.winScreens),
     reduceMotion: bool(raw.reduceMotion, d.reduceMotion),
   };
   return { ...current };

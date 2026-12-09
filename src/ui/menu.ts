@@ -232,7 +232,7 @@ export function openSettings(root: HTMLElement, opts: { onClose(): void }): Clos
     wrap.append(r, out);
     return wrap;
   };
-  const toggle = (k: "invertY" | "showFps" | "reduceMotion") => {
+  const toggle = (k: "invertY" | "showFps" | "reduceMotion" | "winScreens") => {
     const b = h("button", "lm-toggle lm-nav");
     b.type = "button";
     b.setAttribute("role", "switch");
@@ -272,6 +272,7 @@ export function openSettings(root: HTMLElement, opts: { onClose(): void }): Clos
       body.append(
         row("Quality", segmented(), "Low helps older phones"),
         row("Show FPS", toggle("showFps")),
+        row("Big win screens", toggle("winScreens")),
         row("Reduce motion", toggle("reduceMotion"), "Fewer wobbles and screen shakes"),
       );
     } else if (t === "audio") {

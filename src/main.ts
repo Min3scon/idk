@@ -967,8 +967,8 @@ function onMessage(m: ServerMsg) {
         }
       }
       juice.moneyPop(m.delta, sx, sy);
-      if (m.delta >= 500) juice.bigWin(m.delta, m.reason);
-      else if (m.delta <= -500 && !isStake) juice.bigLoss(-m.delta, m.reason);
+      if (m.delta >= 500 && loadSettings().winScreens) juice.bigWin(m.delta, m.reason);
+      else if (m.delta <= -500 && !isStake && loadSettings().winScreens) juice.bigLoss(-m.delta, m.reason);
       else if (m.delta < 0 && !isStake) juice.shake(0.25, 0.3);
       if (m.delta > 0) {
         teamStreak++;
