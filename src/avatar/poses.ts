@@ -219,12 +219,12 @@ export function poseFor(anim: Anim, t: number, ph: number, spd: number, ta: numb
       const bob = Math.abs(Math.sin(t * 5));
       out[P.BodyY] = -0.05 + bob * 0.04;
       out[P.Squash] = 0.93 + bob * 0.06;
-      out[P.BodyRY] = 0.25;
+      out[P.BodyRY] = 0.35;
       out[P.BodyRX] = 0.12 - aim * 0.1;
-      out[P.ArmRX] = -2.4 - aim * 0.3;
-      out[P.ArmRZ] = 0.35 + Math.sin(t * 5) * 0.05;
-      out[P.ArmLX] = -2.0 - aim * 0.3;
-      out[P.ArmLZ] = -0.75;
+      out[P.ArmRX] = -1.2 - aim * 0.3;
+      out[P.ArmRZ] = -0.9 + Math.sin(t * 5) * 0.05;
+      out[P.ArmLX] = -1.2 - aim * 0.3;
+      out[P.ArmLZ] = -1.2;
       out[P.HeadRY] = -0.2;
       out[P.HeadRX] = 0.05 - aim * 0.4;
       out[P.LegL] = -0.3;
@@ -516,11 +516,11 @@ export const EMOTE_DEFS: Record<EmoteId, EmoteDef> = {
 /** Layered one-shots that override only the channels they key (blended in/out by `shotWeight`). */
 export const SHOT_DEFS = {
   swing: { keys: [
-    [0, { ArmRX: -2.0, ArmRZ: 0.2, ArmLX: -1.6, ArmLZ: -0.5, BodyRY: 0.2, BodyRX: 0, Squash: 1, HeadRY: 0, LegL: 0 }],
-    [0.16, { ArmRX: -2.6, ArmRZ: -0.7, ArmLX: -2.2, ArmLZ: -0.2, BodyRY: 0.75, BodyRX: -0.08, Squash: 0.86, HeadRY: -0.3, LegL: -0.3 }],
-    [0.28, { ArmRX: -1.4, ArmRZ: 1.2, ArmLX: -1.3, ArmLZ: -1.1, BodyRY: -0.9, BodyRX: 0.2, Squash: 1.14, HeadRY: 0.3 }],
-    [0.4, { ArmRX: -1.0, ArmRZ: 1.65, BodyRY: -1.25, Squash: 0.95 }],
-    [0.6, { ArmRX: -1.6, ArmRZ: 0.8, BodyRY: -0.5, Squash: 1, LegL: 0 }],
+    [0, { ArmRX: -1.2, ArmRZ: -0.9, ArmLX: -1.2, ArmLZ: -1.2, BodyRY: 0.35, BodyRX: 0, Squash: 1, HeadRY: 0, LegL: 0 }],
+    [0.16, { ArmRX: -1.7, ArmRZ: -1.4, ArmLX: -1.6, ArmLZ: -0.8, BodyRY: 0.85, BodyRX: -0.08, Squash: 0.86, HeadRY: -0.3, LegL: -0.3 }],
+    [0.28, { ArmRX: -0.45, ArmRZ: 0.9, ArmLX: -0.6, ArmLZ: -0.4, BodyRY: -0.9, BodyRX: 0.2, Squash: 1.14, HeadRY: 0.3 }],
+    [0.4, { ArmRX: -0.3, ArmRZ: 1.5, BodyRY: -1.3, Squash: 0.95 }],
+    [0.6, { ArmRX: -0.8, ArmRZ: 0.6, BodyRY: -0.5, Squash: 1, LegL: 0 }],
   ] },
   throw: { keys: [
     [0, { ArmRX: 0, ArmRZ: -0.28, ArmLX: 0, ArmLZ: 0.28, BodyRY: 0, BodyRX: 0, Squash: 1, LegL: 0, LegR: 0, HeadRX: 0 }],

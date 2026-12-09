@@ -677,6 +677,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
   let aim = 0;
   const held = new Mesh<BufferGeometry, MeshToonMaterial | MeshToonMaterial[]>(undefined, mat("#ffffff"));
   held.position.y = -0.32; // mitten centre
+  held.scale.setScalar(1.5); // chunky cartoon props read better next to the big head
   held.visible = false;
   held.castShadow = q === "high";
   armR.add(held);
