@@ -49,7 +49,13 @@ export const DEAD_MS = 10_000;
 export const PANIC_R = 30;
 export const NPC_PUNCH = 34;
 
-const OUCH = ["Ow! My lunch!", "Not the face!", "I'm telling my mum!", "Hey! I just got this shirt!", "Help! Police! ...Anyone?", "Rude!!"];
+/** What a ped says when hurt, by what hurt them (a random line out of context reads as a bug). */
+export const OUCH: Record<DamageKind, readonly string[]> = {
+  punch: ["Not the face!", "I'm telling my mum!", "Hey! I just got this shirt!", "Rude!!", "Ow! What was that for?"],
+  bullet: ["I'm hit! I'm HIT!", "Who's shooting?!", "Help! Police! ...Anyone?", "That's a real gun!"],
+  car: ["Watch where you're driving!", "My legs!", "Learn to drive!"],
+  explosion: ["My ears!", "What just blew up?!", "My eyebrows!"],
+};
 const COLORS = ["#9ad8ff", "#ffb3e0", "#b6f59a", "#ffd28a", "#d0b0ff", "#ff9a8a", "#7ef0c8", "#fff35c"];
 const HATS = ["none", "none", "cap", "beanie", "cowboy", "tophat"] as const;
 const OUTFITS = ["tee", "tee", "hoodie", "vest", "jacket", "suit"] as const;
@@ -102,7 +108,7 @@ export class NpcsModule implements RoomModule {
     this.api.send(null, { t: "npc", ev: "hit", id, hp: n.hp, by: byPlayerId, kind, dx, dz });
     if (r === "ko") this.api.send(null, { t: "npc", ev: "ko", id, until: n.until });
     if (r === "dead") { n.until = now + DEAD_MS; this.api.send(null, { t: "npc", ev: "die", id, dx, dz }); }
-    if (r === "hit" && this.api.rng() < 0.5) this.api.send(null, { t: "npc", ev: "say", id, text: pick(OUCH, () => this.api.rng()) });
+    if (r === "hit" && this.api.rng() < 0.5) this.api.send(null, { t: "npc", ev: "say", id, text: pick(OUCH[kind], () => this.api.rng()) });
     const p = this.api.player(byPlayerId);
     this.crime({ kind, x: p?.x ?? n.x - dx * 2, z: p?.z ?? n.z - dz * 2, by: byPlayerId, victim: n.kind, dead: r === "dead" });
     return r;
@@ -143,7 +149,7 @@ export class NpcsModule implements RoomModule {
       else if (now - n.seenAt > NPC_KEEP_MS) { this.remove(n.id); continue; }
       const e = stepNpc(n, this.world, dt, now);
       if (e === "wake") this.api.send(null, { t: "npc", ev: "wake", id: n.id });
-      else if (e === "swing" && n.target) {
+      else if (e === "swing" && n.target && !this.api.player(n.target)?.inCar) { // nobody punches through a car door
         this.api.send(null, { t: "npc", ev: "swing", id: n.id, target: n.target });
         // The swing lands through the combat module's damage path, like a punch.
         const v = this.api.player(n.target), d = v ? Math.hypot(v.x - n.x, v.z - n.z) : Infinity;

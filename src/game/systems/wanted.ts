@@ -62,7 +62,8 @@ export const wantedSystem: System = {
       heli ??= makeHeli();
     } else if (m.t === "wanted" && m.id === ctx.net.myId) setStars(m.stars, m.searching);
     else if (m.t === "welcome") setStars(0, false);
-    else if (m.t === "busted" && m.id === ctx.net.myId) {
+    else if (m.t === "busted") ctx.avatarOf(m.id)?.getUp();
+    if (m.t === "busted" && m.id === ctx.net.myId) {
       Object.assign(ctx.me, { x: m.x, z: m.z, vx: 0, vz: 0 });
       ctx.cam.snap = true;
       ctx.toast("BUSTED! They took a cut of your cash and let you go on the station steps.");

@@ -341,6 +341,7 @@ export const roverSystem: System = {
     else {
       look.yaw = look.pitch = 0;
       if (inside) roomCamera(dt);
+      else ctx.myAvatar.root.visible = true; // left the room any way at all (door, wasted, busted, new host)
     }
     if (blendT < 1) {
       blendT = Math.min(1, blendT + dt / blendDur);

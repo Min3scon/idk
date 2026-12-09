@@ -88,6 +88,7 @@ export const playersSystem: System = {
     const carId = ctx.myCarId();
     const mySeatPos = carId ? vehicles.seatPosition(carId, net.myId) : null;
     myAvatar.root.position.set(me.x, mySeatPos ? mySeatPos.y : ctx.challenge ? 0 : me.y, me.z);
+    myAvatar.root.scale.setScalar(mySeatPos ? mySeatPos.scale : 1);
     myAvatar.root.rotation.y = me.ry;
     myAvatar.setLean?.(ctx.challenge ? 0 : -me.lean);
     myAvatar.setAirborne?.(ctx.challenge ? 0 : me.y);
@@ -130,6 +131,7 @@ export const playersSystem: System = {
         if (r.anim !== a) { r.anim = a; r.avatar.setAnim(a); }
       }
       r.avatar.root.position.set(x, rs ? rs.y : 0, z);
+      r.avatar.root.scale.setScalar(rs ? rs.scale : 1);
       r.avatar.root.rotation.y = ry;
       r.avatar.update(dt, speed);
     }
@@ -140,6 +142,7 @@ export const playersSystem: System = {
       case "welcome":
         // (Re)joined: rebuild remote players from the fresh state.
         for (const id of [...remotes.keys()]) removeRemote(id);
+        ctx.myAvatar.getUp(); // a new host knows nothing of a tumble in progress
         ctx.carries.clear();
         for (const p of m.state.players) addRemote(p);
         break;
@@ -151,6 +154,7 @@ export const playersSystem: System = {
         break;
       case "player": {
         const p = m.player;
+        if (p.inCar) ctx.avatarOf(p.id)?.getUp(); // never sit in a seat as a ragdoll
         if (p.id === net.myId) {
           if (!p.inCar && wasInCar) {
             // Got out: stand where the server put us, beside the car.
@@ -158,6 +162,13 @@ export const playersSystem: System = {
             me.z = p.z;
             me.vx = me.vz = 0;
             ctx.bus.emit("leftCar", null);
+          }
+          else if (!p.inCar && !p.seat && !p.carriedBy && ctx.mode === "onFoot" && Math.hypot(p.x - me.x, p.z - me.z) > 4) {
+            // The host is in charge of where I stand: it refused a move (too fast) and sent me back, or put me
+            // somewhere. Ignoring it left me in one place on my screen and another on everyone else's.
+            me.x = p.x;
+            me.z = p.z;
+            me.vx = me.vz = 0;
           }
           wasInCar = !!p.inCar;
           if (p.seat) {

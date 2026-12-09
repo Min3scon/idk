@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Room } from "../room";
 import type { ClientMsg, Look, ServerMsg } from "../protocol";
-import { NPC_CAP, PROMOTE_RANGE, type NpcsModule } from "./npcs";
+import { NPC_CAP, OUCH, PROMOTE_RANGE, type NpcsModule } from "./npcs";
 
 const look: Look = { color: "#5ad1ff", hat: "cap", outfit: "tee", accessory: "none" };
 const join = (name: string, key: string): Extract<ClientMsg, { t: "join" }> => ({ t: "join", room: "ABCD", name, look, level: 1, key });
@@ -106,4 +106,13 @@ test("snapshots carry only NPCs near you; full details the first time you see on
   assert.equal(mine[0][0].full?.name, n.name);
   assert.equal(mine[1][0].full, undefined, "details only once");
   assert.ok(snaps(b).every((l) => l.length === 0), "too far away to see it");
+});
+
+test("hit lines fit what happened: a blast never gets a lunch or punch line", () => {
+  const s = setup();
+  const n = s.npcs.spawn("ped", 302, 300)!;
+  for (let i = 0; i < 20; i++) s.npcs.damage(n.id, 0.1, s.a, "explosion", { x: 1, z: 0 });
+  const says = s.ev("say").map((m) => m.text as string);
+  assert.ok(says.length > 0, "said something");
+  for (const t of says) assert.ok(OUCH.explosion.includes(t), t);
 });

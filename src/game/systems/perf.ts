@@ -88,6 +88,9 @@ function installTestHook() {
       ctx.me.z = z;
       ctx.me.vx = ctx.me.vz = 0;
       ctx.cam.snap = true;
+      // Hosting (?debug=1): move me on the host too, or it refuses the jump and sends me back.
+      const host = (window as unknown as { __llRoom?: { players: Map<string, { x: number; z: number; lastMoveAt: number }> } }).__llRoom?.players.get(ctx.net?.myId);
+      if (host) Object.assign(host, { x, z });
     },
     hold(action: Action | "move", ms: number) {
       const code = codeFor(action);
