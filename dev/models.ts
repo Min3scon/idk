@@ -1,70 +1,66 @@
-import { AmbientLight, DirectionalLight, HemisphereLight, Mesh, PerspectiveCamera, PlaneGeometry, Scene, WebGLRenderer, Color, ACESFilmicToneMapping } from "three";
+// Dev page: every Blender model (src/assets/models.ts) in game lighting. ?night=1 starts at night.
+import { Color, DirectionalLight, HemisphereLight, Mesh, PerspectiveCamera, PlaneGeometry, Scene, WebGLRenderer, type Object3D } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { createMachines3D } from "../src/world/machines3d";
-import { createProps } from "../src/world/props";
+import { instance, MODELS, preload, type ModelName } from "../src/assets/models";
 import { toon } from "../src/world/materials";
-import { FLOOR, TABLES } from "../shared/layout";
-import type { MachineDetail, MachineTable } from "../shared/protocol";
-import { crashPoint, cupsFinal } from "../shared/tables/machines";
 
-const params = new URLSearchParams(location.search);
-const quality = (params.get("q") === "high" ? "high" : "low") as "low" | "high";
 const renderer = new WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
-renderer.toneMapping = ACESFilmicToneMapping;
 document.body.appendChild(renderer.domElement);
 const scene = new Scene();
-scene.background = new Color(0x1a0d2a);
-scene.add(new HemisphereLight(0xffffff, 0x553366, 1.4), new AmbientLight(0xffffff, 0.4));
-const sun = new DirectionalLight(0xffffff, 2); sun.position.set(5, 12, 8); scene.add(sun);
-const floor = new Mesh(new PlaneGeometry(FLOOR.maxX - FLOOR.minX, FLOOR.maxZ - FLOOR.minZ), toon(0x5b2a86));
-floor.rotation.x = -Math.PI / 2; scene.add(floor);
+const hemi = new HemisphereLight(0xffe2c4, 0x4a3266, 2.2);
+const sun = new DirectionalLight(0xffdcb0, 2.0);
+sun.position.set(6, 10, 8);
+scene.add(hemi, sun);
+const ground = new Mesh(new PlaneGeometry(60, 60), toon(0x7c8a3a));
+ground.rotation.x = -Math.PI / 2;
+scene.add(ground);
 
-const camera = new PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 200);
+const camera = new PerspectiveCamera(45, innerWidth / innerHeight, 0.05, 300);
 const controls = new OrbitControls(camera, renderer.domElement);
-const look = (x: number, z: number) => { controls.target.set(x, 1, z); camera.position.set(x, 9, z + 8.5); controls.update(); };
-
-const machines = createMachines3D(scene, quality);
-const props = createProps(scene, quality);
 const ui = document.getElementById("ui")!, info = document.getElementById("info")!;
 const btn = (label: string, fn: () => void) => { const b = document.createElement("button"); b.textContent = label; b.onclick = fn; ui.appendChild(b); };
 
-const t0 = performance.now();
-const now = () => performance.now() - t0;
-const cards: Record<string, number> = {};
-const rnd = (n: number) => Math.floor(Math.random() * n);
-function fake(id: string, game: MachineDetail["game"]) {
-  let detail: MachineDetail;
-  const card = cards[id] ?? 7;
-  if (game === "slots") detail = { game, reels: [rnd(7), rnd(7), rnd(7)] };
-  else if (game === "coinflip") detail = { game, side: Math.random() < 0.5 ? "heads" : "tails", pick: "heads" };
-  else if (game === "wheel") { const s = rnd(12); detail = { game, segment: s, multiplier: 0 }; }
-  else if (game === "highlow") { const to = 1 + rnd(13); detail = { game, from: card, to, guess: "higher" }; cards[id] = to; }
-  else if (game === "plinko") { const path = Array.from({ length: 8 }, () => rnd(2)); const slot = path.reduce((a, b) => a + b, 0); detail = { game, path, slot, multiplier: 0 }; }
-  else if (game === "crash") detail = { game, crash: crashPoint(Math.random()), target: 2 };
-  else if (game === "cups") { const start = rnd(3), swaps = Array.from({ length: 8 }, () => rnd(3)); detail = { game, start, swaps, ball: cupsFinal(start, swaps), pick: rnd(3) }; }
-  else detail = { game, dice: [1 + rnd(6), 1 + rnd(6)], over: 7 };
-  const table: MachineTable = { kind: "machine", id, game, seats: [null], last: { playerId: "p", amount: 10, payout: 0, detail, at: now() }, card: cards[id] ?? card, busyUntil: 0 };
-  machines.apply(table, now());
-  info.dataset.last = `${id}: ${JSON.stringify(detail)}`;
+let night = new URLSearchParams(location.search).get("night") === "1";
+function light() {
+  // Toybox Neon: warm golden-hour days, purple/teal neon nights
+  scene.background = new Color(night ? 0x1a0d2a : 0xf3c58c);
+  hemi.color.set(night ? 0x8a7cff : 0xffe2c4); hemi.groundColor.set(night ? 0x1c4a52 : 0x4a3266); hemi.intensity = night ? 1.1 : 2.2;
+  sun.color.set(night ? 0x7fe0ff : 0xffdcb0); sun.intensity = night ? 0.6 : 2.0;
 }
-const views: Record<string, [number, number]> = { overview: [0, 0], slots: [13, -12.6], wheel: [0, -12.4], coinflip: [15, 3], highlow: [-15, -5], dice: [15, -4], plinko: [-14, -22], crash: [11, 13], cups: [-28, 4], entrance: [0, 11], chicken: [-14, 11], waiter: [6, 8], cat: [-15.5, 1.5] };
-for (const [k, v] of Object.entries(views)) btn("view " + k, () => { look(...v); if (k === "overview") camera.position.set(0, 30, 26); });
-for (const s of TABLES) if (s.kind === "machine" && s.game) { const g = s.game; btn(`play ${s.id}`, () => fake(s.id, g)); }
-btn("play all", () => { for (const s of TABLES) if (s.kind === "machine" && s.game) fake(s.id, s.game); });
-const v = params.get("view") ?? "overview";
-look(...(views[v] ?? views.overview));
-if (v === "overview") camera.position.set(0, 30, 26);
-Object.assign(window, { fake });
-(window as unknown as { fake: typeof fake; playAll: () => void }).playAll = () => { for (const s of TABLES) if (s.kind === "machine" && s.game) fake(s.id, s.game); };
 
-let last = performance.now();
-renderer.setAnimationLoop(() => {
-  const n = performance.now(), dt = (n - last) / 1000; last = n;
-  const t = (n - t0) / 1000;
-  machines.update(t, dt, now());
-  props.update(t, dt);
+const placed = new Map<ModelName, Object3D>();
+const spots: Record<string, [number, number, number]> = { "rv/rv": [0, 0, 0], "rv/rv_interior": [7, 0, 0] };
+const look = (name: ModelName) => {
+  const o = placed.get(name)!;
+  const big = name.startsWith("rv/");
+  controls.target.set(o.position.x, big ? 1.6 : 0.6, o.position.z);
+  camera.position.set(o.position.x + (big ? 7 : 1.2), big ? 6 : 1.3, o.position.z + (big ? 9 : 1.6));
+  controls.update();
+};
+
+info.textContent = "loading…";
+await preload(MODELS, (done, total) => { info.textContent = `loading ${done}/${total}`; });
+MODELS.forEach((name) => {
+  const o = instance(name);
+  const hand = name.startsWith("handheld/");
+  const i = MODELS.indexOf(name) - 2;
+  o.position.set(...(spots[name] ?? [-2.2 + i * 0.75, 0.7, 6]));
+  if (hand) o.rotation.y = Math.PI / 2; // barrels point +Z; turn them side-on to the camera
+  scene.add(o);
+  placed.set(name, o);
+  btn(name.split("/")[1], () => look(name));
+});
+btn("day / night", () => { night = !night; light(); });
+btn("door", () => { const d = placed.get("rv/rv")!.getObjectByName("door")!; d.rotation.y = d.rotation.y ? 0 : -1.6; });
+light();
+look("rv/rv");
+
+renderer.setAnimationLoop((t) => {
+  const rv = placed.get("rv/rv");
+  for (const k of ["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"]) rv?.getObjectByName(k)?.rotation.set(t / 600, 0, 0);
   renderer.render(scene, camera);
-  info.textContent = `calls ${renderer.info.render.calls} tris ${renderer.info.render.triangles} ${info.dataset.last ?? ""}`;
+  info.textContent = `calls ${renderer.info.render.calls} tris ${renderer.info.render.triangles}`;
 });
 addEventListener("resize", () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
