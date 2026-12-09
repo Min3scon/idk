@@ -10,6 +10,7 @@ import type { GameCtx } from "../context";
 import type { System } from "../system";
 import { npcHeld } from "./combat";
 import { chooseAnim } from "../anim";
+import { roverSolids } from "./rover";
 
 let ctx: GameCtx;
 let moveTimer = 0;
@@ -70,6 +71,7 @@ export const playersSystem: System = {
       solids.length = 0;
       for (const n of ctx.world.props.npcs) if (!npcHeld(n.id)) addSolid(n.x, n.z, 0.45);
       if (!isIndoors(me.x, me.z)) for (const c of ctx.world.townLife.solids(me.x, me.z, 4)) addSolid(c.x, c.z, c.r);
+      roverSolids(me.x, me.z, addSolid);
       me.setExtraSolids(solids);
       if ((input.takeJump() || (input.enabled && input.pressed("jump"))) && !ctx.knockedOut()) me.jump();
     } else if (ctx.mode === "seated") me.speed = 0;

@@ -15,6 +15,7 @@ import {
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { CarModel } from "../../shared/cars";
 import { toon } from "../world/materials";
+import { createRvMesh } from "./rv-mesh";
 
 export type Quality = "low" | "high";
 /** Missing keys keep their current value. */
@@ -719,6 +720,7 @@ export function randomPlate(rand: () => number = Math.random): string {
 }
 
 export function createCarMesh(model: CarModel, color: string, quality: Quality = "low"): CarMesh {
+  if (model === "rv") return createRvMesh(); // the Lucky Rover is a Blender GLB, not a procedural body
   const k = bake(model, quality);
   const root = new Group();
   root.name = `car:${model}`;

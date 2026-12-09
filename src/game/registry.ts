@@ -17,6 +17,7 @@ import { playersSystem } from "./systems/players";
 import { tablesSystem } from "./systems/tables";
 import { vehiclesSystem } from "./systems/vehicles";
 import { worldSystem } from "./systems/world";
+import { roverSystem } from "./systems/rover";
 
 /** Run order each frame. Movement owners (challenges, vehicles, players) before the camera; world modules after it. */
 export const SYSTEMS: System[] = [
@@ -32,6 +33,7 @@ export const SYSTEMS: System[] = [
   menusSystem,
   audioSystem,
   cameraSystem,
+  roverSystem,
   worldSystem,
   perfSystem,
 ];

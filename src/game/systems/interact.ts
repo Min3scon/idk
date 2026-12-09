@@ -12,6 +12,8 @@ import { openDealership } from "../../ui/dealership";
 import { openJobBoard } from "../../ui/job-board";
 import { playSound } from "../../ui/sounds";
 import { createCarMesh } from "../../vehicles/models";
+import { RV_ID } from "../../../shared/rv";
+import { roverAction, useRoverDoor } from "./rover";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
 import { nearDealer, talkTo } from "./npc";
@@ -77,6 +79,9 @@ function findNear() {
   if (!label && !panelTable && !challenge && inShowroom && !closeBoard) label = "Browse cars";
   nearCar = !challenge && !panelTable ? vehicles.nearestCar(me.x, me.z) : null;
   if (nearCar && nearCar.d > CAR_ENTER_RANGE) nearCar = null;
+  const rv = roverAction();
+  if (nearCar?.id === RV_ID && rv !== "drive") nearCar = null; // the Rover: walk in at the side door, drive from the cab
+  if (!label && rv && rv !== "drive" && !closeBoard) label = rv === "enter" ? "Go inside" : "Step outside";
   if (!label && nearCar && !closeBoard) {
     const st = vehicles.state(nearCar.id);
     label = st && !st.driver ? "Drive" : "Hop in";
@@ -101,6 +106,7 @@ function interact() {
   const { net, nearTable, panelTable, modalOpen, challenge } = ctx;
   if (ctx.myCarId()) return net.send({ t: "car_exit" });
   if (ctx.talking || ctx.closeBoard) return;
+  if (!panelTable && !challenge && useRoverDoor()) return;
   if (!nearTable && !nearBoard && !nearBank && inShowroom && !panelTable && !modalOpen && !challenge) return openShowroom();
   if (!nearTable && !nearBoard && !nearBank && !nearExtra && nearTownGag && !nearCar && !panelTable && !modalOpen && !challenge) {
     playSound("click");

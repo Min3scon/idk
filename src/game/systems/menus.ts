@@ -7,8 +7,10 @@ import { addXp, saveProfile } from "../../progress";
 import { openAchievements } from "../../ui/achievements";
 import { openCustomizer } from "../../ui/customize";
 import { createHud } from "../../ui/hud";
-import { openCredits, openPauseMenu, openSettings, openTitleScreen } from "../../ui/menu";
-import { createScreens } from "../../ui/screens";
+import { openCredits, openLobby, openPauseMenu, openSettings, openTitleScreen, type LobbyView } from "../../ui/menu";
+import { connectLocal } from "../../net/local";
+import { introSeen, playIntro } from "../../ui/intro";
+import { showWaypoint } from "./rover";
 import { loadSettings } from "../../ui/settings";
 import { playSound } from "../../ui/sounds";
 import type { GameCtx } from "../context";
@@ -19,6 +21,10 @@ let pauseClose: (() => void) | null = null;
 let lastRunPhase = "lobby";
 let lastRound = 0; // for "round cleared" achievements
 let teamStreak = 0;
+let lobby: LobbyView | null = null;
+let started = false;
+/** Solo from the title: no server, no P2P, just this browser. */
+let solo = false;
 
 function roomFromUrl() {
   const url = new URL(location.href);
@@ -34,10 +40,11 @@ function roomFromUrl() {
 
 async function join() {
   const { loading, profile } = ctx;
-  loading.textContent = "Entering the casino…";
+  loading.textContent = "Calling the crew…";
   loading.classList.add("on");
   try {
-    ctx.net = await openNet(roomFromUrl(), { name: profile.name, look: profile.look, level: profile.level }, {
+    const me = { name: profile.name, look: profile.look, level: profile.level };
+    ctx.net = solo ? await connectLocal(roomFromUrl(), me) : await openNet(roomFromUrl(), { name: profile.name, look: profile.look, level: profile.level }, {
       onMode: (mode) => {
         const code = roomFromUrl();
         if (mode === "p2p-host") ctx.toast(`You're hosting room ${code}. Friends join with the same code. Keep this tab open!`);
@@ -64,7 +71,7 @@ async function join() {
     onCustomize: () => customize(false),
     onInvite: invite,
   });
-  createScreens(ctx.uiRoot, net, { onStart: () => net.send({ t: "start" }) });
+  enterPhase();
 }
 
 async function invite() {
@@ -87,7 +94,7 @@ function customize(first: boolean) {
     look: profile.look,
     ach: ctx.ach,
     title: first ? "Make your gambler" : "Your gambler",
-    doneLabel: first ? "Enter the casino" : "Save",
+    doneLabel: first ? "Into the Rover" : "Save",
     onDone: (name, look) => {
       close();
       ctx.modalOpen = false;
@@ -113,7 +120,7 @@ function showSettings() {
   const close = openSettings(ctx.uiRoot, {
     onClose: () => {
       close();
-      ctx.modalOpen = !!pauseClose || !ctx.net;
+      ctx.modalOpen = !!pauseClose || !ctx.net || !!lobby;
     },
   });
 }
@@ -142,15 +149,11 @@ function togglePause() {
       openAchievements(ctx.uiRoot, ctx.ach, () => back?.focus());
     },
     onInvite: () => void invite(),
-    onLeave: () => {
-      const url = new URL(location.href);
-      url.searchParams.delete("room");
-      location.href = url.toString();
-    },
+    onLeave: leave,
   });
 }
 
-/** Boot screen: the title, or straight into the customiser when arriving from an invite link. */
+/** Boot screen: the title inside the Rover, or straight into the customiser when arriving from an invite link. */
 export function showStart() {
   ctx.loading.classList.remove("on");
   if (ctx.params.has("room")) {
@@ -159,25 +162,25 @@ export function showStart() {
     return;
   }
   ctx.modalOpen = true;
+  const go = (room: string | null, alone: boolean) => {
+    const url = new URL(location.href);
+    if (room) url.searchParams.set("room", room.toUpperCase());
+    history.replaceState(null, "", url);
+    closeTitle();
+    ctx.modalOpen = false;
+    solo = alone;
+    if (ctx.profile.name) void join();
+    else customize(true);
+  };
   const closeTitle = openTitleScreen(ctx.uiRoot, {
-    version: "0.4",
-    onPlay: (room) => {
-      const url = new URL(location.href);
-      if (room) url.searchParams.set("room", room.toUpperCase());
-      history.replaceState(null, "", url);
-      closeTitle();
-      ctx.modalOpen = false;
-      if (ctx.profile.name) void join();
-      else customize(true);
-    },
+    version: "0.5",
+    onHost: () => go(null, false),
+    onJoin: (code) => go(code, false),
+    onSolo: () => go(null, true),
     onCustomize: () => {
       closeTitle();
       ctx.modalOpen = false;
       customize(true);
-    },
-    onAchievements: () => {
-      const back = document.activeElement as HTMLElement | null;
-      openAchievements(ctx.uiRoot, ctx.ach, () => back?.focus());
     },
     onSettings: showSettings,
     onCredits: () => {
@@ -185,6 +188,47 @@ export function showStart() {
     },
     onHover: () => playSound("click"),
   });
+}
+
+/** Lobby (crew in the Rover, ready-up) or playing (intro on the first run, then the waypoint). */
+function enterPhase() {
+  const net = ctx.net;
+  if (!net) return;
+  if (net.state.phase === "lobby") {
+    if (!lobby) {
+      ctx.modalOpen = true;
+      ctx.input.releaseMouse();
+      lobby = openLobby(ctx.uiRoot, {
+        onReady: (on) => net.send({ t: "ready", on }),
+        onStart: () => net.send({ t: "start" }),
+        onLeave: leave,
+        onCopy: () => void invite(),
+      });
+    }
+    const s = net.state, ready = new Set(s.ready ?? []);
+    const crew = s.players.filter((p) => p.connected).map((p) => ({ id: p.id, name: p.name, color: p.look.color, host: p.id === s.hostId, ready: ready.has(p.id), you: p.id === net.myId }));
+    lobby.update({ code: s.code, crew, isHost: s.hostId === net.myId, waiting: crew.filter((c) => !c.host && !c.ready).map((c) => c.name) });
+    return;
+  }
+  if (lobby) {
+    lobby.close();
+    lobby = null;
+    ctx.modalOpen = false;
+  }
+  if (started) return;
+  started = true;
+  if (introSeen() && !ctx.params.has("intro")) return void showWaypoint();
+  ctx.modalOpen = true;
+  playIntro(ctx.uiRoot, net.state.debt, () => {
+    ctx.modalOpen = false;
+    showWaypoint();
+  });
+}
+
+function leave() {
+  const url = new URL(location.href);
+  url.searchParams.delete("room");
+  location.href = url.toString();
 }
 
 function onWallet(m: Extract<ServerMsg, { t: "wallet" }>) {
@@ -243,6 +287,7 @@ function onState(m: Extract<ServerMsg, { t: "state" }>) {
     }
   }
   lastRunPhase = m.state.phase;
+  enterPhase();
 }
 
 export const menusSystem: System = {
@@ -271,6 +316,12 @@ export const menusSystem: System = {
         break;
       case "error":
         ctx.toast(m.msg);
+        break;
+      case "welcome":
+      case "join":
+      case "leave":
+      case "player":
+        enterPhase();
         break;
     }
   },

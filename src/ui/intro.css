@@ -1,0 +1,42 @@
+/* Intro (ticket R1): letterbox, wake-up fade, Big Sal's flip phone. Also the waypoint pill. */
+.hm-intro { position: fixed; inset: 0; z-index: 60; pointer-events: none; font-family: "Nunito", "Trebuchet MS", sans-serif; }
+.hm-intro.hm-out { opacity: 0; transition: opacity 0.35s ease-out; }
+.hm-bar { position: absolute; left: 0; right: 0; top: 0; height: 9vh; background: #0d0718; }
+.hm-bar-b { top: auto; bottom: 0; }
+.hm-wake { position: absolute; inset: 0; background: #0d0718; animation: hm-wake 2.4s ease-out forwards; }
+@keyframes hm-wake { 0% { opacity: 1; clip-path: inset(50% 0 50% 0); } 40% { opacity: 1; clip-path: inset(30% 0 30% 0); } 55% { clip-path: inset(46% 0 46% 0); } 100% { opacity: 0; clip-path: inset(0 0 0 0); } }
+
+.hm-phone {
+  position: absolute; right: 8vw; bottom: 14vh; width: 300px; transform: translateY(120%) rotate(6deg);
+  transition: transform 0.45s cubic-bezier(.2, 1.3, .4, 1);
+}
+.hm-phone.hm-buzz { transform: translateY(42%) rotate(4deg); animation: hm-buzz 0.09s linear infinite; }
+.hm-phone.hm-open { transform: translateY(0) rotate(-3deg); }
+@keyframes hm-buzz { 50% { margin-left: 5px; } }
+.hm-phone-lid {
+  background: #2a2140; border: 4px solid #0d0718; border-radius: 22px 22px 8px 8px; padding: 14px 18px; color: #fff1d6;
+  display: flex; align-items: baseline; gap: 10px;
+}
+.hm-phone-lid span { font-family: "Bowlby One", Impact, sans-serif; font-size: 22px; }
+.hm-phone-lid small { font-size: 15px; color: #c9b8e8; }
+.hm-phone-screen {
+  margin: 6px 14px 0; min-height: 150px; padding: 14px 16px; background: #a8e6c9; color: #102018;
+  border: 4px solid #0d0718; border-radius: 6px;
+}
+.hm-sal { font-family: "Bowlby One", Impact, sans-serif; font-size: 15px; color: #1f5b44; margin-bottom: 6px; }
+.hm-phone-screen p { margin: 0; font-size: 18px; font-weight: 800; line-height: 1.45; }
+.hm-phone-keys { height: 120px; margin-top: 6px; background: #2a2140; border: 4px solid #0d0718; border-radius: 8px 8px 30px 30px;
+  background-image: radial-gradient(circle, #4b3e6b 9px, transparent 10px); background-size: 64px 34px; background-position: 14px 10px; }
+.hm-skip {
+  position: absolute; right: 24px; top: calc(9vh + 16px); pointer-events: auto; cursor: pointer;
+  font: 800 16px "Nunito", sans-serif; color: #fff1d6; background: #0d0718; border: 2px solid #fff1d6; border-radius: 4px; padding: 6px 12px;
+}
+.hm-skip kbd { font: inherit; opacity: 0.7; margin-left: 4px; }
+
+.hm-waypoint {
+  position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 15; pointer-events: none;
+  display: flex; align-items: center; gap: 10px; padding: 6px 14px 6px 8px;
+  background: #1b0f2e; color: #fff1d6; border-radius: 4px; font: 800 16px "Nunito", sans-serif;
+}
+.hm-waypoint b { font-family: "Bowlby One", Impact, sans-serif; font-weight: 400; color: #f2b632; }
+.hm-waypoint i { width: 0; height: 0; border: 9px solid transparent; border-bottom: 18px solid #f2b632; margin-top: -10px; transform-origin: 50% 70%; }

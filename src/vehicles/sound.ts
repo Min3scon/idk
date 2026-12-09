@@ -63,6 +63,7 @@ const HONKS: Record<CarModel, { type: OscillatorType; vol: number; blasts: [numb
   swat: { type: "sawtooth", vol: 0.18, blasts: [[[110, 165], 0, 0.7]] },
   ambulance: { type: "triangle", vol: 0.15, blasts: [[[880], 0, 0.2], [[660], 0.22, 0.2]] },
   bus: { type: "sawtooth", vol: 0.16, blasts: [[[175, 220, 262], 0, 0.8]], bend: 0.97 },
+  rv: { type: "sawtooth", vol: 0.15, blasts: [[[196, 247], 0, 0.35], [[196, 247], 0.45, 0.6]], bend: 0.98 },
   truck: { type: "sawtooth", vol: 0.17, blasts: [[[131, 165], 0, 0.3], [[131, 165], 0.35, 0.6]] }, // air horn
   armoredVan: { type: "sawtooth", vol: 0.14, blasts: [[[196, 247], 0, 0.45]] },
   tank: { type: "sawtooth", vol: 0.22, blasts: [[[73, 77], 0, 1.0]], bend: 0.8 }, // the earth itself honks
