@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PlayerController } from "./player";
-import { TABLES } from "../shared/layout";
+import { SPAWN, TABLES } from "../shared/layout";
+import { COLLIDERS, overlaps } from "../shared/colliders";
 
 test("max speed never exceeds 6.2 with sprint at dt=0.05", () => {
   const p = new PlayerController(-15, 12);
@@ -66,5 +67,48 @@ test("lean and stepPhase stay in range", () => {
     p.update(0.05, Math.cos(a), Math.sin(a));
     assert.ok(Math.abs(p.lean) <= 0.25);
     assert.ok(p.stepPhase >= 0 && p.stepPhase < 1);
+  }
+});
+
+test("can't walk into a slot machine cabinet", () => {
+  const t = TABLES.find((s) => s.id === "slots-7")!;
+  const p = new PlayerController(t.seats[0].x, t.seats[0].z);
+  p.sprint = true;
+  for (let i = 0; i < 100; i++) {
+    p.update(0.05, 0, -1);
+    assert.ok(!COLLIDERS.some((c) => overlaps(c, p.x, p.z, 0.45 - 1e-6)), `inside a collider at ${p.x},${p.z}`);
+  }
+  assert.ok(p.z >= t.z + 0.85 + 0.45 - 1e-6, `entered cabinet: z=${p.z}`);
+});
+
+test("slides along a box edge instead of sticking", () => {
+  const t = TABLES.find((s) => s.id === "dice-1")!; // box x ±1.0, z -0.78..0.7
+  const p = new PlayerController(t.x - 0.5, t.z + 1.5);
+  for (let i = 0; i < 6; i++) p.update(0.05, 0.5, -1); // into the front face at an angle
+  assert.ok(Math.abs(p.z - (t.z + 0.7 + 0.45)) < 1e-6, `resting on the face: z=${p.z}`);
+  const x = p.x;
+  for (let i = 0; i < 6; i++) p.update(0.05, 0.5, -1);
+  assert.ok(p.x > x + 0.5, "slid along the edge");
+  assert.ok(Math.abs(p.z - (t.z + 0.7 + 0.45)) < 1e-6, "no jitter off the face");
+});
+
+test("corner between two colliders doesn't jitter or tunnel", () => {
+  const p = new PlayerController(31.3 - 1.5, 4); // below the broken slot row, east wall
+  p.sprint = true;
+  const xs: number[] = [];
+  for (let i = 0; i < 60; i++) {
+    p.update(1 / 60, 1, 1);
+    xs.push(p.x);
+    assert.ok(!COLLIDERS.some((c) => overlaps(c, p.x, p.z, 0.45 - 1e-6)), `inside a collider at ${p.x},${p.z}`);
+  }
+  const tail = xs.slice(-10);
+  assert.ok(Math.max(...tail) - Math.min(...tail) < 1e-6, "settled in the corner without jitter");
+});
+
+test("spawn and every seat are rest positions (not pushed out)", () => {
+  for (const s of [SPAWN, ...TABLES.flatMap((t) => t.seats)]) {
+    const p = new PlayerController(s.x, s.z);
+    p.update(0.05, 0, 0);
+    assert.ok(Math.abs(p.x - s.x) < 1e-9 && Math.abs(p.z - s.z) < 1e-9, `pushed from ${s.x},${s.z}`);
   }
 });
