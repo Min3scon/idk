@@ -790,13 +790,22 @@ export function onRoad(x: number, z: number): boolean {
 export const TOWN_CELL = 16;
 const GX0 = Math.floor(TOWN_BOUNDS.minX / TOWN_CELL) - 1, GZ0 = Math.floor(TOWN_BOUNDS.minZ / TOWN_CELL) - 1;
 const GW = Math.ceil((TOWN_BOUNDS.maxX - TOWN_BOUNDS.minX) / TOWN_CELL) + 3, GH = Math.ceil((TOWN_BOUNDS.maxZ - TOWN_BOUNDS.minZ) / TOWN_CELL) + 3;
-const cells: number[][] = Array.from({ length: GW * GH }, () => []);
 const cellIx = (gx: number, gz: number) => Math.max(0, Math.min(GW - 1, gx - GX0)) + Math.max(0, Math.min(GH - 1, gz - GZ0)) * GW;
-TOWN_COLLIDERS.forEach((c, i) => {
-  const [minX, maxX, minZ, maxZ] = c.kind === "box" ? [c.minX, c.maxX, c.minZ, c.maxZ] : [c.x - c.r, c.x + c.r, c.z - c.r, c.z + c.r];
-  for (let gx = Math.floor(minX / TOWN_CELL); gx <= Math.floor(maxX / TOWN_CELL); gx++)
-    for (let gz = Math.floor(minZ / TOWN_CELL); gz <= Math.floor(maxZ / TOWN_CELL); gz++) cells[cellIx(gx, gz)].push(i);
-});
+/** Flat grid (CSR): the colliders of cell c are cellItems[cellStart[c] .. cellStart[c + 1]). */
+const cellStart = new Uint32Array(GW * GH + 1);
+let cellItems = new Uint32Array(0);
+for (let pass = 0; pass < 2; pass++) {
+  const cursor = pass ? cellStart.slice() : cellStart;
+  TOWN_COLLIDERS.forEach((c, i) => {
+    const [minX, maxX, minZ, maxZ] = c.kind === "box" ? [c.minX, c.maxX, c.minZ, c.maxZ] : [c.x - c.r, c.x + c.r, c.z - c.r, c.z + c.r];
+    for (let gx = Math.floor(minX / TOWN_CELL); gx <= Math.floor(maxX / TOWN_CELL); gx++)
+      for (let gz = Math.floor(minZ / TOWN_CELL); gz <= Math.floor(maxZ / TOWN_CELL); gz++) {
+        const k = cellIx(gx, gz);
+        if (pass) cellItems[cursor[k]++] = i; else cellStart[k + 1]++;
+      }
+  });
+  if (!pass) { for (let k = 0; k < GW * GH; k++) cellStart[k + 1] += cellStart[k]; cellItems = new Uint32Array(cellStart[GW * GH]); }
+}
 const stamp = new Uint32Array(TOWN_COLLIDERS.length);
 let stampGen = 0;
 const nearOut: Collider[] = [];
@@ -809,10 +818,40 @@ export function townCollidersNear(x: number, z: number, r: number): Collider[] {
   const gz0 = Math.floor((z - r) / TOWN_CELL), gz1 = Math.floor((z + r) / TOWN_CELL);
   for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) {
     if (gx - GX0 < 0 || gx - GX0 >= GW || gz - GZ0 < 0 || gz - GZ0 >= GH) continue;
-    for (const i of cells[cellIx(gx, gz)]) if (stamp[i] !== stampGen) { stamp[i] = stampGen; nearOut.push(TOWN_COLLIDERS[i]); }
+    const c = cellIx(gx, gz);
+    for (let k = cellStart[c]; k < cellStart[c + 1]; k++) {
+      const i = cellItems[k];
+      if (stamp[i] !== stampGen) { stamp[i] = stampGen; nearOut.push(TOWN_COLLIDERS[i]); }
+    }
   }
   return nearOut;
 }
+
+// ---------------------------------------------------------------- chunks (for building and culling the city piece by piece)
+export const CHUNK = 128;
+export const CHUNKS_X = Math.ceil((TOWN_BOUNDS.maxX - TOWN_BOUNDS.minX) / CHUNK);
+export const CHUNKS_Z = Math.ceil((TOWN_BOUNDS.maxZ - TOWN_BOUNDS.minZ) / CHUNK);
+/** Index into TOWN_CHUNKS of the chunk holding (x, z) (clamped to the city). */
+export function chunkIndex(x: number, z: number): number {
+  const cx = Math.max(0, Math.min(CHUNKS_X - 1, Math.floor((x - TOWN_BOUNDS.minX) / CHUNK)));
+  const cz = Math.max(0, Math.min(CHUNKS_Z - 1, Math.floor((z - TOWN_BOUNDS.minZ) / CHUNK)));
+  return cx + cz * CHUNKS_X;
+}
+/** Indices into TOWN_BUILDINGS / TOWN_PROPS (by position) and TOWN_AREAS (every chunk an area overlaps: clip to the chunk). */
+export interface TownChunk { cx: number; cz: number; minX: number; minZ: number; buildings: Uint32Array; props: Uint32Array; areas: Uint32Array }
+export const TOWN_CHUNKS: TownChunk[] = (() => {
+  const lists = Array.from({ length: CHUNKS_X * CHUNKS_Z }, () => ({ b: [] as number[], p: [] as number[], a: [] as number[] }));
+  TOWN_BUILDINGS.forEach((b, i) => lists[chunkIndex(b.x, b.z)].b.push(i));
+  TOWN_PROPS.forEach((p, i) => lists[chunkIndex(p.x, p.z)].p.push(i));
+  TOWN_AREAS.forEach((a, i) => {
+    const lo = chunkIndex(a.minX, a.minZ), hi = chunkIndex(a.maxX - 1e-6, a.maxZ - 1e-6);
+    for (let cz = Math.floor(lo / CHUNKS_X); cz <= Math.floor(hi / CHUNKS_X); cz++) for (let cx = lo % CHUNKS_X; cx <= hi % CHUNKS_X; cx++) lists[cx + cz * CHUNKS_X].a.push(i);
+  });
+  return lists.map((l, k) => {
+    const cx = k % CHUNKS_X, cz = Math.floor(k / CHUNKS_X);
+    return { cx, cz, minX: TOWN_BOUNDS.minX + cx * CHUNK, minZ: TOWN_BOUNDS.minZ + cz * CHUNK, buildings: Uint32Array.from(l.b), props: Uint32Array.from(l.p), areas: Uint32Array.from(l.a) };
+  });
+})();
 /** True if a circle of radius r at (x, z) hits any town collider or leaves TOWN_BOUNDS. */
 export function townBlocked(x: number, z: number, r: number): boolean {
   const B = TOWN_BOUNDS;

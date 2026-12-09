@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   CASINO_DOOR, CASINO_EXIT, CITY_SEED, DEALERSHIP, PLACES, ROADS, SEA_Z, SIDEWALKS, SIDEWALK_W, TOWN, TOWN_BOUNDS,
-  generateTown, placeAt, placesNear, townBlocked,
+  CHUNK, CHUNKS_X, CHUNKS_Z, TOWN_CHUNKS, chunkIndex, generateTown, placeAt, placesNear, townBlocked,
 } from "./town";
 
 test("bounds: about 2 km across with the coast in the south", () => {
@@ -112,4 +112,19 @@ test("placeAt and placesNear find places", () => {
   }
   assert.equal(placeAt(0, 1040 - 30), undefined, "nothing in the sea");
   assert.equal(placeAt(0, 0)?.kind, "casino");
+});
+
+// ---------------------------------------------------------------- chunks
+test("chunks list every building and prop once, by position, and every area where it overlaps", () => {
+  assert.equal(CHUNK, 128);
+  assert.equal(TOWN_CHUNKS.length, CHUNKS_X * CHUNKS_Z);
+  const seenB = new Uint8Array(TOWN.buildings.length), seenP = new Uint8Array(TOWN.props.length);
+  TOWN_CHUNKS.forEach((c, k) => {
+    assert.equal(chunkIndex(c.minX + 1, c.minZ + 1), k);
+    for (const i of c.buildings) { seenB[i]++; assert.equal(chunkIndex(TOWN.buildings[i].x, TOWN.buildings[i].z), k); }
+    for (const i of c.props) { seenP[i]++; assert.equal(chunkIndex(TOWN.props[i].x, TOWN.props[i].z), k); }
+    for (const i of c.areas) { const a = TOWN.areas[i]; assert.ok(a.maxX > c.minX && a.minX < c.minX + CHUNK && a.maxZ > c.minZ && a.minZ < c.minZ + CHUNK); }
+  });
+  assert.ok(seenB.every((n) => n === 1) && seenP.every((n) => n === 1));
+  TOWN.areas.forEach((a, i) => assert.ok(TOWN_CHUNKS[chunkIndex((a.minX + a.maxX) / 2, (a.minZ + a.maxZ) / 2)].areas.includes(i)));
 });
