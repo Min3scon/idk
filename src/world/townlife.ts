@@ -8,7 +8,7 @@ import { CASINO_EXIT, ROADS, isIndoors, townCollidersNear } from "../../shared/t
 import { glow, toon } from "./materials";
 import { buildRoadGraph, merged, rng, roadClearance, type Parts } from "./townlife-geo";
 import { createGags, type GagKind, type Interactable } from "./townlife-gags";
-import { createPeds, type SpecialKind, type Spot } from "./townlife-peds";
+import { createPeds, type Peds, type SpecialKind, type Spot } from "./townlife-peds";
 import { createTraffic } from "./townlife-traffic";
 
 export type { Interactable } from "./townlife-gags";
@@ -17,6 +17,8 @@ export interface TownLife {
   root: Group;
   update(t: number, dt: number, viewer: { x: number; z: number }): void;
   interactables: Interactable[];
+  /** Ambient pedestrians: find / hide one to promote it into a networked NPC, panic. */
+  peds: Peds;
   /** Solid circles (traffic cars) near (x, z). The returned array and its objects are reused: don't keep them. */
   solids(x: number, z: number, r: number): { x: number; z: number; r: number }[];
 }
@@ -147,6 +149,7 @@ export function createTownLife(scene: Scene, quality: "low" | "high", seed = 7, 
   const out: { x: number; z: number; r: number }[] = [];
   return {
     root,
+    peds,
     interactables: gags.interactables,
     update(t, dt, viewer) {
       traffic.update(t, dt, viewer.x, viewer.z, peds.blockers, peds.nBlockers());

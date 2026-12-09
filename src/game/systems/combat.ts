@@ -4,6 +4,7 @@ import { GRAB_RANGE, PUNCH_COOLDOWN_MS, PUNCH_RANGE, type ServerMsg } from "../.
 import type { Action } from "../../input";
 import { npcLine, type NpcGag } from "../../npc/reactions";
 import { playSound } from "../../ui/sounds";
+import { npcTarget, punchNpc } from "./npcs";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
 
@@ -61,6 +62,12 @@ function throwPunch() {
   }
   const npc = nearNpc(PUNCH_RANGE + 0.3, true);
   if (npc && (!best || npc.d < best.d)) best = npc;
+  const town = npcTarget(me.x, me.z, fx, fz, PUNCH_RANGE + 0.3); // networked NPCs and ambient pedestrians
+  if (town && (!best || town.d < best.d)) {
+    ctx.myAvatar.punch();
+    me.ry = Math.atan2(town.dx, town.dz);
+    return punchNpc(town);
+  }
   ctx.myAvatar.punch();
   if (!best) return playSound("whoosh");
   me.ry = Math.atan2(best.dx, best.dz);
