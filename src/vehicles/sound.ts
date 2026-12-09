@@ -1,6 +1,6 @@
 // Car sounds, synthesised with WebAudio (own small context; src/ui/sounds.ts owns the UI sounds).
 // Honks are goofy and different per model; the engine hum is for the car I drive only and stays quiet.
-import type { CarModel } from "../../shared/cars";
+import { carSpec, type CarModel } from "../../shared/cars";
 import { isMuted } from "../ui/sounds";
 
 let ctx: AudioContext | null = null;
@@ -56,7 +56,54 @@ const HONKS: Record<CarModel, { type: OscillatorType; vol: number; blasts: [numb
   sports: { type: "square", vol: 0.09, blasts: [[[523], 0, 0.1], [[659], 0.11, 0.1], [[784], 0.22, 0.1], [[1047], 0.33, 0.22]] }, // smug arpeggio
   limo: { type: "triangle", vol: 0.16, blasts: [[[587, 740], 0, 0.18], [[494, 622], 0.2, 0.18], [[440, 554], 0.4, 0.18], [[587, 740], 0.6, 0.4]] }, // fancy doorbell
   monster: { type: "sawtooth", vol: 0.2, blasts: [[[98, 104, 147], 0, 0.9]], bend: 0.85 }, // foghorn of doom
+  hatchback: { type: "square", vol: 0.1, blasts: [[[740], 0, 0.09], [[740], 0.13, 0.12]] }, // beep beep
+  muscle: { type: "sawtooth", vol: 0.16, blasts: [[[147, 185], 0, 0.6]], bend: 0.95 }, // brawny blat
+  van: { type: "sawtooth", vol: 0.13, blasts: [[[330, 392], 0, 0.4]] },
+  police: { type: "square", vol: 0.12, blasts: [[[600], 0, 0.3]], bend: 1.6 }, // whoop
+  swat: { type: "sawtooth", vol: 0.18, blasts: [[[110, 165], 0, 0.7]] },
+  ambulance: { type: "triangle", vol: 0.15, blasts: [[[880], 0, 0.2], [[660], 0.22, 0.2]] },
+  bus: { type: "sawtooth", vol: 0.16, blasts: [[[175, 220, 262], 0, 0.8]], bend: 0.97 },
+  truck: { type: "sawtooth", vol: 0.17, blasts: [[[131, 165], 0, 0.3], [[131, 165], 0.35, 0.6]] }, // air horn
+  armoredVan: { type: "sawtooth", vol: 0.14, blasts: [[[196, 247], 0, 0.45]] },
+  tank: { type: "sawtooth", vol: 0.22, blasts: [[[73, 77], 0, 1.0]], bend: 0.8 }, // the earth itself honks
+  lowrider: { type: "square", vol: 0.1, blasts: [[[392], 0, 0.1], [[392], 0.12, 0.1], [[392], 0.24, 0.1], [[523], 0.36, 0.25], [[659], 0.64, 0.25]] }, // la cucaracha-ish
+  beachBuggy: { type: "triangle", vol: 0.12, blasts: [[[988], 0, 0.08], [[1319], 0.1, 0.14]], bend: 1.05 },
 };
+
+/** Looping skid hiss (filtered noise). amount 0..1 (0 = silent). */
+export function startSkid(): { set(amount: number): void; stop(): void } | null {
+  const c = ensure();
+  if (!c || !out || !noise) return null;
+  const src = c.createBufferSource(), f = c.createBiquadFilter(), gn = c.createGain();
+  src.buffer = noise; src.loop = true;
+  f.type = "bandpass"; f.frequency.value = 1400; f.Q.value = 3;
+  gn.gain.value = 0;
+  src.connect(f); f.connect(gn); gn.connect(out);
+  src.start();
+  return {
+    set(a) { gn.gain.setTargetAtTime(isMuted() ? 0 : Math.min(1, a) * 0.12, c.currentTime, 0.05); f.frequency.setTargetAtTime(1100 + a * 600, c.currentTime, 0.05); },
+    stop() { gn.gain.setTargetAtTime(0, c.currentTime, 0.05); src.stop(c.currentTime + 0.3); },
+  };
+}
+
+/** Looping siren: police/swat wail, ambulance hi-lo. vol 0..1 (scale for distance). */
+export function startSiren(model: CarModel): { setVolume(v: number): void; stop(): void } | null {
+  const c = ensure();
+  if (!c || !out) return null;
+  const hiLo = model === "ambulance";
+  const o = c.createOscillator(), lfo = c.createOscillator(), depth = c.createGain(), gn = c.createGain();
+  o.type = "square"; o.frequency.value = hiLo ? 800 : 720;
+  lfo.type = hiLo ? "square" : "triangle"; lfo.frequency.value = hiLo ? 1.4 : 0.35;
+  depth.gain.value = hiLo ? 150 : 280;
+  lfo.connect(depth); depth.connect(o.frequency);
+  gn.gain.value = 0;
+  o.connect(gn); gn.connect(out);
+  o.start(); lfo.start();
+  return {
+    setVolume(v) { gn.gain.setTargetAtTime(isMuted() ? 0 : Math.max(0, Math.min(1, v)) * 0.05, c.currentTime, 0.1); },
+    stop() { gn.gain.setTargetAtTime(0, c.currentTime, 0.05); o.stop(c.currentTime + 0.3); lfo.stop(c.currentTime + 0.3); },
+  };
+}
 
 /** Play a model's horn. vol 0..1 (scale for distance). */
 export function playHonk(model: CarModel, vol = 1): void {
@@ -89,11 +136,16 @@ export interface Engine {
   stop(): void;
 }
 
+const BASE: Partial<Record<CarModel, number>> = { putt: 70, monster: 38, sports: 55, muscle: 40, tank: 28, bus: 34, truck: 36, swat: 36, armoredVan: 38, beachBuggy: 62, hatchback: 58, police: 50 };
+
 /** A quiet two-oscillator hum whose pitch follows speed. Returns null if audio isn't available yet. */
 export function startEngine(model: CarModel): Engine | null {
   const c = ensure();
   if (!c || !out) return null;
-  const base = model === "putt" ? 70 : model === "monster" ? 38 : model === "sports" ? 55 : 45;
+  const base = BASE[model] ?? 45;
+  // per class: gears (fake shifts), pitch rise inside a gear, jump per gear. Military = one long growl.
+  const cls = carSpec(model)?.class ?? "civilian";
+  const { gears, rise, jump } = cls === "military" ? { gears: 1, rise: 1.1, jump: 0 } : cls === "emergency" ? { gears: 5, rise: 0.7, jump: 0.4 } : { gears: 4, rise: 0.6, jump: 0.35 };
   const o1 = c.createOscillator(), o2 = c.createOscillator(), f = c.createBiquadFilter(), gn = c.createGain();
   o1.type = "sawtooth"; o2.type = "square";
   o1.frequency.value = base; o2.frequency.value = base * 0.5;
@@ -107,8 +159,8 @@ export function startEngine(model: CarModel): Engine | null {
       if (stopped || !ctx) return;
       const k = Math.min(1.2, Math.abs(speed) / Math.max(1, top));
       // fake gear changes: pitch climbs then dips a little at each "shift"
-      const gear = Math.min(3, Math.floor(k * 4));
-      const p = base * (1 + (k * 4 - gear) * 0.6 + gear * 0.35);
+      const gear = Math.min(gears - 1, Math.floor(k * gears));
+      const p = base * (1 + (k * gears - gear) * rise + gear * jump);
       const now = ctx.currentTime;
       o1.frequency.setTargetAtTime(p, now, 0.08);
       o2.frequency.setTargetAtTime(p * 0.5, now, 0.08);
