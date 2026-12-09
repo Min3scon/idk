@@ -9,3 +9,4 @@ CLAUDE.local.md
 # Build output and dependencies
 node_modules/
 dist/
+.scratch/
