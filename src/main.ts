@@ -2,7 +2,7 @@
 
 import "./style.css";
 import { PerspectiveCamera, Scene, SRGBColorSpace, Vector3, WebGLRenderer } from "three";
-import { ARENA, FLOOR, CHALLENGE_NAMES, JOB_BOARD, SPAWN, TABLES, type TableSpot } from "../shared/layout";
+import { ARENA, FLOOR, CHALLENGE_NAMES, JOB_BOARD, SPAWN, TABLES, type TableSpot, BANK } from "../shared/layout";
 import { openJobBoard } from "./ui/job-board";
 import type { Anim, ChallengeKind, PlayerPublic, ServerMsg, Table } from "../shared/protocol";
 import { handValue, PUNCH_COOLDOWN_MS, PUNCH_RANGE } from "../shared/protocol";
@@ -30,6 +30,8 @@ import { createHorseTrack } from "./world/horses3d";
 import { createMachines3D } from "./world/machines3d";
 import { createPokerTable3D } from "./world/poker3d";
 import { createProps } from "./world/props";
+import { createBank } from "./world/bank";
+import { openBankPanel } from "./ui/bank-panel";
 import { createJuice } from "./fx/juice";
 import { loadSettings, onSettingsChange } from "./ui/settings";
 import { TREES, ambientLine, openDialogue, type DialogueCtx } from "./npc/dialogue";
@@ -79,6 +81,9 @@ const machines3d = createMachines3D(scene, quality);
 const horseTrack = createHorseTrack(scene, quality);
 const poker3d = createPokerTable3D(scene, quality);
 const props = createProps(scene, quality);
+const bank = createBank(scene, quality);
+let bankPanel: ReturnType<typeof openBankPanel> | null = null;
+let nearBank = false;
 const juice = createJuice({ camera, root: document.body, reduceMotion: () => matchMedia("(prefers-reduced-motion: reduce)").matches });
 
 function resize() {
@@ -271,6 +276,7 @@ function findNear() {
   }
   nearTable = best;
   nearBoard = Math.hypot(JOB_BOARD.x - me.x, JOB_BOARD.z - me.z) <= JOB_BOARD.r + 1.4;
+  nearBank = Math.hypot(BANK.x - me.x, BANK.z - me.z) <= BANK.reach - 0.2;
   casino.highlight(panelTable ? null : nearTable?.id ?? null);
 
   let label = "";
@@ -281,6 +287,7 @@ function findNear() {
     label = full ? `Watch ${name}` : `Sit at ${name}`;
   }
   if (!label && !panelTable && !challenge && nearBoard && !closeBoard) label = "Pick a job";
+  if (!label && !panelTable && !challenge && nearBank && !closeBoard) label = "Use the Piggy Bank";
   if (!label && !panelTable && !challenge && nearTalker && !talking) label = `Talk to ${nearTalker.name}`;
   if (talking || modalOpen || closeBoard) label = "";
   if (label) {
@@ -296,6 +303,7 @@ function findNear() {
 function interact() {
   if (talking || closeBoard) return;
   if (!nearTable && nearBoard && !panelTable && !modalOpen && !challenge) return openBoard();
+  if (!nearTable && nearBank && !panelTable && !modalOpen && !challenge) return openBank();
   if (!nearTable && nearTalker && !panelTable && !modalOpen && !challenge) return talkTo(nearTalker);
   if (panelTable || modalOpen || challenge || !nearTable || net.state.phase === "gameover") return;
   const id = nearTable.id;
@@ -342,6 +350,20 @@ addEventListener("keydown", (e) => {
     if (d) talkTo(d);
   }
 });
+
+// ---- piggy bank ----
+
+function openBank() {
+  if (net.state.phase !== "playing") return toast("The bank opens when the run starts.");
+  input.reset();
+  input.releaseMouse();
+  playSound("click");
+  bankPanel = openBankPanel(uiRoot, net, () => {
+    bankPanel = null;
+    closeBoard = null;
+  });
+  closeBoard = () => bankPanel?.close();
+}
 
 // ---- punching ----
 
@@ -671,7 +693,8 @@ function onMessage(m: ServerMsg) {
         if (m.delta >= 1000) effects.confetti(who.root.position.clone().setY(2.5));
       }
       // Money moments: a pop for every change, a full celebration (or an OOF) for big ones.
-      const isStake = /bet|ante|stake|call/i.test(m.reason);
+      const isStake = /bet|ante|stake|call|bank/i.test(m.reason);
+      if (/bank/i.test(m.reason)) { bank.poke(); playSound("coin"); }
       let sx: number | undefined, sy: number | undefined;
       if (who) {
         const v = who.root.position.clone().setY(2.2).project(camera);
@@ -715,7 +738,15 @@ function onMessage(m: ServerMsg) {
     case "wake":
       onWake(m);
       break;
+    case "event":
+      if (m.event) {
+        toast(`${m.event.name}: ${m.event.blurb}`);
+        playSound("spin");
+      }
+      break;
     case "state":
+      bankPanel?.update();
+      if (m.state.phase !== "playing") bankPanel?.close();
       if (m.state.phase !== "playing") {
         if (challenge) endChallenge(false);
         if (panelClose) panelClose();
@@ -759,6 +790,8 @@ const fpsEl = document.createElement("div");
 fpsEl.style.cssText = "position:fixed;left:8px;bottom:56px;z-index:30;font:700 12px ui-monospace,monospace;color:#fff1d6;background:#1b0f2ecc;padding:3px 6px;pointer-events:none;display:none";
 document.body.append(fpsEl);
 const debug = params.has("debug");
+// Test hook for automated browser checks (?debug=1 only).
+if (debug) (window as unknown as { __ll: unknown }).__ll = { me, remotes, get cam() { return cam; }, get net() { return net; }, get ko() { return myKoUntil; } };
 function applySettings() {
   fpsEl.style.display = settings.showFps || debug ? "block" : "none";
   LOOK_SCALE.v = settings.lookSensitivity * (settings.invertY ? -1 : 1);
@@ -992,6 +1025,7 @@ function frame(now: number) {
   casino.update(t, dt);
   effects.update(dt);
   props.update(t, dt);
+  if (net) bank.update(t, net.state.savings ?? 0);
   poker3d.update(t, dt);
   if (net) {
     machines3d.update(t, dt, net.serverNow());
@@ -1034,7 +1068,7 @@ async function join() {
 
   for (const p of net.state.players) addRemote(p);
   for (const tb of net.state.tables) applyTable(tb);
-  const types: ServerMsg["t"][] = ["join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error"];
+  const types: ServerMsg["t"][] = ["join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error", "punch", "wake", "event"];
   for (const type of types) net.on(type, (m) => onMessage(m as ServerMsg));
   net.on("welcome", (m) => {
     // Reconnected: rebuild remote players from the fresh state.

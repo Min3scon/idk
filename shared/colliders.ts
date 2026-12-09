@@ -3,7 +3,7 @@
 // Values the world code hardcodes are copied here with a comment naming the source. Walkable decor (rugs, stains,
 // signs and lamps overhead, the 0.12-high wheel-stage dais, the knocked-over rope post lying flat) is left out on purpose.
 
-import { FLOOR, JOB_BOARD, OBSTACLES, SPAWN, TABLES, type TableSpot } from "./layout";
+import { BANK, FLOOR, JOB_BOARD, OBSTACLES, SPAWN, TABLES, type TableSpot } from "./layout";
 
 export type Collider =
   | { kind: "circle"; x: number; z: number; r: number }
@@ -71,6 +71,8 @@ function build(): Collider[] {
 
   // --- job board kiosk (casino.ts: counter 2.2x0.5, backboard 2.4 wide x 0.12)
   out.push(boxAt(JOB_BOARD.x, JOB_BOARD.z, -1.2, 1.2, -0.3, 0.3));
+  // Piggy Bank booth (src/world/bank.ts): counter 2.4 x 1.0, piggy behind it
+  out.push(boxAt(BANK.x, BANK.z, -1.25, 2.7, -0.55, 0.9));
 
   // --- entrance: casino.ts front rail at W.maxZ+0.2 (0.4 deep) with a gap of ±2.5 at SPAWN.x, arch posts at ±2.6 r 0.25
   out.push(box(W.minX - 1, SPAWN.x - 2.5, W.maxZ, W.maxZ + 0.4), box(SPAWN.x + 2.5, W.maxX + 1, W.maxZ, W.maxZ + 0.4));
@@ -108,6 +110,23 @@ function build(): Collider[] {
   out.push(circle(-29.5, 13, 1.2));
   // props.ts cat stool at (-30.5, 4): cushion r 0.42
   out.push(circle(-30.5, 4, 0.42));
+
+  // --- extras.ts (values copied from there). Secret room in the NE corner: SECRET_ROOM x 28..32, z -20.5..-12, walls 0.25
+  // thick; the doorway x 29.2..30.6 in the front wall is always open (the bookshelf door only slides visually).
+  {
+    const T = 0.125, x0 = 28, x1 = W.maxX, z0 = -20.5, z1 = -12, d0 = 29.2, d1 = 30.6;
+    out.push(box(x0 - T, x0 + T, z0 - T, z1 + T), box(x0, x1, z0 - T, z0 + T));
+    out.push(box(x0, d0, z1 - T, z1 + T), box(d1, x1, z1 - T, z1 + T));
+    out.push(circle(30.1, z0 + 1.0, 0.6));              // golden duck shrine pedestal (r 0.55)
+    out.push(box(28.15, 29.35, -16.45, -14.85));        // sleeping guard, chair and desk
+  }
+  // extras.ts back-wall jokes: Regret-o-Matic (-23.8) 1.1x0.8, claw machine (-4) 1.2x1.1 at minZ+0.6, suggestion box (-6.6)
+  out.push(box(-23.8 - 0.55, -23.8 + 0.55, W.minZ, W.minZ + 0.88));
+  out.push(box(-4 - 0.62, -4 + 0.62, W.minZ, W.minZ + 1.17));
+  out.push(circle(-6.6, W.minZ + 0.35, 0.3));
+  // extras.ts confetti cannon (base r 0.45 + wheels) and the janitor next to his spill (bucket at -0.55, -0.35)
+  out.push(circle(7.2, -19.2, 0.55));
+  out.push(circle(-21.6, -21.7, 0.4), circle(-22.15, -22.05, 0.27));
 
   return out;
 }

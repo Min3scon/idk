@@ -1,0 +1,98 @@
+/* Achievements toast + "Achievements & Unlocks" screen. Classes prefixed la-. Same look as menu.css: flat, inked, hard shadows. */
+.la-toasts, .la-screen {
+  --ink: #1b0f2e; --cream: #fff1d6; --mustard: #f2b632; --gold: #ffc83d; --burgundy: #7a1730; --burgundy-dk: #4d0c1d;
+  --teal: #2bb3a3; --pink: #ff3d7f; --paper: #f6e3bd;
+  --display: "Bowlby One", "Arial Black", Impact, sans-serif;
+  --body: "Nunito", "Trebuchet MS", "Segoe UI", sans-serif;
+  font-family: var(--body); font-weight: 700; color: var(--ink);
+}
+.la-screen *, .la-toasts * { box-sizing: border-box; }
+
+/* ---------- toast ---------- */
+.la-toasts {
+  position: fixed; top: calc(12px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+  z-index: 1100; display: grid; gap: 10px; justify-items: center; pointer-events: none; width: max-content; max-width: calc(100vw - 20px);
+}
+.la-toast {
+  display: flex; align-items: center; gap: 12px; padding: 10px 16px; max-width: 100%;
+  background: var(--ink); color: var(--cream); border: 3px solid var(--ink); border-radius: 6px;
+  box-shadow: 5px 5px 0 var(--gold); animation: la-in 0.35s cubic-bezier(.2, 1.4, .4, 1) both;
+}
+.la-toast.la-out { animation: la-out 0.3s ease-in both; }
+.la-toast-badge {
+  flex: none; font-family: var(--display); font-size: 13px; letter-spacing: 0.5px; color: var(--ink);
+  background: var(--gold); border: 2px solid var(--cream); border-radius: 3px; padding: 2px 8px; transform: rotate(-3deg);
+}
+.la-toast-text { font-size: 16px; font-weight: 800; line-height: 1.2; }
+.la-toast-text b { font-family: var(--display); font-weight: 400; color: var(--gold); letter-spacing: 0.3px; }
+.la-toast-chips { flex: none; font-family: var(--display); color: var(--gold); font-size: 18px; }
+@keyframes la-in { from { opacity: 0; transform: translateY(-120%) rotate(-2deg); } }
+@keyframes la-out { to { opacity: 0; transform: translateY(-120%); } }
+
+/* ---------- screen ---------- */
+.la-screen {
+  position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 16px;
+  background: rgba(27, 15, 46, 0.6); pointer-events: auto; user-select: none; animation: la-fade 0.18s ease-out both;
+}
+@keyframes la-fade { from { opacity: 0; } }
+.la-card {
+  width: min(960px, 100%); max-height: 100%; display: flex; flex-direction: column; gap: 12px;
+  background: var(--cream); border: 3px solid var(--ink); border-radius: 4px; box-shadow: 8px 8px 0 var(--ink); padding: 18px;
+}
+.la-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.la-title { margin: 0; font-family: var(--display); font-weight: 400; font-size: 28px; color: var(--burgundy); transform: rotate(-1.5deg); transform-origin: left; }
+.la-chips {
+  font-family: var(--display); font-size: 18px; color: var(--gold); background: var(--ink);
+  border: 3px solid var(--ink); border-radius: 4px; padding: 4px 12px; box-shadow: 3px 3px 0 var(--burgundy);
+}
+.la-sub { font-size: 13px; opacity: 0.75; margin-top: -6px; }
+.la-tabs { display: flex; gap: 6px; }
+.la-tabs button {
+  flex: 1; font: 400 15px var(--display); padding: 10px 6px; min-height: 44px; border-radius: 4px 4px 0 0; cursor: pointer;
+  border: 3px solid var(--ink); background: var(--paper); color: var(--ink);
+}
+.la-tabs button.la-on { background: var(--mustard); transform: translateY(-3px); }
+.la-grid {
+  flex: 1; min-height: 0; overflow-y: auto; display: grid; gap: 10px; align-content: start; padding: 4px 8px 8px 4px;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+}
+.la-grid.la-items { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.la-tile {
+  position: relative; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; min-height: 96px;
+  background: #fff; border: 3px solid var(--ink); border-radius: 4px; box-shadow: 3px 3px 0 var(--ink);
+}
+.la-tile.la-got { background: var(--mustard); }
+.la-tile.la-locked { background: var(--paper); }
+.la-tile.la-locked .la-name, .la-tile.la-locked .la-desc { opacity: 0.7; }
+.la-name { font-family: var(--display); font-weight: 400; font-size: 15px; line-height: 1.15; }
+.la-desc { font-size: 13px; line-height: 1.25; }
+.la-meta { margin-top: auto; display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 12px; font-weight: 900; }
+.la-reward { color: var(--burgundy); }
+.la-state { text-transform: uppercase; letter-spacing: 1px; }
+.la-bar { height: 10px; border: 2px solid var(--ink); border-radius: 2px; background: var(--cream); overflow: hidden; }
+.la-bar > i { display: block; height: 100%; background: var(--teal); }
+.la-swatch { width: 100%; height: 30px; border: 3px solid var(--ink); border-radius: 3px; }
+.la-slot { font-size: 11px; font-weight: 900; letter-spacing: 1px; text-transform: uppercase; opacity: 0.65; }
+.la-hint { font-size: 12px; line-height: 1.2; }
+.la-buy, .la-close {
+  font-family: var(--display); font-weight: 400; font-size: 14px; color: var(--ink); background: var(--teal);
+  border: 3px solid var(--ink); border-radius: 4px; box-shadow: 3px 3px 0 var(--ink); min-height: 40px; padding: 4px 10px; cursor: pointer;
+  transition: transform 0.06s, box-shadow 0.06s;
+}
+.la-buy:hover:not(:disabled), .la-close:hover { background: #3cc7b6; }
+.la-buy:active:not(:disabled), .la-close:active { transform: translate(3px, 3px); box-shadow: 0 0 0 var(--ink); }
+.la-buy:disabled { background: var(--paper); cursor: not-allowed; opacity: 0.7; }
+.la-buy.la-armed { background: var(--gold); }
+.la-close { align-self: flex-end; font-size: 18px; min-height: 48px; padding: 8px 22px; background: var(--mustard); }
+.la-close:hover { background: var(--gold); }
+.la-buy:focus-visible, .la-close:focus-visible, .la-tabs button:focus-visible { outline: 3px solid var(--pink); outline-offset: 2px; }
+
+@media (max-width: 600px) {
+  .la-card { padding: 12px; }
+  .la-title { font-size: 22px; }
+  .la-grid { grid-template-columns: 1fr; }
+  .la-grid.la-items { grid-template-columns: repeat(2, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .la-toast, .la-toast.la-out, .la-screen { animation-duration: 0.01s; }
+}

@@ -1,3 +1,4 @@
+import type { CasinoEvent } from "./events";
 // Messages between browser and server. Shared by client (src/) and server (server/).
 // Money is fictional play money only: no real-money deposits or withdrawals, ever.
 
@@ -184,6 +185,10 @@ export interface RoomState {
   round: number;
   /** Server ms when the round ends (0 outside "playing"). */
   roundEndsAt: number;
+  /** Money stored in the Piggy Bank: safe from bets and the Tax Man; counts toward the target. */
+  savings: number;
+  /** The random casino event happening now, if any. */
+  event: CasinoEvent | null;
   /** True when money is dangerously low (< 25% of target): emergency challenges pay triple. */
   brokeMode: boolean;
   /** Run stats for the HUD and the game-over screen. */
@@ -218,7 +223,9 @@ export type ClientMsg =
   | { t: "chat"; text: string }
   | { t: "emote"; emoji: string }
   /** Punch another player standing in reach. Server checks range, cooldown and knock-out rules. */
-  | { t: "punch"; target: string };
+  | { t: "punch"; target: string }
+  /** Piggy Bank: move money between the wallet and savings (stand at the booth). */
+  | { t: "bank"; action: "deposit" | "withdraw"; amount: number };
 
 // ---- server -> client ----
 
@@ -239,6 +246,8 @@ export type ServerMsg =
   | { t: "emote"; id: string; emoji: string }
   /** A punch landed. hp = hits the target can still take; ko = knocked out until koUntil. (dx, dz) = knock-back direction. */
   | { t: "punch"; by: string; target: string; hp: number; ko: boolean; koUntil: number; dx: number; dz: number }
+  /** A casino event started (or ended: null). */
+  | { t: "event"; event: CasinoEvent | null }
   /** A knocked-out player woke up back at the entrance. */
   | { t: "wake"; id: string; x: number; z: number }
   | { t: "error"; msg: string };

@@ -1,30 +1,89 @@
 // Peer-to-peer rooms for the static (GitHub Pages) build, where there is no game server.
 //
-// The first browser to open a room code claims the PeerJS id `lucky-lobby-v1-<CODE>` and becomes the
-// HOST: it runs the real shared Room (same rules, same validation as server/index.ts) and every other
-// browser that opens the same code connects to it over a WebRTC DataConnection as a CLIENT.
+// One browser holds the PeerJS id `lucky-lobby-v1-<CODE>` and is the HOST: it runs the real shared Room
+// (same rules, same validation as server/index.ts) and every other browser that opens the same code connects
+// to it over a WebRTC DataConnection as a CLIENT.
 //
-// Honest limitation: in P2P mode the host's browser is the authority. Clients' messages are untrusted
-// and go through Room.handle exactly like on the server, so clients can't cheat any more than against
-// the real server; but the host runs the room in their own browser and could tamper with it (devtools).
-// Coins here are in-game only, so that's acceptable for playing with friends. When the host leaves,
-// the room ends for everyone (no host migration): clients show "reconnecting" and keep retrying the
-// host id, so if the host reloads the page, they rejoin the host's new room.
+// Reloads and host migration (so everyone stays in the same lobby):
+//  - On startup a browser first tries to JOIN whoever holds the id; it only claims the id if nobody answers.
+//    A tab that was already in this room (it has a saved snapshot, i.e. it was reloaded) keeps trying to join
+//    for a few seconds before claiming, so a reloading host doesn't open a fresh empty room next to everyone.
+//  - Every browser saves the run it sees (wallet, round, target, phase, timer, stats: see migrate.ts) to
+//    sessionStorage each second, together with its reconnect key.
+//  - When clients lose the host they elect a successor from their last view of the room (earliest joiner still
+//    connected; the next one steps up after a delay if the favourite is gone too). The successor claims the id
+//    (retrying while PeerJS still holds it for the old host) and starts a Room restored from its snapshot; the
+//    others keep trying to connect to the same id meanwhile. Whoever wins, everyone ends up behind one id.
+//  - No split brain: claiming the PeerJS id is atomic, and a browser that can't claim it never starts a room;
+//    it keeps trying to connect as a client.
+//
+// Honest limitations:
+//  - The host's browser is the authority. Clients' messages are untrusted and go through Room.handle exactly
+//    like on the server, but the host could tamper with the room (devtools). Coins are in-game only, so that's
+//    acceptable for playing with friends.
+//  - Migration keeps the run (see migrate.ts) but not table hands in progress, challenge cooldowns, seats or
+//    positions, and player ids change (everyone rejoins the new Room).
+//  - If the host only loses the signalling server (not its friends) and another browser grabs the id in that
+//    window, two rooms can exist until the old host's tab is reloaded. Rare; not handled.
 //
 // Signalling uses the free public PeerJS server (0.peerjs.com) and Google STUN. No TURN server, so
 // some strict networks (symmetric NAT, some mobile carriers) can't connect peer-to-peer.
 //
-// The transport is injectable (P2PTransport) so the host/client logic can be tested in memory.
+// The transport and storage are injectable so the host/client/migration logic can be tested in memory.
 import { Room } from "../../shared/room";
 import type { ChallengeInfo, ClientMsg, Look, RoomState, ServerMsg } from "../../shared/protocol";
+import { claimRank, parseSnapshot, restoreRun, takeSnapshot, type RunSnapshot } from "./migrate";
 import type { MsgOf, Net } from "./types";
 
 const TICK_MS = 50; // same as server/index.ts
 const MAX_MSG = 4096; // same as server/index.ts
 const CONNECT_TIMEOUT_MS = 8000;
-const RETRY_MS = 3000;
 const KEY_STORAGE = "luckylobby.key";
+const RUN_STORAGE = "luckylobby.p2p.run.";
 export const PEER_PREFIX = "lucky-lobby-v1-";
+
+export interface P2PTiming {
+  /** Give up on one connect / listen / welcome attempt after this. */
+  connectTimeoutMs: number;
+  /** Pause between join/claim attempts while looking for the host. */
+  retryMs: number;
+  /** A reloaded tab tries to join this long before it may claim the host id itself. */
+  probeMs: number;
+  /** After losing the host, election rank r waits r × this before trying to claim the id. */
+  staggerMs: number;
+  /** At startup, give up (solo fallback) if we neither joined nor hosted within this. */
+  startupGiveUpMs: number;
+  /** How often the run snapshot is saved to sessionStorage. */
+  saveMs: number;
+}
+const DEFAULT_TIMING: P2PTiming = {
+  connectTimeoutMs: CONNECT_TIMEOUT_MS,
+  retryMs: 2000,
+  probeMs: 5000,
+  staggerMs: 8000,
+  startupGiveUpMs: 60_000, // PeerJS can keep a dead host's id for a while
+  saveMs: 1000,
+};
+
+/** The bits of Storage we use (sessionStorage in browsers; injectable for tests). */
+export interface KV {
+  getItem(k: string): string | null;
+  setItem(k: string, v: string): void;
+}
+function defaultStorage(): KV | null {
+  try {
+    return typeof sessionStorage === "undefined" ? null : sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** Extra P2P-only messages from the host (not part of the shared protocol): which player runs the room. */
+interface P2PInfo {
+  t: "p2p";
+  host: string;
+}
+const isP2PInfo = (m: unknown): m is P2PInfo => !!m && typeof m === "object" && (m as P2PInfo).t === "p2p" && typeof (m as P2PInfo).host === "string";
 
 // ---- transport ----
 
@@ -84,8 +143,17 @@ export async function peerjsTransport(): Promise<P2PTransport> {
       return new Promise((resolve, reject) => {
         const peer = new Peer(id, { debug: 0 });
         let opened = false;
+        // Never leave a half-open claim behind: it would hold the room id with nobody serving it.
+        const t = setTimeout(() => {
+          if (opened) return;
+          opened = true; // ignore late events
+          peer.destroy();
+          reject(new Error("Timed out reaching the matchmaking server"));
+        }, CONNECT_TIMEOUT_MS);
         peer.on("open", () => {
+          if (opened) return;
           opened = true;
+          clearTimeout(t);
           hostPeer = peer;
           resolve("ok");
         });
@@ -98,6 +166,8 @@ export async function peerjsTransport(): Promise<P2PTransport> {
         });
         peer.on("error", (err) => {
           if (opened) return;
+          opened = true;
+          clearTimeout(t);
           peer.destroy();
           if ((err as { type?: string }).type === "unavailable-id") resolve("taken");
           else reject(new Error(`Can't reach the matchmaking server (${(err as { type?: string }).type ?? err.message})`));
@@ -167,16 +237,16 @@ let randPos = randBuf.length;
 function randomKey(): string {
   return (crypto.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36)).slice(0, 64);
 }
-function reconnectKey(): string {
+function reconnectKey(storage: KV | null): string {
   try {
-    let k = sessionStorage.getItem(KEY_STORAGE);
+    let k = storage?.getItem(KEY_STORAGE);
     if (!k) {
       k = randomKey();
-      sessionStorage.setItem(KEY_STORAGE, k);
+      storage?.setItem(KEY_STORAGE, k);
     }
     return k;
   } catch {
-    return randomKey(); // no sessionStorage (tests, private mode)
+    return randomKey(); // storage blocked (private mode)
   }
 }
 
@@ -192,10 +262,14 @@ export function p2pCode(raw: string): string {
 
 type Status = "online" | "reconnecting";
 
-/** A Net whose state is updated from each ServerMsg before subscribers run. Mirrors client.ts/local.ts. */
-function makeNet(clock: "local" | "remote") {
+/**
+ * A Net whose state is updated from each ServerMsg before subscribers run. Mirrors client.ts/local.ts.
+ * One instance lives for the whole page, across host/client role changes, so the UI keeps its reference.
+ */
+function makeNet() {
   const subs = new Map<string, Set<(m: ServerMsg) => void>>();
   const statusSubs = new Set<(s: Status) => void>();
+  let clock: "local" | "remote" = "remote";
   let offset = 0;
   let sendImpl: (msg: ClientMsg) => void = () => {};
   const net = {
@@ -242,7 +316,7 @@ function makeNet(clock: "local" | "remote") {
         net.myId = msg.you;
         net.state = msg.state;
         net.challenges = msg.challenges;
-        if (clock === "remote") offset = msg.serverTime - Date.now();
+        offset = clock === "remote" ? msg.serverTime - Date.now() : 0;
         return;
       case "snap": {
         if (clock === "remote" && typeof msg.serverTime === "number") offset = offset * 0.9 + (msg.serverTime - Date.now()) * 0.1;
@@ -287,72 +361,240 @@ function makeNet(clock: "local" | "remote") {
     emit,
     apply,
     setStatus,
+    setClock: (c: "local" | "remote") => void ((clock = c), c === "local" && (offset = 0)),
     setSend: (f: (msg: ClientMsg) => void) => void (sendImpl = f),
   };
 }
+type NetCtl = ReturnType<typeof makeNet>;
 
 /** A timer that doesn't keep Node (tests) alive; a plain setTimeout in browsers. */
 function background(f: () => void, ms: number) {
   const t = setTimeout(f, ms);
   (t as unknown as { unref?(): void }).unref?.();
+  return t;
 }
-
-function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error(what)), ms);
-    p.then(
-      (v) => (clearTimeout(t), resolve(v)),
-      (e) => (clearTimeout(t), reject(e)),
-    );
-  });
-}
+/** keepAlive: someone is awaiting this (startup), so Node shouldn't exit under it. */
+const sleep = (ms: number, keepAlive = false) => new Promise<void>((r) => (keepAlive ? setTimeout(r, ms) : background(r, ms)));
 
 // ---- entry point ----
 
 export type P2PMode = "p2p-host" | "p2p-client";
+type Profile = { name: string; look: Look; level: number };
 
 export async function connectP2P(
   room: string,
-  profile: { name: string; look: Look; level: number },
-  opts: { transport?: P2PTransport; onMode?(mode: P2PMode, info: string): void; tickMs?: number } = {},
+  profile: Profile,
+  opts: {
+    transport?: P2PTransport;
+    onMode?(mode: P2PMode, info: string): void;
+    tickMs?: number;
+    timing?: Partial<P2PTiming>;
+    /** Where the reconnect key and run snapshot live. Default: sessionStorage. */
+    storage?: KV | null;
+    /** Tests/debug only: called with the Room whenever this browser starts hosting. */
+    onRoom?(room: Room): void;
+  } = {},
 ): Promise<Net> {
   const code = p2pCode(room);
   const peerId = PEER_PREFIX + code;
+  const tm: P2PTiming = { ...DEFAULT_TIMING, ...opts.timing };
+  const storage = opts.storage === undefined ? defaultStorage() : opts.storage;
   const transport = opts.transport ?? (await peerjsTransport());
-  try {
-    // Accept connections only once the host room exists (queue any that arrive while we set up).
-    let accept: ((c: P2PConn) => void) | null = null;
-    const early: P2PConn[] = [];
-    const got = await withTimeout(
-      transport.listen(peerId, (c) => (accept ? accept(c) : early.push(c))),
-      CONNECT_TIMEOUT_MS,
-      "Timed out reaching the matchmaking server",
-    );
-    if (got === "ok") {
-      const host = await startHost(code, profile, opts.tickMs ?? TICK_MS);
-      accept = host.accept;
-      for (const c of early.splice(0)) accept(c);
-      opts.onMode?.("p2p-host", `Hosting room ${code} in this browser`);
-      return host.net;
+  const key = reconnectKey(storage);
+  const n = makeNet();
+
+  // ---- run snapshot (survives reloads; restored by whoever hosts next) ----
+  const runKey = RUN_STORAGE + code;
+  const loadSaved = (): RunSnapshot | null => {
+    try {
+      const raw = storage?.getItem(runKey);
+      return raw ? parseSnapshot(JSON.parse(raw), code, Date.now()) : null;
+    } catch {
+      return null;
     }
-    const net = await startClient(code, peerId, profile, transport);
-    opts.onMode?.("p2p-client", `Joined room ${code} hosted by a friend's browser`);
-    return net;
+  };
+  const save = (s: RunSnapshot) => {
+    try {
+      storage?.setItem(runKey, JSON.stringify(s));
+    } catch {
+      /* storage full / blocked */
+    }
+  };
+  const snapshotNow = () => (n.net.state ? takeSnapshot(n.net.state, n.net.serverNow(), Date.now()) : null);
+  // While connected, keep the saved snapshot fresh. While reconnecting, keep the one frozen at the loss.
+  const saver = setInterval(() => {
+    if (n.net.status !== "online") return;
+    const s = snapshotNow();
+    if (s) save(s);
+  }, tm.saveMs);
+  (saver as unknown as { unref?(): void }).unref?.();
+
+  let everWelcomed = false;
+  let hostPlayer = ""; // player id of the browser running the room (from the host's P2PInfo)
+  let conn: P2PConn | null = null; // our channel to the host while we're a client
+  let hosting = false;
+  let frozen: RunSnapshot | null = null; // run as last seen before losing the host
+  let rank = 0;
+
+  /** Every ServerMsg reaches the UI through here, whichever role we're in. */
+  const deliver = (msg: ServerMsg) => {
+    n.apply(msg);
+    if (msg.t === "welcome") {
+      const again = everWelcomed;
+      everWelcomed = true;
+      n.emit(msg);
+      if (again) {
+        // Back after a reconnect/migration: refresh screens that only listen to state/table.
+        const { players: _p, tables: _t, ...run } = n.net.state;
+        void _p;
+        void _t;
+        n.emit({ t: "state", state: run });
+        for (const table of n.net.state.tables) n.emit({ t: "table", table });
+      }
+      return;
+    }
+    n.emit(msg);
+  };
+
+  // Connections that arrive on our listening id before (or while) the room is set up wait here.
+  let accept: ((c: P2PConn) => void) | null = null;
+  const early: P2PConn[] = [];
+  const onConn = (c: P2PConn) => (accept ? accept(c) : early.push(c));
+
+  /** Try once to join whoever holds the id. "full" etc. come back as { error }. */
+  const tryJoin = () =>
+    new Promise<"joined" | "none" | { error: string }>((resolve) => {
+      let done = false;
+      let c: P2PConn | null = null;
+      const finish = (r: "joined" | "none" | { error: string }) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        if (r !== "joined") c?.close();
+        resolve(r);
+      };
+      const timer = background(() => finish("none"), tm.connectTimeoutMs);
+      transport.connect(peerId).then(
+        (ch) => {
+          if (done) return ch.close();
+          c = ch;
+          let welcomed = false;
+          let closed = false;
+          ch.onData((raw) => {
+            if (isP2PInfo(raw)) {
+              hostPlayer = raw.host;
+              return;
+            }
+            const msg = raw as ServerMsg;
+            if (!msg || typeof msg !== "object" || typeof msg.t !== "string") return;
+            if (!welcomed) {
+              if (msg.t === "error") return finish({ error: msg.msg }); // e.g. "Room is full"
+              if (msg.t !== "welcome" || done) return;
+              welcomed = true;
+              conn = ch;
+              n.setClock("remote");
+              n.setSend((m) => conn === ch && ch.send(m));
+              deliver(msg);
+              n.setStatus("online");
+              finish("joined");
+              return;
+            }
+            if (conn === ch) deliver(msg);
+          });
+          ch.onClose(() => {
+            if (closed) return;
+            closed = true;
+            if (!welcomed) return finish("none");
+            if (conn === ch) lost();
+          });
+          ch.send({ t: "join", room: code, key, ...profile } satisfies ClientMsg);
+        },
+        () => finish("none"),
+      );
+    });
+
+  /** Claim the id. "ok" = we hold it now (the transport times out and releases a half-open claim itself). */
+  const tryClaim = () => transport.listen(peerId, onConn);
+
+  const becomeHost = async (snap: RunSnapshot | null, why: string) => {
+    hosting = true;
+    conn = null;
+    const host = await startHost(code, n, deliver, key, profile, opts.tickMs ?? TICK_MS, snap, opts.onRoom);
+    hostPlayer = n.net.myId;
+    accept = host.accept;
+    for (const c of early.splice(0)) accept(c);
+    n.setStatus("online");
+    opts.onMode?.("p2p-host", why);
+  };
+
+  /** Find the room again: join whoever holds the id, or claim it when it's our turn. */
+  const seek = async (startup: boolean): Promise<void> => {
+    const t0 = Date.now();
+    const reloaded = startup && loadSaved() !== null;
+    for (;;) {
+      const r = await tryJoin();
+      if (r === "joined") return;
+      if (typeof r === "object" && startup) throw new Error(r.error);
+      const elapsed = Date.now() - t0;
+      const mayClaim = startup ? !reloaded || elapsed >= tm.probeMs : elapsed >= rank * tm.staggerMs;
+      if (mayClaim) {
+        let got: "ok" | "taken" = "taken";
+        try {
+          got = await tryClaim();
+        } catch (e) {
+          if (startup) throw e; // matchmaking server unreachable: let the caller fall back
+        }
+        if (got === "ok") {
+          if (startup) await becomeHost(loadSaved(), `Hosting room ${code} in this browser`);
+          else await becomeHost(frozen ?? loadSaved(), `The host left: this browser now hosts room ${code}`);
+          return;
+        }
+      }
+      if (startup && Date.now() - t0 > tm.startupGiveUpMs) throw new Error("Couldn't join or host the room (the room code seems stuck)");
+      await sleep(tm.retryMs, startup);
+    }
+  };
+
+  /** The host went away (closed/reloaded the tab or the connection died). */
+  const lost = () => {
+    conn = null;
+    n.setSend(() => {});
+    frozen = snapshotNow();
+    if (frozen) save(frozen); // a reload during the migration keeps the run too
+    rank = claimRank(n.net.state, hostPlayer, n.net.myId);
+    n.setStatus("reconnecting");
+    n.emit({ t: "error", msg: "The host left the casino" });
+    void seek(false).catch((e) => console.error("p2p: couldn't find the room again", e));
+  };
+
+  try {
+    await seek(true);
   } catch (e) {
+    clearInterval(saver);
     transport.destroy();
     throw e;
   }
+  if (!hosting) opts.onMode?.("p2p-client", `Joined room ${code} hosted by a friend's browser`);
+  return n.net as Net;
 }
 
 // ---- host: the real Room runs here ----
 
-async function startHost(code: string, profile: { name: string; look: Look; level: number }, tickMs: number) {
+async function startHost(
+  code: string,
+  n: NetCtl,
+  deliver: (msg: ServerMsg) => void,
+  key: string,
+  profile: Profile,
+  tickMs: number,
+  snap: RunSnapshot | null,
+  onRoom: ((room: Room) => void) | undefined,
+) {
   const LOCAL = Symbol("local");
   const conns = new Map<string, P2PConn>(); // player id -> remote channel
   let joining: P2PConn | typeof LOCAL | null = null;
   let localId = "";
-  const local = makeNet("local");
-  local.setStatus("online");
+  n.setClock("local");
 
   // Local player: in-order async delivery of copies, like local.ts (the room never shares objects with the UI).
   let welcomed = false;
@@ -364,8 +606,7 @@ async function startHost(code: string, profile: { name: string; look: Look; leve
       const msg = queue.shift()!;
       if (!welcomed && msg.t !== "welcome") continue;
       if (msg.t === "welcome") welcomed = true;
-      local.apply(msg);
-      local.emit(msg);
+      deliver(msg);
     }
   };
   const toLocal = (msg: ServerMsg) => {
@@ -391,10 +632,13 @@ async function startHost(code: string, profile: { name: string; look: Look; leve
   };
 
   const room = new Room({ code, now: () => Date.now(), rng: secureRandom, send });
+  // Host migration / reload: put the saved run back before anyone joins, so every "welcome" carries it.
+  if (snap) restoreRun(room, snap, Date.now());
+  onRoom?.(room);
   joining = LOCAL;
   let id: string | null;
   try {
-    id = room.join("host", { t: "join", room: code, key: reconnectKey(), ...profile });
+    id = room.join("host", { t: "join", room: code, key, ...profile });
   } finally {
     joining = null;
   }
@@ -403,7 +647,7 @@ async function startHost(code: string, profile: { name: string; look: Look; leve
   const iv = setInterval(() => room.tick(), tickMs);
   (iv as unknown as { unref?(): void }).unref?.(); // Node (tests): don't keep the process alive
 
-  local.setSend((msg) => {
+  n.setSend((msg) => {
     const copy = JSON.parse(JSON.stringify(msg)) as ClientMsg;
     setTimeout(() => {
       if (copy.t !== "join") room.handle(localId, copy);
@@ -427,6 +671,7 @@ async function startHost(code: string, profile: { name: string; look: Look; leve
       if (!msg || typeof msg !== "object" || typeof msg.t !== "string") return;
       if (!playerId) {
         if (msg.t !== "join") return;
+        c.send({ t: "p2p", host: localId } satisfies P2PInfo); // who to exclude when electing a successor
         joining = c;
         let id: string | null;
         try {
@@ -460,89 +705,10 @@ async function startHost(code: string, profile: { name: string; look: Look; leve
 
   await new Promise<void>((res) => {
     if (welcomed) return res();
-    const off = local.net.on("welcome", () => {
+    const off = n.net.on("welcome", () => {
       off();
       res();
     });
   });
-  return { net: local.net as Net, accept };
-}
-
-// ---- client: talk to the host like client.ts talks to the server ----
-
-async function startClient(code: string, peerId: string, profile: { name: string; look: Look; level: number }, transport: P2PTransport): Promise<Net> {
-  const key = reconnectKey();
-  const n = makeNet("remote");
-  let conn: P2PConn | null = null;
-  let everWelcomed = false;
-  n.setSend((msg) => conn?.send(msg));
-
-  return new Promise<Net>((resolve, reject) => {
-    let settled = false;
-    const fail = (e: Error) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      try {
-        conn?.close();
-      } catch {
-        /* ignore */
-      }
-      reject(e);
-    };
-    const timer = setTimeout(() => fail(new Error("Timed out joining the room (the host didn't answer)")), CONNECT_TIMEOUT_MS);
-
-    const open = async () => {
-      if (settled && !everWelcomed) return;
-      let c: P2PConn;
-      try {
-        c = await transport.connect(peerId);
-      } catch (e) {
-        if (!everWelcomed) return fail(e instanceof Error ? e : new Error(String(e)));
-        background(open, RETRY_MS);
-        return;
-      }
-      conn = c;
-      let closed = false;
-      c.onData((raw) => {
-        const msg = raw as ServerMsg;
-        if (!msg || typeof msg !== "object" || typeof msg.t !== "string") return;
-        n.apply(msg);
-        if (msg.t === "welcome") {
-          const again = everWelcomed;
-          everWelcomed = true;
-          n.setStatus("online");
-          if (!settled) {
-            settled = true;
-            clearTimeout(timer);
-            resolve(n.net as Net);
-          }
-          n.emit(msg);
-          if (again) {
-            const { players: _p, tables: _t, ...run } = n.net.state;
-            void _p;
-            void _t;
-            n.emit({ t: "state", state: run });
-            for (const table of n.net.state.tables) n.emit({ t: "table", table });
-          }
-          return;
-        }
-        if (!everWelcomed) {
-          if (msg.t === "error") fail(new Error(msg.msg)); // e.g. "Room is full"
-          return;
-        }
-        n.emit(msg);
-      });
-      c.onClose(() => {
-        if (closed || conn !== c) return;
-        closed = true;
-        if (!everWelcomed) return fail(new Error("The host closed the connection"));
-        n.setStatus("reconnecting");
-        n.emit({ t: "error", msg: "The host left the casino" });
-        background(open, RETRY_MS); // if the host reloads, rejoin their new room
-      });
-      c.send({ t: "join", room: code, key, ...profile } satisfies ClientMsg);
-    };
-    void open();
-  });
+  return { accept };
 }
