@@ -255,7 +255,7 @@ export class CarsModule implements RoomModule {
       return this.on(p, { t: "car_enter", car: c.id });
     }
     if (now - (this.promotedAt.get(p.id) ?? -Infinity) < 1000) return;
-    if (this.cars.size >= CAR_CAP) {
+    if (this.cars.size - 1 >= CAR_CAP) { // - 1: the crew's Rover is always there and never counts
       let old: Car | null = null;
       for (const c of this.cars.values()) if (c.owner && c.owner !== "crew" && !c.driver && !c.passengers.length && (!old || c.seenAt < old.seenAt)) old = c;
       if (!old) return err("Too many cars about. Ditch one first.");
@@ -301,7 +301,7 @@ export class CarsModule implements RoomModule {
         if (this.api.mod<EconomyModule>("economy").phase !== "playing") return err("The dealership opens when the run starts");
         if (!this.inShowroom(p)) return err("Walk into the showroom to buy");
         if ([...this.cars.values()].filter((c) => !c.owner || c.owner === "crew").length >= MAX_CARS) return err("The lot is full. Sell one first.");
-        if (this.cars.size >= CAR_CAP) return err("Too many cars about. Ditch one first.");
+        if (this.cars.size - 1 >= CAR_CAP) return err("Too many cars about. Ditch one first.");
         const color = spec.colors.includes(msg.color) ? msg.color : spec.colors[0];
         const used = new Set([...this.cars.values()].map((c) => `${c.x.toFixed(1)},${c.z.toFixed(1)}`));
         const slot = DEALERSHIP.lot.find((l) => !used.has(`${l.x.toFixed(1)},${l.z.toFixed(1)}`)) ?? DEALERSHIP.lot[0];
