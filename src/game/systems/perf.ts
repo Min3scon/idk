@@ -94,6 +94,8 @@ function installTestHook() {
     get carries() { return ctx.carries; },
     get cam() { return ctx.cam; },
     get ko() { return ctx.myKoUntil; },
+    /** Debug weapon grant (host must have ?debug=1): give("pistol"), give("armour"). */
+    give(item: string) { ctx.net.send({ t: "debug_give", item: item as never }); },
   };
 }
 

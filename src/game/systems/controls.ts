@@ -2,6 +2,7 @@
 
 import type { GameCtx } from "../context";
 import type { System } from "../system";
+import { combatPrefs } from "../../combat/hud";
 
 const LOOK_SPEED = 0.0042;
 let ctx: GameCtx;
@@ -18,8 +19,12 @@ export const controlsSystem: System = {
     if (!input.enabled) input.releaseMouse();
     const lookScale = settings.lookSensitivity * (settings.invertY ? -1 : 1);
     const [dx, dy] = input.look();
-    cam.yaw -= dx * LOOK_SPEED * Math.abs(lookScale);
-    cam.pitch = Math.min(1.1, Math.max(0.05, cam.pitch + dy * LOOK_SPEED * lookScale));
+    // Aiming slows the look down; the weapon wheel takes the mouse instead.
+    const k = ctx.combat.wheel ? 0 : ctx.combat.aim ? combatPrefs.aimSensitivity : 1;
+    ctx.combat.wheelX += dx;
+    ctx.combat.wheelY += dy;
+    cam.yaw -= dx * LOOK_SPEED * Math.abs(lookScale) * k;
+    cam.pitch = Math.min(1.1, Math.max(ctx.combat.aim ? -0.45 : 0.05, cam.pitch + dy * LOOK_SPEED * lookScale * k));
     input.idleLook += dt;
     // Movement is relative to where the camera looks: W = away from the camera.
     const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);

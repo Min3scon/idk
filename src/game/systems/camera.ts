@@ -5,6 +5,7 @@ import { carSpec } from "../../../shared/cars";
 import { ARENA, FLOOR, TABLES } from "../../../shared/layout";
 import { isIndoors } from "../../../shared/town";
 import { chaseCamera, resetChaseCamera } from "../../vehicles/camera";
+import { applyAimCamera } from "../../combat/aim";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
 
@@ -84,6 +85,7 @@ function placeCamera(dt: number) {
   camPos.set(camTarget.x + ox * d, Math.max(0.35, camTarget.y + oy * d), camTarget.z + oz * d);
   camera.position.copy(camPos);
   camera.lookAt(camTarget.x, camTarget.y + 0.15, camTarget.z);
+  applyAimCamera(camera, me.x, me.z, cam.yaw, cam.pitch, ctx.combat.aim, dt);
 }
 
 export const cameraSystem: System = {

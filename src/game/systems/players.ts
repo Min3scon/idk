@@ -64,7 +64,7 @@ export const playersSystem: System = {
     if (ctx.mode === "onFoot") {
       me.sprint = input.sprint;
       if (ctx.knockedOut() || ctx.carriedBy()) me.speed = 0;
-      else if (!ctx.panelTable && !ctx.modalOpen && !ctx.talking) me.update(dt, ctx.moveInput.x, ctx.moveInput.y);
+      else if (!ctx.panelTable && !ctx.modalOpen && !ctx.talking) me.update(dt, ctx.moveInput.x * ctx.combat.speed, ctx.moveInput.y * ctx.combat.speed);
       else me.speed = 0;
       solids.length = 0;
       for (const n of ctx.world.props.npcs) if (!npcHeld(n.id)) addSolid(n.x, n.z, 0.45);
@@ -74,7 +74,7 @@ export const playersSystem: System = {
     } else if (ctx.mode === "seated") me.speed = 0;
 
     if (now > ctx.reactUntil) {
-      const want: Anim = ctx.mySeat() || ctx.myCarId() ? "sit" : me.speed > 0.3 ? "walk" : "idle";
+      const want: Anim = ctx.mySeat() || ctx.myCarId() ? "sit" : ctx.combat.anim ?? (me.speed > 0.3 ? "walk" : "idle");
       if (want !== ctx.myAnim) {
         ctx.myAnim = want;
         myAvatar.setAnim(want);
