@@ -1,0 +1,116 @@
+.tp-panel {
+  position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%);
+  width: min(980px, calc(100vw - 20px)); max-height: 52vh; overflow: auto;
+  background: linear-gradient(180deg, #4a1f5c, #2e1240); color: #fff;
+  border: 4px solid #f5c542; border-radius: 22px; box-shadow: 0 8px 0 #1a0826, 0 12px 30px rgba(0,0,0,.5);
+  font-family: "Trebuchet MS", "Arial Rounded MT Bold", system-ui, sans-serif; z-index: 50; padding: 10px 14px 12px;
+  animation: tp-up .25s ease-out;
+}
+@keyframes tp-up { from { transform: translate(-50%, 40px); opacity: 0; } }
+.tp-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.tp-title { display: flex; gap: 12px; align-items: center; flex: 1; flex-wrap: wrap; }
+.tp-game { font-size: 22px; font-weight: 900; color: #f5c542; text-shadow: 0 2px 0 #000; }
+.tp-phase { background: #138a8a; border-radius: 999px; padding: 4px 12px; font-weight: 800; }
+.tp-wallet { font-weight: 900; font-size: 18px; }
+.tp-timer { display: flex; align-items: center; gap: 8px; min-width: 150px; }
+.tp-timer-text { font-weight: 900; font-size: 20px; min-width: 40px; text-align: right; color: #f5c542; }
+.tp-bar { height: 10px; flex: 1; background: rgba(0,0,0,.4); border-radius: 6px; overflow: hidden; }
+.tp-bar-fill { height: 100%; width: 0; background: linear-gradient(90deg, #ff5a5a, #f5c542, #3ee0b0); }
+.tp-head-btns { display: flex; gap: 6px; }
+.tp-btn {
+  min-height: 44px; min-width: 44px; padding: 0 14px; border-radius: 14px; border: 3px solid #1a0826;
+  background: #1fb5a8; color: #fff; font: inherit; font-weight: 900; font-size: 16px; cursor: pointer;
+  box-shadow: 0 4px 0 #0c5650; transition: transform .05s;
+}
+.tp-btn:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 1px 0 #0c5650; }
+.tp-btn:disabled { opacity: .4; cursor: not-allowed; }
+.tp-btn.tp-go { background: #2fc85a; box-shadow: 0 4px 0 #157030; }
+.tp-btn.tp-gold-btn { background: #f5c542; color: #3a2000; box-shadow: 0 4px 0 #9b7210; }
+.tp-btn.tp-leave { background: #c0396b; box-shadow: 0 4px 0 #6b1638; }
+.tp-btn.tp-close { background: #555; box-shadow: 0 4px 0 #222; }
+.tp-btn.tp-big { font-size: 20px; min-height: 54px; padding: 0 22px; }
+.tp-btn kbd { font-size: 12px; opacity: .7; background: rgba(0,0,0,.25); border-radius: 4px; padding: 1px 5px; margin-left: 4px; }
+.tp-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+.tp-reason { color: #ffd98a; font-weight: 700; }
+.tp-yourturn { color: #3ee0b0; font-size: 20px; animation: tp-pulse .8s infinite alternate; }
+@keyframes tp-pulse { to { transform: scale(1.08); } }
+.tp-dim { color: #c9a8d8; opacity: .85; }
+.tp-watch { font-size: 18px; font-weight: 800; color: #ffd98a; text-align: center; padding: 8px; }
+.tp-pending { font-size: 18px; }
+.tp-pending b { color: #f5c542; font-size: 24px; }
+
+/* chips */
+.tp-chips { display: flex; gap: 6px; }
+.tp-chip {
+  width: 50px; height: 50px; border-radius: 50%; border: 4px dashed #fff; font: inherit; font-weight: 900; color: #fff;
+  cursor: pointer; box-shadow: 0 4px 0 rgba(0,0,0,.45); font-size: 15px; text-shadow: 0 1px 0 #000;
+}
+.tp-chip:disabled { opacity: .35; cursor: not-allowed; }
+.tp-chip.tp-sel { outline: 4px solid #f5c542; outline-offset: 2px; transform: translateY(-3px); }
+.tp-chip-10 { background: #3d7bff; } .tp-chip-50 { background: #e8434f; } .tp-chip-100 { background: #1a1a1a; }
+.tp-chip-250 { background: #9c3de0; } .tp-chip-500 { background: #e89b1f; }
+
+/* cards */
+.tp-hand { display: flex; min-height: 74px; padding-left: 4px; }
+.tp-card {
+  width: 50px; height: 72px; border-radius: 8px; background: #fffdf5; color: #111; border: 2px solid #222;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; margin-left: -14px;
+  box-shadow: 2px 3px 0 rgba(0,0,0,.4);
+}
+.tp-card:first-child { margin-left: 0; }
+.tp-card.tp-cred { color: #d2202f; }
+.tp-rank { font-size: 24px; font-weight: 900; line-height: 1; }
+.tp-suit { font-size: 22px; line-height: 1; }
+.tp-back { background: repeating-linear-gradient(45deg, #138a8a 0 6px, #0d6b6b 6px 12px); border-color: #f5c542; }
+
+/* blackjack */
+.tp-dealer { display: flex; align-items: center; gap: 12px; justify-content: center; background: rgba(0,0,0,.2); border-radius: 14px; padding: 6px; }
+.tp-seats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 8px; }
+.tp-seat { background: #1d6d6d; border: 3px solid #0b3e3e; border-radius: 14px; padding: 6px; min-height: 120px; position: relative; }
+.tp-seat.tp-empty { background: rgba(255,255,255,.06); border-style: dashed; border-color: rgba(255,255,255,.2); }
+.tp-seat.tp-me { border-color: #fff; }
+.tp-seat.tp-turn { border-color: #f5c542; box-shadow: 0 0 0 3px #f5c542, 0 0 22px #f5c542; }
+.tp-seat-name { font-weight: 900; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 4px; }
+.tp-seat-foot { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
+.tp-total { background: #fff; color: #2e1240; border-radius: 999px; padding: 1px 9px; font-weight: 900; font-size: 18px; }
+.tp-betamt { color: #f5c542; font-weight: 900; }
+.tp-badge { background: #555; border-radius: 8px; padding: 2px 7px; font-weight: 900; font-size: 13px; }
+.tp-badge.tp-bad { background: #d2202f; } .tp-badge.tp-win { background: #2fc85a; }
+.tp-badge.tp-gold { background: #f5c542; color: #3a2000; } .tp-badge.tp-dim { background: rgba(0,0,0,.3); color: #ddd; }
+.tp-turnbar { margin-top: 6px; height: 7px; }
+
+/* roulette */
+.tp-rl { display: flex; gap: 12px; }
+.tp-rl-side { width: 190px; flex-shrink: 0; }
+.tp-rl-main { flex: 1; min-width: 0; }
+.tp-resultbox { display: flex; align-items: center; gap: 8px; min-height: 64px; }
+.tp-result { width: 60px; height: 60px; border-radius: 50%; display: grid; place-items: center; font-size: 30px; font-weight: 900; border: 4px solid #f5c542; }
+.tp-result.tp-spin { background: #333; animation: tp-spin 0.6s linear infinite; }
+@keyframes tp-spin { to { transform: rotate(360deg); } }
+.tp-strip { display: flex; gap: 3px; flex-wrap: wrap; margin: 4px 0; }
+.tp-mini { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 900; }
+.tp-label { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: #c9a8d8; margin-top: 6px; }
+.tp-mybets { display: flex; flex-wrap: wrap; gap: 4px; }
+.tp-pill { background: rgba(0,0,0,.3); border-radius: 999px; padding: 2px 8px; font-size: 13px; font-weight: 700; }
+.tp-pill.tp-me { background: #138a8a; }
+.tp-board { display: flex; gap: 3px; }
+.tp-grid { display: grid; grid-template-columns: repeat(12, 1fr); grid-template-rows: repeat(3, 44px); gap: 3px; flex: 1; }
+.tp-cell { position: relative; border: 2px solid rgba(255,255,255,.5); border-radius: 8px; color: #fff; font: inherit; font-weight: 900; font-size: 16px; cursor: pointer; min-height: 44px; padding: 0; }
+.tp-cell:disabled { cursor: not-allowed; filter: saturate(.6) brightness(.8); }
+.tp-cell:hover:not(:disabled) { filter: brightness(1.25); }
+.tp-zero { width: 44px; }
+.tp-red { background: #d2202f; } .tp-black { background: #1a1a1a; } .tp-green { background: #179a4a; }
+.tp-cell.tp-hit, .tp-cell.tp-hit:disabled { outline: 4px solid #f5c542; filter: none; box-shadow: 0 0 16px #f5c542; z-index: 1; }
+.tp-outs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; margin-top: 3px; }
+.tp-out { background: #138a8a; }
+.tp-out-red { background: #d2202f; } .tp-out-black { background: #1a1a1a; }
+.tp-stake { position: absolute; top: -6px; right: -6px; background: #f5c542; color: #3a2000; border-radius: 999px; font-size: 11px; padding: 0 5px; border: 2px solid #3a2000; }
+
+.tp-toast { position: absolute; left: 50%; top: 6px; transform: translateX(-50%) scale(.8); background: #d2202f; padding: 6px 14px; border-radius: 12px; font-weight: 900; opacity: 0; pointer-events: none; transition: all .15s; border: 3px solid #fff; }
+.tp-toast.tp-show { opacity: 1; transform: translateX(-50%) scale(1); }
+
+@media (max-width: 700px) {
+  .tp-seats { grid-template-columns: repeat(3, 1fr); }
+  .tp-rl { flex-direction: column; } .tp-rl-side { width: auto; }
+  .tp-card { width: 40px; height: 58px; } .tp-rank { font-size: 19px; }
+}

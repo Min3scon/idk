@@ -142,6 +142,8 @@ export class Room {
       const s = t.state;
       if (s.kind === "blackjack") return s.phase === "betting" && s.seats.every((x) => x.bet === 0);
       if (s.kind === "machine") return true; // machines pay out instantly: nothing pending
+      if (s.kind === "horses") return s.phase === "betting" && s.bets.length === 0;
+      if (s.kind === "poker") return s.phase === "ante" && s.seats.every((x) => x.ante === 0);
       return s.phase === "betting" && s.bets.length === 0;
     });
   }
@@ -350,11 +352,14 @@ export class Room {
       case "bj_bet":
       case "bj_action":
       case "rl_bet":
-      case "play": {
+      case "play":
+      case "horse_bet":
+      case "pk_ante":
+      case "pk_action": {
         const table = this.tables.find((t) => t.state.id === msg.table);
         if (!table) return err("No such table");
         if (p.seat?.table !== table.state.id) return err("Sit down first");
-        if ((msg.t === "bj_bet" || msg.t === "rl_bet" || msg.t === "play") && this.phase !== "playing") return err("Start the run first");
+        if ((msg.t === "bj_bet" || msg.t === "rl_bet" || msg.t === "play" || msg.t === "horse_bet" || msg.t === "pk_ante") && this.phase !== "playing") return err("Start the run first");
         const e = table.handle(playerId, msg);
         if (e) err(e);
         return;

@@ -97,7 +97,51 @@ export interface MachineTable {
 export const WHEEL_SEGMENTS = [0, 1.5, 0, 2, 0, 1.5, 0, 3, 0, 1.5, 0, 10] as const;
 export const SLOT_SYMBOLS = ["🍒", "🍋", "🔔", "🍀", "⭐", "💎", "7"] as const;
 
-export type Table = BlackjackTable | RouletteTable | MachineTable;
+/** Virtual horse racing: everyone bets on the same race shown on a big track. */
+export interface HorseTable {
+  kind: "horses";
+  id: string;
+  /** betting (20 s) → racing (~14 s, animate from race.startAt) → result (5 s). */
+  phase: "betting" | "racing" | "result";
+  deadline: number;
+  seats: (string | null)[];
+  /** 6 horses for this race: silly names, odds as decimal payout multiplier (e.g. 2.5 = stake × 2.5 back). */
+  horses: { name: string; color: string; odds: number }[];
+  bets: { playerId: string; horse: number; amount: number }[];
+  /** Set when racing starts: finishing order (horse indices) and a seed so every client animates the same race. */
+  race: { order: number[]; seed: number; startAt: number; durationMs: number } | null;
+  payouts: Record<string, number>;
+}
+
+/** Casino Hold'em: players vs the dealer with community cards (co-op: you all beat the house together). */
+export interface PokerSeat {
+  playerId: string | null;
+  ante: number;
+  /** Call bet (2 × ante) or 0. */
+  call: number;
+  cards: number[]; // 2 hole cards; other players' cards are -1 until showdown
+  status: "empty" | "waiting" | "ante" | "deciding" | "called" | "folded" | "done";
+  /** Total returned at showdown, null before. */
+  payout: number | null;
+  /** Hand name at showdown, e.g. "Two Pair". */
+  hand: string | null;
+}
+export interface PokerTable {
+  kind: "poker";
+  id: string;
+  /** ante (15 s) → deciding (20 s, everyone calls or folds at once) → showdown (5 s). */
+  phase: "ante" | "deciding" | "showdown";
+  deadline: number;
+  seats: PokerSeat[];
+  /** 5 community cards; hidden (-1) until revealed: 3 flop shown in deciding, all 5 at showdown. */
+  board: number[];
+  dealer: number[];
+  dealerHand: string | null;
+  /** Dealer qualifies with a pair of 4s or better; if not, antes pay 1:1 and calls push. */
+  dealerQualifies: boolean | null;
+}
+
+export type Table = BlackjackTable | RouletteTable | MachineTable | HorseTable | PokerTable;
 
 // ---- challenges: played in the arena, simulated in the player's browser, reward paid by the server ----
 
@@ -150,6 +194,9 @@ export type ClientMsg =
   | { t: "rl_bet"; table: string; bet: RouletteBet; amount: number }
   /** Play a machine game. choice: coinflip "heads"|"tails", highlow "higher"|"lower", dice "over" number 2..11 (as string or number); ignored by slots/wheel. */
   | { t: "play"; table: string; amount: number; choice?: string | number }
+  | { t: "horse_bet"; table: string; horse: number; amount: number }
+  | { t: "pk_ante"; table: string; amount: number }
+  | { t: "pk_action"; table: string; action: "call" | "fold" }
   | { t: "challenge_start"; kind: ChallengeKind }
   | { t: "challenge_end"; kind: ChallengeKind; token: string; /** 0..1 */ score: number }
   | { t: "chat"; text: string }

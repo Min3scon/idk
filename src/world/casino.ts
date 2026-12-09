@@ -1,0 +1,750 @@
+import {
+  AmbientLight, BoxGeometry, BufferAttribute, BufferGeometry, CapsuleGeometry, CircleGeometry, Color, ConeGeometry,
+  CylinderGeometry, DirectionalLight, DoubleSide, Euler, Fog, Group, HemisphereLight, Material, Matrix4, Mesh,
+  MeshBasicMaterial, PlaneGeometry, PointLight, Quaternion, Scene, SphereGeometry, Sprite, SpriteMaterial,
+  TorusGeometry, Vector3, CanvasTexture, InstancedMesh,
+} from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { ARENA, CHALLENGE_NAMES, FLOOR, OBSTACLES, PORTALS, SPAWN, TABLES, type TableSpot } from "../../shared/layout";
+import { RED_NUMBERS, cardRank, cardSuit, isRed } from "../../shared/protocol";
+import { PALETTE as P, canvasTex, glow, toon } from "./materials";
+
+export interface Casino {
+  root: Group;
+  update(t: number, dt: number): void;
+  highlight(id: string | null): void;
+  setRoulette(tableId: string, phase: "betting" | "spinning" | "result", result: number | null, deadline: number, serverNow: number): void;
+  setBlackjackCards(tableId: string, seats: number[][], dealer: number[]): void;
+  dealerSay(tableId: string, text: string): void;
+}
+
+// ---------------------------------------------------------------- geometry batching
+const _m = new Matrix4(), _q = new Quaternion(), _e = new Euler(), _s = new Vector3(), _p = new Vector3(), _c = new Color();
+
+/** Collects transformed, vertex-coloured primitives per material and merges them into one mesh per material. */
+class Batch {
+  private buckets = new Map<Material, BufferGeometry[]>();
+  add(geo: BufferGeometry, mat: Material, color: number, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1): void {
+    const g = geo.index ? geo.clone() : geo.clone();
+    _m.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz)), _s.set(sx, sy, sz));
+    g.applyMatrix4(_m);
+    const n = g.getAttribute("position").count;
+    const col = new Float32Array(n * 3);
+    _c.setHex(color).convertSRGBToLinear();
+    for (let i = 0; i < n; i++) { col[i * 3] = _c.r; col[i * 3 + 1] = _c.g; col[i * 3 + 2] = _c.b; }
+    g.setAttribute("color", new BufferAttribute(col, 3));
+    if (!g.index) {
+      const idx = new Uint32Array(n); for (let i = 0; i < n; i++) idx[i] = i; g.setIndex(new BufferAttribute(idx, 1));
+    }
+    let b = this.buckets.get(mat);
+    if (!b) this.buckets.set(mat, (b = []));
+    b.push(g);
+  }
+  build(parent: Group, shadows: boolean): Mesh[] {
+    const out: Mesh[] = [];
+    for (const [mat, geos] of this.buckets) {
+      const merged = mergeGeometries(geos, false);
+      geos.forEach((g) => g.dispose());
+      if (!merged) continue;
+      const mesh = new Mesh(merged, mat);
+      mesh.castShadow = shadows && !(mat instanceof MeshBasicMaterial);
+      mesh.receiveShadow = shadows;
+      mesh.matrixAutoUpdate = false;
+      parent.add(mesh);
+      out.push(mesh);
+    }
+    this.buckets.clear();
+    return out;
+  }
+}
+
+// shared unit primitives
+const G = {
+  box: new BoxGeometry(1, 1, 1),
+  cyl: new CylinderGeometry(1, 1, 1, 24),
+  cyl8: new CylinderGeometry(1, 1, 1, 8),
+  cone: new ConeGeometry(1, 1, 16),
+  sph: new SphereGeometry(1, 16, 12),
+  cap: new CapsuleGeometry(0.5, 1, 6, 12),
+  torus: new TorusGeometry(1, 0.08, 8, 32),
+  disc: new CircleGeometry(1, 40),
+  plane: new PlaneGeometry(1, 1),
+};
+
+// ---------------------------------------------------------------- textures
+function carpetTex() {
+  return canvasTex(512, 512, (g) => {
+    g.fillStyle = "#16245e"; g.fillRect(0, 0, 512, 512);
+    const blob = (x: number, y: number, r: number, rot: number, c: string, c2: string, c3: string) => {
+      for (const [dx, dy] of [[0, 0], [512, 0], [-512, 0], [0, 512], [0, -512]]) {
+        g.save(); g.translate(x + dx, y + dy); g.rotate(rot);
+        g.fillStyle = c; g.beginPath(); g.ellipse(0, 0, r, r * 0.62, 0, 0, Math.PI * 2); g.fill();
+        g.beginPath(); g.moveTo(r * 0.7, -r * 0.3); g.quadraticCurveTo(r * 1.6, -r * 0.2, r * 1.3, r * 0.6); g.lineTo(r * 0.6, r * 0.3); g.fill();
+        g.fillStyle = c2; g.beginPath(); g.ellipse(-r * 0.1, 0, r * 0.55, r * 0.34, 0, 0, Math.PI * 2); g.fill();
+        g.fillStyle = c3; g.beginPath(); g.arc(-r * 0.1, 0, r * 0.2, 0, Math.PI * 2); g.fill();
+        g.restore();
+      }
+    };
+    const pal: [string, string, string][] = [["#ff7a1a", "#d7263d", "#0b1640"], ["#1fc8b8", "#0b1640", "#ffd23f"], ["#d7263d", "#ff9f3a", "#1fc8b8"], ["#2c3f9a", "#1fc8b8", "#ff7a1a"]];
+    let k = 0;
+    for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) {
+      const p = pal[k++ % 4];
+      blob(x * 128 + (y % 2) * 64 + 40, y * 128 + 50, 38, (x * 1.7 + y * 2.3) % 6.28, p[0], p[1], p[2]);
+    }
+    g.fillStyle = "#ffd23f";
+    for (let i = 0; i < 40; i++) { g.beginPath(); g.arc((i * 97) % 512, (i * 211) % 512, 4, 0, Math.PI * 2); g.fill(); }
+  }, [5, 4]);
+}
+
+function wallTex() {
+  return canvasTex(256, 256, (g) => {
+    g.fillStyle = "#8a3f9e"; g.fillRect(0, 0, 256, 256);
+    const rows = ["#b85fb0", "#e0a92a", "#6a2a86", "#c97fc0"];
+    for (let r = 0; r < 8; r++) {
+      g.strokeStyle = rows[r % 4]; g.lineWidth = 10; g.beginPath();
+      for (let x = 0; x <= 256; x += 32) g.lineTo(x, r * 24 + 12 + ((x / 32) % 2 ? 12 : -4));
+      g.stroke();
+    }
+    g.fillStyle = "#e0a92a"; g.fillRect(0, 196, 256, 8);
+    g.fillStyle = "#4a1d6a"; g.fillRect(0, 204, 256, 52);
+    for (let x = 8; x < 256; x += 32) { g.fillStyle = "#e0a92a"; g.fillRect(x, 214, 16, 32); }
+  }, [8, 1]);
+}
+
+function feltTex(kind: "blackjack" | "roulette") {
+  return canvasTex(512, 512, (g) => {
+    g.fillStyle = "#1e8a3c"; g.fillRect(0, 0, 512, 512);
+    g.strokeStyle = "#f2c230"; g.lineWidth = 6;
+    g.beginPath(); g.arc(256, 256, 236, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = "#f2c230"; g.textAlign = "center"; g.font = "bold 34px sans-serif";
+    if (kind === "blackjack") {
+      g.save(); g.translate(256, 256);
+      g.fillText("BLACKJACK PAYS 3:2", 0, -40);
+      g.font = "bold 22px sans-serif"; g.fillText("(dealer pays in exposure)", 0, -8);
+      // seat boxes along the +Z (bottom of texture after rotation) arc
+      for (let i = 0; i < 5; i++) {
+        const a = Math.PI * (0.15 + 0.7 * i / 4);
+        g.save(); g.translate(Math.cos(a) * 170, Math.sin(a) * 170); g.rotate(a - Math.PI / 2);
+        g.strokeRect(-30, -40, 60, 80); g.restore();
+      }
+      g.restore();
+    } else {
+      g.font = "bold 30px sans-serif"; g.fillText("NO MORE BETS (probably)", 256, 470);
+    }
+    g.fillStyle = "rgba(0,0,0,0.15)"; g.beginPath(); g.ellipse(330, 330, 40, 22, 0.5, 0, Math.PI * 2); g.fill();
+  });
+}
+
+function checkerTex() {
+  return canvasTex(128, 128, (g) => {
+    for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) { g.fillStyle = (x + y) % 2 ? "#ff4fa3" : "#fff2c0"; g.fillRect(x * 64, y * 64, 64, 64); }
+  }, [15, 15]);
+}
+
+function signTex(text: string, color: string, w = 512, h = 128, font = 72) {
+  return canvasTex(w, h, (g) => {
+    g.clearRect(0, 0, w, h);
+    g.fillStyle = "rgba(20,5,30,0.85)";
+    roundRect(g, 4, 4, w - 8, h - 8, 24); g.fill();
+    g.strokeStyle = color; g.lineWidth = 8; roundRect(g, 10, 10, w - 20, h - 20, 20); g.stroke();
+    let fs = font; g.font = `bold ${fs}px "Arial Black", sans-serif`;
+    while (g.measureText(text).width > w - 50 && fs > 12) { fs -= 2; g.font = `bold ${fs}px "Arial Black", sans-serif`; }
+    g.textAlign = "center"; g.textBaseline = "middle";
+    g.shadowColor = color; g.shadowBlur = 18; g.fillStyle = "#ffffff"; g.fillText(text, w / 2, h / 2 + 4);
+    g.shadowBlur = 0; g.lineWidth = 3; g.strokeStyle = color; g.strokeText(text, w / 2, h / 2 + 4);
+  });
+}
+
+function roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
+}
+
+// card atlas: 10 x 6 cells, 52 cards + back at index 52
+const ATLAS_COLS = 10, ATLAS_ROWS = 6;
+let cardAtlas: CanvasTexture | null = null;
+function getCardAtlas(): CanvasTexture {
+  if (cardAtlas) return cardAtlas;
+  const cw = 512 / ATLAS_COLS, ch = 512 / ATLAS_ROWS;
+  cardAtlas = canvasTex(512, 512, (g) => {
+    for (let i = 0; i < 53; i++) {
+      const x = (i % ATLAS_COLS) * cw, y = Math.floor(i / ATLAS_COLS) * ch;
+      g.fillStyle = "#fffaf0"; roundRect(g, x + 2, y + 2, cw - 4, ch - 4, 6); g.fill();
+      if (i === 52) {
+        g.fillStyle = "#b0203a"; roundRect(g, x + 6, y + 6, cw - 12, ch - 12, 4); g.fill();
+        g.fillStyle = "#f2c230"; g.font = "bold 30px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("?", x + cw / 2, y + ch / 2);
+        continue;
+      }
+      g.fillStyle = isRed(i) ? "#d7263d" : "#1a1a1a"; g.textAlign = "center"; g.textBaseline = "middle";
+      g.font = "bold 24px sans-serif"; g.fillText(cardRank(i), x + cw / 2, y + ch * 0.32);
+      g.font = "bold 30px sans-serif"; g.fillText(cardSuit(i), x + cw / 2, y + ch * 0.68);
+    }
+  });
+  return cardAtlas;
+}
+const CARD_W = 0.34, CARD_H = 0.48;
+function cardGeometry(card: number): PlaneGeometry {
+  const g = new PlaneGeometry(CARD_W, CARD_H);
+  g.rotateX(-Math.PI / 2);
+  setCardUV(g, card);
+  return g;
+}
+function setCardUV(g: BufferGeometry, card: number) {
+  const i = card < 0 ? 52 : card;
+  const u0 = (i % ATLAS_COLS) / ATLAS_COLS, u1 = u0 + 1 / ATLAS_COLS;
+  const v1 = 1 - Math.floor(i / ATLAS_COLS) / ATLAS_ROWS, v0 = v1 - 1 / ATLAS_ROWS;
+  const uv = g.getAttribute("uv") as BufferAttribute;
+  // PlaneGeometry uv order: (0,1),(1,1),(0,0),(1,0)
+  uv.setXY(0, u0, v1); uv.setXY(1, u1, v1); uv.setXY(2, u0, v0); uv.setXY(3, u1, v0);
+  uv.needsUpdate = true;
+}
+
+// European wheel order
+const WHEEL = [0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8, 23, 10, 5, 24, 16, 33, 1, 20, 14, 31, 9, 22, 18, 29, 7, 28, 12, 35, 3, 26];
+const pocketAngle = (n: number) => ((WHEEL.indexOf(n) + 0.5) / 37) * Math.PI * 2;
+
+function wheelTex() {
+  return canvasTex(512, 512, (g) => {
+    const c = 256;
+    g.fillStyle = "#4a230f"; g.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 37; i++) {
+      const n = WHEEL[i];
+      const a0 = (i / 37) * Math.PI * 2, a1 = ((i + 1) / 37) * Math.PI * 2;
+      g.fillStyle = n === 0 ? "#1e8a3c" : RED_NUMBERS.includes(n) ? "#d7263d" : "#1a1a1a";
+      g.beginPath(); g.moveTo(c, c); g.arc(c, c, 250, -a1, -a0); g.closePath(); g.fill();
+      g.strokeStyle = "#f2c230"; g.lineWidth = 2; g.stroke();
+      const am = (a0 + a1) / 2;
+      g.save(); g.translate(c + Math.cos(am) * 215, c - Math.sin(am) * 215); g.rotate(-am + Math.PI / 2);
+      g.fillStyle = "#fff"; g.font = "bold 22px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(String(n), 0, 0); g.restore();
+    }
+    g.fillStyle = "#7a3e1d"; g.beginPath(); g.arc(c, c, 150, 0, Math.PI * 2); g.fill();
+    g.fillStyle = "#f2c230"; g.beginPath(); g.arc(c, c, 40, 0, Math.PI * 2); g.fill();
+    for (let i = 0; i < 4; i++) { g.save(); g.translate(c, c); g.rotate(i * Math.PI / 2); g.fillRect(-8, -140, 16, 100); g.restore(); }
+  });
+}
+
+// ---------------------------------------------------------------- funny lines helper for speech bubbles
+function bubbleTex(text: string, tex?: CanvasTexture): CanvasTexture {
+  const draw = (g: CanvasRenderingContext2D) => {
+    g.clearRect(0, 0, 512, 160);
+    g.fillStyle = "#fffaf0"; g.strokeStyle = "#1a1a1a"; g.lineWidth = 6;
+    roundRect(g, 6, 6, 500, 118, 36); g.fill(); g.stroke();
+    g.beginPath(); g.moveTo(230, 122); g.lineTo(256, 154); g.lineTo(282, 122); g.closePath(); g.fill();
+    g.beginPath(); g.moveTo(230, 124); g.lineTo(256, 154); g.lineTo(282, 124); g.stroke();
+    g.fillStyle = "#1a1a1a"; g.textAlign = "center"; g.textBaseline = "middle";
+    let size = 44; g.font = `bold ${size}px sans-serif`;
+    while (g.measureText(text).width > 470 && size > 18) { size -= 2; g.font = `bold ${size}px sans-serif`; }
+    g.fillText(text, 256, 66);
+  };
+  if (tex) { const g = (tex.image as HTMLCanvasElement).getContext("2d")!; draw(g); tex.needsUpdate = true; return tex; }
+  return canvasTex(512, 160, draw);
+}
+
+// ---------------------------------------------------------------- main
+interface CardSprite { mesh: Mesh; card: number; from: Vector3; to: Vector3; t0: number }
+interface Dealer {
+  mesh: Mesh; x: number; z: number; table: TableSpot; bubble: Sprite; bubbleTex: CanvasTexture | null; bubbleUntil: number;
+  lookAt: number; yaw: number; phase: number;
+}
+interface Roulette {
+  wheel: Group; ball: Mesh; label: Sprite; labelTex: CanvasTexture; phase: "betting" | "spinning" | "result";
+  result: number | null; localDeadline: number; wheelSpeed: number; ballRel: number; ballR: number; shownLabel: string;
+}
+
+export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
+  const high = quality === "high";
+  const root = new Group();
+  root.name = "casino";
+  scene.add(root);
+  scene.background = new Color(0x2a1a5a);
+  scene.fog = new Fog(0x2a1a5a, 35, 80);
+
+  const vc = toon(0xffffff, { vertexColors: true });
+  const vcGlow = glow(0xffffff, { vertexColors: true });
+  const batch = new Batch();
+  let bulbsMesh: InstancedMesh | null = null;
+  const W = FLOOR, H = 6;
+
+  // ---- lights
+  root.add(new HemisphereLight(0xfff0ff, 0x8a70d0, high ? 2.2 : 2.8));
+  const sun = new DirectionalLight(0xfff0dd, high ? 2.2 : 1.8);
+  sun.position.set(8, 20, 12);
+  sun.target.position.set(0, 0, 0);
+  root.add(sun, sun.target);
+  if (high) {
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    const sc = sun.shadow.camera;
+    sc.left = -22; sc.right = 22; sc.top = 20; sc.bottom = -20; sc.near = 1; sc.far = 60;
+    sun.shadow.bias = -0.0005;
+    for (const [x, z, c] of [[0, -12, 0xff3fbf], [-9, -12, 0x3ff6ff], [8, -12, 0xfff35c]] as const) {
+      const pl = new PointLight(c, 18, 14, 1.6); pl.position.set(x, 4, z); root.add(pl);
+    }
+  } else {
+    root.add(new AmbientLight(0xffffff, 0.4));
+  }
+
+  // ---- floor + walls (textured)
+  const carpetMat = toon(0xffffff, { map: carpetTex(), key: "carpet" });
+  batch.add(G.plane, carpetMat, 0xffffff, 0, 0, 0, -Math.PI / 2, 0, 0, W.maxX - W.minX, W.maxZ - W.minZ, 1);
+  const wallMat = toon(0xffffff, { map: wallTex(), key: "wall" });
+  const wallT = 0.5;
+  batch.add(G.box, wallMat, 0xffffff, 0, H / 2, W.minZ - wallT / 2, 0, 0, 0, W.maxX - W.minX + 1, H, wallT);
+  batch.add(G.box, wallMat, 0xffffff, W.minX - wallT / 2, H / 2, 0, 0, 0, 0, wallT, H, W.maxZ - W.minZ);
+  batch.add(G.box, wallMat, 0xffffff, W.maxX + wallT / 2, H / 2, 0, 0, 0, 0, wallT, H, W.maxZ - W.minZ);
+  // low front rail with an entrance gap at spawn
+  for (const [a, b] of [[W.minX, SPAWN.x - 2.5], [SPAWN.x + 2.5, W.maxX]]) {
+    batch.add(G.box, vc, P.darkTeal, (a + b) / 2, 0.35, W.maxZ + 0.2, 0, 0, 0, b - a, 0.7, 0.4);
+    batch.add(G.box, vc, P.gold, (a + b) / 2, 0.75, W.maxZ + 0.2, 0, 0, 0, b - a, 0.1, 0.5);
+  }
+  // entrance arch + welcome mat
+  for (const sx of [-2.6, 2.6]) batch.add(G.cyl, vc, P.gold, SPAWN.x + sx, 1.6, W.maxZ + 0.2, 0, 0, 0, 0.25, 3.2, 0.25);
+  batch.add(G.box, vc, P.purple, SPAWN.x, 3.3, W.maxZ + 0.2, 0, 0, 0, 5.8, 0.4, 0.4);
+  batch.add(G.box, vc, P.red, SPAWN.x, 0.01, SPAWN.z + 1.5, 0, 0, 0, 3, 0.02, 2);
+  // baseboard neon strip
+  batch.add(G.box, vcGlow, P.neonCyan, 0, 0.12, W.minZ + 0.02, 0, 0, 0, W.maxX - W.minX, 0.08, 0.06);
+  batch.add(G.box, vcGlow, P.neonPink, 0, 4.6, W.minZ + 0.02, 0, 0, 0, W.maxX - W.minX, 0.1, 0.06);
+  batch.add(G.box, vcGlow, P.neonPink, W.minX + 0.02, 4.6, 0, 0, 0, 0, 0.06, 0.1, W.maxZ - W.minZ);
+  batch.add(G.box, vcGlow, P.neonPink, W.maxX - 0.02, 4.6, 0, 0, 0, 0, 0.06, 0.1, W.maxZ - W.minZ);
+
+  // ---- tables
+  const feltBJ = toon(0xffffff, { map: feltTex("blackjack"), key: "feltbj" });
+  const feltRL = toon(0xffffff, { map: feltTex("roulette"), key: "feltrl" });
+  const TABLE_H = 0.95;
+  const dealers: Dealer[] = [];
+  const roulettes = new Map<string, Roulette>();
+  const highlightRings = new Map<string, Mesh>();
+  const ringMat = glow(P.neonYellow, { opacity: 0.85 });
+  const ringGeo = new TorusGeometry(1, 0.07, 8, 48);
+  ringGeo.rotateX(Math.PI / 2);
+
+  const addRing = (id: string, x: number, z: number, r: number) => {
+    const ring = new Mesh(ringGeo, ringMat);
+    ring.position.set(x, 0.06, z); ring.scale.setScalar(r); ring.visible = false;
+    root.add(ring); highlightRings.set(id, ring);
+  };
+
+  for (const t of TABLES) {
+    if (t.kind !== "blackjack" && t.kind !== "roulette") { addRing(t.id, t.x, t.z, Math.max(1, t.r + 0.4)); continue; } // machines/other games are modelled by other modules
+    const r = t.r;
+    batch.add(G.cyl, vc, P.darkWood, t.x, 0.35, t.z, 0, 0, 0, 0.5, 0.7, 0.5);
+    batch.add(G.cyl, vc, P.gold, t.x, 0.04, t.z, 0, 0, 0, 0.9, 0.08, 0.9);
+    batch.add(G.cyl, vc, P.wood, t.x, TABLE_H - 0.12, t.z, 0, 0, 0, r, 0.24, r);
+    batch.add(G.torus, vc, P.gold, t.x, TABLE_H, t.z, Math.PI / 2, 0, 0, r, r, 1.5);
+    batch.add(G.disc, t.kind === "blackjack" ? feltBJ : feltRL, 0xffffff, t.x, TABLE_H + 0.005, t.z, -Math.PI / 2, 0, 0, r - 0.05, r - 0.05, 1);
+    // stools at seats
+    for (const s of t.seats) {
+      batch.add(G.cyl8, vc, P.gold, s.x, 0.3, s.z, 0, 0, 0, 0.06, 0.6, 0.06);
+      batch.add(G.cyl, vc, P.red, s.x, 0.62, s.z, 0, 0, 0, 0.32, 0.14, 0.32);
+    }
+    addRing(t.id, t.x, t.z, t.reach);
+
+    // dealer behind the table (-Z side)
+    const dx = t.x, dz = t.z - r - 0.45;
+    const dealerMesh = buildDealer(vc);
+    dealerMesh.position.set(dx, 0, dz);
+    dealerMesh.castShadow = high;
+    root.add(dealerMesh);
+    const bubble = new Sprite(new SpriteMaterial({ transparent: true, depthTest: false, toneMapped: false }));
+    bubble.position.set(dx, 3.7, dz); bubble.scale.set(3.2, 1, 1); bubble.visible = false; bubble.renderOrder = 10;
+    root.add(bubble);
+    dealers.push({ mesh: dealerMesh, x: dx, z: dz, table: t, bubble, bubbleTex: null, bubbleUntil: 0, lookAt: 2, yaw: 0, phase: Math.random() * 6 });
+
+    if (t.kind === "roulette") {
+      const wheel = new Group();
+      wheel.position.set(t.x, TABLE_H + 0.12, t.z);
+      // bowl (static)
+      batch.add(G.cyl, vc, P.darkWood, t.x, TABLE_H + 0.06, t.z, 0, 0, 0, 1.25, 0.14, 1.25);
+      batch.add(G.torus, vc, P.gold, t.x, TABLE_H + 0.14, t.z, Math.PI / 2, 0, 0, 1.25, 1.25, 1.2);
+      const disc = new Mesh(new CircleGeometry(1.1, 48), toon(0xffffff, { map: wheelTex(), key: "wheel" }));
+      disc.rotation.x = -Math.PI / 2; disc.position.y = 0.01;
+      const spindle = new Mesh(new ConeGeometry(0.12, 0.35, 8), toon(P.gold));
+      spindle.position.y = 0.17;
+      const ball = new Mesh(new SphereGeometry(0.06, 10, 8), toon(P.white));
+      wheel.add(disc, spindle, ball);
+      root.add(wheel);
+      const labelTex = signTex("PLACE BETS", "#fff35c", 512, 128, 56);
+      const label = new Sprite(new SpriteMaterial({ map: labelTex, transparent: true, toneMapped: false }));
+      label.position.set(t.x, 3.2, t.z); label.scale.set(3, 0.75, 1);
+      root.add(label);
+      roulettes.set(t.id, { wheel, ball, label, labelTex, phase: "betting", result: null, localDeadline: 0, wheelSpeed: 0.4, ballRel: 0, ballR: 0.98, shownLabel: "PLACE BETS" });
+    } else {
+      // card shoe
+      batch.add(G.box, vc, P.red, t.x + 0.9, TABLE_H + 0.1, t.z - 1.1, 0, 0.3, 0, 0.35, 0.2, 0.5);
+      // chip racks
+      for (let i = 0; i < 5; i++) batch.add(G.cyl, vc, [P.red, P.teal, P.yellow, P.black, P.pink][i], t.x - 0.5 + i * 0.2, TABLE_H + 0.06, t.z - 1.3, 0, 0, 0, 0.08, 0.12, 0.08);
+    }
+  }
+
+  // ---- portals
+  const portalSpin: Mesh[] = [];
+  const portalColors = { chicken: P.neonYellow, meatball: P.orange, ducks: P.neonCyan } as const;
+  for (const p of PORTALS) {
+    const col = portalColors[p.kind];
+    batch.add(G.disc, glow(col, { opacity: 0.35 }), 0xffffff, p.x, 0.03, p.z, -Math.PI / 2, 0, 0, p.r, p.r, 1);
+    batch.add(G.torus, vcGlow, col, p.x, 0.06, p.z, Math.PI / 2, 0, 0, p.r, p.r, 1.6);
+    const spin = new Mesh(new TorusGeometry(p.r * 0.75, 0.06, 6, 6), glow(col));
+    spin.position.set(p.x, 0.5, p.z); spin.rotation.x = Math.PI / 2;
+    root.add(spin); portalSpin.push(spin);
+    const sign = new Sprite(new SpriteMaterial({ map: signTex(CHALLENGE_NAMES[p.kind], "#" + col.toString(16).padStart(6, "0"), 512, 96, 30), transparent: true, toneMapped: false }));
+    sign.position.set(p.x, 2.4, p.z); sign.scale.set(3.6, 0.68, 1);
+    root.add(sign); portalSpin.push(sign as unknown as Mesh);
+    addRing(p.kind, p.x, p.z, p.r + 0.5);
+  }
+
+  // ---- neon signs
+  const signs: { mesh: Mesh; base: number; seed: number }[] = [];
+  const addSign = (text: string, color: string, x: number, y: number, z: number, ry: number, w: number, h: number, font = 72) => {
+    const mat = new MeshBasicMaterial({ map: signTex(text, color, 512, 128, font), transparent: true, toneMapped: false });
+    const m = new Mesh(G.plane, mat);
+    m.position.set(x, y, z); m.rotation.y = ry; m.scale.set(w, h, 1);
+    root.add(m); signs.push({ mesh: m, base: 1, seed: Math.random() * 10 });
+  };
+  addSign("LUCKY LOBBY", "#ff3fbf", 0, 3.6, W.minZ + 0.05, 0, 9, 2.25, 64);
+  addSign("BLACKJACK", "#3ff6ff", -9, 3.4, W.minZ + 0.05, 0, 5, 1.25);
+  addSign("ROULETTE", "#fff35c", 8, 3.4, W.minZ + 0.05, 0, 5, 1.25);
+  addSign("NO REFUNDS", "#ff4040", W.minX + 0.05, 2.8, 2, Math.PI / 2, 4, 1);
+  addSign("CHALLENGES →", "#7dff5c", 0, 2.4, 6.2, 0, 3.6, 0.9, 60);
+  addSign("ARENA THIS WAY ↑", "#3ff6ff", W.maxX - 0.05, 2.8, 2, -Math.PI / 2, 4, 1, 52);
+  batch.add(G.cyl8, vc, P.gold, 0, 1, 6.2, 0, 0, 0, 0.07, 2, 0.07);
+
+  // ---- decor
+  // rubber duck statue on obstacle (3,-11)
+  {
+    const o = OBSTACLES[1];
+    batch.add(G.cyl, vc, P.teal, o.x, 0.4, o.z, 0, 0, 0, o.r, 0.8, o.r);
+    batch.add(G.sph, vc, P.yellow, o.x, 1.35, o.z, 0, 0, 0, 0.75, 0.6, 0.6);
+    batch.add(G.sph, vc, P.yellow, o.x + 0.1, 2.1, o.z + 0.25, 0, 0, 0, 0.42, 0.42, 0.42);
+    batch.add(G.cone, vc, P.orange, o.x + 0.1, 2.05, o.z + 0.75, Math.PI / 2, 0, 0, 0.16, 0.35, 0.1);
+    batch.add(G.sph, vc, P.black, o.x - 0.1, 2.2, o.z + 0.6, 0, 0, 0, 0.07, 0.07, 0.07);
+    batch.add(G.sph, vc, P.black, o.x + 0.3, 2.2, o.z + 0.6, 0, 0, 0, 0.07, 0.07, 0.07);
+    batch.add(G.cone, vc, P.yellow, o.x - 0.7, 1.6, o.z - 0.1, 0, 0, Math.PI / 2.5, 0.2, 0.5, 0.2);
+  }
+  // potted cactus at (-3,-6)
+  {
+    const o = OBSTACLES[0];
+    batch.add(G.cyl, vc, P.terracotta, o.x, 0.35, o.z, 0, 0, 0, o.r, 0.7, o.r);
+    batch.add(G.cap, vc, P.cactus, o.x, 1.4, o.z, 0, 0, 0, 0.6, 1.4, 0.6);
+    batch.add(G.cap, vc, P.cactus, o.x + 0.45, 1.6, o.z, 0, 0, -0.2, 0.3, 0.5, 0.3);
+    batch.add(G.cap, vc, P.cactus, o.x - 0.45, 1.3, o.z, 0, 0, 0.3, 0.28, 0.45, 0.28);
+    batch.add(G.sph, vc, P.pink, o.x, 2.25, o.z, 0, 0, 0, 0.15, 0.12, 0.15);
+  }
+  // pillars with lamp at the other two
+  for (const o of [OBSTACLES[2], OBSTACLES[3]]) {
+    batch.add(G.cyl, vc, P.purple, o.x, 1.5, o.z, 0, 0, 0, o.r * 0.8, 3, o.r * 0.8);
+    batch.add(G.cyl, vc, P.gold, o.x, 0.1, o.z, 0, 0, 0, o.r, 0.2, o.r);
+    batch.add(G.cyl, vc, P.gold, o.x, 3.0, o.z, 0, 0, 0, o.r, 0.15, o.r);
+    batch.add(G.sph, vcGlow, P.neonYellow, o.x, 3.35, o.z, 0, 0, 0, 0.3, 0.3, 0.3);
+  }
+  // broken slot machine row along the east wall (front part, clear of the real machines)
+  for (let i = 0; i < 4; i++) {
+    const z = 5.5 + i * 1.6, x = W.maxX - 0.7;
+    const tilt = i === 3 ? 0.25 : 0;
+    batch.add(G.box, vc, i % 2 ? P.red : P.purple, x, 0.9, z, 0, -Math.PI / 2, tilt, 1, 1.8, 0.9);
+    batch.add(G.box, vcGlow, i === 1 ? 0x333333 : [P.neonCyan, P.neonPink][i % 2], x - 0.46, 1.25, z, 0, 0, tilt, 0.02, 0.4, 0.6);
+    batch.add(G.cyl8, vc, P.gold, x - 0.2, 1.4, z + 0.5, 0, 0, 0, 0.04, 0.6, 0.04);
+    batch.add(G.sph, vc, P.red, x - 0.2, 1.75, z + 0.5, 0, 0, 0, 0.1, 0.1, 0.1);
+  }
+  // tilted chandelier above the centre
+  {
+    const cx = 0, cy = 5.2, cz = -6;
+    batch.add(G.cyl8, vc, P.gold, cx, cy + 0.4, cz, 0, 0, 0, 0.03, 1, 0.03);
+    batch.add(G.torus, vc, P.gold, cx, cy, cz, Math.PI / 2 + 0.3, 0, 0.15, 1.2, 1.2, 1.5);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const y = cy + Math.sin(a) * 1.2 * Math.sin(0.3);
+      batch.add(G.sph, vcGlow, P.cream, cx + Math.cos(a) * 1.2, y - 0.1, cz + Math.sin(a) * 1.2 * Math.cos(0.3), 0, 0, 0, 0.12, 0.16, 0.12);
+    }
+  }
+  // velvet ropes near entrance
+  for (const sx of [-4, 4]) for (const dz of [0, 2]) {
+    batch.add(G.cyl8, vc, P.gold, sx, 0.5, 11 + dz, 0, 0, 0, 0.06, 1, 0.06);
+    batch.add(G.sph, vc, P.gold, sx, 1.02, 11 + dz, 0, 0, 0, 0.1, 0.1, 0.1);
+  }
+  for (const sx of [-4, 4]) batch.add(G.cyl8, vc, P.red, sx, 0.85, 12, Math.PI / 2, 0, 0, 0.04, 2, 0.04);
+
+  // ---- cove glow strips (purple -> blue) along the wall tops
+  for (let i = 0; i < 12; i++) {
+    const c = new Color(0x9a4dff).lerp(new Color(0x3f7dff), i / 11).getHex();
+    const seg = (W.maxX - W.minX) / 12;
+    batch.add(G.box, vcGlow, c, W.minX + seg * (i + 0.5), H - 0.15, W.minZ + 0.1, 0, 0, 0, seg, 0.3, 0.1);
+  }
+  for (const wx of [W.minX + 0.1, W.maxX - 0.1]) for (let i = 0; i < 8; i++) {
+    const c = new Color(0x3f7dff).lerp(new Color(0x9a4dff), i / 7).getHex();
+    const seg = (W.maxZ - W.minZ) / 8;
+    batch.add(G.box, vcGlow, c, wx, H - 0.15, W.minZ + seg * (i + 0.5), 0, 0, 0, 0.1, 0.3, seg);
+  }
+  // neon outline icons on the back wall (horseshoe, cherry, lightning)
+  {
+    const z = W.minZ + 0.12;
+    const hs = new TorusGeometry(0.8, 0.07, 6, 24, Math.PI * 1.4);
+    batch.add(hs, vcGlow, P.neonCyan, -14, 3.4, z, 0, 0, -Math.PI * 0.2 - Math.PI / 2 + Math.PI);
+    batch.add(G.torus, vcGlow, P.neonPink, 13.4, 2.9, z, 0, 0, 0, 0.35, 0.35, 0.9);
+    batch.add(G.torus, vcGlow, P.neonPink, 14.3, 3.0, z, 0, 0, 0, 0.35, 0.35, 0.9);
+    batch.add(G.cyl8, vcGlow, P.neonGreen, 13.9, 3.6, z, 0, 0, 0.5, 0.05, 1.0, 0.05);
+    batch.add(G.cyl8, vcGlow, P.neonGreen, 14.25, 3.65, z, 0, 0, -0.4, 0.05, 0.9, 0.05);
+    for (const [x, y, rz] of [[4.6, 3.9, -0.5], [4.4, 3.4, 1.3], [4.3, 2.9, -0.5]] as const) batch.add(G.cyl8, vcGlow, P.neonYellow, x, y, z, 0, 0, rz, 0.07, 0.75, 0.07);
+    batch.add(hs, vcGlow, P.neonYellow, -4.6, 3.4, z, 0, 0, Math.PI / 2 + 0.3 + Math.PI);
+  }
+  // wall screens, bins, potted plants, chairs, booth with striped awning
+  for (const x of [-13]) {
+    batch.add(G.box, vc, P.black, x, 2.4, W.minZ + 0.1, 0, 0, 0, 2.2, 1.3, 0.1);
+    batch.add(G.box, vcGlow, x < 0 ? 0x3fd0ff : 0x7dff5c, x, 2.4, W.minZ + 0.16, 0, 0, 0, 2.0, 1.1, 0.02);
+  }
+  for (const [x, z] of [[-17, 12.5], [17, 12.5], [-5, -13], [5.5, -13]]) {
+    batch.add(G.cyl, vc, P.terracotta, x, 0.35, z, 0, 0, 0, 0.4, 0.7, 0.4);
+    for (let i = 0; i < 5; i++) batch.add(G.sph, vc, P.cactus, x + Math.cos(i * 1.3) * 0.25, 1.0 + (i % 2) * 0.3, z + Math.sin(i * 1.3) * 0.25, 0, 0, 0, 0.35, 0.45, 0.35);
+  }
+  for (const [x, z] of [[-6, 12.6], [6, 12.6]]) {
+    batch.add(G.cyl, vc, P.teal, x, 0.4, z, 0, 0, 0, 0.3, 0.8, 0.3);
+    batch.add(G.cyl, vc, P.gold, x, 0.82, z, 0, 0, 0, 0.32, 0.06, 0.32);
+  }
+  {
+    // "refunds" booth against the west wall (local +z faces into the room)
+    const bx = -16.9, bz = 0.5, ry = Math.PI / 2;
+    const L = (lx: number, lz: number): [number, number] => [bx + lz, bz - lx];
+    const put = (c: number, lx: number, y: number, lz: number, rx: number, sx: number, sy: number, sz: number, geo = G.box) => {
+      const [x, z] = L(lx, lz); batch.add(geo, vc, c, x, y, z, rx, ry, 0, sx, sy, sz);
+    };
+    put(P.teal, 0, 0.6, 0, 0, 3, 1.2, 1.2);
+    put(P.gold, 0, 1.25, 0, 0, 3.1, 0.1, 1.3);
+    for (const sx of [-1.4, 1.4]) put(P.gold, sx, 1.9, 0.5, 0, 0.06, 1.3, 0.06, G.cyl8);
+    for (let i = 0; i < 6; i++) put(i % 2 ? P.white : P.red, -1.25 + i * 0.5, 2.6, 0.3, -0.35, 0.5, 0.08, 1.3);
+  }
+  // chairs along the west wall
+  for (let i = 0; i < 3; i++) {
+    const z = 5 + i * 1.6, x = W.minX + 0.6;
+    batch.add(G.box, vc, P.red, x, 0.45, z, 0, 0, 0, 0.8, 0.2, 0.8);
+    batch.add(G.box, vc, P.red, x - 0.35, 0.9, z, 0, 0, 0, 0.12, 0.9, 0.8);
+    batch.add(G.cyl8, vc, P.gold, x, 0.2, z, 0, 0, 0, 0.06, 0.4, 0.06);
+  }
+
+  // ---- arena
+  {
+    const A = ARENA, cx = (A.minX + A.maxX) / 2, cz = (A.minZ + A.maxZ) / 2, aw = A.maxX - A.minX, ad = A.maxZ - A.minZ;
+    batch.add(G.plane, toon(0xffffff, { map: checkerTex(), key: "checker" }), 0xffffff, cx, 0, cz, -Math.PI / 2, 0, 0, aw, ad, 1);
+    const wh = 3;
+    const stripes = [P.teal, P.yellow, P.pink, P.purple];
+    // back + sides, low front wall
+    for (let i = 0; i < 6; i++) {
+      const seg = aw / 6;
+      batch.add(G.box, vc, stripes[i % 4], A.minX + seg * (i + 0.5), wh / 2, A.minZ - 0.25, 0, 0, 0, seg, wh, 0.5);
+      batch.add(G.box, vc, stripes[(i + 2) % 4], A.minX + seg * (i + 0.5), 0.4, A.maxZ + 0.25, 0, 0, 0, seg, 0.8, 0.5);
+    }
+    for (let i = 0; i < 5; i++) {
+      const seg = ad / 5;
+      batch.add(G.box, vc, stripes[(i + 1) % 4], A.minX - 0.25, wh / 2, A.minZ + seg * (i + 0.5), 0, 0, 0, 0.5, wh, seg);
+      batch.add(G.box, vc, stripes[(i + 3) % 4], A.maxX + 0.25, wh / 2, A.minZ + seg * (i + 0.5), 0, 0, 0, 0.5, wh, seg);
+    }
+    // light bulbs along the top of the walls
+    for (let x = A.minX; x <= A.maxX; x += 1.5) batch.add(G.sph, vcGlow, P.cream, x, wh + 0.1, A.minZ - 0.25, 0, 0, 0, 0.14, 0.14, 0.14);
+    for (let z = A.minZ; z <= A.maxZ; z += 1.5) {
+      batch.add(G.sph, vcGlow, P.cream, A.minX - 0.25, wh + 0.1, z, 0, 0, 0, 0.14, 0.14, 0.14);
+      batch.add(G.sph, vcGlow, P.cream, A.maxX + 0.25, wh + 0.1, z, 0, 0, 0, 0.14, 0.14, 0.14);
+    }
+    // gameshow arch over spawn
+    batch.add(G.torus, vc, P.gold, A.spawn.x, 0, A.spawn.z, 0, Math.PI / 2, 0, 2.6, 2.6, 3);
+    batch.add(G.disc, glow(P.neonGreen, { opacity: 0.35 }), 0xffffff, A.spawn.x, 0.02, A.spawn.z, -Math.PI / 2, 0, 0, 1.2, 1.2, 1);
+    addSign("CHALLENGE ARENA", "#ff3fbf", cx, 4.4, A.minZ - 0.0, 0, 10, 2.5, 60);
+    // corner podiums
+    for (const [x, z] of [[A.minX + 1.5, A.minZ + 1.5], [A.maxX - 1.5, A.minZ + 1.5], [A.minX + 1.5, A.maxZ - 1.5], [A.maxX - 1.5, A.maxZ - 1.5]]) {
+      batch.add(G.cyl, vc, P.purple, x, 0.3, z, 0, 0, 0, 0.8, 0.6, 0.8);
+      batch.add(G.sph, vcGlow, P.neonCyan, x, 0.9, z, 0, 0, 0, 0.35, 0.35, 0.35);
+    }
+  }
+
+  batch.build(root, high);
+
+  // ---- instanced bulb rows around the big signs (one draw call)
+  {
+    const spots: [number, number, number][] = [];
+    const frame = (cx: number, cy: number, z: number, w: number, h: number, step: number) => {
+      for (let x = -w / 2; x <= w / 2 + 1e-3; x += step) { spots.push([cx + x, cy + h / 2, z]); spots.push([cx + x, cy - h / 2, z]); }
+      for (let y = -h / 2 + step; y < h / 2 - 1e-3; y += step) { spots.push([cx - w / 2, cy + y, z]); spots.push([cx + w / 2, cy + y, z]); }
+    };
+    frame(0, 3.6, W.minZ + 0.15, 9.6, 2.7, 0.45);
+    frame(-9, 3.4, W.minZ + 0.15, 5.4, 1.6, 0.45);
+    frame(8, 3.4, W.minZ + 0.15, 5.4, 1.6, 0.45);
+    const bulbs = new InstancedMesh(new SphereGeometry(0.08, 8, 6), glow(0xffffff), spots.length);
+    const m = new Matrix4();
+    spots.forEach(([x, y, z], i) => { bulbs.setMatrixAt(i, m.makeTranslation(x, y, z)); bulbs.setColorAt(i, new Color(i % 3 ? 0xfff2a0 : 0xff8fd0)); });
+    root.add(bulbs);
+    bulbsMesh = bulbs;
+  }
+
+  // ---- blackjack card state
+  const cardMat = toon(0xffffff, { map: getCardAtlas(), key: "cards" });
+  const tableCards = new Map<string, CardSprite[]>();
+  let now = 0;
+
+  function cardSpot(t: TableSpot, seat: number, j: number, n: number): Vector3 {
+    let ox: number, oz: number, ax: number, az: number;
+    if (seat < 0) { ox = t.x; oz = t.z - 1.0; ax = 1; az = 0; }
+    else {
+      const s = t.seats[seat];
+      const dx = s.x - t.x, dz = s.z - t.z, l = Math.hypot(dx, dz) || 1;
+      ox = t.x + (dx / l) * 1.35; oz = t.z + (dz / l) * 1.35; ax = -dz / l; az = dx / l;
+    }
+    const off = (j - (n - 1) / 2) * 0.24;
+    return new Vector3(ox + ax * off, TABLE_H + 0.012 + j * 0.002, oz + az * off);
+  }
+
+  // ---- animation state
+  let highlighted: Mesh | null = null;
+
+  return {
+    root,
+    update(t, dt) {
+      now = t;
+      if (bulbsMesh) (bulbsMesh.material as MeshBasicMaterial).color.setScalar(0.8 + 0.2 * Math.sin(t * 8));
+      for (const s of signs) {
+        const flick = Math.sin(t * 37 + s.seed * 13) > 0.985 || (s.seed > 8 && Math.sin(t * 3 + s.seed) > 0.93) ? 0.35 : 1;
+        (s.mesh.material as MeshBasicMaterial).color.setScalar(flick);
+      }
+      for (let i = 0; i < portalSpin.length; i += 2) {
+        const ring = portalSpin[i];
+        ring.rotation.z = t * 1.5 + i;
+        ring.position.y = 0.5 + Math.sin(t * 2 + i) * 0.2;
+        portalSpin[i + 1].position.y = 2.4 + Math.sin(t * 1.5 + i) * 0.12;
+      }
+      for (const d of dealers) {
+        d.mesh.position.y = Math.abs(Math.sin(t * 2.2 + d.phase)) * 0.08;
+        d.mesh.scale.y = 1 + Math.sin(t * 4.4 + d.phase) * 0.02;
+        const s = d.table.seats[d.lookAt];
+        const target = Math.atan2(s.x - d.x, s.z - d.z);
+        d.yaw += (target - d.yaw) * Math.min(1, dt * 3);
+        d.mesh.rotation.y = d.yaw + Math.sin(t * 0.7 + d.phase) * 0.05;
+        if (Math.sin(t * 0.3 + d.phase) > 0.995) d.lookAt = Math.floor(Math.random() * d.table.seats.length);
+        if (d.bubble.visible && t > d.bubbleUntil) d.bubble.visible = false;
+        if (d.bubble.visible) d.bubble.position.y = 3.7 + Math.sin(t * 6) * 0.04;
+      }
+      if (highlighted) highlighted.scale.setScalar(highlighted.userData.r * (1 + Math.sin(t * 6) * 0.04));
+      for (const r of roulettes.values()) {
+        let label = "PLACE BETS";
+        if (r.phase === "betting") {
+          r.wheelSpeed += (0.4 - r.wheelSpeed) * Math.min(1, dt);
+          r.ballRel = pocketAngle(0) - 0.0; r.ballR = 0.98;
+          r.ball.visible = false;
+        } else if (r.phase === "spinning") {
+          r.ball.visible = true;
+          const rem = Math.max(0, r.localDeadline - t);
+          r.wheelSpeed += (3 - r.wheelSpeed) * Math.min(1, dt * 2);
+          const pa = pocketAngle(r.result ?? 0);
+          r.ballRel = pa - (6 * rem + 1.2 * rem * rem);
+          r.ballR = 0.82 + Math.min(1, rem / 1.5) * 0.2;
+          label = rem > 0 ? "NO MORE BETS!" : String(r.result ?? "?");
+        } else {
+          r.ball.visible = r.result !== null;
+          r.wheelSpeed += (0.5 - r.wheelSpeed) * Math.min(1, dt * 0.8);
+          r.ballRel = pocketAngle(r.result ?? 0); r.ballR = 0.82;
+          label = r.result === null ? "???" : `${r.result} ${r.result === 0 ? "GREEN" : RED_NUMBERS.includes(r.result) ? "RED" : "BLACK"}!`;
+        }
+        r.wheel.rotation.y += r.wheelSpeed * dt;
+        r.ball.position.set(Math.cos(r.ballRel) * r.ballR, 0.08 + (r.ballR > 0.85 ? Math.abs(Math.sin(t * 20)) * 0.03 : 0), -Math.sin(r.ballRel) * r.ballR);
+        if (label !== r.shownLabel) {
+          r.shownLabel = label;
+          const fresh = signTex(label, r.phase === "result" ? "#7dff5c" : "#fff35c", 512, 128, 56);
+          (r.label.material as SpriteMaterial).map?.dispose();
+          (r.label.material as SpriteMaterial).map = fresh;
+          (r.label.material as SpriteMaterial).needsUpdate = true;
+        }
+      }
+      for (const cards of tableCards.values()) for (const c of cards) {
+        const k = Math.min(1, (t - c.t0) / 0.35);
+        if (k <= 1) {
+          const e = 1 - (1 - k) * (1 - k);
+          c.mesh.position.lerpVectors(c.from, c.to, e);
+          c.mesh.position.y += Math.sin(e * Math.PI) * 0.25;
+          c.mesh.rotation.y = (1 - e) * 2;
+        }
+      }
+    },
+    highlight(id) {
+      if (highlighted) highlighted.visible = false;
+      highlighted = id ? highlightRings.get(id) ?? null : null;
+      if (highlighted) {
+        highlighted.userData.r ??= highlighted.scale.x;
+        highlighted.visible = true;
+      }
+    },
+    setRoulette(tableId, phase, result, deadline, serverNow) {
+      const r = roulettes.get(tableId);
+      if (!r) return;
+      r.phase = phase; r.result = result;
+      r.localDeadline = now + Math.max(0, deadline - serverNow) / 1000;
+    },
+    setBlackjackCards(tableId, seats, dealer) {
+      const t = TABLES.find((x) => x.id === tableId);
+      if (!t) return;
+      const old = tableCards.get(tableId) ?? [];
+      const next: CardSprite[] = [];
+      const want: { seat: number; j: number; n: number; card: number }[] = [];
+      seats.forEach((hand, si) => hand.forEach((card, j) => want.push({ seat: si, j, n: hand.length, card })));
+      dealer.forEach((card, j) => want.push({ seat: -1, j, n: dealer.length, card }));
+      // reuse old cards by (seat, j) key
+      const oldByKey = new Map<string, CardSprite>();
+      old.forEach((c) => oldByKey.set(c.mesh.userData.key as string, c));
+      const shoe = new Vector3(t.x + 0.9, TABLE_H + 0.2, t.z - 1.1);
+      let newest = -1;
+      for (const w of want) {
+        const key = `${w.seat}:${w.j}`;
+        const to = cardSpot(t, w.seat, w.j, w.n);
+        let c = oldByKey.get(key);
+        if (c) {
+          oldByKey.delete(key);
+          if (c.card !== w.card) { setCardUV(c.mesh.geometry, w.card); c.card = w.card; }
+          if (!c.to.equals(to)) { c.from.copy(c.mesh.position); c.to.copy(to); c.t0 = now; }
+        } else {
+          const mesh = new Mesh(cardGeometry(w.card), cardMat);
+          mesh.userData.key = key;
+          mesh.position.copy(shoe);
+          mesh.castShadow = false;
+          root.add(mesh);
+          c = { mesh, card: w.card, from: shoe.clone(), to, t0: now + next.length * 0.0 };
+          if (w.seat >= 0) newest = w.seat;
+        }
+        next.push(c);
+      }
+      for (const c of oldByKey.values()) { root.remove(c.mesh); c.mesh.geometry.dispose(); }
+      tableCards.set(tableId, next);
+      const d = dealers.find((x) => x.table.id === tableId);
+      if (d && newest >= 0 && newest < t.seats.length) d.lookAt = newest;
+    },
+    dealerSay(tableId, text) {
+      const d = dealers.find((x) => x.table.id === tableId);
+      if (!d) return;
+      d.bubbleTex = bubbleTex(text, d.bubbleTex ?? undefined);
+      const m = d.bubble.material as SpriteMaterial;
+      if (m.map !== d.bubbleTex) { m.map = d.bubbleTex; m.needsUpdate = true; }
+      d.bubble.visible = true;
+      d.bubbleUntil = now + 2.5;
+    },
+  };
+}
+
+/** Big-headed suspicious dealer: one vertex-coloured mesh, faces +Z. */
+function buildDealer(mat: Material): Mesh {
+  const b = new Batch();
+  b.add(G.cap, mat, P.red, 0, 1.0, 0, 0, 0, 0, 1.1, 0.9, 0.9);          // vest body
+  b.add(G.box, mat, P.white, 0, 1.25, 0.42, 0, 0, 0, 0.3, 0.5, 0.05);     // shirt
+  b.add(G.box, mat, P.black, 0, 1.45, 0.46, 0, 0, 0, 0.25, 0.1, 0.05);    // bow tie
+  b.add(G.sph, mat, P.skin, 0, 2.15, 0, 0, 0, 0, 0.62, 0.6, 0.58);        // big head
+  b.add(G.sph, mat, P.skin, 0, 2.08, 0.58, 0, 0, 0, 0.13, 0.13, 0.13);    // nose
+  b.add(G.sph, mat, P.white, -0.2, 2.3, 0.5, 0, 0, 0, 0.12, 0.08, 0.06);  // squinty eyes
+  b.add(G.sph, mat, P.white, 0.2, 2.3, 0.5, 0, 0, 0, 0.12, 0.08, 0.06);
+  b.add(G.sph, mat, P.black, -0.18, 2.3, 0.55, 0, 0, 0, 0.05, 0.05, 0.03);
+  b.add(G.sph, mat, P.black, 0.22, 2.3, 0.55, 0, 0, 0, 0.05, 0.05, 0.03);
+  b.add(G.cap, mat, P.black, -0.2, 1.93, 0.56, 0, 0, Math.PI / 2 + 0.3, 0.13, 0.22, 0.13); // moustache
+  b.add(G.cap, mat, P.black, 0.2, 1.93, 0.56, 0, 0, Math.PI / 2 - 0.3, 0.13, 0.22, 0.13);
+  b.add(G.cyl, mat, P.teal, 0, 2.55, 0.05, 0, 0, 0, 0.6, 0.12, 0.6);     // visor band
+  b.add(G.cyl, mat, P.teal, 0, 2.52, 0.45, 0.25, 0, 0, 0.45, 0.04, 0.4); // brim
+  b.add(G.cap, mat, P.skin, -0.65, 1.15, 0.2, 0.6, 0, 0.3, 0.2, 0.5, 0.2); // arms
+  b.add(G.cap, mat, P.skin, 0.65, 1.15, 0.2, 0.6, 0, -0.3, 0.2, 0.5, 0.2);
+  const g = new Group();
+  const [mesh] = b.build(g, false);
+  g.remove(mesh);
+  mesh.matrixAutoUpdate = true;
+  return mesh;
+}
+
+export { DoubleSide };

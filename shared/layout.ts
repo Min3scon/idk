@@ -6,7 +6,7 @@ export const SPAWN = { x: 0, z: 11 };
 
 export interface TableSpot {
   id: string;
-  kind: "blackjack" | "roulette" | "machine";
+  kind: "blackjack" | "roulette" | "machine" | "horses" | "poker";
   /** For kind "machine": which game. */
   game?: "slots" | "coinflip" | "wheel" | "highlow" | "dice";
   x: number;
@@ -31,6 +31,9 @@ export const TABLES: TableSpot[] = [
   { id: "bj-1", kind: "blackjack", x: -8, z: -2, r: 2, reach: 3.6, seats: arcSeats(-8, -2, 2.6, 5) },
   { id: "bj-2", kind: "blackjack", x: -8, z: -10, r: 2, reach: 3.6, seats: arcSeats(-8, -10, 2.6, 5) },
   { id: "roulette-1", kind: "roulette", x: 7, z: -4, r: 2.6, reach: 4.2, seats: arcSeats(7, -4, 3.3, 8) },
+  { id: "poker-1", kind: "poker", x: 0, z: -5.5, r: 2, reach: 3.6, seats: arcSeats(0, -5.5, 2.6, 5) },
+  // Horse racing: a betting counter in the back-left corner facing a big track model along the left wall.
+  { id: "horses-1", kind: "horses", x: -14.5, z: -11.5, r: 1.4, reach: 3.4, seats: arcSeats(-14.5, -11.5, 2.2, 6) },
   // Quick machine games: one player at a time, everyone else can watch.
   ...[10, 12, 14, 16].map((x, i) => machine(`slots-${i + 1}`, "slots", x, -12.6)),
   machine("wheel-1", "wheel", 0, -12.4, 1.4),
