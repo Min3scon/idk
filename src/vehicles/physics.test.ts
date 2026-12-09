@@ -164,3 +164,51 @@ test("wall hits cost damage by impact energy (½mv², kJ / hp); gentle nudges an
   for (let i = 0; i < 20; i++) { wreck.reset(0, 8.4, 0, 9); for (let t = 0; t < 0.5; t += DT) wreck.step(DT, { throttle: 0, steer: 0, brake: false }, () => wall); }
   assert.equal(wreck.damage, 1, "damage tops out at 1 (wrecked)");
 });
+
+test("a handbrake flick on the gas starts a drift that holds after letting go, and settles when you straighten up", () => {
+  const sim = createCarSim(carSpec("sports")!);
+  run(sim, 2.5, GAS);
+  run(sim, 0.3, { throttle: 1, steer: 1, brake: true });
+  run(sim, 0.7, { throttle: 1, steer: 1, brake: false });
+  assert.ok(Math.abs(sim.slip) > 4, `still sliding 0.7 s after the handbrake: slip ${sim.slip.toFixed(2)}`);
+  assert.ok(sim.speed > 8, `kept its speed through the drift: ${sim.speed.toFixed(1)}`);
+  run(sim, 1.5, { throttle: 0.3, steer: 0, brake: false });
+  assert.ok(Math.abs(sim.slip) < 1, `grip comes back: slip ${sim.slip.toFixed(2)}`);
+});
+
+test("low-grip cars slide more in the same corner", () => {
+  const slide = (grip: number) => {
+    const sim = createCarSim({ ...carSpec("sedan")!, grip });
+    run(sim, 3, GAS);
+    let max = 0;
+    for (let t = 0; t < 1.5; t += DT) { sim.step(DT, { throttle: 1, steer: 1, brake: false }, open); max = Math.max(max, Math.abs(sim.slip)); }
+    return max;
+  };
+  assert.ok(slide(0.7) > slide(1.3) * 1.5);
+});
+
+test("gas + handbrake at a standstill is a burnout: stays put, wheels spin, smokes; steering spins donuts", () => {
+  const sim = createCarSim(carSpec("muscle")!, { x: 2, z: 3 });
+  let smoking = true;
+  for (let t = 0; t < 2; t += DT) { sim.step(DT, { throttle: 1, steer: 0, brake: true }, open); smoking &&= sim.skidding && sim.burnout; }
+  assert.ok(Math.hypot(sim.x - 2, sim.z - 3) < 0.05, "did not move");
+  assert.ok(smoking, "burnout + skid smoke the whole time");
+  assert.ok(sim.wheelSpeed > 5, `wheels spinning: ${sim.wheelSpeed}`);
+  run(sim, 1, { throttle: 1, steer: 1, brake: true });
+  assert.ok(Math.abs(sim.ry) > 0.5, `donut: ry ${sim.ry}`);
+  run(sim, 0.5, { throttle: 0, steer: 0, brake: false });
+  assert.equal(sim.burnout, false);
+});
+
+test("brake and reverse flags drive the brake and reverse lights", () => {
+  const sim = createCarSim(carSpec("sedan")!);
+  run(sim, 2, GAS);
+  assert.ok(!sim.braking && !sim.reversing, "cruising");
+  sim.step(DT, { throttle: -1, steer: 0, brake: false }, open);
+  assert.ok(sim.braking && !sim.reversing, "pedal braking");
+  run(sim, 6, { throttle: -1, steer: 0, brake: false });
+  assert.ok(sim.reversing && !sim.braking, "now reversing");
+  assert.ok(sim.wheelSpeed < 0, "wheels roll backwards");
+  sim.step(DT, { throttle: 0, steer: 0, brake: true }, open);
+  assert.ok(sim.braking, "handbrake lights the brakes too");
+});

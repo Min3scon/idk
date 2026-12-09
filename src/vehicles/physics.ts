@@ -39,6 +39,14 @@ export interface CarSim {
   damage: number;
   /** True while the tyres are sliding (handbrake or big slip): spawn skid puffs. */
   skidding: boolean;
+  /** Gas + handbrake at a standstill: wheels spin in place (smoke!), steering spins donuts. */
+  burnout: boolean;
+  /** Brake lights: pedal braking or the handbrake. */
+  braking: boolean;
+  /** Reverse lights: backing up. */
+  reversing: boolean;
+  /** Wheel surface speed (m/s) for spinning the wheels: road speed, or fast during a burnout. */
+  wheelSpeed: number;
   readonly spec: CarSpec;
   /** Collision circles: count, radius and offsets (m) along the car's length. */
   readonly circles: { n: number; r: number; offsets: Float64Array };
@@ -54,6 +62,10 @@ const GRIP = 9; // 1/s: how fast sideways velocity is bled off
 const HANDBRAKE_GRIP = 1.6;
 const DRAG = 1.2; // m/s² rolling resistance when coasting
 const HANDBRAKE_DECEL = 9;
+const POWERSLIDE_DECEL = 2.5; // handbrake while on the gas: slide, don't stop
+const DRIFT_HOLD = 0.35; // 1/s: drift fades this slowly while you stay on the gas and keep sliding
+const DRIFT_RECOVER = 2.5; // 1/s: grip comes back this fast otherwise
+const BURNOUT_YAW = 1.4; // rad/s: donut spin at full lock
 const REVERSE_SHARE = 0.4; // reverse top speed as a share of topSpeed
 const STEER_RATE = 3.2; // rad/s the front wheels turn
 const MAX_STEER = 0.6; // rad at walking pace
@@ -80,12 +92,14 @@ export function createCarSim(spec: CarSpec, opts: { bounds?: Bounds; x?: number;
   let vx = 0, vz = 0;
   // last wall normal this substep
   let hitN = false, wnx = 0, wnz = 0;
+  // 0..1: how loose the rear end is (1 while the handbrake is held, lingers through a drift)
+  let drift = 0;
 
   const sim: CarSim = {
-    x: opts.x ?? 0, z: opts.z ?? 0, ry: opts.ry ?? 0, speed: 0, slip: 0, steerAngle: 0, yawRate: 0, impact: 0, skidding: false, damage: 0,
+    x: opts.x ?? 0, z: opts.z ?? 0, ry: opts.ry ?? 0, speed: 0, slip: 0, steerAngle: 0, yawRate: 0, impact: 0, skidding: false, damage: 0, burnout: false, braking: false, reversing: false, wheelSpeed: 0,
     spec, circles: { n, r, offsets },
     reset(x, z, ry, speed = 0) {
-      sim.x = x; sim.z = z; sim.ry = ry; sim.speed = speed; sim.slip = 0; sim.steerAngle = 0; sim.yawRate = 0;
+      sim.x = x; sim.z = z; sim.ry = ry; sim.speed = speed; sim.slip = 0; sim.steerAngle = 0; sim.yawRate = 0; drift = 0;
       vx = Math.sin(ry) * speed; vz = Math.cos(ry) * speed;
     },
     step(dt, input, collide) {
@@ -110,6 +124,10 @@ export function createCarSim(spec: CarSpec, opts: { bounds?: Bounds; x?: number;
     // side axis = car's left (+X when facing +Z is the car's left as seen from behind: see header)
     let vF = vx * fx + vz * fz;
     let vS = vx * fz - vz * fx;
+    const burn = input.brake && throttle > 0.3 && Math.abs(vF) < 2;
+    sim.burnout = burn;
+    sim.braking = input.brake || (throttle > 0.01 && vF < -0.2) || (throttle < -0.01 && vF > 0.2);
+    sim.reversing = !input.brake && throttle < -0.01 && vF <= 0.2;
 
     // --- steering: less lock at speed so fast cars don't spin out on a tap
     const maxSteer = MAX_STEER / (1 + Math.abs(vF) / 11);
@@ -119,7 +137,7 @@ export function createCarSim(spec: CarSpec, opts: { bounds?: Bounds; x?: number;
 
     // --- longitudinal
     if (input.brake) {
-      vF = towards(vF, 0, HANDBRAKE_DECEL * h);
+      vF = towards(vF, 0, (throttle > 0.3 ? POWERSLIDE_DECEL : HANDBRAKE_DECEL) * h);
     } else if (throttle > 0.01) {
       if (vF < -0.2) vF = towards(vF, 0, brakeDecel * throttle * h);
       else {
@@ -140,12 +158,15 @@ export function createCarSim(spec: CarSpec, opts: { bounds?: Bounds; x?: number;
     }
 
     // --- lateral grip (handbrake = loose rear end)
-    const grip = input.brake ? HANDBRAKE_GRIP : grip0;
+    if (input.brake) drift = 1;
+    else drift = towards(drift, 0, (throttle > 0.3 && Math.abs(vS) > 1.5 ? DRIFT_HOLD : DRIFT_RECOVER) * h);
+    const grip = grip0 + (HANDBRAKE_GRIP - grip0) * drift;
     vS *= Math.exp(-grip * h);
 
     // --- yaw (bicycle model). Handbrake adds a bit of extra rotation so skid turns feel snappy.
     let yaw = -(vF / wheelbase) * Math.tan(sim.steerAngle);
-    if (input.brake && Math.abs(vF) > 2) yaw *= 1.5;
+    if (drift > 0 && Math.abs(vF) > 2) yaw *= 1 + 0.5 * drift;
+    if (burn) yaw = -steerIn * BURNOUT_YAW;
     sim.yawRate = yaw;
 
     // velocity is built from the OLD heading, then the nose turns: next step sees the difference as slip
@@ -217,6 +238,8 @@ export function createCarSim(spec: CarSpec, opts: { bounds?: Bounds; x?: number;
     sim.slip = vx * fz - vz * fx;
     if (input.brake && Math.abs(sim.speed) > 2) sim.skidding = true;
     if (Math.abs(sim.slip) > 2.2) sim.skidding = true;
+    if (burn) sim.skidding = true;
+    sim.wheelSpeed = burn ? top * 0.7 : sim.speed;
   }
 
   function hitWall(nx: number, nz: number) {
