@@ -13,7 +13,7 @@ renderer.setPixelRatio(Math.min(2, devicePixelRatio));
 document.body.prepend(renderer.domElement);
 const scene = new Scene();
 scene.background = new Color(0x2a1446);
-const camera = new PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 200);
+const camera = new PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 200);
 scene.add(new AmbientLight(0xffffff, 1.2));
 const sun = new DirectionalLight(0xffffff, 2);
 sun.position.set(50, 20, 10);
@@ -38,8 +38,10 @@ for (const [x, z, sx, sz] of [
   [(ARENA.minX + ARENA.maxX) / 2, ARENA.minZ, w, 0.5],
   [(ARENA.minX + ARENA.maxX) / 2, ARENA.maxZ, w, 0.5],
 ]) {
-  const m = new Mesh(new BoxGeometry(sx, 1.2, sz), wallMat);
-  m.position.set(x, 0.6, z);
+  // same as the casino arena: 3 m walls on back and sides, low (0.8 m) front wall at +Z
+  const h = z === ARENA.maxZ ? 0.8 : 3;
+  const m = new Mesh(new BoxGeometry(sx, h, sz), wallMat);
+  m.position.set(x < ARENA.minX + 1 ? x - 0.25 : x > ARENA.maxX - 1 ? x + 0.25 : x, h / 2, z === ARENA.minZ ? z - 0.25 : z === ARENA.maxZ ? z + 0.25 : z);
   scene.add(m);
 }
 
@@ -55,6 +57,7 @@ let flopT = 0;
 const hud = document.getElementById("hud")!;
 const out = document.getElementById("out")!;
 let run: ChallengeRun | null = null;
+let camYaw = -Math.PI / 2;
 
 function start(kind: ChallengeKind) {
   run?.dispose();
@@ -65,6 +68,8 @@ function start(kind: ChallengeKind) {
     onFlop: () => (flopT = 0.8),
   };
   run = startChallenge(kind, ctx);
+  camYaw = player.ry + Math.PI; // like main.ts: start behind the runner
+  (window as unknown as { run: ChallengeRun }).run = run;
   out.textContent = "";
 }
 for (const b of document.querySelectorAll<HTMLButtonElement>("button[data-k]")) b.onclick = () => (b.blur(), start(b.dataset.k as ChallengeKind));
@@ -100,9 +105,10 @@ renderer.setAnimationLoop(() => {
   if (flopT > 0) flopT -= dt;
   avatar.position.set(player.x, 0.8, player.z);
   avatar.rotation.set(flopT > 0 ? Math.PI / 2 : 0, player.ry, flopT > 0 ? flopT * 10 : 0);
-  // third-person: behind and above the player, looking ahead (fixed yaw facing -Z like the game camera)
-  camera.position.set(player.x, 4.2, player.z + 6.5);
-  camera.lookAt(player.x, 1.2, player.z - 2);
+  // third-person like main.ts during a job: yaw fixed at start (behind the runner), pitch 0.7, 6 units back
+  const pitch = 0.7, dist = 6;
+  camera.position.set(player.x + Math.sin(camYaw) * Math.cos(pitch) * dist, 1.55 + Math.sin(pitch) * dist, player.z + Math.cos(camYaw) * Math.cos(pitch) * dist);
+  camera.lookAt(player.x, 1.7, player.z);
   renderer.render(scene, camera);
 });
 

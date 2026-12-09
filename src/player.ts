@@ -1,7 +1,8 @@
 // Local player movement on the casino floor: camera-relative (up on screen = into the room), slides around tables.
 // Velocity-based with snappy acceleration, sprint, a visual-only jump, smooth turning with lean, and footstep phase.
 
-import { FLOOR, OBSTACLES, TABLES } from "../shared/layout";
+import { FLOOR } from "../shared/layout";
+import { COLLIDERS, type Collider } from "../shared/colliders";
 
 export interface Solid {
   x: number;
@@ -24,7 +25,26 @@ const STRIDE = 1.3;
 const MAX_LEAN = 0.25;
 const SUBSTEP = 1 / 120;
 
-const staticSolids: Solid[] = [...TABLES.map((s) => ({ x: s.x, z: s.z, r: s.r })), ...OBSTACLES];
+const RESOLVE_ITERS = 3;
+
+/** Uniform grid broad-phase over the static COLLIDERS, built once. Each cell lists every collider whose bounds,
+ * grown by the player radius, touch the cell, so a single cell lookup at the player's centre is enough. */
+const CELL = 2;
+const GX0 = FLOOR.minX - 2, GZ0 = FLOOR.minZ - 2;
+const GW = Math.ceil((FLOOR.maxX + 2 - GX0) / CELL), GH = Math.ceil((FLOOR.maxZ + 2 - GZ0) / CELL);
+const grid: Collider[][] = Array.from({ length: GW * GH }, () => []);
+for (const c of COLLIDERS) {
+  const [x0, x1, z0, z1] = c.kind === "circle" ? [c.x - c.r, c.x + c.r, c.z - c.r, c.z + c.r] : [c.minX, c.maxX, c.minZ, c.maxZ];
+  const i0 = Math.max(0, Math.floor((x0 - RADIUS - GX0) / CELL)), i1 = Math.min(GW - 1, Math.floor((x1 + RADIUS - GX0) / CELL));
+  const j0 = Math.max(0, Math.floor((z0 - RADIUS - GZ0) / CELL)), j1 = Math.min(GH - 1, Math.floor((z1 + RADIUS - GZ0) / CELL));
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) grid[j * GW + i].push(c);
+}
+const EMPTY: Collider[] = [];
+/** Static colliders that could touch a player centred at (x, z). */
+export function collidersNear(x: number, z: number): Collider[] {
+  const i = Math.floor((x - GX0) / CELL), j = Math.floor((z - GZ0) / CELL);
+  return i < 0 || j < 0 || i >= GW || j >= GH ? EMPTY : grid[j * GW + i];
+}
 
 export class PlayerController {
   x: number;
@@ -142,7 +162,7 @@ export class PlayerController {
       this.x = ox + (ddx / dd) * maxStep;
       this.z = oz + (ddz / dd) * maxStep;
     }
-    this.resolve(staticSolids);
+    this.resolveStatic();
 
     const minX = FLOOR.minX + RADIUS;
     const maxX = FLOOR.maxX - RADIUS;
@@ -213,6 +233,46 @@ export class PlayerController {
           this.vz -= nz * vn;
         }
       }
+    }
+  }
+
+  /** Push out of static colliders (closest-point for boxes) and drop the inward velocity so we slide along edges.
+   * A few iterations settle corners where two colliders meet without jitter. */
+  private resolveStatic() {
+    for (let it = 0; it < RESOLVE_ITERS; it++) {
+      let hit = false;
+      for (const c of collidersNear(this.x, this.z)) {
+        let nx: number, nz: number, px: number, pz: number;
+        if (c.kind === "circle") {
+          const dx = this.x - c.x, dz = this.z - c.z, min = c.r + RADIUS, d2 = dx * dx + dz * dz;
+          if (d2 >= min * min) continue;
+          const d = Math.sqrt(d2);
+          if (d > 1e-9) { nx = dx / d; nz = dz / d; } else { nx = 0; nz = 1; }
+          px = c.x + nx * min; pz = c.z + nz * min;
+        } else {
+          const cx = Math.min(c.maxX, Math.max(c.minX, this.x)), cz = Math.min(c.maxZ, Math.max(c.minZ, this.z));
+          const dx = this.x - cx, dz = this.z - cz, d2 = dx * dx + dz * dz;
+          if (d2 >= RADIUS * RADIUS) continue;
+          if (d2 > 1e-18) {
+            const d = Math.sqrt(d2);
+            nx = dx / d; nz = dz / d;
+            px = cx + nx * RADIUS; pz = cz + nz * RADIUS;
+          } else {
+            // Centre is inside the box: leave through the nearest face.
+            const l = this.x - c.minX, r = c.maxX - this.x, b = this.z - c.minZ, f = c.maxZ - this.z;
+            const m = Math.min(l, r, b, f);
+            nx = m === l ? -1 : m === r ? 1 : 0;
+            nz = nx !== 0 ? 0 : m === b ? -1 : 1;
+            px = nx < 0 ? c.minX - RADIUS : nx > 0 ? c.maxX + RADIUS : this.x;
+            pz = nz < 0 ? c.minZ - RADIUS : nz > 0 ? c.maxZ + RADIUS : this.z;
+          }
+        }
+        hit = true;
+        this.x = px; this.z = pz;
+        const vn = this.vx * nx + this.vz * nz;
+        if (vn < 0) { this.vx -= nx * vn; this.vz -= nz * vn; }
+      }
+      if (!hit) break;
     }
   }
 

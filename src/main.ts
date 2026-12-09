@@ -139,6 +139,7 @@ function avatarOf(id: string): Avatar | undefined {
 
 let net: Net;
 const input = new Input($("view"), $("joy"), $("knob"));
+const jumpBtn = document.getElementById("jump");
 let nearTable: TableSpot | null = null;
 let nearBoard = false;
 let closeBoard: (() => void) | null = null;
@@ -791,6 +792,7 @@ function frame(now: number) {
 
   if (net) {
     input.enabled = !panelTable && !modalOpen && !talking && !closeBoard;
+    jumpBtn?.classList.toggle("on", input.enabled && !challenge && !mySeat());
     if (!input.enabled) input.releaseMouse();
     input.update();
     updateLook(dt);
@@ -814,7 +816,8 @@ function frame(now: number) {
       if (!panelTable && !modalOpen && !talking) me.update(dt, moveInput.x, moveInput.y);
       else me.speed = 0;
       updateTalkers(dt, now);
-      me.setExtraSolids([...props.npcs.map((n) => ({ x: n.x, z: n.z, r: 0.45 })), { x: JOB_BOARD.x, z: JOB_BOARD.z, r: JOB_BOARD.r + 0.2 }]);
+      me.setExtraSolids(props.npcs.map((n) => ({ x: n.x, z: n.z, r: 0.45 })));
+      if (input.takeJump()) me.jump();
       findNear();
     } else {
       me.speed = 0;
@@ -914,6 +917,11 @@ async function join() {
   loading.classList.add("on");
   try {
     net = await openNet(roomFromUrl(), { name: profile.name, look: profile.look, level: profile.level }, {
+      onMode: (mode) => {
+        const code = roomFromUrl();
+        if (mode === "p2p-host") toast(`You're hosting room ${code}. Friends join with the same code. Keep this tab open!`);
+        else if (mode === "p2p-client") toast(`Joined your friend's casino (room ${code}).`);
+      },
       onSolo: () => {
         const b = document.createElement("div");
         b.className = "ll-solo";
