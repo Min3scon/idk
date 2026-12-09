@@ -312,6 +312,10 @@ promptBtn.addEventListener("click", interact);
 addEventListener("keydown", (e) => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
   if (e.code === "KeyE") interact();
+  if (e.code === "Space" && net && !panelTable && !modalOpen && !talking && !challenge && !mySeat()) {
+    e.preventDefault();
+    me.jump();
+  }
   if (e.code === "KeyT" && !talking && !panelTable) {
     const d = nearDealer();
     if (d) talkTo(d);
@@ -368,6 +372,7 @@ function endChallenge(send: boolean) {
   challengeHud.innerHTML = "";
   me.x = returnTo.x;
   me.z = returnTo.z;
+  me.vx = me.vz = 0;
   portalCooldown = 3;
 }
 
@@ -431,6 +436,7 @@ function onMessage(m: ServerMsg) {
           if (spot && seat) {
             me.x = seat.x;
             me.z = seat.z;
+            me.vx = me.vz = 0;
             me.face(spot.x, spot.z);
           }
         }
@@ -529,7 +535,7 @@ function toast(text: string) {
 let last = performance.now();
 let moveTimer = 0;
 let lastSent = "";
-let stepTimer = 0;
+let lastStepPhase = 0;
 const camTarget = new Vector3(me.x, 1.5, me.z);
 const camPos = new Vector3();
 const moveInput = { x: 0, y: 0 };
@@ -616,9 +622,11 @@ function frame(now: number) {
       me.speed = p.speed;
       if (challenge.run.done) endChallenge(true);
     } else if (!mySeat()) {
+      me.sprint = input.sprint;
       if (!panelTable && !modalOpen && !talking) me.update(dt, moveInput.x, moveInput.y);
       else me.speed = 0;
       updateTalkers(dt, now);
+      me.setExtraSolids(props.npcs.map((n) => ({ x: n.x, z: n.z, r: 0.45 })));
       findNear();
       if (nearPortal) enterPortal(nearPortal);
     } else {
@@ -633,8 +641,9 @@ function frame(now: number) {
         myAvatar.setAnim(want);
       }
     }
-    myAvatar.root.position.set(me.x, 0, me.z);
+    myAvatar.root.position.set(me.x, challenge ? 0 : me.y, me.z);
     myAvatar.root.rotation.y = me.ry;
+    myAvatar.root.rotation.z = challenge ? 0 : me.lean;
     myAvatar.update(dt, me.speed);
 
     moveTimer -= dt;
@@ -675,13 +684,10 @@ function frame(now: number) {
     const st = net.state;
     const late = st.phase === "playing" && st.roundEndsAt - net.serverNow() < 30_000;
     setMusicIntensity(st.phase !== "playing" ? 0 : st.brokeMode || late ? 2 : 1);
-    if (me.speed > 0.5) {
-      stepTimer -= dt;
-      if (stepTimer <= 0) {
-        stepTimer = 0.32;
-        footstep();
-      }
-    }
+    // Footsteps land on the stride: twice per cycle.
+    const ph = me.stepPhase;
+    if (me.speed > 0.5 && me.grounded && ((lastStepPhase < 0.5 && ph >= 0.5) || ph < lastStepPhase)) footstep();
+    lastStepPhase = ph;
   }
 
   placeCamera(dt);

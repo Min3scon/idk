@@ -8,6 +8,10 @@ export class Input {
   y = 0;
   enabled = false;
   private readonly keys = new Set<string>();
+  /** Shift held (PC sprint). */
+  get sprint() {
+    return this.enabled && (this.keys.has("ShiftLeft") || this.keys.has("ShiftRight"));
+  }
   private pointer = -1;
   private ox = 0;
   private oy = 0;
