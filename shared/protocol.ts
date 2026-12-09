@@ -71,7 +71,20 @@ export interface CarState {
   driver: string | null;
   /** Other players riding along (passenger seats). */
   passengers: string[];
+  /** crew = bought (never despawns), world = stolen from traffic or the kerb, police. Missing = crew. */
+  owner?: CarOwner;
+  /** Health (CAR_HP is full). Missing = full. 0 = on fire, about to blow. */
+  hp?: number;
+  /** Already exploded: can't be driven, despawns soon. */
+  wreck?: boolean;
+  locked?: boolean;
+  /** A window was smashed to get in. */
+  smashed?: boolean;
+  /** Car alarm wailing until this server time (ms); 0 or missing = quiet. */
+  alarm?: number;
 }
+
+export type CarOwner = "crew" | "world" | "police";
 
 export interface PlayerPublic {
   id: string;

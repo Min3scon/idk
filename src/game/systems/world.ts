@@ -105,7 +105,7 @@ export const worldSystem: System = {
     const hour = forced === null ? roomHour(now) : (forced = (forced + ((dt * 1000) / dayMs()) * 24 * scale) % 24);
     const day = daylightAt(hour);
     town.setNight(day.lamps);
-    if (day.lamps > 0.5 !== lampsOn) { lampsOn = day.lamps > 0.5; ctx.world.vehicles.setLights(lampsOn); }
+    if (day.lamps > 0.5 !== lampsOn) { lampsOn = day.lamps > 0.5; ctx.world.vehicles.setLights(lampsOn); ctx.world.townLife.traffic.setNight(lampsOn); }
     ctx.world.sky.root.visible = outside;
     if (outside) ctx.world.sky.update(day, ctx.camera, me, t);
     if (net) bank.update(t, net.state.savings ?? 0);

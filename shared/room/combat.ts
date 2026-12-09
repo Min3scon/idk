@@ -6,7 +6,7 @@
 import type { ClientMsg, RoomState } from "../protocol";
 import { PLACES } from "../town";
 import {
-  DOWNED_MS, HEAD_Y, MAX_ARMOUR, MAX_HP, REVIVE_HP, REVIVE_MS, REVIVE_RANGE, CAR_HP, CAR_R, WEAPON,
+  DOWNED_MS, HEAD_Y, MAX_ARMOUR, MAX_HP, REVIVE_HP, REVIVE_MS, REVIVE_RANGE, CAR_R, WEAPON,
   alongRay, applyDamage, isWeapon, newGun, rayWall, segBlocked, settle, shotDamage, startReload, tryFire,
   type Gun, type WeaponId, type WeaponSpec,
 } from "../combat/weapons";
@@ -62,7 +62,6 @@ export class CombatModule implements RoomModule {
   name = "combat";
   private api!: RoomApi;
   private f = new Map<string, Fighter>();
-  private carHp = new Map<string, number>();
 
   init(api: RoomApi) {
     this.api = api;
@@ -178,8 +177,8 @@ export class CombatModule implements RoomModule {
         const v = this.api.player(hit.id);
         if (v && v !== p && v.connected && !v.inCar && !this.f.get(v.id)?.downedUntil) { tx = v.x; tz = v.z; }
       } else if (hit.kind === "car") {
-        const c = this.api.mod<CarsModule>("cars")?.state().cars?.find((c) => c.id === hit.id);
-        if (c) { tx = c.x; tz = c.z; r = CAR_R; }
+        const c = this.api.mod<CarsModule>("cars")?.get(hit.id);
+        if (c && !c.wreck) { tx = c.x; tz = c.z; r = CAR_R; }
       }
       const dist = Math.hypot(tx - m.ox, tz - m.oz);
       const t = alongRay(m.ox, m.oz, dx, dz, tx, tz, HIT_SLACK + r + wp.spread * 2 * dist + (wp.melee ? 1 : 0));
@@ -199,22 +198,33 @@ export class CombatModule implements RoomModule {
     const T = hitT >= 0 ? hitT : wall && end > 0.3 ? end - 0.3 : end;
     const ex = m.ox + dx * T, ey = Math.max(0, m.oy + dy * T), ez = m.oz + dz * T;
     this.api.send(null, { t: "shot", by: p.id, weapon: m.weapon, ox: quant(m.ox), oy: quant(m.oy), oz: quant(m.oz), ex: quant(ex), ey: quant(ey), ez: quant(ez), hit: hitT >= 0 });
-    if (wp.blast) this.blast(p, ex, ey, ez, wp, ff);
+    if (wp.blast) this.explode(p.id, ex, ey, ez, wp.blast, wp.damage, wp.id);
   }
 
-  /** Firework launcher: damage falls off with distance, everyone in reach is knocked over; walls shelter. */
-  private blast(by: Player, x: number, y: number, z: number, wp: WeaponSpec, ff: boolean) {
-    this.api.send(null, { t: "boom", by: by.id, x: quant(x), y: quant(y), z: quant(z), r: wp.blast });
+  /** Launcher rounds and exploding cars: damage falls off with distance, everyone in reach is knocked over
+   *  (players, networked NPCs, other cars); walls shelter. by = the player to blame, if any. */
+  explode(by: string | null, x: number, y: number, z: number, r: number, dmg: number, weapon: WeaponId) {
+    const ff = this.api.mod<SettingsModule>("settings")?.settings.friendlyFire ?? true;
+    const p = by ? this.api.player(by) ?? null : null;
+    this.api.send(null, { t: "boom", by: by ?? "", x: quant(x), y: quant(y), z: quant(z), r });
     for (const v of this.api.players()) {
-      if (!v.connected || v.inCar || (v !== by && !ff)) continue;
+      if (!v.connected || v.inCar || (p && v !== p && !ff)) continue;
       const d = Math.hypot(v.x - x, v.z - z);
-      if (d > wp.blast || segBlocked(x, z, v.x, v.z)) continue;
+      if (d > r || segBlocked(x, z, v.x, v.z)) continue;
       const k = d > 0.01 ? 1 / d : 0;
-      this.damage(v, wp.damage * (0.25 + 0.75 * (1 - d / wp.blast)), by, wp.id, "body", (v.x - x) * k, (v.z - z) * k, true);
+      this.damage(v, dmg * (0.25 + 0.75 * (1 - d / r)), p, weapon, "body", (v.x - x) * k, (v.z - z) * k, true);
     }
-    for (const c of this.api.mod<CarsModule>("cars")?.state().cars ?? []) {
+    const npcs = this.api.mod<NpcsModule>("npcs");
+    for (const n of npcs ? [...npcs.all()] : []) {
+      const d = Math.hypot(n.x - x, n.z - z);
+      if (d > r || segBlocked(x, z, n.x, n.z)) continue;
+      const k = d > 0.01 ? 1 / d : 0;
+      npcs!.damage(n.id, dmg * (0.25 + 0.75 * (1 - d / r)), by ?? "", "explosion", { x: (n.x - x) * k, z: (n.z - z) * k });
+    }
+    const cars = this.api.mod<CarsModule>("cars");
+    for (const c of cars ? [...cars.list()] : []) {
       const d = Math.hypot(c.x - x, c.z - z) - CAR_R;
-      if (d < wp.blast) this.damageCar(c.id, wp.damage * 2 * (1 - Math.max(0, d) / wp.blast), by, wp.id, 0, 0);
+      if (d < r) this.damageCar(c.id, dmg * 2 * (1 - Math.max(0, d) / r), p, weapon, 0, 0);
     }
   }
 
@@ -232,11 +242,11 @@ export class CombatModule implements RoomModule {
     this.api.send(null, { t: "hurt", kind: "player", id: v.id, by: by?.id ?? "", weapon, hp: Math.ceil(f.hp), armour: Math.ceil(f.armour), part, dx, dz, downedUntil: f.downedUntil, ...(blast ? { blast: true } : {}) });
   }
 
-  /** shortcut: cars only count down to 0 (smoke on the client); wrecking / respawning cars is not built yet. */
-  private damageCar(id: string, amount: number, by: Player, weapon: WeaponId, dx: number, dz: number) {
-    const hp = Math.max(0, (this.carHp.get(id) ?? CAR_HP) - amount);
-    this.carHp.set(id, hp);
-    this.api.send(null, { t: "hurt", kind: "car", id, by: by.id, weapon, hp: Math.ceil(hp), armour: 0, part: "body", dx, dz, downedUntil: 0 });
+  /** Cars keep their own health (cars.ts: fire, explosion, wreck); the hurt message drives the shooter's hit marker. */
+  private damageCar(id: string, amount: number, by: Player | null, weapon: WeaponId, dx: number, dz: number) {
+    const hp = this.api.mod<CarsModule>("cars")?.damage(id, amount, by?.id ?? null);
+    if (hp == null) return;
+    this.api.send(null, { t: "hurt", kind: "car", id, by: by?.id ?? "", weapon, hp: Math.ceil(hp), armour: 0, part: "body", dx, dz, downedUntil: 0 });
   }
 
   tick(now: number) {

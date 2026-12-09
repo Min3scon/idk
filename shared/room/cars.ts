@@ -1,11 +1,15 @@
-// Team-owned cars: bought and sold at the dealership with the shared wallet, driven by one player
-// (client-simulated, speed-checked here), passengers ride along.
+// Networked cars: team cars bought at the dealership, plus world cars stolen from ambient traffic or the
+// kerb (car_promote, ADR 0001). Driven by one player (client-simulated, speed-checked here), passengers
+// ride along. Cars have health: crashes, bullets and blasts take it down; at 0 they burn, then explode.
 
-import type { CarState, ClientMsg, RoomState } from "../protocol";
+import type { CarOwner, CarState, ClientMsg, Look, RoomState } from "../protocol";
 import { TOWN_BOUNDS, DEALERSHIP } from "../town";
-import { CAR_ENTER_RANGE, CAR_RESALE, MAX_CAR_SPEED, MAX_CARS, carExitSpot, carSpec, type CarModel } from "../cars";
-import { clamp, num, pub, quant, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
+import { AMBIENT_MODELS, CAR_CAP, CAR_ENTER_RANGE, CAR_RESALE, MAX_CAR_SPEED, MAX_CARS, carExitSpot, carSpec, type CarModel } from "../cars";
+import { CAR_HP } from "../combat/weapons";
+import { clamp, num, pub, quant, validLook, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
 import type { EconomyModule } from "./economy";
+import type { NpcsModule } from "./npcs";
+import type { CombatModule } from "./combat";
 
 export type CarsClientMsg =
   /** Dealership: buy a car with the shared wallet (stand in the showroom). */
@@ -17,27 +21,58 @@ export type CarsClientMsg =
   | { t: "car_exit" }
   /** Driver only: the car's new position (instead of "move" while driving). speed in m/s. */
   | { t: "car_move"; x: number; z: number; ry: number; speed: number }
+  /** Driver only: impact energy (kJ) my car took since the last report. */
+  | { t: "car_crash"; kj: number }
+  /** Take ambient car `local` (my traffic / parked car): it becomes a world car and I get in. occupied = someone was driving it
+   *  (carjack); locked = I smashed a window first (may set the alarm off). */
+  | { t: "car_promote"; local: number; model: CarModel; color: string; x: number; z: number; ry: number; speed: number; occupied: boolean; driverLook?: Look; locked: boolean }
   | { t: "honk" };
 
 export type CarsServerMsg =
-  /** A car was bought, changed driver/passengers, or (gone: true) sold. */
+  /** A car was bought, stolen, changed driver/passengers/health, or (gone: true) sold / despawned. */
   | { t: "car"; car: CarState; gone?: boolean }
+  /** To the promoter only: your ambient car `local` is networked car `id` now (hide your copy). */
+  | { t: "car_promoted"; local: number; id: string }
+  /** One-off car moments: the driver's door yanked open, a window smashed. */
+  | { t: "car_fx"; car: string; fx: "jack" | "smash" }
   | { t: "honk"; car: string };
 
 /** Interest radius: cars further than this from you are left out of your snapshots. */
 export const CAR_VIEW = 300;
-const MSGS = new Set<string>(["buy_car", "sell_car", "car_enter", "car_exit", "car_move", "honk"]);
+/** A world car nobody comes within KEEP_R of for KEEP_MS is cleared away. */
+export const KEEP_R = 200;
+export const KEEP_MS = 120_000;
+/** On fire this long, then it explodes; the wreck stays WRECK_MS. */
+export const BURN_MS = 4000;
+export const WRECK_MS = 60_000;
+export const BOOM_R = 7;
+export const BOOM_DAMAGE = 90;
+export const ALARM_MS = 20_000;
+export const ALARM_ODDS = 0.6;
+/** Slack for a moving car (it rolls on a little after you grabbed it on your screen). */
+const PROMOTE_SLACK = 3;
+const MSGS = new Set<string>(["buy_car", "sell_car", "car_enter", "car_exit", "car_move", "car_crash", "car_promote", "honk"]);
+
+type Car = CarState & { speed: number; lastMoveAt: number; seenAt: number; burnAt: number; wreckAt: number; crashAt: number };
+interface Wanted { crime?(c: { kind: string; x: number; z: number; by: string }): void }
 
 export function carPub(c: CarState): CarState {
-  return { id: c.id, model: c.model, color: c.color, x: c.x, z: c.z, ry: c.ry, driver: c.driver, passengers: [...c.passengers] };
+  const o: CarState = { id: c.id, model: c.model, color: c.color, x: c.x, z: c.z, ry: c.ry, driver: c.driver, passengers: [...c.passengers] };
+  if (c.owner && c.owner !== "crew") o.owner = c.owner;
+  if (c.hp !== undefined && c.hp < CAR_HP) o.hp = Math.ceil(c.hp);
+  if (c.wreck) o.wreck = true;
+  if (c.locked) o.locked = true;
+  if (c.smashed) o.smashed = true;
+  if (c.alarm) o.alarm = c.alarm;
+  return o;
 }
 
 export class CarsModule implements RoomModule {
   name = "cars";
   private api!: RoomApi;
-  /** speed/lastMoveAt are server-side only. */
-  private cars = new Map<string, CarState & { speed: number; lastMoveAt: number }>();
+  private cars = new Map<string, Car>();
   private nextCarId = 1;
+  private promotedAt = new Map<string, number>();
 
   init(api: RoomApi) {
     this.api = api;
@@ -55,6 +90,14 @@ export class CarsModule implements RoomModule {
     return { cars: [...this.cars.values()].map(carPub) };
   }
 
+  get(id: string): CarState | undefined {
+    return this.cars.get(id);
+  }
+
+  list(): IterableIterator<CarState> {
+    return this.cars.values();
+  }
+
   snapshot(me: Player, out: SnapshotBuilder) {
     out.cars = [...this.cars.values()]
       .filter((c) => Math.hypot(c.x - me.x, c.z - me.z) <= CAR_VIEW)
@@ -66,6 +109,56 @@ export class CarsModule implements RoomModule {
     for (const p of this.api.players()) if (p.inCar) this.leaveCar(p);
     for (const c of this.cars.values()) this.api.send(null, { t: "car", car: carPub(c), gone: true });
     this.cars.clear();
+  }
+
+  /** The one damage path for cars: bullets, blasts (combat.ts) and crashes. Returns the hp left, null if no such car. */
+  damage(id: string, amount: number, by: string | null): number | null {
+    const c = this.cars.get(id);
+    if (!c || !(amount > 0)) return c ? c.hp ?? CAR_HP : null;
+    if (c.wreck || c.hp === 0) return 0;
+    c.hp = Math.max(0, (c.hp ?? CAR_HP) - amount);
+    if (c.hp === 0) {
+      c.burnAt = this.api.now() + BURN_MS;
+      this.api.send(null, { t: "feed", text: `A ${carSpec(c.model)!.name} is on fire! Get clear!`, kind: "danger" });
+    }
+    this.api.send(null, { t: "car", car: carPub(c) });
+    if (c.hp === 0) this.boomBy.set(c.id, by);
+    return c.hp;
+  }
+  private boomBy = new Map<string, string | null>();
+
+  tick(now: number) {
+    for (const c of [...this.cars.values()]) {
+      if (c.hp === 0 && !c.wreck && now >= c.burnAt) this.explode(c, now);
+      else if (c.wreck && now - c.wreckAt >= WRECK_MS) this.remove(c);
+      else if (c.owner && c.owner !== "crew") {
+        let near = !!c.driver || c.passengers.length > 0;
+        for (const p of this.api.players()) if (!near && p.connected && Math.hypot(p.x - c.x, p.z - c.z) <= KEEP_R) near = true;
+        if (near) c.seenAt = now;
+        else if (now - c.seenAt >= KEEP_MS) this.remove(c);
+      }
+      if (c.alarm && now >= c.alarm) { c.alarm = 0; if (this.cars.has(c.id)) this.api.send(null, { t: "car", car: carPub(c) }); }
+    }
+  }
+
+  /** Cartoon explosion: everyone out, a blast for people, NPCs and other cars nearby; the wreck stays a minute. */
+  private explode(c: Car, now: number) {
+    for (const id of [c.driver, ...c.passengers]) { const p = id ? this.api.player(id) : undefined; if (p) this.leaveCar(p); }
+    c.wreck = true; c.wreckAt = now; c.speed = 0; c.alarm = 0;
+    this.api.send(null, { t: "car", car: carPub(c) });
+    const by = this.boomBy.get(c.id) ?? null;
+    this.boomBy.delete(c.id);
+    this.api.mod<CombatModule>("combat")?.explode(by, c.x, 0.8, c.z, BOOM_R, BOOM_DAMAGE, "launcher");
+  }
+
+  private remove(c: Car) {
+    for (const id of [c.driver, ...c.passengers]) { const p = id ? this.api.player(id) : undefined; if (p) this.leaveCar(p); }
+    this.cars.delete(c.id);
+    this.api.send(null, { t: "car", car: carPub(c), gone: true });
+  }
+
+  private crime(kind: string, x: number, z: number, by: string) {
+    (this.api.mod("wanted") as Wanted | undefined)?.crime?.({ kind, x, z, by });
   }
 
   private inShowroom(p: Player) {
@@ -102,23 +195,79 @@ export class CarsModule implements RoomModule {
     return true;
   }
 
-  private on(p: Player, msg: CarsClientMsg) {
+  private add(c: Omit<Car, "seenAt" | "burnAt" | "wreckAt" | "crashAt" | "id">): Car {
+    const now = this.api.now();
+    const car: Car = { ...c, id: `c${this.nextCarId++}`, seenAt: now, burnAt: 0, wreckAt: 0, crashAt: 0 };
+    this.cars.set(car.id, car);
+    return car;
+  }
+
+  private promote(p: Player, m: Extract<CarsClientMsg, { t: "car_promote" }>): void {
+    const now = this.api.now();
+    const err = (s: string) => this.api.error(p.id, s);
+    if (!num(m.x) || !num(m.z) || !num(m.ry) || !Number.isInteger(m.local) || m.local < 0 || m.local > 1e6) return;
+    if (!AMBIENT_MODELS.includes(m.model)) return;
+    if (p.inCar || p.seat || p.challenge || p.carrying || p.carriedBy || p.koUntil > now) return;
+    const spec = carSpec(m.model)!;
+    if (Math.hypot(m.x - p.x, m.z - p.z) > CAR_ENTER_RANGE + spec.length / 2 + PROMOTE_SLACK) return err("Walk up to the car");
+    // A crewmate already took this one (parked cars are the same on every screen): just get in.
+    for (const c of this.cars.values()) if (Math.hypot(c.x - m.x, c.z - m.z) < 2.5) {
+      this.api.send(p.id, { t: "car_promoted", local: m.local, id: c.id });
+      return this.on(p, { t: "car_enter", car: c.id });
+    }
+    if (now - (this.promotedAt.get(p.id) ?? -Infinity) < 1000) return;
+    if (this.cars.size >= CAR_CAP) {
+      let old: Car | null = null;
+      for (const c of this.cars.values()) if (c.owner && c.owner !== "crew" && !c.driver && !c.passengers.length && (!old || c.seenAt < old.seenAt)) old = c;
+      if (!old) return err("Too many cars about. Ditch one first.");
+      this.remove(old);
+    }
+    this.promotedAt.set(p.id, now);
+    const x = clamp(m.x, TOWN_BOUNDS.minX, TOWN_BOUNDS.maxX), z = clamp(m.z, TOWN_BOUNDS.minZ, TOWN_BOUNDS.maxZ);
+    const color = spec.colors.includes(m.color) ? m.color : spec.colors[0];
+    const car = this.add({ model: spec.model, color, x, z, ry: m.ry % (Math.PI * 2), driver: null, passengers: [], owner: "world" as CarOwner, hp: CAR_HP, speed: 0, lastMoveAt: now });
+    this.api.send(null, { t: "car", car: carPub(car) });
+    this.api.send(p.id, { t: "car_promoted", local: m.local, id: car.id });
+    if (m.locked) {
+      car.smashed = true;
+      this.api.send(null, { t: "car_fx", car: car.id, fx: "smash" });
+      if (this.api.rng() < ALARM_ODDS) {
+        car.alarm = now + ALARM_MS;
+        this.crime("car_alarm", x, z, p.id);
+      }
+    }
+    if (m.occupied) {
+      // The driver is yanked out by the door and stumbles (a hit), then flees or squares up (npc brain).
+      this.api.send(null, { t: "car_fx", car: car.id, fx: "jack" });
+      const npcs = this.api.mod<NpcsModule>("npcs");
+      const spot = carExitSpot(car, spec, 0);
+      const n = npcs?.spawn("ped", spot.x, spot.z, { ry: car.ry + Math.PI / 2, look: validLook(m.driverLook) ?? undefined });
+      const dx = spot.x - x, dz = spot.z - z, d = Math.hypot(dx, dz) || 1;
+      if (n) npcs!.damage(n.id, 5, p.id, "punch", { x: dx / d, z: dz / d });
+    }
+    this.crime(m.occupied ? "carjack" : "car_theft", x, z, p.id);
+    this.on(p, { t: "car_enter", car: car.id });
+  }
+
+  private on(p: Player, msg: CarsClientMsg): void {
     const now = this.api.now();
     const playerId = p.id;
     const err = (m: string) => this.api.error(playerId, m);
     switch (msg.t) {
+      case "car_promote":
+        return this.promote(p, msg);
       case "buy_car": {
         const spec = carSpec(msg.model);
         if (!spec || spec.price <= 0) return; // price 0 = police, army etc.: never for sale
         if (this.api.mod<EconomyModule>("economy").phase !== "playing") return err("The dealership opens when the run starts");
         if (!this.inShowroom(p)) return err("Walk into the showroom to buy");
-        if (this.cars.size >= MAX_CARS) return err("The lot is full. Sell one first.");
+        if ([...this.cars.values()].filter((c) => !c.owner || c.owner === "crew").length >= MAX_CARS) return err("The lot is full. Sell one first.");
+        if (this.cars.size >= CAR_CAP) return err("Too many cars about. Ditch one first.");
         const color = spec.colors.includes(msg.color) ? msg.color : spec.colors[0];
         const used = new Set([...this.cars.values()].map((c) => `${c.x.toFixed(1)},${c.z.toFixed(1)}`));
         const slot = DEALERSHIP.lot.find((l) => !used.has(`${l.x.toFixed(1)},${l.z.toFixed(1)}`)) ?? DEALERSHIP.lot[0];
         if (!this.api.take(p.id, spec.price, `bought a ${spec.name}`)) return err("Not enough cash");
-        const car = { id: `c${this.nextCarId++}`, model: spec.model, color, x: slot.x, z: slot.z, ry: slot.ry, driver: null, passengers: [], speed: 0, lastMoveAt: now };
-        this.cars.set(car.id, car);
+        const car = this.add({ model: spec.model, color, x: slot.x, z: slot.z, ry: slot.ry, driver: null, passengers: [], owner: "crew", speed: 0, lastMoveAt: now });
         this.api.send(null, { t: "car", car: carPub(car) });
         this.api.send(null, { t: "feed", text: `${p.name} bought a ${spec.name} for the team!`, kind: "big" });
         this.api.sendState();
@@ -126,18 +275,21 @@ export class CarsModule implements RoomModule {
       }
       case "sell_car": {
         const car = this.cars.get(String(msg.car));
-        if (!car) return;
+        if (!car || (car.owner && car.owner !== "crew")) return;
         if (!this.inShowroom(p)) return err("Sell it at the dealership");
         if (car.driver || car.passengers.length) return err("Someone's in it!");
         const spec = carSpec(car.model)!;
         this.cars.delete(car.id);
         this.api.send(null, { t: "car", car: carPub(car), gone: true });
-        this.api.give(p.id, Math.floor(spec.price * CAR_RESALE), `sold the ${spec.name}`);
+        // A wreck sells for scrap (a tenth).
+        this.api.give(p.id, Math.floor(spec.price * CAR_RESALE * (car.wreck ? 0.2 : 1)), `sold the ${spec.name}`);
         return;
       }
       case "car_enter": {
         const car = this.cars.get(String(msg.car));
         if (!car || p.inCar || p.seat || p.challenge || p.carrying || p.carriedBy) return;
+        if (car.wreck) return err("It's a smoking wreck");
+        if (car.locked) return err("It's locked");
         const spec = carSpec(car.model)!;
         // Measured to the car's footprint (long cars can be entered from the side), plus jitter slack.
         if (Math.hypot(car.x - p.x, car.z - p.z) > CAR_ENTER_RANGE + spec.length / 2 + 1) return err("Walk up to the car");
@@ -154,9 +306,18 @@ export class CarsModule implements RoomModule {
       case "car_exit":
         if (p.inCar) this.leaveCar(p);
         return;
+      case "car_crash": {
+        const car = p.inCar ? this.cars.get(p.inCar) : undefined;
+        if (!car || car.driver !== p.id || !num(msg.kj) || msg.kj <= 0 || now - car.crashAt < 200) return;
+        car.crashAt = now;
+        // kJ -> hp the way the client sim counts wreckage (kJ / spec.hp of the whole bar); one report takes at most 35%.
+        const spec = carSpec(car.model)!;
+        this.damage(car.id, Math.min(CAR_HP * 0.35, (msg.kj / spec.hp) * CAR_HP), null);
+        return;
+      }
       case "car_move": {
         const car = p.inCar ? this.cars.get(p.inCar) : undefined;
-        if (!car || car.driver !== p.id || !num(msg.x) || !num(msg.z) || !num(msg.ry)) return;
+        if (!car || car.driver !== p.id || car.wreck || !num(msg.x) || !num(msg.z) || !num(msg.ry)) return;
         // Anti-cheat: no car goes faster than the fastest car (plus jitter slack), no teleports.
         const elapsed = Math.max(now - car.lastMoveAt, 1) / 1000;
         const nx = clamp(msg.x, TOWN_BOUNDS.minX, TOWN_BOUNDS.maxX);
