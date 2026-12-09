@@ -28,6 +28,8 @@ export interface PlayerPublic {
   connected: boolean;
   /** Server time until which this player is knocked out (0 = awake). */
   koUntil: number;
+  /** Id of the player carrying this one over their head, or null. */
+  carriedBy: string | null;
 }
 
 // ---- cards: 0..51, rank = c % 13 (0 = A, 9 = 10, 10 = J, 11 = Q, 12 = K), suit = Math.floor(c / 13) (♠ ♥ ♦ ♣). -1 = face down ----
@@ -224,6 +226,10 @@ export type ClientMsg =
   | { t: "emote"; emoji: string }
   /** Punch another player standing in reach. Server checks range, cooldown and knock-out rules. */
   | { t: "punch"; target: string }
+  /** Pick up a player in reach (over your head), or throw the one you're carrying if target is omitted. */
+  | { t: "grab"; target?: string }
+  /** Wriggle while being carried: enough wriggles and you break free. */
+  | { t: "struggle" }
   /** Piggy Bank: move money between the wallet and savings (stand at the booth). */
   | { t: "bank"; action: "deposit" | "withdraw"; amount: number };
 
@@ -246,6 +252,10 @@ export type ServerMsg =
   | { t: "emote"; id: string; emoji: string }
   /** A punch landed. hp = hits the target can still take; ko = knocked out until koUntil. (dx, dz) = knock-back direction. */
   | { t: "punch"; by: string; target: string; hp: number; ko: boolean; koUntil: number; dx: number; dz: number }
+  /** Someone picked someone up. */
+  | { t: "grab"; by: string; target: string }
+  /** A carried player was thrown (or dropped / broke free) and lands at (x, z). */
+  | { t: "release"; by: string; target: string; x: number; z: number; thrown: boolean }
   /** A casino event started (or ended: null). */
   | { t: "event"; event: CasinoEvent | null }
   /** A knocked-out player woke up back at the entrance. */
@@ -261,6 +271,17 @@ export const PUNCH_REGEN_MS = 5000;
 export const KO_MS = 6000;
 /** After waking up you can't be punched for a moment (no knock-out loops). */
 export const KO_IMMUNE_MS = 5000;
+
+// ---- picking people up ----
+export const GRAB_RANGE = 1.7;
+/** You get put down automatically after this long. */
+export const CARRY_MAX_MS = 10000;
+/** Wriggles needed to break free (each counts once per STRUGGLE_GAP_MS). */
+export const STRUGGLES_TO_ESCAPE = 8;
+export const STRUGGLE_GAP_MS = 120;
+export const THROW_DIST = 4;
+/** After being put down you can't be grabbed again for a moment. */
+export const GRAB_IMMUNE_MS = 4000;
 
 export const EMOTES = ["👋", "😂", "😱", "🔥", "💸", "🙏", "👑", "😭"] as const;
 

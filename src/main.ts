@@ -5,7 +5,7 @@ import { PerspectiveCamera, Scene, SRGBColorSpace, Vector3, WebGLRenderer } from
 import { ARENA, FLOOR, CHALLENGE_NAMES, JOB_BOARD, SPAWN, TABLES, type TableSpot, BANK } from "../shared/layout";
 import { openJobBoard } from "./ui/job-board";
 import type { Anim, ChallengeKind, PlayerPublic, ServerMsg, Table } from "../shared/protocol";
-import { handValue, PUNCH_COOLDOWN_MS, PUNCH_RANGE } from "../shared/protocol";
+import { GRAB_RANGE, handValue, PUNCH_COOLDOWN_MS, PUNCH_RANGE } from "../shared/protocol";
 import { createAvatar, type Avatar } from "./avatar/avatar";
 import { createNameplate } from "./avatar/nameplate";
 import { startChallenge, type ChallengeRun } from "./challenges/index";
@@ -142,6 +142,7 @@ function addRemote(p: PlayerPublic) {
   scene.add(avatar.root);
   remotes.set(p.id, { avatar, plate, buf: [[0, p.x, p.z, p.ry]], anim: p.anim, lastX: p.x, lastZ: p.z, koUntil: p.koUntil ?? 0 });
   if ((p.koUntil ?? 0) > 0) avatar.setKO(true);
+  if (p.carriedBy) carries.set(p.carriedBy, p.id);
 }
 
 function removeRemote(id: string) {
@@ -364,6 +365,8 @@ addEventListener("keydown", (e) => {
     me.jump();
   }
   if (e.code === "KeyF" && !e.repeat) throwPunch();
+  if (e.code === "KeyG" && !e.repeat) grabOrThrow();
+  if (carriedBy() && ["Space", "KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) struggle();
   if (e.code === "KeyT" && !talking && !panelTable) {
     const d = nearDealer();
     if (d) talkTo(d);
@@ -414,6 +417,86 @@ function throwPunch() {
   if (!best) return playSound("whoosh");
   me.ry = Math.atan2(best.dx, best.dz);
   net.send({ t: "punch", target: best.id });
+}
+
+// ---- picking people up ----
+
+/** carrier id -> carried id */
+const carries = new Map<string, string>();
+const carriedBy = (id = net?.myId): string | null => {
+  for (const [c, v] of carries) if (v === id) return c;
+  return null;
+};
+let lastStruggle = 0;
+
+function grabOrThrow() {
+  if (!net || knockedOut() || challenge || mySeat() || panelTable || modalOpen || talking || closeBoard || carriedBy()) return;
+  if (carries.has(net.myId)) {
+    net.send({ t: "grab" }); // throw
+    return;
+  }
+  let best: { id: string; d: number; dx: number; dz: number } | null = null;
+  for (const [id, r] of remotes) {
+    if (carriedBy(id) || carries.has(id)) continue;
+    const dx = r.avatar.root.position.x - me.x, dz = r.avatar.root.position.z - me.z;
+    const d = Math.hypot(dx, dz);
+    if (d <= GRAB_RANGE + 0.2 && (!best || d < best.d)) best = { id, d, dx, dz };
+  }
+  if (!best) return toast("Nobody close enough to pick up.");
+  me.ry = Math.atan2(best.dx, best.dz);
+  net.send({ t: "grab", target: best.id });
+}
+
+function struggle() {
+  const now = performance.now();
+  if (now - lastStruggle < 130) return;
+  lastStruggle = now;
+  net.send({ t: "struggle" });
+  myAvatar.hit();
+}
+
+function onGrab(m: Extract<ServerMsg, { t: "grab" }>) {
+  carries.set(m.by, m.target);
+  avatarOf(m.by)?.setCarrying?.(true);
+  avatarOf(m.target)?.setCarried?.(true);
+  playSound("whoosh");
+  if (m.target === net.myId) {
+    if (panelClose) panelClose();
+    if (talking) talking.close();
+    toast("You've been picked up! Mash SPACE or WASD to wriggle free.");
+  } else if (m.by === net.myId) toast("Press G to throw them.");
+}
+
+function onRelease(m: Extract<ServerMsg, { t: "release" }>) {
+  for (const [c, v] of carries) if (v === m.target) { carries.delete(c); avatarOf(c)?.setCarrying?.(false); }
+  const a = avatarOf(m.target);
+  a?.setCarried?.(false);
+  if (m.thrown) { a?.flop(); playSound("flop"); }
+  if (m.target === net.myId) {
+    me.x = m.x;
+    me.z = m.z;
+    me.vx = me.vz = 0;
+  } else {
+    const r = remotes.get(m.target);
+    if (r) {
+      r.buf = [[net.serverNow(), m.x, m.z, r.buf[r.buf.length - 1]?.[3] ?? 0]];
+      r.avatar.root.position.set(m.x, 0, m.z);
+    }
+  }
+}
+
+/** Stick carried players over their carrier's head (runs after everyone is positioned). */
+function placeCarried() {
+  for (const [c, v] of carries) {
+    const ca = avatarOf(c), va = avatarOf(v);
+    if (!ca || !va) continue;
+    va.root.position.set(ca.root.position.x, ca.root.position.y + ca.height + 0.15, ca.root.position.z);
+    va.root.rotation.y = ca.root.rotation.y + Math.PI / 2;
+    if (v === net.myId) {
+      me.x = ca.root.position.x;
+      me.z = ca.root.position.z;
+    }
+  }
 }
 
 function onPunch(m: Extract<ServerMsg, { t: "punch" }>) {
@@ -784,6 +867,12 @@ function onMessage(m: ServerMsg) {
     case "wake":
       onWake(m);
       break;
+    case "grab":
+      onGrab(m);
+      break;
+    case "release":
+      onRelease(m);
+      break;
     case "event":
       if (m.event) {
         achieve({ type: "casino_event", kind: m.event.kind });
@@ -991,7 +1080,7 @@ function frame(now: number) {
     } else if (!mySeat()) {
       me.sprint = input.sprint;
       updateKO();
-      if (knockedOut()) me.update(dt, 0, 0);
+      if (knockedOut() || carriedBy()) me.speed = 0;
       else if (!panelTable && !modalOpen && !talking) me.update(dt, moveInput.x, moveInput.y);
       else me.speed = 0;
       updateTalkers(dt, now);
@@ -1021,7 +1110,7 @@ function frame(now: number) {
     if (moveTimer <= 0) {
       moveTimer = 1 / 12;
       const key = `${me.x.toFixed(2)},${me.z.toFixed(2)},${me.ry.toFixed(2)},${myAnim}`;
-      if (key !== lastSent && !knockedOut()) {
+      if (key !== lastSent && !knockedOut() && !carriedBy()) {
         lastSent = key;
         net.send({ t: "move", x: me.x, z: me.z, ry: me.ry, anim: myAnim });
       }
@@ -1048,6 +1137,7 @@ function frame(now: number) {
       r.avatar.root.rotation.y = ry;
       r.avatar.update(dt, speed);
     }
+    placeCarried();
 
     // Roulette wheels follow the server clock.
     for (const tb of net.state.tables) if (tb.kind === "roulette") casino.setRoulette(tb.id, tb.phase, tb.result, tb.deadline, net.serverNow());
@@ -1121,11 +1211,12 @@ async function join() {
 
   for (const p of net.state.players) addRemote(p);
   for (const tb of net.state.tables) applyTable(tb);
-  const types: ServerMsg["t"][] = ["join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error", "punch", "wake", "event"];
+  const types: ServerMsg["t"][] = ["join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error", "punch", "wake", "event", "grab", "release"];
   for (const type of types) net.on(type, (m) => onMessage(m as ServerMsg));
   net.on("welcome", (m) => {
     // Reconnected: rebuild remote players from the fresh state.
     for (const id of [...remotes.keys()]) removeRemote(id);
+    carries.clear();
     for (const p of m.state.players) addRemote(p);
     for (const tb of m.state.tables) applyTable(tb);
   });

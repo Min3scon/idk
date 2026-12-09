@@ -42,6 +42,10 @@ export interface Avatar {
   hit(): void;
   /** Knocked out: lie flat with stars, eyes shut. */
   setKO(on: boolean): void;
+  /** Holding someone over your head: both arms up. */
+  setCarrying?(on: boolean): void;
+  /** Being carried: lie flat (centred on the root), legs and arms flailing. */
+  setCarried?(on: boolean): void;
   dispose(): void;
   /** Optional: tilt the body into a turn. Positive leans toward the avatar's left (+X). Smoothed, clamped to ±0.5. */
   setLean?(rad: number): void;
@@ -779,6 +783,8 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
   let ko = false;
   let koW = 0; // 0 standing .. 1 flat out
   let koStarT = 0;
+  let carrying = false;
+  let carried = false;
   let animT = 0; // seconds since setAnim changed target
   // blink + look-around
   let blinkIn = 1 + Math.random() * 3;
@@ -878,7 +884,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
       lid = Math.max(0.08, Math.abs(1 - blinkT / 0.07));
       if (blinkT >= 0.14) { blinkT = -1; lid = 1; }
     }
-    if (flopT >= 0 || hitT >= 0) lid = 1.25; // wide-eyed panic
+    if (flopT >= 0 || hitT >= 0 || carried) lid = 1.25; // wide-eyed panic
     if (koW > 0.5) lid = 0.08; // out cold
     const ws0 = weights[4];
     lid *= 1 - ws0 * 0.3; // droopy when sad
@@ -979,6 +985,24 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
       flopper.position.y = 0;
     }
 
+    // carrying: arms straight up, slight wobble under the weight
+    if (carrying) {
+      const w = Math.sin(t * 9) * 0.08;
+      armL.rotation.set(0, 0, -2.85 + w);
+      armR.rotation.set(0, 0, 2.85 + w);
+      body.position.y -= 0.03;
+    }
+    // carried: flat on your back across their hands, flailing
+    if (carried) {
+      flopper.rotation.set(-Math.PI / 2, 0, Math.sin(t * 5) * 0.1);
+      flopper.position.set(0, 0, HEIGHT * 0.45);
+      const k3 = Math.sin(t * 22);
+      legL.rotation.x = k3 * 0.7;
+      legR.rotation.x = -k3 * 0.7;
+      armL.rotation.z = -1.6 - k3 * 0.5;
+      armR.rotation.z = 1.6 + k3 * 0.5;
+    }
+
     if (emoT > 0) {
       emoT -= dt;
       const pop = Math.min(1, (2.5 - emoT) * 6);
@@ -1060,6 +1084,12 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     punch() { punchT = 0; },
     hit() { hitT = 0; sqVel -= 2; },
     setKO(on: boolean) { if (on !== ko) { ko = on; koStarT = 0; } },
+    setCarrying(on: boolean) { carrying = on; },
+    setCarried(on: boolean) {
+      if (on === carried) return;
+      carried = on;
+      if (!on) { flopper.rotation.set(0, 0, 0); flopper.position.set(0, 0, 0); }
+    },
     dispose() {
       // geometries and materials are shared caches; only free per-avatar textures
       emo.tex.dispose();

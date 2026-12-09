@@ -2,7 +2,7 @@
 // Pure logic (no Node/DOM APIs) so it can be unit-tested; server/index.ts wires it to sockets.
 // Money is fictional play money only.
 
-import { EMOTES, KO_IMMUNE_MS, KO_MS, PUNCH_COOLDOWN_MS, PUNCH_HP, PUNCH_RANGE, PUNCH_REGEN_MS } from "./protocol";
+import { CARRY_MAX_MS, EMOTES, GRAB_IMMUNE_MS, GRAB_RANGE, KO_IMMUNE_MS, KO_MS, STRUGGLE_GAP_MS, STRUGGLES_TO_ESCAPE, THROW_DIST, PUNCH_COOLDOWN_MS, PUNCH_HP, PUNCH_RANGE, PUNCH_REGEN_MS } from "./protocol";
 import type { Anim, ChallengeInfo, ChallengeKind, ClientMsg, Look, PlayerPublic, RoomState, ServerMsg, Table } from "./protocol";
 import { ARENA, BANK, BANK_FEE, BANK_INTEREST, CHALLENGE_NAMES, FLOOR, SPAWN, TABLES } from "./layout";
 import { challengeRewardMultiplier, isEventActive, nextEventDelayMs, payoutMultiplier, pickEvent, walletEffect, type CasinoEvent } from "./events";
@@ -74,6 +74,12 @@ interface Player extends PlayerPublic {
   lastHitAt: number;
   lastPunchAt: number;
   immuneUntil: number;
+  /** Picking up: who I'm carrying, since when, wriggles while carried, grab immunity. */
+  carrying: string | null;
+  carryStart: number;
+  struggles: number;
+  lastStruggle: number;
+  grabImmuneUntil: number;
 }
 
 const strip = (s: unknown, max: number): string | null => {
@@ -326,6 +332,7 @@ export class Room {
         id, name, look, level, x: SPAWN.x + (this.o.rng() - 0.5) * 2, z: SPAWN.z, ry: Math.PI, anim: "idle", seat: null, connected: true,
         key, leftAt: 0, readyAt: { vault: now, lasers: now, courier: now, counter: now }, challenge: null, lastChat: 0, budget: 40, budgetAt: now, lastMoveAt: now, roundChallenges: 0, strikes: 0,
         hp: PUNCH_HP, lastHitAt: 0, lastPunchAt: 0, immuneUntil: 0, koUntil: 0,
+        carriedBy: null, carrying: null, carryStart: 0, struggles: 0, lastStruggle: 0, grabImmuneUntil: 0,
       };
       this.players.set(id, p);
       if (!this.hostId || !this.players.get(this.hostId)?.connected) this.hostId = id;
@@ -340,6 +347,7 @@ export class Room {
     const p = this.players.get(playerId);
     if (!p || !p.connected) return;
     this.standUp(p);
+    this.dropCarry(p);
     p.connected = false;
     p.leftAt = this.o.now();
     p.challenge = null;
@@ -351,6 +359,7 @@ export class Room {
     const p = this.players.get(id);
     if (!p) return;
     this.standUp(p);
+    this.dropCarry(p);
     this.players.delete(id);
     this.o.send(null, { t: "leave", id });
     if (this.hostId === id) this.reassignHost();
@@ -363,6 +372,31 @@ export class Room {
       this.hostId = nid;
       this.sendState();
     }
+  }
+
+  /** Put down whoever p carries, and free p if p is being carried. */
+  private dropCarry(p: Player) {
+    if (p.carrying) {
+      const v = this.players.get(p.carrying);
+      if (v) this.release(v, false);
+      else p.carrying = null;
+    }
+    if (p.carriedBy) this.release(p, false);
+  }
+
+  /** Carried player v lands: thrown THROW_DIST ahead of the carrier, or set down just in front. */
+  private release(v: Player, thrown: boolean) {
+    const c = v.carriedBy ? this.players.get(v.carriedBy) : undefined;
+    const now = this.o.now();
+    const from = c ?? v;
+    const d = thrown ? THROW_DIST : 0.9;
+    v.x = clamp(from.x + Math.sin(from.ry) * d, FLOOR.minX, FLOOR.maxX);
+    v.z = clamp(from.z + Math.cos(from.ry) * d, FLOOR.minZ, FLOOR.maxZ);
+    v.carriedBy = null;
+    v.lastMoveAt = now;
+    v.grabImmuneUntil = now + GRAB_IMMUNE_MS;
+    if (c) c.carrying = null;
+    this.o.send(null, { t: "release", by: c?.id ?? v.id, target: v.id, x: v.x, z: v.z, thrown });
   }
 
   private standUp(p: Player) {
@@ -398,7 +432,7 @@ export class Room {
         if (!num(msg.x) || !num(msg.z) || !num(msg.ry)) return;
         // Anti-cheat: seated players are placed by the server; the arena is only reachable during a
         // challenge; and nobody may move faster than the game allows (no speed hacks or teleports).
-        if (p.seat) return;
+        if (p.seat || p.carriedBy) return;
         const inArena = !!p.challenge;
         const b = inArena ? ARENA : FLOOR;
         const nx = clamp(msg.x, b.minX, b.maxX);
@@ -420,6 +454,12 @@ export class Room {
         p.x = nx;
         p.z = nz;
         p.lastMoveAt = now;
+        const held = p.carrying ? this.players.get(p.carrying) : undefined;
+        if (held) {
+          held.x = nx;
+          held.z = nz;
+          held.lastMoveAt = now;
+        }
         if (Number.isFinite(msg.ry)) p.ry = msg.ry % (Math.PI * 2);
         if (ANIMS.includes(msg.anim)) p.anim = msg.anim;
         return;
@@ -441,6 +481,7 @@ export class Room {
         if (p.seat?.table === spot.id) return;
         if (Math.hypot(p.x - spot.x, p.z - spot.z) > spot.reach) return err("Walk closer to the table");
         if (p.challenge) return err("Finish your challenge first");
+        if (p.carrying || p.carriedBy) return err("Hands full");
         this.standUp(p);
         const seat = table.sit(p.id);
         if (seat < 0) return err("Table full: you can watch");
@@ -480,6 +521,7 @@ export class Room {
         if (this.phase !== "playing") return err("Start the run first");
         if (p.seat) return err("Stand up first");
         if (p.challenge) return err("Already in a challenge");
+        if (p.carrying || p.carriedBy) return err("Hands full");
         if (now < p.readyAt[msg.kind]) return err(`Cooling down: ${Math.ceil((p.readyAt[msg.kind] - now) / 1000)} s`);
         const token = Math.floor(this.o.rng() * 2 ** 32).toString(36) + Math.floor(this.o.rng() * 2 ** 32).toString(36);
         if (p.roundChallenges >= MAX_CHALLENGES_PER_ROUND) return err(`You've done ${MAX_CHALLENGES_PER_ROUND} challenges this round. Win some money at the tables!`);
@@ -530,6 +572,37 @@ export class Room {
         this.o.send(null, { t: "chat", id: playerId, name: p.name, text });
         return;
       }
+      case "grab": {
+        if (p.carrying) {
+          const v = this.players.get(p.carrying);
+          if (v) this.release(v, true);
+          else p.carrying = null;
+          return;
+        }
+        const v = typeof msg.target === "string" ? this.players.get(msg.target) : undefined;
+        if (!v || v === p || !v.connected) return;
+        if (p.seat || p.challenge || p.carriedBy || v.seat || v.challenge || v.carriedBy || v.carrying) return;
+        if (now < v.grabImmuneUntil) return err("They're still dizzy from the last ride");
+        if (Math.hypot(v.x - p.x, v.z - p.z) > GRAB_RANGE) return;
+        v.carriedBy = p.id;
+        v.struggles = 0;
+        p.carrying = v.id;
+        p.carryStart = now;
+        v.x = p.x;
+        v.z = p.z;
+        this.o.send(null, { t: "grab", by: p.id, target: v.id });
+        return;
+      }
+      case "struggle": {
+        if (!p.carriedBy || now - p.lastStruggle < STRUGGLE_GAP_MS) return;
+        p.lastStruggle = now;
+        if (++p.struggles >= STRUGGLES_TO_ESCAPE) {
+          const c = this.players.get(p.carriedBy);
+          this.release(p, false);
+          this.o.send(null, { t: "feed", text: `${p.name} wriggled free from ${c?.name ?? "someone"}!`, kind: "info" });
+        }
+        return;
+      }
       case "bank": {
         if (this.phase !== "playing") return err("The bank opens when the run starts");
         if (Math.hypot(p.x - BANK.x, p.z - BANK.z) > BANK.reach) return err("Walk up to the Piggy Bank");
@@ -556,8 +629,8 @@ export class Room {
         // Anti-cheat: the server decides every hit (range, cooldown, nobody in a job, no knock-out loops).
         const v = typeof msg.target === "string" ? this.players.get(msg.target) : undefined;
         if (!v || v === p || !v.connected) return;
-        if (p.seat || p.challenge || now - p.lastPunchAt < PUNCH_COOLDOWN_MS) return;
-        if (v.challenge || v.koUntil > now || v.immuneUntil > now) return;
+        if (p.seat || p.challenge || p.carrying || p.carriedBy || now - p.lastPunchAt < PUNCH_COOLDOWN_MS) return;
+        if (v.challenge || v.carriedBy || v.koUntil > now || v.immuneUntil > now) return;
         const d = Math.hypot(v.x - p.x, v.z - p.z);
         if (d > PUNCH_RANGE) return;
         p.lastPunchAt = now;
@@ -565,6 +638,11 @@ export class Room {
         v.lastHitAt = now;
         v.hp--;
         const ko = v.hp <= 0;
+        // Punching a carrier makes them drop whoever they're holding.
+        if (v.carrying) {
+          const held = this.players.get(v.carrying);
+          if (held) this.release(held, false);
+        }
         if (ko) {
           this.standUp(v);
           v.hp = PUNCH_HP;
@@ -586,9 +664,16 @@ export class Room {
     const now = this.o.now();
     for (const t of this.tables) t.tick();
     for (const p of [...this.players.values()]) if (!p.connected && now - p.leftAt > RECONNECT_MS) this.remove(p.id);
+    for (const p of this.players.values()) {
+      if (!p.carrying) continue;
+      const v = this.players.get(p.carrying);
+      if (!v || !v.connected) p.carrying = null;
+      else if (now - p.carryStart > CARRY_MAX_MS) this.release(v, false);
+    }
     // Knocked-out players wake up back at the entrance, still in the same room.
     for (const p of this.players.values()) {
       if (!p.koUntil || now < p.koUntil) continue;
+      if (p.carriedBy) this.release(p, false);
       p.koUntil = 0;
       p.immuneUntil = now + KO_IMMUNE_MS;
       p.x = clamp(SPAWN.x + (this.o.rng() - 0.5) * 4, FLOOR.minX, FLOOR.maxX);
@@ -611,5 +696,5 @@ export class Room {
 }
 
 function pub(p: Player): PlayerPublic {
-  return { id: p.id, name: p.name, look: { ...p.look }, level: p.level, x: p.x, z: p.z, ry: p.ry, anim: p.anim, seat: p.seat ? { ...p.seat } : null, connected: p.connected, koUntil: p.koUntil };
+  return { id: p.id, name: p.name, look: { ...p.look }, level: p.level, x: p.x, z: p.z, ry: p.ry, anim: p.anim, seat: p.seat ? { ...p.seat } : null, connected: p.connected, koUntil: p.koUntil, carriedBy: p.carriedBy };
 }
