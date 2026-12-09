@@ -16,6 +16,7 @@ import type { CombatClientMsg, CombatPublic, CombatServerMsg } from "./room/comb
 
 import type { NpcSnap, NpcsClientMsg, NpcsServerMsg } from "./room/npcs";
 import type { LobbyClientMsg } from "./room/lobby";
+import type { InteriorsClientMsg, InteriorsServerMsg } from "./room/interiors";
 
 export interface Look {
   /** Body colour, CSS hex like "#5ad1ff". */
@@ -72,7 +73,20 @@ export interface CarState {
   driver: string | null;
   /** Other players riding along (passenger seats). */
   passengers: string[];
+  /** crew = bought (never despawns), world = stolen from traffic or the kerb, police. Missing = crew. */
+  owner?: CarOwner;
+  /** Health (CAR_HP is full). Missing = full. 0 = on fire, about to blow. */
+  hp?: number;
+  /** Already exploded: can't be driven, despawns soon. */
+  wreck?: boolean;
+  locked?: boolean;
+  /** A window was smashed to get in. */
+  smashed?: boolean;
+  /** Car alarm wailing until this server time (ms); 0 or missing = quiet. */
+  alarm?: number;
 }
+
+export type CarOwner = "crew" | "world" | "police";
 
 export interface PlayerPublic {
   id: string;
@@ -298,7 +312,8 @@ export type ClientMsg =
   | SocialClientMsg
   | CombatClientMsg
   | NpcsClientMsg
-  | LobbyClientMsg;
+  | LobbyClientMsg
+  | InteriorsClientMsg;
 
 // ---- server -> client ----
 
@@ -319,7 +334,8 @@ export type ServerMsg =
   | ScuffleServerMsg
   | SocialServerMsg
   | CombatServerMsg
-  | NpcsServerMsg;
+  | NpcsServerMsg
+  | InteriorsServerMsg;
 
 // ---- punching ----
 export const PUNCH_RANGE = 1.9;

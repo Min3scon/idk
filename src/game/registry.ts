@@ -6,9 +6,11 @@ import type { System } from "./system";
 import { audioSystem } from "./systems/audio";
 import { cameraSystem } from "./systems/camera";
 import { challengesSystem } from "./systems/challenges";
+import { carjackSystem } from "./systems/carjack";
 import { combatSystem } from "./systems/combat";
 import { controlsSystem } from "./systems/controls";
 import { interactSystem } from "./systems/interact";
+import { interiorsSystem } from "./systems/interiors";
 import { menusSystem } from "./systems/menus";
 import { npcSystem } from "./systems/npc";
 import { npcsSystem } from "./systems/npcs";
@@ -28,7 +30,9 @@ export const SYSTEMS: System[] = [
   combatSystem,
   npcSystem,
   npcsSystem,
+  carjackSystem,
   interactSystem,
+  interiorsSystem,
   tablesSystem,
   menusSystem,
   audioSystem,
@@ -39,7 +43,7 @@ export const SYSTEMS: System[] = [
 ];
 
 /** Server messages fanned out to every system. */
-const MESSAGES: ServerMsg["t"][] = ["welcome", "join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error", "punch", "wake", "event", "grab", "release", "interact", "car", "honk", "npc", "panic", "shot", "hurt", "boom", "revived", "wasted", "held", "arsenal"];
+const MESSAGES: ServerMsg["t"][] = ["welcome", "join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error", "punch", "wake", "event", "grab", "release", "interact", "car", "car_promoted", "car_fx", "honk", "npc", "panic", "shot", "hurt", "boom", "revived", "wasted", "held", "arsenal", "interior"];
 
 function modeOf(ctx: GameCtx): Mode {
   if (!ctx.net) return "menu";

@@ -19,6 +19,7 @@ import { SocialModule } from "./room/social";
 import { CombatModule } from "./room/combat";
 import { NpcsModule } from "./room/npcs";
 import { LobbyModule } from "./room/lobby";
+import { InteriorsModule } from "./room/interiors";
 
 export { START_CASH, START_DEBT } from "./room/economy";
 export { CHALLENGE_COOLDOWN_MS, MAX_CHALLENGES_PER_ROUND, CHALLENGE_MIN_MS, CHALLENGE_MAX_MS, CHALLENGE_RULES, CHALLENGE_BASE } from "./room/challenges";
@@ -69,6 +70,7 @@ export class Room {
       new ClockModule(),
       new SettingsModule(),
       new NpcsModule(),
+      new InteriorsModule(),
       this.economy,
     ];
     const api: RoomApi = {
@@ -232,7 +234,7 @@ export class Room {
     // challenge; and nobody may move faster than the game allows (no speed hacks or teleports).
     if (p.seat || p.carriedBy || p.inCar) return;
     const inArena = !!p.challenge;
-    const b = inArena ? ARENA : TOWN_BOUNDS;
+    const b = inArena ? ARENA : p.realm ?? TOWN_BOUNDS;
     const nx = clamp(msg.x, b.minX, b.maxX);
     const nz = clamp(msg.z, b.minZ, b.maxZ);
     // The job arena is a locked building: only players on a job may be inside it.

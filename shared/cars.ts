@@ -60,6 +60,10 @@ export const CARS: CarSpec[] = [
 export const carSpec = (m: string): CarSpec | undefined => CARS.find((c) => c.model === m);
 /** Max team-owned cars at once (keeps the network and the parking lot sane). */
 export const MAX_CARS = 8;
+/** Networked cars of every owner (crew + stolen world cars + police). */
+export const CAR_CAP = 40;
+/** Ambient traffic / parked models: everyday civilian cars that fit a lane. Promotion only accepts these. */
+export const AMBIENT_MODELS = CARS.filter((c) => c.class === "civilian" && c.price > 0 && c.length >= 3 && c.length <= 5.2 && c.width <= 2.1).map((c) => c.model);
 /** Selling a car back to the dealership returns this share of its price. */
 export const CAR_RESALE = 0.5;
 /** How close (m) a player must be to a car to get in. */

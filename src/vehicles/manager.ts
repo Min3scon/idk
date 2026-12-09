@@ -1,6 +1,9 @@
 // All team cars on the client: meshes, interpolation of cars other people drive, local simulation of
-// the car I drive (sends car_move at 12 Hz), wheel spin/steer, body roll, dust puffs, honks, engine hum.
-import { Color, DynamicDrawUsage, InstancedMesh, Matrix4, Object3D, Quaternion, Scene, SphereGeometry, Vector3 } from "three";
+// the car I drive (sends car_move at 12 Hz, crash energy as car_crash), wheel spin/steer, body roll, dust puffs,
+// honks, engine hum. Health comes from the host (CarState.hp): smoke and dents, fire at 0, a charred wreck after
+// the explosion. Alarms flash and honk; a carjack swings the driver's door open; a smashed window shatters.
+import { BoxGeometry, Color, DynamicDrawUsage, Group, InstancedMesh, Matrix4, Mesh, Object3D, Quaternion, Scene, SphereGeometry, Vector3 } from "three";
+import { CAR_HP } from "../../shared/combat/weapons";
 import { carSpec, type CarModel } from "../../shared/cars";
 import type { ClientMsg, CarState } from "../../shared/protocol";
 import { TOWN_BOUNDS, townCollidersNear } from "../../shared/town";
@@ -41,6 +44,8 @@ export interface Vehicles {
   /** Car state as last received (driver, passengers...). */
   state(id: string): CarState | undefined;
   setLights(on: boolean): void;
+  /** One-off moments from the host (car_fx). */
+  fx(carId: string, kind: "jack" | "smash"): void;
   dispose(): void;
 }
 
@@ -55,6 +60,7 @@ interface Car {
   bt: Float64Array; bx: Float64Array; bz: Float64Array; bry: Float64Array; bs: Float64Array; bn: number; bi: number;
   // visuals
   spin: number; steer: number; roll: number; pitch: number; prevRy: number; prevSpeed: number; puffT: number; damage: number;
+  alarmT: number; smashed: boolean;
 }
 
 const PUFFS = 64;
@@ -70,7 +76,7 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
   let sendT = 0, lastSent = { x: Infinity, z: 0, ry: 0, speed: 0 };
   let engine: Engine | null = null, engineTried = false;
   let siren: ReturnType<typeof startSiren> = null;
-  let impactAcc = 0, bonkCooldown = 0, lastLocalHonk = 0, lights = false;
+  let impactAcc = 0, bonkCooldown = 0, lastLocalHonk = 0, lights = false, crashKj = 0;
   const idle: DriveInput = { throttle: 0, steer: 0, brake: false, honk: false };
 
   // ---- dust / skid puffs: one instanced mesh for every car ----
@@ -82,11 +88,11 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
   const pAge = new Float32Array(PUFFS).fill(99), pLife = new Float32Array(PUFFS), pX = new Float32Array(PUFFS), pY = new Float32Array(PUFFS), pZ = new Float32Array(PUFFS), pVy = new Float32Array(PUFFS), pS = new Float32Array(PUFFS);
   let pNext = 0;
   const _m = new Matrix4(), _q = new Quaternion(), _v = new Vector3(), _s = new Vector3();
-  const skidCol = new Color(0x8a8f98), dustCol = new Color(0xd8c7a3);
-  function puff(x: number, z: number, size: number, life: number, skid: boolean) {
+  const skidCol = new Color(0x8a8f98), dustCol = new Color(0xd8c7a3), fireCol = new Color(0xff7a1a), sootCol = new Color(0x2b2830), glassCol = new Color(0xcff4ff);
+  function puff(x: number, z: number, size: number, life: number, skid: boolean | Color, y = 0.2) {
     const i = pNext; pNext = (pNext + 1) % PUFFS;
-    pAge[i] = 0; pLife[i] = life; pX[i] = x; pY[i] = 0.2; pZ[i] = z; pVy[i] = 0.6 + Math.random() * 0.6; pS[i] = size;
-    puffMesh.setColorAt(i, skid ? skidCol : dustCol);
+    pAge[i] = 0; pLife[i] = life; pX[i] = x; pY[i] = y; pZ[i] = z; pVy[i] = 0.6 + Math.random() * 0.6; pS[i] = size;
+    puffMesh.setColorAt(i, skid === true ? skidCol : skid === false ? dustCol : skid);
     if (puffMesh.instanceColor) puffMesh.instanceColor.needsUpdate = true;
   }
   function updatePuffs(dt: number) {
@@ -103,6 +109,13 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
     puffMesh.instanceMatrix.needsUpdate = true;
   }
 
+  // ---- the carjack door: one hinged panel borrowed by whichever car is being jacked
+  const door = new Group(), doorMat = toon(0xffffff, { key: "carjack-door" });
+  const doorPanel = new Mesh(new BoxGeometry(0.08, 0.62, 1.05), doorMat);
+  doorPanel.position.z = -0.52; // hinge at the front edge
+  door.add(doorPanel);
+  let doorCar: Car | null = null, doorT = 0, doorSide = 1;
+
   function makeCar(st: CarState): Car {
     const mesh = createCarMesh(st.model, st.color, quality);
     mesh.setLights(lights);
@@ -110,13 +123,14 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
     const c: Car = {
       state: st, mesh, model: st.model, color: st.color, x: st.x, z: st.z, ry: st.ry, speed: 0,
       bt: new Float64Array(BUF), bx: new Float64Array(BUF), bz: new Float64Array(BUF), bry: new Float64Array(BUF), bs: new Float64Array(BUF), bn: 0, bi: 0,
-      spin: 0, steer: 0, roll: 0, pitch: 0, prevRy: st.ry, prevSpeed: 0, puffT: 0, damage: 0,
+      spin: 0, steer: 0, roll: 0, pitch: 0, prevRy: st.ry, prevSpeed: 0, puffT: 0, damage: 0, alarmT: 0, smashed: false,
     };
     return c;
   }
   function removeCar(id: string) {
     const c = cars.get(id);
     if (!c) return;
+    if (doorCar === c) { door.removeFromParent(); doorCar = null; }
     scene.remove(c.mesh.root);
     c.mesh.dispose();
     cars.delete(id);
@@ -201,13 +215,31 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
     const lat = yawRate * sp;
     const accel = dt > 0 ? (sp - c.prevSpeed) / dt : 0;
     // lights: heads from the clock (setLights), brake/reverse from the sim (remote cars: braking = slowing hard)
-    lit.head = lights;
+    const alarm = !!c.state.alarm && c.state.alarm > opts.serverNow();
+    lit.head = lights || (alarm && Math.floor(performance.now() / 250) % 2 === 0);
     lit.brake = mine && sim ? sim.braking : Math.abs(sp) > 1 && accel * Math.sign(sp) < -4;
     lit.reverse = mine && sim ? sim.reversing : false;
     lit.siren = SIRENS.has(c.model) && !!c.state.driver;
     m.setLights(lit);
-    const dmg = mine && sim ? sim.damage : c.damage;
+    const dmg = c.state.wreck ? 1 : mine && sim ? sim.damage : 1 - (c.state.hp ?? CAR_HP) / CAR_HP;
     if (dmg !== c.damage) m.setDamage(c.damage = dmg);
+    if (c.smashed !== !!c.state.smashed) { c.smashed = !!c.state.smashed; if (m.windowCount) m.setWindowBroken(0, c.smashed); }
+    if (alarm && (c.alarmT -= dt) <= 0) {
+      c.alarmT = 0.55;
+      const l = listenerPos(), d = l ? Math.hypot(l.x - c.x, l.z - c.z) : 0;
+      if (d < 60) playHonk(c.model, 0.7 * (1 - d / 60));
+    }
+    // on fire (hp 0, about to blow) or a smouldering wreck
+    if ((c.state.hp === 0 || c.state.wreck) && Math.random() < (c.state.wreck ? 3 : 14) * dt) {
+      const fx = Math.sin(c.ry), fz = Math.cos(c.ry), a = (Math.random() - 0.3) * spec.length * 0.4, b = (Math.random() - 0.5) * spec.width * 0.6;
+      const fire = !c.state.wreck && Math.random() < 0.6;
+      puff(c.x + fx * a + fz * b, c.z + fz * a - fx * b, fire ? 0.45 : 0.6, fire ? 0.5 : 1.4, fire ? fireCol : sootCol, 1.1);
+    }
+    if (doorCar === c) {
+      doorT += dt;
+      door.rotation.y = -doorSide * Math.sin(Math.min(1, doorT / 0.9) * Math.PI) * 1.25;
+      if (doorT >= 0.9) { door.removeFromParent(); doorCar = null; }
+    }
     c.prevSpeed = sp;
     const wantRoll = Math.max(-0.14, Math.min(0.14, lat * 0.012));
     const wantPitch = Math.max(-0.08, Math.min(0.08, -accel * 0.006));
@@ -246,6 +278,7 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
           sim = createCarSim(carSpec(st.model)!, { bounds, x: c.x, z: c.z, ry: c.ry });
           simId = st.id; sendT = 0; lastSent.x = Infinity;
         }
+        if (sim) sim.damage = st.wreck ? 1 : 1 - (st.hp ?? CAR_HP) / CAR_HP;
       } else {
         if (simId === st.id) dropSim();
         if (!st.driver) {
@@ -281,7 +314,7 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
       for (const [id, c] of cars) {
         if (id === simId && sim) {
           const inp = input ?? idle;
-          sim.step(dt, inp, collide);
+          crashKj += sim.step(dt, inp, collide);
           c.x = sim.x; c.z = sim.z; c.ry = sim.ry; c.speed = sim.speed;
           if (sim.impact > 0) {
             impactAcc = Math.max(impactAcc, sim.impact);
@@ -290,7 +323,10 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
           }
           if (inp.honk) { lastLocalHonk = performance.now(); playHonk(c.model, 1); opts.send({ t: "honk" }); }
           sendT -= dt;
-          if (sendT <= 0) { sendT += SEND_EVERY; if (sendT < 0) sendT = SEND_EVERY; sendMove(false); }
+          if (sendT <= 0) {
+            sendT += SEND_EVERY; if (sendT < 0) sendT = SEND_EVERY; sendMove(false);
+            if (crashKj > 0) { opts.send({ t: "car_crash", kj: Math.round(crashKj * 10) / 10 }); crashKj = 0; }
+          }
           if (!engine && !engineTried) {
             engine = startEngine(c.model); engineTried = !!engine;
             if (SIRENS.has(c.model)) siren = startSiren(c.model);
@@ -339,6 +375,27 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
     takeImpact() { const v = impactAcc; impactAcc = 0; return v; },
     state(id) { return cars.get(id)?.state; },
     setLights(on) { lights = on; for (const c of cars.values()) c.mesh.setLights(on); },
+    fx(carId, kind) {
+      const c = cars.get(carId);
+      if (!c) return;
+      const spec = carSpec(c.model)!;
+      const seat = c.mesh.seats[0];
+      const side = seat && seat.x < 0 ? -1 : 1;
+      const fx = Math.sin(c.ry), fz = Math.cos(c.ry), sx = fz * side * spec.width * 0.5, sz = -fx * side * spec.width * 0.5;
+      if (kind === "smash") {
+        for (let i = 0; i < 6; i++) puff(c.x + sx + (Math.random() - 0.5) * 0.8, c.z + sz + (Math.random() - 0.5) * 0.8, 0.18, 0.5, glassCol, 1.1 + Math.random() * 0.4);
+        playBonk(5);
+        return;
+      }
+      // jack: the driver's door flies open and swings back, the car rocks
+      if (doorCar) door.removeFromParent();
+      doorMat.color.set(c.color);
+      door.position.set(side * (spec.width * 0.5 + 0.02), 0.78, (seat?.z ?? 0) + 0.55);
+      c.mesh.bodyRoll.add(door);
+      doorCar = c; doorT = 0; doorSide = side;
+      c.roll += side * 0.12;
+      playBonk(3);
+    },
     dispose() {
       dropSim();
       for (const id of [...cars.keys()]) removeCar(id);

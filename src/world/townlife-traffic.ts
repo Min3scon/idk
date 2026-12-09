@@ -1,9 +1,16 @@
-// Ambient NPC traffic: goofy cars (googly-eye headlights) cruising the road graph. Client-side decoration only.
-// 4 draw calls total: two body archetypes, one wheel InstancedMesh, one unlit "eyes + tail lights" InstancedMesh.
-// update() allocates nothing; cars far from the viewer are hidden and recycled into the fogged ring around them.
+// Ambient traffic and parked cars: client-side decoration (ADR 0001) until a player takes one (car_promote).
+// Far away (> NEAR) every car is one of two goofy instanced archetypes (4 draw calls for all of them); close up
+// it borrows a pooled real car mesh (createCarMesh) of its model with brake/head lights. Parked cars sit at the
+// kerb of the wide roads in spots hashed from the road graph, so friends see the same parked cars.
+// Traffic lights on the big junctions run on the room clock, so everyone sees the same reds; cars stop for
+// them, for people in the road and for each other, honk when stuck and floor it away from gunfire.
+// update() allocates nothing once the near-mesh pool has warmed up.
 import {
   BoxGeometry, ConeGeometry, CylinderGeometry, DynamicDrawUsage, Euler, Group, InstancedMesh, Matrix4, Quaternion, SphereGeometry, Vector3, Color,
 } from "three";
+import { AMBIENT_MODELS, carSpec, type CarModel } from "../../shared/cars";
+import { createCarMesh, type CarLightState, type CarMesh, type Quality } from "../vehicles/models";
+import { playHonk } from "../vehicles/sound";
 import { glow, toon } from "./materials";
 import { add, edgeLookup, merged, type Parts, type RoadGraph } from "./townlife-geo";
 
@@ -14,6 +21,8 @@ const ARCH = [
   { len: 3.8, wid: 1.8, wheels: [0.82, 1.2, 0.38] },
   { len: 4.6, wid: 2.0, wheels: [0.92, 1.55, 0.42] },
 ] as const;
+/** Real models drawn up close for each archetype (by length). */
+const MODELS: CarModel[][] = [AMBIENT_MODELS.filter((m) => carSpec(m)!.length <= 4.4), AMBIENT_MODELS.filter((m) => carSpec(m)!.length > 4.4)];
 
 function bodyGeo(arch: 0 | 1) {
   const p: Parts = [], W = 0xffffff, D = 0x22202e, G = 0x9a9a9a;
@@ -60,52 +69,148 @@ function lightsGeo() {
   return merged(p);
 }
 
+/** Traffic light pole with a two-sided head (one lamp faces each road axis). */
+function poleGeo() {
+  const p: Parts = [];
+  add(p, C, 0x2a2838, 0, 2.1, 0, 0, 0, 0, 0.09, 4.2, 0.09);
+  add(p, B, 0x2a2838, 0, 4.3, 0, 0, 0, 0, 0.55, 0.55, 0.55);
+  return merged(p);
+}
+
+/** What the carjack system needs to know about an ambient car. */
+export interface AmbientCar {
+  readonly x: number; readonly z: number; readonly fx: number; readonly fz: number; readonly v: number;
+  readonly model: CarModel; readonly color: string; readonly parked: boolean; readonly locked: boolean; readonly len: number; readonly wid: number;
+}
+
 export interface Traffic {
   group: Group;
   update(t: number, dt: number, vx: number, vz: number, blockers: Float32Array, nBlockers: number): void;
   /** Two circles per visible car within reach of (x, z). Fills and returns `out` (reused). */
   solids(x: number, z: number, r: number, out: { x: number; z: number; r: number }[]): void;
+  /** Index of the closest visible car whose footprint is within `reach` of (x, z), or -1. */
+  nearest(x: number, z: number, reach: number): number;
+  car(i: number): AmbientCar;
+  /** Stop car i where it is (being stolen); unhold lets it drive on (the theft was refused). */
+  hold(i: number): void;
+  unhold(i: number): void;
+  /** Car i became a networked car: take it out of the ambient world (a parked spot stays empty). */
+  release(i: number): void;
+  /** Gunfire / explosion at (x, z): cars within r floor it for a few seconds and ignore red lights. */
+  panic(x: number, z: number, r: number): void;
+  setNight(on: boolean): void;
+  /** Seconds on the room clock (traffic lights). Set by the game; defaults to the local clock. */
+  clock: () => number;
 }
 
-interface Car {
-  arch: 0 | 1; slot: number; len: number; wid: number; sc: number;
-  edge: number; dir: number; s: number; vmax: number; v: number;
+interface Car extends AmbientCar {
+  arch: 0 | 1; slot: number; sc: number;
+  x: number; z: number; fx: number; fz: number; v: number; len: number; wid: number; model: CarModel; color: string; parked: boolean; locked: boolean;
+  edge: number; dir: number; s: number; vmax: number;
   turning: boolean; tu: number; tLen: number; nEdge: number; nDir: number;
   p0x: number; p0z: number; c1x: number; c1z: number; c2x: number; c2z: number; p1x: number; p1z: number;
-  x: number; z: number; fx: number; fz: number; pitch: number; spin: number; stuck: number; ghostUntil: number; hidden: boolean; phase: number;
+  pitch: number; spin: number; stuck: number; ghostUntil: number; hidden: boolean; phase: number;
+  held: boolean; gone: boolean; spot: number; mesh: CarMesh | null; panicUntil: number; honkT: number; braking: boolean;
 }
 
-const HIDE = 100, RECYCLE = 140;
+interface Spot { x: number; z: number; fx: number; fz: number; model: CarModel; color: string; locked: boolean; arch: 0 | 1 }
 
-export function createTraffic(graph: RoadGraph, count: number, rand: () => number, castShadow: boolean, home: { x: number; z: number }): Traffic {
+const HIDE = 100, RECYCLE = 140, NEAR = 45, PARK_R = 95, LIGHT_CYCLE = 20;
+const GREEN = new Color(0x3dff6e), AMBER = new Color(0xffc23f), RED = new Color(0xff3040);
+/** Deterministic 0..1 from integers (same on every client). */
+const hash = (a: number, b: number, c: number) => { const v = Math.sin(a * 12.9898 + b * 78.233 + c * 37.719) * 43758.5453; return v - Math.floor(v); };
+
+export function createTraffic(graph: RoadGraph, count: number, rand: () => number, castShadow: boolean, home: { x: number; z: number }, quality: Quality = "low"): Traffic {
   const group = new Group(); group.name = "traffic";
   const { nodes, edges } = graph;
   const nearEdges = edgeLookup(graph);
   const n = edges.length ? count : 0;
   const nB = Math.floor(n / 3), nA = n - nB;
-  const bodies = [new InstancedMesh(bodyGeo(0), toon(0xffffff, { vertexColors: true }), Math.max(1, nA)),
-    new InstancedMesh(bodyGeo(1), toon(0xffffff, { vertexColors: true }), Math.max(1, nB))];
-  const wheels = new InstancedMesh(wheelGeo(), toon(0xffffff, { vertexColors: true }), Math.max(1, n * 4));
-  const lights = new InstancedMesh(lightsGeo(), glow(0xffffff, { vertexColors: true }), Math.max(1, n));
-  bodies[0].count = nA; bodies[1].count = nB; wheels.count = n * 4; lights.count = n;
+
+  // ---- parked spots: kerbside on wide roads (lane cars keep 0.8 m clear), hashed per edge
+  const spots: Spot[] = [];
+  edges.forEach((E, e) => {
+    if (E.width < 16) return;
+    const A = nodes[E.a], lo = A.trim + 7, hi = E.len - nodes[E.b].trim - 7, off = E.width / 2 - 1.25;
+    for (let s = lo, k = 0; s < hi; s += 11, k++) for (const side of [1, -1]) {
+      if (hash(e, k, side) > 0.2) continue;
+      const arch: 0 | 1 = hash(e, k, side + 5) < 0.65 ? 0 : 1, list = MODELS[arch], model = list[Math.floor(hash(e, k, side + 9) * list.length)];
+      const cols = carSpec(model)!.colors;
+      spots.push({ x: A.x + E.dx * s - E.dz * off * side, z: A.z + E.dz * s + E.dx * off * side, fx: E.dx * side, fz: E.dz * side, model, color: cols[Math.floor(hash(e, k, side + 13) * cols.length)], locked: hash(e, k, side + 17) < 0.5, arch });
+    }
+  });
+  const nP = spots.length ? (castShadow ? 24 : 14) : 0, nP0 = Math.ceil(nP * 0.65), nP1 = nP - nP0, N = n + nP;
+  const spotOwner = new Int16Array(spots.length).fill(-1), spotGone = new Uint8Array(spots.length);
+
+  const bodies = [new InstancedMesh(bodyGeo(0), toon(0xffffff, { vertexColors: true }), Math.max(1, nA + nP0)),
+    new InstancedMesh(bodyGeo(1), toon(0xffffff, { vertexColors: true }), Math.max(1, nB + nP1))];
+  const wheels = new InstancedMesh(wheelGeo(), toon(0xffffff, { vertexColors: true }), Math.max(1, N * 4));
+  const lights = new InstancedMesh(lightsGeo(), glow(0xffffff, { vertexColors: true }), Math.max(1, N));
+  bodies[0].count = nA + nP0; bodies[1].count = nB + nP1; wheels.count = N * 4; lights.count = N;
   for (const m of [...bodies, wheels, lights]) { m.instanceMatrix.setUsage(DynamicDrawUsage); m.frustumCulled = false; m.castShadow = castShadow && m !== lights; group.add(m); }
-  const paint = [0xff6b6b, 0x5ad1ff, 0xffc83d, 0x7ef0c8, 0xff8fb8, 0x9b6bff, 0xffffff, 0xff8c1a, 0xb6f59a, 0xd8c7a3];
   const col = new Color();
+  const _zero = new Matrix4().makeScale(0, 0, 0);
 
   const cars: Car[] = [];
   let ia = 0, ib = 0;
-  for (let i = 0; i < n; i++) {
-    const arch: 0 | 1 = i % 3 === 2 && ib < nB ? 1 : ia < nA ? 0 : 1;
+  for (let i = 0; i < N; i++) {
+    const parked = i >= n;
+    const arch: 0 | 1 = parked ? (i - n < nP0 ? 0 : 1) : i % 3 === 2 && ib < nB ? 1 : ia < nA ? 0 : 1;
     const slot = arch === 0 ? ia++ : ib++;
-    const sc = 0.92 + rand() * 0.16;
-    bodies[arch].setColorAt(slot, col.setHex(paint[Math.floor(rand() * paint.length)]));
+    const sc = parked ? 1 : 0.92 + rand() * 0.16;
+    const model = MODELS[arch][Math.floor(rand() * MODELS[arch].length)], cols = carSpec(model)!.colors, color = cols[Math.floor(rand() * cols.length)];
+    bodies[arch].setColorAt(slot, col.set(color));
     cars.push({
       arch, slot, sc, len: ARCH[arch].len * sc, wid: ARCH[arch].wid * sc, edge: 0, dir: 0, s: 0, vmax: 6.5 + rand() * 4.5, v: 0,
       turning: false, tu: 0, tLen: 1, nEdge: 0, nDir: 0, p0x: 0, p0z: 0, c1x: 0, c1z: 0, c2x: 0, c2z: 0, p1x: 0, p1z: 0,
-      x: 0, z: 0, fx: 0, fz: 1, pitch: 0, spin: 0, stuck: 0, ghostUntil: 0, hidden: false, phase: rand() * 10,
+      x: parked ? 1e6 : 0, z: parked ? 1e6 : 0, fx: 0, fz: 1, pitch: 0, spin: 0, stuck: 0, ghostUntil: 0, hidden: false, phase: rand() * 10,
+      model, color, parked, locked: false, held: false, gone: false, spot: -1, mesh: null, panicUntil: 0, honkT: 0, braking: false,
     });
   }
   for (const b of bodies) if (b.instanceColor) b.instanceColor.needsUpdate = true;
+
+  // ---- traffic lights: junctions of 3+ roads where a wide road meets
+  const lightAt = new Int16Array(nodes.length).fill(-1);
+  const lightNodes: number[] = [];
+  nodes.forEach((nd, k) => { if (nd.edges.length >= 3 && nd.edges.some((e) => edges[e].width >= 16)) { lightAt[k] = lightNodes.length; lightNodes.push(k); } });
+  const poles = new InstancedMesh(poleGeo(), toon(0xffffff, { vertexColors: true }), Math.max(1, lightNodes.length));
+  const lamps = new InstancedMesh(S, glow(0xffffff), Math.max(1, lightNodes.length * 2));
+  poles.count = lightNodes.length; lamps.count = lightNodes.length * 2;
+  {
+    const m = new Matrix4(), q = new Quaternion(), v = new Vector3(), sv = new Vector3(0.2, 0.2, 0.2);
+    lightNodes.forEach((k, j) => {
+      const nd = nodes[k], o = nd.trim * 0.95 + 0.6;
+      poles.setMatrixAt(j, m.makeTranslation(nd.x + o, 0, nd.z + o));
+      lamps.setMatrixAt(j * 2, m.compose(v.set(nd.x + o - 0.3, 4.3, nd.z + o), q, sv)); // faces the east-west road
+      lamps.setMatrixAt(j * 2 + 1, m.compose(v.set(nd.x + o, 4.3, nd.z + o - 0.3), q, sv)); // faces north-south
+    });
+  }
+  for (const m of [poles, lamps]) { m.castShadow = castShadow && m === poles; group.add(m); }
+  let stage = -1;
+  /** 0 = east-west green, 1 = east-west amber, 2 = north-south green, 3 = north-south amber. */
+  const stageAt = (T: number) => { const u = ((T % LIGHT_CYCLE) + LIGHT_CYCLE) % LIGHT_CYCLE; return u < 8 ? 0 : u < 10 ? 1 : u < 18 ? 2 : 3; };
+
+  // ---- real car meshes for the cars close by, pooled by model + colour
+  const meshPool = new Map<string, CarMesh[]>();
+  const lit: CarLightState = { head: false, brake: false };
+  let night = false;
+  function takeMesh(c: Car) {
+    const key = c.model + c.color;
+    const m = meshPool.get(key)?.pop() ?? createCarMesh(c.model, c.color, quality);
+    if (!m.root.parent) group.add(m.root);
+    m.root.visible = true;
+    m.setDamage(0);
+    c.mesh = m;
+  }
+  function dropMesh(c: Car) {
+    if (!c.mesh) return;
+    c.mesh.root.visible = false;
+    const key = c.model + c.color;
+    let l = meshPool.get(key);
+    if (!l) meshPool.set(key, (l = []));
+    l.push(c.mesh);
+    c.mesh = null;
+  }
 
   // ---- lane helpers (no allocation: write into `lp`)
   const lp = { x: 0, z: 0, fx: 0, fz: 0 };
@@ -153,14 +258,34 @@ export function createTraffic(graph: RoadGraph, count: number, rand: () => numbe
       lane(e, d, s);
       const dv = Math.hypot(lp.x - vx, lp.z - vz);
       if (dv < dMin || dv > dMax || !clearOf(lp.x, lp.z, c, 9)) continue;
-      place(c, e, d, s); c.v = c.vmax * 0.6; c.stuck = 0;
+      place(c, e, d, s); c.v = c.vmax * 0.6; c.stuck = 0; c.gone = false; c.held = false;
       return true;
     }
     return false;
   }
-  for (const c of cars) {
+  for (let i = 0; i < n; i++) {
+    const c = cars[i];
     c.x = c.z = 1e6;
     if (!spawn(c, home.x, home.z, 0, RECYCLE - 10, 40) && !spawn(c, home.x, home.z, 0, Infinity, 40)) { const e = pickEdge(0, 0, Infinity); place(c, e, 0, (sMin(e, 0) + sMax(e, 0)) / 2); }
+  }
+
+  /** Parked cars: fill spots near the viewer from the parked pool (matching archetype), free far ones. */
+  function parkAround(vx: number, vz: number) {
+    for (let i = n; i < N; i++) {
+      const c = cars[i];
+      if (c.spot >= 0 && (spotGone[c.spot] || Math.hypot(c.x - vx, c.z - vz) > PARK_R + 10)) { spotOwner[c.spot] = -1; c.spot = -1; c.x = c.z = 1e6; dropMesh(c); }
+    }
+    for (let k = 0; k < spots.length; k++) {
+      const p = spots[k];
+      if (spotOwner[k] >= 0 || spotGone[k] || Math.abs(p.x - vx) > PARK_R || Math.abs(p.z - vz) > PARK_R || Math.hypot(p.x - vx, p.z - vz) > PARK_R) continue;
+      for (let i = n; i < N; i++) {
+        const c = cars[i];
+        if (c.spot >= 0 || c.arch !== p.arch) continue;
+        if (c.model !== p.model || c.color !== p.color) { dropMesh(c); c.model = p.model; c.color = p.color; bodies[c.arch].setColorAt(c.slot, col.set(p.color)); bodies[c.arch].instanceColor!.needsUpdate = true; }
+        c.spot = k; spotOwner[k] = i; c.x = p.x; c.z = p.z; c.fx = p.fx; c.fz = p.fz; c.locked = p.locked; c.v = 0; c.held = false; c.gone = false;
+        break;
+      }
+    }
   }
 
   /** At the end of a lane: choose where to go and build a Bezier turn from here to the next lane's start. */
@@ -189,112 +314,192 @@ export function createTraffic(graph: RoadGraph, count: number, rand: () => numbe
   }
 
   const _m = new Matrix4(), _w = new Matrix4(), _wl = new Matrix4(), _vanScale = new Matrix4().makeScale(ARCH[1].wid / ARCH[0].wid, 1.25, ARCH[1].len / ARCH[0].len);
-  const _q = new Quaternion(), _e = new Euler(0, 0, 0, "YXZ"), _p = new Vector3(), _s = new Vector3(), _zero = new Matrix4().makeScale(0, 0, 0);
-  let rr = 0;
+  const _q = new Quaternion(), _e = new Euler(0, 0, 0, "YXZ"), _p = new Vector3(), _s = new Vector3();
+  let rr = 0, parkT = 0, now = 0;
 
-  function update(t: number, dt: number, vx: number, vz: number, blk: Float32Array, nBlk: number) {
-    if (!n) return;
-    dt = Math.min(dt, 0.1);
-    // recycle one far car per frame (they are all far beyond the fog wall at 95 m)
-    {
-      const c = cars[rr = (rr + 1) % n];
-      if (Math.hypot(c.x - vx, c.z - vz) > RECYCLE) spawn(c, vx, vz, HIDE + 4, RECYCLE - 6, 6);
-    }
-    for (let i = 0; i < n; i++) {
+  const api: Traffic = {
+    group,
+    clock: () => performance.now() / 1000,
+    update(t: number, dt: number, vx: number, vz: number, blk: Float32Array, nBlk: number) {
+      if (!N) return;
+      dt = Math.min(dt, 0.1);
+      now = t;
+      if ((parkT -= dt) <= 0) { parkT = 0.25; parkAround(vx, vz); }
+      // traffic lights: recolour only when the stage changes
+      const st = stageAt(api.clock());
+      if (st !== stage && lightNodes.length) {
+        stage = st;
+        for (let j = 0; j < lightNodes.length; j++) {
+          lamps.setColorAt(j * 2, st === 0 ? GREEN : st === 1 ? AMBER : RED);
+          lamps.setColorAt(j * 2 + 1, st === 2 ? GREEN : st === 3 ? AMBER : RED);
+        }
+        lamps.instanceColor!.needsUpdate = true;
+      }
+      // recycle one far car per frame (they are all far beyond the fog wall at 95 m)
+      if (n) {
+        const c = cars[rr = (rr + 1) % n];
+        if (Math.hypot(c.x - vx, c.z - vz) > RECYCLE || c.gone) { dropMesh(c); spawn(c, vx, vz, HIDE + 4, RECYCLE - 6, 6); }
+      }
+      for (let i = 0; i < N; i++) {
+        const c = cars[i];
+        if (!c.parked && !c.gone) drive(c, i, t, dt, vx, vz, blk, nBlk);
+        draw(c, i, t, dt, vx, vz);
+      }
+      bodies[0].instanceMatrix.needsUpdate = true; bodies[1].instanceMatrix.needsUpdate = true;
+      wheels.instanceMatrix.needsUpdate = true; lights.instanceMatrix.needsUpdate = true;
+    },
+    solids(x, z, r, out) { used = 0; solids(x, z, r, out); },
+    nearest(x, z, reach) {
+      let best = -1, bd = reach;
+      for (let i = 0; i < N; i++) {
+        const c = cars[i];
+        if (c.hidden || c.gone) continue;
+        const dx = x - c.x, dz = z - c.z;
+        if (Math.abs(dx) > reach + 6 || Math.abs(dz) > reach + 6) continue;
+        const along = dx * c.fx + dz * c.fz, side = dx * c.fz - dz * c.fx;
+        const d = Math.hypot(Math.max(0, Math.abs(along) - c.len / 2), Math.max(0, Math.abs(side) - c.wid / 2));
+        if (d <= bd) { bd = d; best = i; }
+      }
+      return best;
+    },
+    car: (i) => cars[i],
+    hold(i) { cars[i].held = true; },
+    unhold(i) { cars[i].held = false; },
+    release(i) {
       const c = cars[i];
-      // --- look ahead for cars, pedestrians and the player
-      let free = 1e9;
-      if (t >= c.ghostUntil) {
-        const rx = -c.fz, rz = c.fx, look = 14;
-        for (let j = 0; j < n; j++) {
-          if (j === i) continue;
-          const o = cars[j], dx = o.x - c.x, dz = o.z - c.z;
-          if (dx > look || dx < -look || dz > look || dz < -look) continue;
-          const al = dx * c.fx + dz * c.fz;
-          if (al <= 0) continue;
-          const lat = dx * rx + dz * rz;
-          if (lat > 1.7 || lat < -1.7) continue;
-          // ignore oncoming cars that are merely passing us
-          if (o.fx * c.fx + o.fz * c.fz < -0.5 && (lat > 0.9 || lat < -0.9)) continue;
-          const g = al - (c.len + o.len) * 0.5;
-          if (g < free) free = g;
-        }
-        for (let j = 0; j <= nBlk; j++) {
-          const bx = j === nBlk ? vx : blk[j * 2], bz = j === nBlk ? vz : blk[j * 2 + 1];
-          const dx = bx - c.x, dz = bz - c.z;
-          if (dx > look || dx < -look || dz > look || dz < -look) continue;
-          const al = dx * c.fx + dz * c.fz;
-          if (al <= 0) continue;
-          const lat = dx * rx + dz * rz;
-          if (lat > 1.5 || lat < -1.5) continue;
-          const g = al - c.len * 0.5 - 0.6;
-          if (g < free) free = g;
-        }
-      }
-      let target = c.turning ? Math.max(3.5, c.vmax * 0.45) : c.vmax;
-      if (!c.turning) { // ease off before the junction
-        const left = sMax(c.edge, c.dir) - c.s;
-        if (left < 10) target = Math.min(target, 4 + left * 0.6);
-      }
-      if (free < 1e8) target = Math.min(target, Math.max(0, (free - 1.8) * 1.4));
-      const prevV = c.v;
-      c.v = target > c.v ? Math.min(target, c.v + 3.2 * dt) : Math.max(target, c.v - 9 * dt);
-      c.pitch += ((prevV - c.v) / Math.max(dt, 1e-4) * 0.012 - c.pitch) * Math.min(1, dt * 8); // nose dives when braking
-      if (c.v < 0.15 && free < 3) { c.stuck += dt; if (c.stuck > 6) { c.ghostUntil = t + 2.5; c.stuck = 0; } } else c.stuck = 0;
+      if (c.parked && c.spot >= 0) { spotGone[c.spot] = 1; spotOwner[c.spot] = -1; c.spot = -1; }
+      c.gone = true; c.held = false; c.x = c.z = 1e6;
+      dropMesh(c);
+    },
+    panic(x, z, r) {
+      for (let i = 0; i < n; i++) { const c = cars[i]; if (!c.held && Math.hypot(c.x - x, c.z - z) < r) c.panicUntil = now + 6; }
+    },
+    setNight(on) { night = on; },
+  };
 
-      // --- advance
-      let step = c.v * dt;
-      c.spin += step / 0.4;
-      if (!c.turning) {
-        c.s += step;
-        const hi = sMax(c.edge, c.dir);
-        if (c.s >= hi) { step = c.s - hi; c.s = hi; lane(c.edge, c.dir, hi); c.x = lp.x; c.z = lp.z; beginTurn(c); } else { lane(c.edge, c.dir, c.s); c.x = lp.x; c.z = lp.z; c.fx = lp.fx; c.fz = lp.fz; step = 0; }
+  function drive(c: Car, i: number, t: number, dt: number, vx: number, vz: number, blk: Float32Array, nBlk: number) {
+    // --- look ahead for cars, pedestrians and the player
+    let free = 1e9;
+    const panicking = t < c.panicUntil;
+    if (t >= c.ghostUntil) {
+      const rx = -c.fz, rz = c.fx, look = 14;
+      for (let j = 0; j < N; j++) {
+        if (j === i) continue;
+        const o = cars[j], dx = o.x - c.x, dz = o.z - c.z;
+        if (dx > look || dx < -look || dz > look || dz < -look) continue;
+        const al = dx * c.fx + dz * c.fz;
+        if (al <= 0) continue;
+        const lat = dx * rx + dz * rz;
+        if (lat > 1.7 || lat < -1.7) continue;
+        // ignore oncoming cars that are merely passing us
+        if (o.fx * c.fx + o.fz * c.fz < -0.5 && (lat > 0.9 || lat < -0.9)) continue;
+        const g = al - (c.len + o.len) * 0.5;
+        if (g < free) free = g;
       }
-      if (c.turning && step > 0) {
-        c.tu += step / c.tLen;
-        if (c.tu >= 1) place(c, c.nEdge, c.nDir, sMin(c.nEdge, c.nDir) + (c.tu - 1) * c.tLen);
-        else {
-          const u = c.tu, a = (1 - u) * (1 - u) * (1 - u), b = 3 * (1 - u) * (1 - u) * u, cc = 3 * (1 - u) * u * u, d = u * u * u;
-          const x = a * c.p0x + b * c.c1x + cc * c.c2x + d * c.p1x, z = a * c.p0z + b * c.c1z + cc * c.c2z + d * c.p1z;
-          const hx = x - c.x, hz = z - c.z, hl = Math.hypot(hx, hz);
-          if (hl > 1e-4) { c.fx = hx / hl; c.fz = hz / hl; }
-          c.x = x; c.z = z;
-        }
-      }
-
-      // --- draw
-      const hidden = Math.hypot(c.x - vx, c.z - vz) > HIDE;
-      if (hidden) {
-        if (!c.hidden) {
-          bodies[c.arch].setMatrixAt(c.slot, _zero); lights.setMatrixAt(i, _zero);
-          for (let k = 0; k < 4; k++) wheels.setMatrixAt(i * 4 + k, _zero);
-          c.hidden = true;
-        }
-        continue;
-      }
-      c.hidden = false;
-      const bounce = Math.abs(Math.sin(t * 7 + c.phase)) * 0.05 * Math.min(1, c.v / 4) + 0.02;
-      _e.set(c.pitch, Math.atan2(c.fx, c.fz), Math.sin(t * 3.1 + c.phase) * 0.02 * Math.min(1, c.v / 3));
-      _m.compose(_p.set(c.x, bounce, c.z), _q.setFromEuler(_e), _s.set(c.sc, c.sc, c.sc));
-      bodies[c.arch].setMatrixAt(c.slot, _m);
-      if (c.arch === 1) { _w.multiplyMatrices(_m, _vanScale); lights.setMatrixAt(i, _w); } else lights.setMatrixAt(i, _m);
-      const [wx, wz, wr] = ARCH[c.arch].wheels;
-      for (let k = 0; k < 4; k++) {
-        _wl.makeRotationX(c.spin);
-        _wl.scale(_s.set(wr, wr, wr));
-        _wl.setPosition((k & 1 ? 1 : -1) * wx, wr - bounce, (k & 2 ? 1 : -1) * wz);
-        _w.multiplyMatrices(_m, _wl);
-        wheels.setMatrixAt(i * 4 + k, _w);
+      for (let j = 0; j <= nBlk; j++) {
+        const bx = j === nBlk ? vx : blk[j * 2], bz = j === nBlk ? vz : blk[j * 2 + 1];
+        const dx = bx - c.x, dz = bz - c.z;
+        if (dx > look || dx < -look || dz > look || dz < -look) continue;
+        const al = dx * c.fx + dz * c.fz;
+        if (al <= 0) continue;
+        const lat = dx * rx + dz * rz;
+        if (lat > 1.5 || lat < -1.5) continue;
+        const g = al - c.len * 0.5 - 0.6;
+        if (g < free) free = g;
       }
     }
-    bodies[0].instanceMatrix.needsUpdate = true; bodies[1].instanceMatrix.needsUpdate = true;
-    wheels.instanceMatrix.needsUpdate = true; lights.instanceMatrix.needsUpdate = true;
+    let target = c.turning ? Math.max(3.5, c.vmax * 0.45) : c.vmax;
+    let red = false;
+    if (!c.turning) { // ease off before the junction; stop at its red light
+      const left = sMax(c.edge, c.dir) - c.s;
+      if (left < 10) target = Math.min(target, 4 + left * 0.6);
+      if (left < 16 && lightAt[endNode(c.edge, c.dir)] >= 0 && !panicking) {
+        const ew = Math.abs(c.fx) > Math.abs(c.fz);
+        const go = ew ? stage === 0 || (stage === 1 && left < 4) : stage === 2 || (stage === 3 && left < 4);
+        if (!go) { red = true; target = Math.min(target, Math.max(0, (left - 1.5) * 1.1)); }
+      }
+    }
+    if (panicking) target = c.vmax * 1.8;
+    if (free < 1e8) target = Math.min(target, Math.max(0, (free - 1.8) * 1.4));
+    if (c.held) target = 0;
+    const prevV = c.v;
+    c.v = target > c.v ? Math.min(target, c.v + (panicking ? 7 : 3.2) * dt) : Math.max(target, c.v - (c.held ? 16 : 9) * dt);
+    c.braking = c.v < prevV - 1e-4 || (c.v < 0.2 && target < 0.2);
+    c.pitch += ((prevV - c.v) / Math.max(dt, 1e-4) * 0.012 - c.pitch) * Math.min(1, dt * 8); // nose dives when braking
+    if (c.v < 0.15 && free < 3 && !c.held) {
+      c.stuck += dt;
+      // lean on the horn at whoever is in the way
+      if ((c.honkT += dt) > 1.2) { c.honkT = -2 - rand() * 2; const d = Math.hypot(c.x - vx, c.z - vz); if (d < 40) playHonk(c.model, 0.6 * (1 - d / 40)); }
+      if (c.stuck > 6) { c.ghostUntil = t + 2.5; c.stuck = 0; }
+    } else { c.stuck = 0; if (!red) c.honkT = 0; }
+
+    // --- advance
+    let step = c.v * dt;
+    c.spin += step / 0.4;
+    if (!c.turning) {
+      c.s += step;
+      const hi = sMax(c.edge, c.dir);
+      if (c.s >= hi) { step = c.s - hi; c.s = hi; lane(c.edge, c.dir, hi); c.x = lp.x; c.z = lp.z; beginTurn(c); } else { lane(c.edge, c.dir, c.s); c.x = lp.x; c.z = lp.z; c.fx = lp.fx; c.fz = lp.fz; step = 0; }
+    }
+    if (c.turning && step > 0) {
+      c.tu += step / c.tLen;
+      if (c.tu >= 1) place(c, c.nEdge, c.nDir, sMin(c.nEdge, c.nDir) + (c.tu - 1) * c.tLen);
+      else {
+        const u = c.tu, a = (1 - u) * (1 - u) * (1 - u), b = 3 * (1 - u) * (1 - u) * u, cc = 3 * (1 - u) * u * u, d = u * u * u;
+        const x = a * c.p0x + b * c.c1x + cc * c.c2x + d * c.p1x, z = a * c.p0z + b * c.c1z + cc * c.c2z + d * c.p1z;
+        const hx = x - c.x, hz = z - c.z, hl = Math.hypot(hx, hz);
+        if (hl > 1e-4) { c.fx = hx / hl; c.fz = hz / hl; }
+        c.x = x; c.z = z;
+      }
+    }
+  }
+
+  function hideInstances(c: Car, i: number) {
+    bodies[c.arch].setMatrixAt(c.slot, _zero); lights.setMatrixAt(i, _zero);
+    for (let k = 0; k < 4; k++) wheels.setMatrixAt(i * 4 + k, _zero);
+  }
+
+  function draw(c: Car, i: number, t: number, dt: number, vx: number, vz: number) {
+    const d = Math.hypot(c.x - vx, c.z - vz);
+    if (c.gone || d > HIDE || (c.parked && c.spot < 0)) {
+      if (!c.hidden) { hideInstances(c, i); dropMesh(c); c.hidden = true; }
+      return;
+    }
+    c.hidden = false;
+    if (c.mesh && d > NEAR + 5) dropMesh(c);
+    else if (!c.mesh && d < NEAR) takeMesh(c);
+    const bounce = c.parked ? 0 : Math.abs(Math.sin(t * 7 + c.phase)) * 0.05 * Math.min(1, c.v / 4) + 0.02;
+    const ry = Math.atan2(c.fx, c.fz);
+    if (c.mesh) {
+      // close up: the real car, instanced stand-in hidden
+      hideInstances(c, i);
+      const m = c.mesh;
+      m.root.position.set(c.x, bounce * 0.5, c.z);
+      m.root.rotation.y = ry;
+      m.bodyRoll.rotation.x = c.pitch;
+      m.setWheelSpin(c.v, dt);
+      lit.head = night && !c.parked; lit.brake = c.braking && !c.parked;
+      m.setLights(lit);
+      return;
+    }
+    _e.set(c.pitch, ry, c.parked ? 0 : Math.sin(t * 3.1 + c.phase) * 0.02 * Math.min(1, c.v / 3));
+    _m.compose(_p.set(c.x, bounce, c.z), _q.setFromEuler(_e), _s.set(c.sc, c.sc, c.sc));
+    bodies[c.arch].setMatrixAt(c.slot, _m);
+    if (c.arch === 1) { _w.multiplyMatrices(_m, _vanScale); lights.setMatrixAt(i, _w); } else lights.setMatrixAt(i, _m);
+    const [wx, wz, wr] = ARCH[c.arch].wheels;
+    for (let k = 0; k < 4; k++) {
+      _wl.makeRotationX(c.spin);
+      _wl.scale(_s.set(wr, wr, wr));
+      _wl.setPosition((k & 1 ? 1 : -1) * wx, wr - bounce, (k & 2 ? 1 : -1) * wz);
+      _w.multiplyMatrices(_m, _wl);
+      wheels.setMatrixAt(i * 4 + k, _w);
+    }
   }
 
   function solids(x: number, z: number, r: number, out: { x: number; z: number; r: number }[]) {
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < N; i++) {
       const c = cars[i];
-      if (c.hidden) continue;
+      if (c.hidden || c.gone) continue;
       const reach = r + c.len * 0.5 + 1;
       if (Math.abs(c.x - x) > reach || Math.abs(c.z - z) > reach) continue;
       const h = c.len * 0.26, cr = c.wid * 0.5;
@@ -302,12 +507,9 @@ export function createTraffic(graph: RoadGraph, count: number, rand: () => numbe
     }
   }
   // circle pool: solids() hands out pooled objects, reset each call by the caller via resetPool
-  const circles = Array.from({ length: Math.max(2, n * 2) }, () => ({ x: 0, z: 0, r: 0 }));
+  const circles = Array.from({ length: Math.max(2, N * 2) }, () => ({ x: 0, z: 0, r: 0 }));
   let used = 0;
   function pool(x: number, z: number, r: number) { const o = circles[used++ % circles.length]; o.x = x; o.z = z; o.r = r; return o; }
 
-  return {
-    group, update,
-    solids(x, z, r, out) { used = 0; solids(x, z, r, out); },
-  };
+  return api;
 }

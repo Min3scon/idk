@@ -1,8 +1,10 @@
 // Performance: dynamic resolution, the optional FPS readout, and the window.__ll test hook (?debug=1, and in dev).
 
+import { interiorStats } from "./interiors";
 import type { Action } from "../../input";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
+import { setTime, setTimeScale } from "./world";
 
 let ctx: GameCtx;
 let debug = false;
@@ -69,7 +71,7 @@ function stats() {
   const { render, memory } = ctx.renderer.info;
   let entities = 0;
   ctx.scene.traverse(() => void entities++);
-  return { fps: Math.round(fps), drawCalls: render.calls, triangles: render.triangles, geometries: memory.geometries, textures: memory.textures, entities };
+  return { swapMs: interiorStats.lastSwapMs, fps: Math.round(fps), drawCalls: render.calls, triangles: render.triangles, geometries: memory.geometries, textures: memory.textures, entities };
 }
 
 /** "move" means moveForward, so a test can say hold("move", 2000). */
@@ -97,6 +99,8 @@ function installTestHook() {
       input.keyUp(code);
     },
     stats,
+    setTime,
+    timeScale: setTimeScale,
     // Names older browser checks used.
     me: ctx.me,
     remotes: ctx.remotes,

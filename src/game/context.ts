@@ -1,6 +1,6 @@
 // GameCtx: everything the systems share (what used to be main.ts globals). Built once at boot by createGameCtx().
 
-import { PerspectiveCamera, Scene, SRGBColorSpace, WebGLRenderer } from "three";
+import { NeutralToneMapping, PerspectiveCamera, Scene, SRGBColorSpace, WebGLRenderer } from "three";
 import type { TableSpot } from "../../shared/layout";
 import { RV_SPOT } from "../../shared/town";
 import type { Anim, ChallengeKind } from "../../shared/protocol";
@@ -133,6 +133,8 @@ export function createGameCtx(): GameCtx {
 
   const renderer = new WebGLRenderer({ canvas: $<HTMLCanvasElement>("view"), antialias: !lowPower && loadSettings().quality !== "low", powerPreference: "high-performance" });
   renderer.outputColorSpace = SRGBColorSpace;
+  // Neutral leaves colours under ~0.76 alone (toy colours stay saturated) and only rolls off bright highlights.
+  renderer.toneMapping = NeutralToneMapping;
   renderer.shadowMap.enabled = !lowPower && loadSettings().shadows !== "off";
   // Shadows are mostly static furniture: redraw the shadow map at ~20 Hz instead of every frame.
   renderer.shadowMap.autoUpdate = false;
