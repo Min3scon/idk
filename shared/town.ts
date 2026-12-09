@@ -23,7 +23,7 @@
 
 import { overlaps, type Collider } from "./colliders";
 import { ARENA, FLOOR } from "./layout";
-import { BEACH_NAMES, SHOP_NAMES, STREETS, STRIP_NAMES, TOWER_NAMES, WAREHOUSE_NAMES } from "./city/names";
+import { BEACH_NAMES, PLACE_NAMES, SHOP_NAMES, STREETS, STRIP_NAMES, TOWER_NAMES, WAREHOUSE_NAMES } from "./city/names";
 
 export interface Rect { minX: number; maxX: number; minZ: number; maxZ: number }
 export interface RoadSeg { ax: number; az: number; bx: number; bz: number; width: number; name: string }
@@ -63,6 +63,19 @@ export interface TownProp { kind: PropKind; x: number; z: number; ry: number; s:
 
 export type AreaKind = "lawn" | "park" | "path" | "sand" | "lot" | "parking" | "plaza" | "yard" | "pond" | "carpet" | "dirt" | "boardwalk";
 export interface TownArea extends Rect { kind: AreaKind }
+
+export type PlaceKind =
+  | "convenience" | "gun" | "clothes" | "shoes" | "diner" | "bar" | "jeweller" | "barber" | "bank" | "atm" | "gas" | "spray"
+  | "chop" | "hospital" | "police" | "realestate" | "house" | "sharkOffice" | "casino" | "dealership";
+/** A place you can walk into or use. (x, z) is its building, `door` the spot to stand on, `lot` its property (centre
+ *  and size). ry is the way the front faces (0 = +Z). Houses for sale carry a price. */
+export interface Place {
+  id: string; kind: PlaceKind; name: string; district: District;
+  x: number; z: number; ry: number;
+  door: { x: number; z: number };
+  lot: { x: number; z: number; w: number; d: number };
+  price?: number;
+}
 
 /** The whole walkable/drivable world. The sea starts at SEA_Z; it is solid (colliders) except for the pier. */
 export const TOWN_BOUNDS: Rect = { minX: -1024, maxX: 1024, minZ: -1024, maxZ: 1060 };
@@ -195,6 +208,7 @@ export interface TownData {
   places: { name: string; x: number; z: number }[];
   blocks: (Rect & { district: District })[];
   roads: RoadSeg[];
+  placeList: Place[];
 }
 interface Block extends Rect { district: District; side: RoadSeg[] }
 interface Lot { x: number; z: number; w: number; d: number; front: Facing; district: District; road: RoadSeg }
@@ -262,6 +276,26 @@ export function generateTown(seed: number = CITY_SEED): TownData {
       default: break;
     }
   }
+  const placeList: Place[] = [];
+  const kindN: Record<string, number> = {};
+  const RY = [0, Math.PI / 2, Math.PI, -Math.PI / 2];
+  /** A place at building b; its door is 1 m out from the middle of the front face (kept clear of later props). */
+  function addPlace(kind: PlaceKind, name: string, b: { x: number; z: number; w: number; d: number; front: Facing }, lot: { x: number; z: number; w: number; d: number }, district: District, door?: { x: number; z: number }, price?: number) {
+    const [nx, nz] = FACE[b.front];
+    door ??= { x: b.x + nx * (b.w / 2 + 1), z: b.z + nz * (b.d / 2 + 1) };
+    const p: Place = { id: `${kind}-${(kindN[kind] = (kindN[kind] ?? 0) + 1)}`, kind, name, district, x: b.x, z: b.z, ry: RY[b.front], door, lot: { x: lot.x, z: lot.z, w: lot.w, d: lot.d } };
+    if (price !== undefined) p.price = price;
+    placeList.push(p);
+    take({ minX: door.x - 1.5, maxX: door.x + 1.5, minZ: door.z - 1.5, maxZ: door.z + 1.5 });
+    return p;
+  }
+  /** A cash machine against a building's front, beside its door. */
+  function atm(b: TownBuilding) {
+    const [nx, nz] = FACE[b.front], u = Math.min(3, (b.front % 2 === 0 ? b.w : b.d) / 2 - 0.8);
+    const x = b.x + nx * (b.w / 2 + 0.45) + nz * u, z = b.z + nz * (b.d / 2 + 0.45) - nx * u;
+    addProp("atm", x, z, RY[b.front]);
+    addPlace("atm", "Bank of Lucky ATM", { x, z, w: 0.8, d: 0.8, front: b.front }, { x, z, w: 1, d: 1 }, b.district);
+  }
   /** Scatter n props of a kind over a rect, keeping clear of anything taken. */
   function scatter(q: Rect, n: number, kind: () => PropKind, size: [number, number] = [0.8, 1.3]) {
     for (let k = 0; k < n; k++) {
@@ -297,6 +331,8 @@ export function generateTown(seed: number = CITY_SEED): TownData {
     take({ minX: -34, maxX: 34, minZ: -50, maxZ: S.minZ });
     for (const x of [-20, -16, 14]) addProp("dumpster", x, -33, 0);
     places.push({ name: "Lucky Lobby Casino", x: 0, z: 0 });
+    const shell = { x: 0, z: (S.minZ + S.maxZ) / 2, w: S.maxX - S.minX, d: S.maxZ - S.minZ, front: 0 as Facing };
+    addPlace("casino", "Lucky Lobby Casino", shell, shell, "casino", { x: CASINO_EXIT.x, z: CASINO_EXIT.z });
   }
   // the job arena (layout.ts ARENA, x 40..70, z -15..15) is a locked building beside the casino: a solid stadium shell
   // around it, with the arena itself left free inside for players teleported in.
@@ -316,6 +352,10 @@ export function generateTown(seed: number = CITY_SEED): TownData {
   take(DEALERSHIP.plot);
   areas.push({ kind: "lot", ...DEALERSHIP.plot });
   places.push({ name: "Dealership", x: DEALERSHIP.x, z: DEALERSHIP.z });
+  { // the door is the lot's entrance on Lucky Lane
+    const P = DEALERSHIP.plot, lot = { x: (P.minX + P.maxX) / 2, z: (P.minZ + P.maxZ) / 2, w: P.maxX - P.minX, d: P.maxZ - P.minZ, front: 2 as Facing };
+    addPlace("dealership", "Wheel Deal Motors", lot, lot, "strip");
+  }
 
   // ---- hand-placed strip landmarks (from the old town)
   const L = (name: string, b: Omit<TownBuilding, "seed" | "trim" | "district"> & { district?: District; trim?: number }) => {
@@ -331,7 +371,7 @@ export function generateTown(seed: number = CITY_SEED): TownData {
   addBuilding({ x: -83, z: 120, w: 10, d: 32, h: 7, style: "motel", district: "strip", color: 0xf0c27a, trim: 0x2a8a8a, front: 1 });
   areas.push({ kind: "parking", minX: -76, maxX: -46, minZ: 104, maxZ: 135 });
   take({ minX: -76, maxX: -46, minZ: 104, maxZ: 135 });
-  L("Dinah's Diner", { x: -32, z: 80, w: 20, d: 12, h: 6, style: "diner", color: 0xd7e8f0, trim: 0xd7263d, front: 2, sign: "Dinah's Diner: Pie Is Life", signColor: "#ff3f5f", neon: true });
+  const dinah = L("Dinah's Diner", { x: -32, z: 80, w: 20, d: 12, h: 6, style: "diner", color: 0xd7e8f0, trim: 0xd7263d, front: 2, sign: "Dinah's Diner: Pie Is Life", signColor: "#ff3f5f", neon: true });
   L("Chapel of Questionable Vows", { x: -76, z: 86, w: 14, d: 20, h: 9, style: "chapel", color: 0xfff4f8, trim: 0xff8fb8, front: 2, sign: "Chapel of Questionable Vows", signColor: "#ff8fd8", neon: true });
   L("Pawn Again", { x: -22, z: 138, w: 16, d: 14, h: 7, style: "pawn", color: 0xc8a050, trim: 0x2a2a2a, front: 1, sign: "Pawn Again Pawn Shop", signColor: "#fff35c", neon: true });
   L("Bob's Discount Lawyers", { x: -30, z: 108, w: 18, d: 14, h: 9, style: "shop", color: 0x9ab87a, front: 1, sign: "Bob's Discount Lawyers", signColor: "#3ff6ff", neon: true });
@@ -343,8 +383,11 @@ export function generateTown(seed: number = CITY_SEED): TownData {
     take({ minX: 30, maxX: 89, minZ: 122, maxZ: 150 });
     for (const [x, z] of [[cx - 10, cz - 6], [cx + 10, cz - 6], [cx - 10, cz + 6], [cx + 10, cz + 6]]) addProp("canopyPost", x, z);
     for (const x of [cx - 5, cx + 5]) for (const z of [cz - 3, cz + 3]) addProp("pump", x, z);
-    addBuilding({ x: 79, z: 137, w: 18, d: 16, h: 6, style: "gas", district: "strip", color: 0xf5f0e6, trim: 0xff6b00, front: 3, sign: "Gas-o-Rama", signColor: "#ff8c1a", neon: true });
+    const gas = addBuilding({ x: 79, z: 137, w: 18, d: 16, h: 6, style: "gas", district: "strip", color: 0xf5f0e6, trim: 0xff6b00, front: 0, sign: "Gas-o-Rama", signColor: "#ff8c1a", neon: true });
+    addPlace("gas", "Gas-o-Rama", gas, { x: 59.5, z: 136, w: 59, d: 28 }, "strip");
+    atm(gas);
   }
+  addPlace("diner", "Dinah's Diner", dinah, dinah, "strip");
 
   // ---- cells between the arterials, split by local streets into blocks
   const cover = (vertical: boolean, at: number, lo: number, hi: number) => ARTERIALS.find((r) => vertical
@@ -488,54 +531,133 @@ export function generateTown(seed: number = CITY_SEED): TownData {
   }
   const whole = new Set(used);
 
-  // ---- every other block: lots along its streets, filled by district
+  // ---- civic corners: the bank, hospitals, police stations and gas stations, each on a block's south-west corner
+  const corner = (blk: Block, along: number, deep: number) => {
+    const l = lotOn(blk, 0, blk.minX, Math.min(blk.maxX, blk.minX + along), Math.min(deep, blk.maxZ - blk.minZ));
+    take(lotRect(l));
+    return l;
+  };
+  function civic(kind: PlaceKind, name: string, d: District, x: number, z: number, along: number, deep: number, b: { h: number; style: BuildingStyle; color: number; trim: number; signColor: string }) {
+    const blk = nearest(d, x, z), l = corner(blk, along, deep);
+    areas.push({ kind: "parking", ...lotRect(l) });
+    const bb = put(l, alongOf(l) - 12, deepOf(l) - 8, 1, { ...b, sign: name, neon: true });
+    addPlace(kind, name, bb, l, blk.district);
+    return bb;
+  }
+  atm(civic("bank", "Bank of Lucky", "downtown", 640, -384, 40, 30, { h: 48, style: "bank", color: 0xe8e0d0, trim: 0xf2c230, signColor: "#fff35c" }));
+  civic("hospital", "Saint Jinx General Hospital", "downtown", 384, -128, 72, 40, { h: 24, style: "hospital", color: 0xf5f5f5, trim: 0xd7263d, signColor: "#ff3f5f" });
+  civic("hospital", "Seaside Mercy Hospital", "suburb", -128, 700, 72, 40, { h: 18, style: "hospital", color: 0xf0f5f8, trim: 0x2a8a8a, signColor: "#ff3f5f" });
+  civic("police", "Lucky PD Central", "downtown", 128, -384, 46, 30, { h: 12, style: "police", color: 0x2f3f6f, trim: 0xf5f5f5, signColor: "#3ff6ff" });
+  civic("police", "Old Town Precinct", "oldtown", -384, -128, 46, 30, { h: 10, style: "police", color: 0x3a4a6a, trim: 0xf5f5f5, signColor: "#3ff6ff" });
+  civic("police", "Southside Precinct", "suburb", 384, 444, 46, 30, { h: 10, style: "police", color: 0x2f3f6f, trim: 0xf5f5f5, signColor: "#3ff6ff" });
+  for (const [name, d, x, z] of [["Last Gas Before Nowhere", "outskirts", -884, 60], ["Pump & Circumstance", "suburb", -384, 200], ["Fill 'Er Up Phil's", "suburb", 640, 200], ["Petrol Pals", "industrial", 640, 700]] as const) {
+    const blk = nearest(d, x, z), l = corner(blk, 46, 30);
+    areas.push({ kind: "lot", ...lotRect(l) });
+    const b = put({ ...l, x: l.x - 16, w: 14 }, 14, 12, 0.5, { h: 5, style: "gas", color: 0xf5f0e6, trim: 0xff6b00, sign: name, signColor: "#ff8c1a", neon: true });
+    const cx = l.x + 7, cz = l.z; // canopy and pumps beside the shop
+    for (const [px, pz] of [[cx - 10, cz - 6], [cx + 10, cz - 6], [cx - 10, cz + 6], [cx + 10, cz + 6]]) addProp("canopyPost", px, pz);
+    for (const px of [cx - 5, cx + 5]) for (const pz of [cz - 3, cz + 3]) addProp("pump", px, pz);
+    addPlace("gas", name, b, l, blk.district);
+    atm(b);
+  }
+
+  // ---- every other block: lots along its streets
   const greens: Partial<Record<District, AreaKind>> = { suburb: "lawn", hills: "lawn", outskirts: "dirt", industrial: "yard", strip: "lot" };
+  const lotsOf: [Block, Lot[]][] = [];
   for (const blk of blocks) {
     if (whole.has(blk) || blk.district === "casino") continue;
     const g = greens[blk.district];
     if (g) areas.push({ kind: g, minX: blk.minX, maxX: blk.maxX, minZ: blk.minZ, maxZ: blk.maxZ });
-    const lots = frontage(blk, LOTS[blk.district]!);
-    for (const l of lots) buildLot(l);
+    lotsOf.push([blk, frontage(blk, LOTS[blk.district]!)]);
+  }
+  // shops and houses for sale take lots, spread round-robin over the districts each kind belongs in
+  const chosen = new Map<Lot, [PlaceKind, string]>();
+  const pool = (d: District, ok: (l: Lot) => boolean = () => true) => {
+    const c: Lot[] = [];
+    for (const [b, ls] of lotsOf) if (b.district === d) for (const l of ls) if (!chosen.has(l) && ok(l)) c.push(l);
+    return c;
+  };
+  const S24 = Array<District>(24).fill("suburb"), H9 = Array<District>(9).fill("hills"), O7 = Array<District>(7).fill("outskirts");
+  const PLAN: [PlaceKind, number, District[]][] = [
+    ["sharkOffice", 1, ["oldtown"]], ["realestate", 1, ["oldtown"]], ["jeweller", 1, ["downtown"]], ["chop", 1, ["industrial"]],
+    ["convenience", 8, ["oldtown", "suburb", "strip", "outskirts", "downtown", "suburb", "industrial", "suburb"]],
+    ["gun", 3, ["oldtown", "outskirts", "industrial"]], ["clothes", 3, ["downtown", "strip", "oldtown"]], ["shoes", 2, ["downtown", "oldtown"]],
+    ["diner", 3, ["suburb", "outskirts", "oldtown"]], ["bar", 3, ["oldtown", "strip", "industrial"]], ["barber", 2, ["oldtown", "suburb"]],
+    ["bank", 2, ["oldtown", "suburb"]], ["spray", 3, ["industrial", "outskirts", "suburb"]],
+    ["house", 40, [...S24, ...H9, ...O7]],
+  ];
+  const PRICE: Partial<Record<District, [number, number]>> = { outskirts: [2500, 4500], suburb: [12000, 22000], hills: [60000, 120000] };
+  for (const [kind, n, ds] of PLAN) for (let i = 0; i < n; i++) {
+    const d = ds[i % ds.length];
+    let c = pool(d, kind === "sharkOffice" ? (l) => l.road.name === "Crooked Alley" : undefined); // the loan shark keeps to the back alleys
+    if (!c.length) c = pool(d);
+    const l = c[Math.floor(rng() * c.length)];
+    if (!l) continue;
+    let name = PLACE_NAMES[kind]?.[i] ?? kind;
+    if (kind === "house") { // a street address
+      const along = l.road.ax === l.road.bx ? l.z - l.road.az : l.x - l.road.ax;
+      name = `${Math.max(1, Math.round(along / 10)) * 2 + (l.front < 2 ? 1 : 0)} ${l.road.name}`;
+    }
+    chosen.set(l, [kind, name]);
+  }
+  const atmSpots: TownBuilding[] = [];
+  for (const [blk, ls] of lotsOf) {
+    for (const l of ls) {
+      const c = chosen.get(l);
+      if (c && c[0] !== "house") { shopLot(l, c[0], c[1]); continue; }
+      const b = buildLot(l, !!c);
+      if (!b) continue;
+      if (c) {
+        const [lo, hi] = PRICE[l.district]!;
+        Object.assign(b, { sign: "FOR SALE", signColor: "#ff3f5f", neon: false });
+        addPlace("house", c[1], b, l, l.district, undefined, Math.round(R(lo, hi) / 500) * 500);
+      } else if ((b.style === "shop" || b.style === "hotel" || b.style === "office") && rng() < 0.1) atmSpots.push(b);
+    }
     if (blk.district === "outskirts") scatter(blk, 12, () => (rng() < 0.4 ? "rock" : rng() < 0.6 ? "bush" : "pine"));
     if (blk.district === "industrial" && rng() < 0.5) containerYard(blk);
   }
-  function buildLot(l: Lot) {
+  for (let i = 0; i < 13 && atmSpots.length; i++) atm(atmSpots.splice(Math.floor(rng() * atmSpots.length), 1)[0]);
+
+  function shopLot(l: Lot, kind: PlaceKind, name: string) {
+    const d = l.district, old = d === "oldtown";
+    const style: BuildingStyle = kind === "diner" ? "diner" : kind === "bank" ? "bank" : kind === "spray" || kind === "chop" ? "warehouse" : "shop";
+    const h = old ? Math.round(R(2, 4.4)) * 3.3 : d === "downtown" ? R(10, 16) : style === "warehouse" ? R(7, 9) : R(5, 8);
+    const b = put(l, old ? alongOf(l) : Math.min(alongOf(l) - 1, 24), Math.min(deepOf(l) - 1, 16), 0.5, { h, style, color: pick(old ? PALETTES.oldtown : d === "strip" ? PALETTES.strip : PALETTES.shop), sign: name, signColor: pick(NEON), neon: true });
+    addPlace(kind, name, b, l, d);
+    if (kind === "convenience" || kind === "bank") atm(b);
+  }
+  function buildLot(l: Lot, keep: boolean): TownBuilding | undefined {
     const along = alongOf(l), deep = deepOf(l);
     switch (l.district) {
       case "strip": {
         const big = rng() < 0.4;
-        put(l, along - R(0.5, 3), deep - R(0.5, 4), 0.5, { h: Math.round(big ? R(24, 40) : R(8, 16)), style: big ? "hotel" : "shop", color: pick(PALETTES.strip), trim: 0xf2c230, sign: pick(big ? STRIP_NAMES : SHOP_NAMES), signColor: pick(NEON), neon: true });
-        break;
+        return put(l, along - R(0.5, 3), deep - R(0.5, 4), 0.5, { h: Math.round(big ? R(24, 40) : R(8, 16)), style: big ? "hotel" : "shop", color: pick(PALETTES.strip), trim: 0xf2c230, sign: pick(big ? STRIP_NAMES : SHOP_NAMES), signColor: pick(NEON), neon: true });
       }
       case "downtown": {
         const core = Math.max(0, 1 - Math.hypot(l.x - 384, l.z + 384) / 520); // tallest around the park
         const h = Math.round(Math.min(140, R(40, 64) + R(20, 80) * core));
-        put(l, along - R(2, 5), deep - R(1, 5), 1, { h, style: h > 70 ? "tower" : "office", color: pick(PALETTES.tower), sign: h > 70 || rng() < 0.4 ? pick(TOWER_NAMES) : undefined, signColor: pick(NEON), neon: true });
-        break;
+        return put(l, along - R(2, 5), deep - R(1, 5), 1, { h, style: h > 70 ? "tower" : "office", color: pick(PALETTES.tower), sign: h > 70 || rng() < 0.4 ? pick(TOWER_NAMES) : undefined, signColor: pick(NEON), neon: true });
       }
       case "oldtown": {
         const shop = rng() < 0.55;
-        put(l, along, deep - R(0, 4), 0.5, { h: Math.round(R(2, 4.4)) * 3.3, style: shop ? "shop" : "apartment", color: pick(PALETTES.oldtown), trim: pick([0xf5f0e6, 0x2a4a3a, 0x4a2a2a]), sign: shop ? pick(SHOP_NAMES) : undefined, signColor: pick(NEON), neon: rng() < 0.4 });
-        break;
+        return put(l, along, deep - R(0, 4), 0.5, { h: Math.round(R(2, 4.4)) * 3.3, style: shop ? "shop" : "apartment", color: pick(PALETTES.oldtown), trim: pick([0xf5f0e6, 0x2a4a3a, 0x4a2a2a]), sign: shop ? pick(SHOP_NAMES) : undefined, signColor: pick(NEON), neon: rng() < 0.4 });
       }
       case "suburb": {
-        put(l, R(10, 13), R(8, 10), 6, { h: R(3.2, 4.4), style: "house", color: pick(PALETTES.house), trim: pick(PALETTES.roof) });
+        const b = put(l, R(10, 13), R(8, 10), 6, { h: R(3.2, 4.4), style: "house", color: pick(PALETTES.house), trim: pick(PALETTES.roof) });
         if (rng() < 0.7) { const p = lotPt(l, R(-along / 3, along / 3), deep - 5); addProp("tree", p.x, p.z, R(0, 6), R(0.8, 1.2)); }
         for (const u of [-4, 4]) { const p = lotPt(l, u + R(-1, 1), 5); props.push({ kind: "bush", x: p.x, z: p.z, ry: R(0, 6), s: R(0.7, 1.1) }); }
-        break;
+        return b;
       }
       case "hills": {
-        put(l, R(18, 26), R(14, 18), 7, { h: R(8, 11), style: "mansion", color: pick(PALETTES.mansion), trim: pick(PALETTES.roof) });
+        const b = put(l, R(18, 26), R(14, 18), 7, { h: R(8, 11), style: "mansion", color: pick(PALETTES.mansion), trim: pick(PALETTES.roof) });
         for (const u of [-along / 2 + 4, along / 2 - 4]) { const p = lotPt(l, u, deep - 5); addProp("pine", p.x, p.z, R(0, 6), R(1, 1.4)); }
-        break;
+        return b;
       }
-      case "outskirts":
-        put(l, 5, 13, 3, { h: 3.2, style: "trailer", color: pick(PALETTES.trailer) });
-        break;
+      case "outskirts": // scrubland: only some lots have a trailer on them
+        return keep || rng() < 0.5 ? put(l, 5, 13, 3, { h: 3.2, style: "trailer", color: pick(PALETTES.trailer) }) : undefined;
       case "industrial":
-        put(l, along - R(2, 6), deep - R(3, 8), 1.5, { h: Math.round(R(9, 16)), style: "warehouse", color: pick(PALETTES.warehouse), trim: 0xffd23f, sign: rng() < 0.5 ? pick(WAREHOUSE_NAMES) : undefined, signColor: "#ffd23f", neon: false });
-        break;
-      default: break;
+        return put(l, along - R(2, 6), deep - R(3, 8), 1.5, { h: Math.round(R(9, 16)), style: "warehouse", color: pick(PALETTES.warehouse), trim: 0xffd23f, sign: rng() < 0.5 ? pick(WAREHOUSE_NAMES) : undefined, signColor: "#ffd23f", neon: false });
+      default: return undefined;
     }
   }
   function containerYard(q: Rect) {
@@ -620,7 +742,7 @@ export function generateTown(seed: number = CITY_SEED): TownData {
     { name: "Casino Strip", x: 0, z: 200 }, { name: "Downtown", x: 384, z: -128 }, { name: "Old Town", x: -384, z: -384 },
     { name: "Suburbs", x: -384, z: 444 }, { name: "The Hills", x: 0, z: -768 }, { name: "Seaside", x: -300, z: 930 }, { name: "The Outskirts", x: -884, z: 0 },
   );
-  return { buildings, props, areas, colliders, places, blocks: blocks.map(({ side: _s, ...b }) => b), roads };
+  return { buildings, props, areas, colliders, places, blocks: blocks.map(({ side: _s, ...b }) => b), roads, placeList };
 }
 
 export const TOWN: TownData = generateTown();
@@ -630,6 +752,22 @@ export const TOWN_AREAS = TOWN.areas;
 export const TOWN_PLACES = TOWN.places;
 export const TOWN_COLLIDERS: Collider[] = TOWN.colliders;
 export const ROADS: RoadSeg[] = TOWN.roads;
+/** Every place you can use: shops, ATMs, gas, hospitals, police, houses for sale, the casino and the dealership. */
+export const PLACES: Place[] = TOWN.placeList;
+
+/** The place whose lot contains (x, z); the smallest one wins (an ATM over the shop behind it). */
+export function placeAt(x: number, z: number): Place | undefined {
+  let best: Place | undefined, area = Infinity;
+  for (const p of PLACES) {
+    const l = p.lot;
+    if (Math.abs(x - l.x) <= l.w / 2 && Math.abs(z - l.z) <= l.d / 2 && l.w * l.d < area) { best = p; area = l.w * l.d; }
+  }
+  return best;
+}
+/** Places whose door is within r of (x, z). */
+export function placesNear(x: number, z: number, r: number): Place[] {
+  return PLACES.filter((p) => Math.hypot(p.door.x - x, p.door.z - z) <= r);
+}
 
 /** Sidewalk centre-lines: one each side of every road (pedestrians walk along these). */
 export const SIDEWALKS: SidewalkSeg[] = ROADS.flatMap((r) => {

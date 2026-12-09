@@ -23,3 +23,20 @@ export const STREETS: Record<string, [string[], string[]]> = {
   outskirts: [["Dust", "Coyote", "Rattlesnake", "Scrub", "Cactus", "Rusty", "Gravel", "Buzzard", "Lonesome", "Mirage"], ["Rd", "Trail", "Track"]],
   industrial: [["Forklift", "Crate", "Pallet", "Rivet", "Gasket", "Bollard", "Anchor", "Barnacle", "Winch", "Ballast"], ["St", "Rd", "Way"]],
 };
+
+/** Place names per kind, used in order. */
+export const PLACE_NAMES: Record<string, string[]> = {
+  convenience: ["Quick Stop & Stare", "Open Most Hours", "The Corner Corner", "Grab N Dash", "Milk & Regret", "Lotto & Lettuce", "Pop Inn", "Snack Attack Mart"],
+  gun: ["Bang For Your Buck", "Lock, Stock & Bargains", "Trigger Happy Hour"],
+  clothes: ["Threads of Fortune", "Dressed to Kill Time", "Wear It Again, Sam"],
+  shoes: ["Shoe-nami", "Heel Thyself"],
+  diner: ["The Greasy Spoonful", "Eggs-istential Diner", "Hash Brown Town"],
+  bar: ["The Last Chip", "Bust Bar", "Dead Man's Hand Tavern"],
+  jeweller: ["Bling Thing Jewellers"],
+  barber: ["Hairway to Heaven", "Mullet Over"],
+  bank: ["Bank of Lucky (Old Town)", "Bank of Lucky (Seaside)"],
+  spray: ["Spray It Ain't So", "Respray Away", "Coat of Many Colours"],
+  chop: ["Totally Normal Garage"],
+  realestate: ["Home Sweet Loan Realty"],
+  sharkOffice: ["Sal's Friendly Loans"],
+};

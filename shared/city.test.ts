@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  CASINO_DOOR, CASINO_EXIT, CITY_SEED, DEALERSHIP, ROADS, SEA_Z, SIDEWALK_W, TOWN, TOWN_BOUNDS, generateTown,
+  CASINO_DOOR, CASINO_EXIT, CITY_SEED, DEALERSHIP, PLACES, ROADS, SEA_Z, SIDEWALKS, SIDEWALK_W, TOWN, TOWN_BOUNDS,
+  generateTown, placeAt, placesNear, townBlocked,
 } from "./town";
 
 test("bounds: about 2 km across with the coast in the south", () => {
@@ -62,4 +63,53 @@ test("generation is deterministic from the seed and fast", () => {
   const ms = performance.now() - t0;
   assert.deepEqual(again, TOWN);
   assert.ok(ms < 150, `${ms.toFixed(1)} ms`);
+});
+
+// ---------------------------------------------------------------- places
+const SHOPS = ["convenience", "gun", "clothes", "shoes", "diner", "bar", "jeweller", "barber", "bank", "spray", "chop", "realestate", "sharkOffice", "gas", "hospital", "police"];
+
+test("place counts per kind are within the planned ranges", () => {
+  const want: Record<string, [number, number]> = {
+    convenience: [8, 8], gun: [3, 3], clothes: [3, 3], shoes: [2, 2], diner: [4, 4], bar: [3, 3], jeweller: [1, 1], barber: [2, 2],
+    bank: [3, 3], atm: [25, 35], gas: [5, 5], spray: [3, 3], chop: [1, 1], hospital: [2, 2], police: [3, 3], realestate: [1, 1],
+    house: [35, 45], sharkOffice: [1, 1], casino: [1, 1], dealership: [1, 1],
+  };
+  const got: Record<string, number> = {};
+  for (const p of PLACES) got[p.kind] = (got[p.kind] ?? 0) + 1;
+  for (const k of Object.keys(got)) assert.ok(k in want, `unknown kind ${k}`);
+  for (const [k, [lo, hi]] of Object.entries(want)) assert.ok((got[k] ?? 0) >= lo && (got[k] ?? 0) <= hi, `${k}: ${got[k] ?? 0}`);
+  assert.equal(new Set(PLACES.map((p) => p.id)).size, PLACES.length, "ids are unique");
+  assert.equal(PLACES.find((p) => p.kind === "sharkOffice")?.district, "oldtown");
+});
+
+test("every place's door is on or next to a sidewalk and not inside a collider", () => {
+  for (const p of PLACES) {
+    assert.ok(!townBlocked(p.door.x, p.door.z, 0.3), `${p.id} ${p.name} door blocked`);
+    if (p.kind === "casino") continue; // its doors open onto the forecourt plaza, which meets Lucky Lane
+    let best = Infinity;
+    for (const s of SIDEWALKS) {
+      const dx = s.bx - s.ax, dz = s.bz - s.az, l2 = dx * dx + dz * dz;
+      const t = Math.max(0, Math.min(1, ((p.door.x - s.ax) * dx + (p.door.z - s.az) * dz) / l2));
+      best = Math.min(best, Math.hypot(p.door.x - s.ax - dx * t, p.door.z - s.az - dz * t) - SIDEWALK_W / 2);
+    }
+    assert.ok(best <= 8, `${p.id} ${p.name} door ${best.toFixed(1)} m from a sidewalk`);
+  }
+});
+
+test("shops are signed with their name; houses for sale cost more in nicer districts", () => {
+  for (const p of PLACES.filter((q) => SHOPS.includes(q.kind))) {
+    assert.ok(TOWN.buildings.some((b) => b.sign?.startsWith(p.name) && Math.abs(b.x - p.x) < 0.01 && Math.abs(b.z - p.z) < 0.01), `${p.id} ${p.name} has no signed building`);
+  }
+  const avg = (d: string) => { const h = PLACES.filter((p) => p.kind === "house" && p.district === d); return h.reduce((s, p) => s + p.price!, 0) / h.length; };
+  for (const p of PLACES) assert.equal(p.price !== undefined, p.kind === "house", p.id);
+  assert.ok(avg("outskirts") < avg("suburb") && avg("suburb") < avg("hills"));
+});
+
+test("placeAt and placesNear find places", () => {
+  for (const p of PLACES) {
+    if (p.kind !== "atm") assert.equal(placeAt(p.lot.x, p.lot.z)?.id, p.id, p.id);
+    assert.ok(placesNear(p.door.x, p.door.z, 2).includes(p), p.id);
+  }
+  assert.equal(placeAt(0, 1040 - 30), undefined, "nothing in the sea");
+  assert.equal(placeAt(0, 0)?.kind, "casino");
 });
