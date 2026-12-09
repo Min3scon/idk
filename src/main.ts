@@ -29,6 +29,7 @@ import { createMachines3D } from "./world/machines3d";
 import { createPokerTable3D } from "./world/poker3d";
 import { createProps } from "./world/props";
 import { createJuice } from "./fx/juice";
+import { loadSettings, onSettingsChange } from "./ui/settings";
 import { TREES, ambientLine, openDialogue, type DialogueCtx } from "./npc/dialogue";
 import { dealerFor, dealerReact, type DealerEvent } from "./npc/dealers";
 
@@ -57,11 +58,18 @@ function roomFromUrl() {
 // ---- 3D ----
 
 const renderer = new WebGLRenderer({ canvas: $<HTMLCanvasElement>("view"), antialias: !lowPower, powerPreference: "high-performance" });
-renderer.setPixelRatio(Math.min(devicePixelRatio, lowPower ? 1.25 : 2));
 renderer.outputColorSpace = SRGBColorSpace;
 renderer.shadowMap.enabled = !lowPower;
+// Shadows are mostly static furniture: redraw the shadow map at ~20 Hz instead of every frame.
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
+const settings = loadSettings();
+/** Highest pixel ratio this device/quality allows; dynamic resolution works below it. */
+const maxRatio = () => Math.min(devicePixelRatio, settings.quality === "low" || lowPower ? 1 : 1.5);
+let pixelRatio = maxRatio();
+renderer.setPixelRatio(pixelRatio);
 const scene = new Scene();
-const camera = new PerspectiveCamera(50, 1, 0.3, 160);
+const camera = new PerspectiveCamera(50, 1, 0.3, 100); // fog hides everything past ~95
 const casino = createCasino(scene, quality);
 const effects = createEffects(scene, quality);
 const machines3d = createMachines3D(scene, quality);
@@ -632,6 +640,57 @@ function toast(text: string) {
   setTimeout(() => el.remove(), 3500);
 }
 
+// ---- performance: dynamic resolution + optional FPS counter ----
+
+let shadowFrame = 0;
+const perfState = { frames: 0, since: performance.now(), slow: 0, fast: 0 };
+const fpsEl = document.createElement("div");
+fpsEl.style.cssText = "position:fixed;left:8px;bottom:56px;z-index:30;font:700 12px ui-monospace,monospace;color:#fff1d6;background:#1b0f2ecc;padding:3px 6px;pointer-events:none;display:none";
+document.body.append(fpsEl);
+const debug = params.has("debug");
+function applySettings() {
+  fpsEl.style.display = settings.showFps || debug ? "block" : "none";
+  LOOK_SCALE.v = settings.lookSensitivity * (settings.invertY ? -1 : 1);
+  pixelRatio = Math.min(pixelRatio, maxRatio());
+  renderer.setPixelRatio(pixelRatio);
+}
+const LOOK_SCALE = { v: 1 };
+onSettingsChange((s) => {
+  Object.assign(settings, s);
+  applySettings();
+});
+
+function perf(now: number) {
+  const p = perfState;
+  p.frames++;
+  const span = now - p.since;
+  if (span < 1000) return;
+  const fps = (p.frames * 1000) / span;
+  p.frames = 0;
+  p.since = now;
+  // Drop resolution after 2 slow seconds, raise it again after 5 smooth ones.
+  if (fps < 45) {
+    p.slow++;
+    p.fast = 0;
+  } else if (fps > 58) {
+    p.fast++;
+    p.slow = 0;
+  }
+  if (p.slow >= 2 && pixelRatio > 0.6) {
+    pixelRatio = Math.max(0.6, pixelRatio - 0.15);
+    renderer.setPixelRatio(pixelRatio);
+    p.slow = 0;
+  } else if (p.fast >= 5 && pixelRatio < maxRatio()) {
+    pixelRatio = Math.min(maxRatio(), pixelRatio + 0.1);
+    renderer.setPixelRatio(pixelRatio);
+    p.fast = 0;
+  }
+  if (fpsEl.style.display !== "none") {
+    const i = renderer.info.render;
+    fpsEl.textContent = `${fps.toFixed(0)} fps · ${i.calls} draws · ${(i.triangles / 1000).toFixed(0)}k tris · res ${pixelRatio.toFixed(2)}`;
+  }
+}
+
 // ---- main loop ----
 
 let last = performance.now();
@@ -649,8 +708,8 @@ let seatTurn = 0;
 
 function updateLook(dt: number) {
   const [dx, dy] = input.takeLook();
-  cam.yaw -= dx * LOOK_SPEED;
-  cam.pitch = Math.min(1.1, Math.max(-0.15, cam.pitch + dy * LOOK_SPEED));
+  cam.yaw -= dx * LOOK_SPEED * Math.abs(LOOK_SCALE.v);
+  cam.pitch = Math.min(1.1, Math.max(-0.15, cam.pitch + dy * LOOK_SPEED * LOOK_SCALE.v));
   input.idleLook += dt;
 }
 
@@ -815,11 +874,14 @@ function frame(now: number) {
     horseTrack.update(t, dt, net.serverNow());
   }
   juice.update(rawDt);
+  if (++shadowFrame % 3 === 0) renderer.shadowMap.needsUpdate = true;
   renderer.render(scene, camera);
+  perf(now);
   requestAnimationFrame(frame);
 }
 
 // ---- start up ----
+applySettings();
 
 async function join() {
   loading.textContent = "Entering the casino…";
