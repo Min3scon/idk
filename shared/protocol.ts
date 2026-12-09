@@ -12,6 +12,8 @@ import type { ChallengesClientMsg, ChallengesServerMsg } from "./room/challenges
 import type { CarsClientMsg, CarsServerMsg } from "./room/cars";
 import type { ScuffleClientMsg, ScuffleServerMsg } from "./room/scuffle";
 import type { SocialClientMsg, SocialServerMsg } from "./room/social";
+import type { CombatClientMsg, CombatPublic, CombatServerMsg } from "./room/combat";
+
 import type { NpcSnap, NpcsClientMsg, NpcsServerMsg } from "./room/npcs";
 
 export interface Look {
@@ -274,6 +276,7 @@ export interface RoomState {
   tables: Table[];
   /** Room modules' saveRun() data by module name, kept by every browser for P2P host migration. */
   saved?: Record<string, unknown>;
+  combat?: CombatPublic;
 }
 
 // ---- client -> server ----
@@ -290,6 +293,7 @@ export type ClientMsg =
   | CarsClientMsg
   | ScuffleClientMsg
   | SocialClientMsg
+  | CombatClientMsg
   | NpcsClientMsg;
 
 // ---- server -> client ----
@@ -310,6 +314,7 @@ export type ServerMsg =
   | CarsServerMsg
   | ScuffleServerMsg
   | SocialServerMsg
+  | CombatServerMsg
   | NpcsServerMsg;
 
 // ---- punching ----

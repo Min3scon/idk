@@ -16,6 +16,7 @@ import { ScuffleModule } from "./room/scuffle";
 import { CarsModule } from "./room/cars";
 import { ChallengesModule } from "./room/challenges";
 import { SocialModule } from "./room/social";
+import { CombatModule } from "./room/combat";
 import { NpcsModule } from "./room/npcs";
 
 export { START_CASH, START_DEBT } from "./room/economy";
@@ -59,6 +60,7 @@ export class Room {
       ...(o.modules ?? []),
       new TablesModule(o.createTable),
       new ScuffleModule(),
+      new CombatModule(),
       new CarsModule(),
       new ChallengesModule(),
       new SocialModule(),

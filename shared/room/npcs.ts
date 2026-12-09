@@ -6,6 +6,8 @@
 import type { Anim, ClientMsg, Look } from "../protocol";
 import { onRoad, townBlocked } from "../town";
 import { hurt, makeNpc, npcName, scare, stepNpc, type DamageKind, type Npc, type NpcKind, type NpcState, type NpcWorld } from "../npc/sim";
+import type { CombatModule } from "./combat";
+import { WEAPON } from "../combat/weapons";
 import { num, quant, validLook, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
 import type { ScuffleModule } from "./scuffle";
 
@@ -137,7 +139,12 @@ export class NpcsModule implements RoomModule {
       else if (now - n.seenAt > NPC_KEEP_MS) { this.remove(n.id); continue; }
       const e = stepNpc(n, this.world, dt, now);
       if (e === "wake") this.api.send(null, { t: "npc", ev: "wake", id: n.id });
-      else if (e === "swing" && n.target) this.api.send(null, { t: "npc", ev: "swing", id: n.id, target: n.target });
+      else if (e === "swing" && n.target) {
+        this.api.send(null, { t: "npc", ev: "swing", id: n.id, target: n.target });
+        // The swing lands through the combat module's damage path, like a punch.
+        const v = this.api.player(n.target), d = v ? Math.hypot(v.x - n.x, v.z - n.z) : Infinity;
+        if (v && d < 2.5) this.api.mod<CombatModule>("combat")?.damage(v, WEAPON.fists.damage, null, "fists", "body", d > 0.01 ? (v.x - n.x) / d : 0, d > 0.01 ? (v.z - n.z) / d : 0);
+      }
     }
   }
 

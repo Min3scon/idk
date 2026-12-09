@@ -3,10 +3,12 @@
 
 import { CARRY_MAX_MS, GRAB_IMMUNE_MS, GRAB_RANGE, KO_IMMUNE_MS, KO_MS, PUNCH_COOLDOWN_MS, PUNCH_HP, PUNCH_RANGE, PUNCH_REGEN_MS, STRUGGLE_GAP_MS, STRUGGLES_TO_ESCAPE, THROW_DIST } from "../protocol";
 import type { ClientMsg } from "../protocol";
-import { FLOOR, NPC_IDS, SPAWN } from "../layout";
+import { FLOOR, NPC_IDS } from "../layout";
 import { TOWN_BOUNDS, isIndoors, townBlocked } from "../town";
 import { clamp, type Player, type RoomApi, type RoomModule } from "./module";
 import type { TablesModule } from "./tables";
+import type { CombatModule } from "./combat";
+import { WEAPON } from "../combat/weapons";
 import { NPC_PUNCH, type NpcsModule } from "./npcs";
 
 export type ScuffleClientMsg =
@@ -181,6 +183,7 @@ export class ScuffleModule implements RoomModule {
           v.koUntil = now + KO_MS;
         }
         const k = d > 0.01 ? 1 / d : 0;
+        this.api.mod<CombatModule>("combat")?.damage(v, WEAPON.fists.damage, p, "fists", "body", (v.x - p.x) * k, (v.z - p.z) * k);
         this.api.send(null, { t: "punch", by: p.id, target: v.id, hp: ko ? 0 : v.hp, ko, koUntil: v.koUntil, dx: (v.x - p.x) * k, dz: (v.z - p.z) * k });
         if (ko) this.api.send(null, { t: "feed", text: `${p.name} knocked out ${v.name}!`, kind: "info" });
         return;
@@ -201,14 +204,12 @@ export class ScuffleModule implements RoomModule {
         this.api.send(null, { t: "wake", id: `npc:${id}`, x: 0, z: 0 });
       }
     }
-    // Knocked-out players wake up back at the entrance, still in the same room.
+    // Knocked-out players get up where they lie.
     for (const p of this.api.players()) {
       if (!p.koUntil || now < p.koUntil) continue;
       if (p.carriedBy) this.release(p, false);
       p.koUntil = 0;
       p.immuneUntil = now + KO_IMMUNE_MS;
-      p.x = clamp(SPAWN.x + (this.api.rng() - 0.5) * 4, FLOOR.minX, FLOOR.maxX);
-      p.z = SPAWN.z;
       p.lastMoveAt = now;
       p.anim = "idle";
       this.api.send(null, { t: "wake", id: p.id, x: p.x, z: p.z });

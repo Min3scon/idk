@@ -65,7 +65,7 @@ export const playersSystem: System = {
     if (ctx.mode === "onFoot") {
       me.sprint = input.sprint;
       if (ctx.knockedOut() || ctx.carriedBy()) me.speed = 0;
-      else if (!ctx.panelTable && !ctx.modalOpen && !ctx.talking) me.update(dt, ctx.moveInput.x, ctx.moveInput.y);
+      else if (!ctx.panelTable && !ctx.modalOpen && !ctx.talking) me.update(dt, ctx.moveInput.x * ctx.combat.speed, ctx.moveInput.y * ctx.combat.speed);
       else me.speed = 0;
       solids.length = 0;
       for (const n of ctx.world.props.npcs) if (!npcHeld(n.id)) addSolid(n.x, n.z, 0.45);
@@ -76,7 +76,8 @@ export const playersSystem: System = {
 
     if (now > ctx.reactUntil) {
       const car = ctx.myCarId();
-      const want: Anim = chooseAnim({ speed: me.speed, seat: ctx.mySeat() ? "table" : car ? (vehicles.state(car)?.driver === net.myId ? "driver" : "passenger") : null });
+      // Combat overrides on foot (aim poses, downed crawl).
+      const want: Anim = (!ctx.mySeat() && !car && ctx.combat.anim) || chooseAnim({ speed: me.speed, seat: ctx.mySeat() ? "table" : car ? (vehicles.state(car)?.driver === net.myId ? "driver" : "passenger") : null });
       if (want !== ctx.myAnim) {
         ctx.myAnim = want;
         myAvatar.setAnim(want);

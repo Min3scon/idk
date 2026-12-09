@@ -103,6 +103,8 @@ export interface GameCtx {
   myAnim: Anim;
   reactUntil: number;
   myKoUntil: number;
+  /** Set by the combat system: anim override (aim / downed), move speed scale, aiming, weapon wheel open + its mouse travel. */
+  combat: { anim: Anim | null; speed: number; aim: boolean; wheel: boolean; wheelX: number; wheelY: number };
   /** carrier id -> carried id */
   carries: Map<string, string>;
   // Helpers.
@@ -180,6 +182,7 @@ export function createGameCtx(): GameCtx {
     myAnim: "idle",
     reactUntil: 0,
     myKoUntil: 0,
+    combat: { anim: null, speed: 1, aim: false, wheel: false, wheelX: 0, wheelY: 0 },
     carries: new Map(),
     toast(text) {
       const el = document.createElement("div");

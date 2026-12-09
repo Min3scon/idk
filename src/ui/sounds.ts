@@ -173,3 +173,9 @@ export function announce(text: string): void {
     /* no speech */
   }
 }
+
+/** Raw access for effects synthesised elsewhere (combat guns): null until audio can start. Same master volume / mute. */
+export function sfxBus(): { ac: AudioContext; out: GainNode; noise: AudioBuffer } | null {
+  ensure();
+  return ctx && master && noiseBuf ? { ac: ctx, out: master, noise: noiseBuf } : null;
+}
