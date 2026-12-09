@@ -39,3 +39,16 @@ Jack asked for models made in Blender (through the Blender MCP) that "look insan
   dependency), swaps materials to the shared toon / glow / glass materials, caches by name, and
   exposes `preload(names, onProgress)` for the loading screen and `instance(name)` (clone sharing
   geometry). `dev/models.html` shows every model in game lighting (day and night) for checking.
+
+## How to rebuild (as built in A1)
+- Style name: "Toybox Neon". Helpers in `assets-src/lib.py`: closed primitives (`box`, `cyl`, `ball`, `lathe`,
+  `prism`, `plate` = embossed slab, `text`), modelling ops (`slice` loop cuts + `paint(where=)`, `cut` boolean,
+  `soft` subdivision + decimate, `mod` any modifier), `node()` unions parts into one clean shell per named node,
+  `finish()` runs the check gate (tris, non-manifold, islands, named nodes, strays), exports, renders 3 previews.
+- Rebuild through the Blender MCP (one model per call keeps it well under the 300 s socket timeout):
+  `g = {"__file__": r"D:/<repo>/assets-src/build.py"}; exec(open(g["__file__"]).read(), g); result = {"r": g["run"](["rv/rv"])}`
+  Same script, same GLB bytes. Contact sheets: `lib.sheet(names, "tag")` -> `assets-src/previews/_sheet_tag.png` (gitignored).
+- GLBs are post-processed with KHR_mesh_quantization (positions in mm with node scale 0.001, byte normals, byte
+  colours): about half the size, read natively by three's GLTFLoader. Mesh nodes have no children.
+- `src/assets/budget.test.ts` fails on a model over its category's triangle budget, over 200 KB, or missing from
+  `MODELS` in `src/assets/models.ts`.
