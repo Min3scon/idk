@@ -1,0 +1,107 @@
+// Camera: third-person orbit on foot, over-the-shoulder when seated, higher in jobs, chase camera in a car.
+
+import { Vector3 } from "three";
+import { carSpec } from "../../../shared/cars";
+import { ARENA, FLOOR, TABLES } from "../../../shared/layout";
+import { isIndoors } from "../../../shared/town";
+import { chaseCamera, resetChaseCamera } from "../../vehicles/camera";
+import type { GameCtx } from "../context";
+import type { System } from "../system";
+
+let ctx: GameCtx;
+let camTarget: Vector3;
+const camPos = new Vector3();
+/** Seconds left to swing the camera round to face the table you just sat at. */
+let seatTurn = 0;
+const ROOM = { ...FLOOR, top: 5.6 };
+const ARENA_BOX = { minX: ARENA.minX - 5, maxX: ARENA.maxX + 5, minZ: ARENA.minZ - 5, maxZ: ARENA.maxZ + 5, top: 30 };
+const OPEN_SKY = { minX: -1e4, maxX: 1e4, minZ: -1e4, maxZ: 1e4, top: 1e4 };
+
+function resize() {
+  const { renderer, camera } = ctx;
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.fov = camera.aspect < 1 ? 72 : 62;
+  camera.updateProjectionMatrix();
+}
+
+function placeCamera(dt: number) {
+  const { camera, cam, me, net, challenge } = ctx;
+  const vehicles = ctx.world.vehicles;
+  const mine = net && ctx.myCarId() ? vehicles.myCar() : null;
+  if (mine) {
+    const st = vehicles.state(mine.id);
+    chaseCamera(camera, mine, dt, 0, st ? carSpec(st.model)?.length : undefined);
+    camTarget.set(mine.x, 1.55, mine.z);
+    cam.yaw = mine.ry + Math.PI;
+    return;
+  }
+  const seat = net ? ctx.mySeat() : null;
+  const table = seat ? TABLES.find((x) => x.id === seat.table) : null;
+  let pitch = cam.pitch;
+  let dist = cam.dist * (camera.aspect < 1 ? 1.25 : 1);
+  let px = me.x, pz = me.z, py = 1.55;
+  if (challenge) {
+    // Jobs have walls and corridors: look down over them from a bit higher.
+    pitch = Math.max(pitch, 0.7);
+    dist = Math.max(dist, 6);
+  }
+  if (table) {
+    // Seated: over your shoulder towards the table, a bit higher so the felt is readable.
+    const want = Math.atan2(me.x - table.x, me.z - table.z);
+    if (seatTurn > 0) {
+      seatTurn = Math.max(0, seatTurn - dt);
+      cam.yaw += Math.atan2(Math.sin(want - cam.yaw), Math.cos(want - cam.yaw)) * Math.min(1, dt * 5);
+    }
+    px = me.x + (table.x - me.x) * 0.45;
+    pz = me.z + (table.z - me.z) * 0.45;
+    py = 1.1;
+    pitch = Math.max(pitch, 0.55);
+    dist = Math.max(dist, 3.2 + table.r);
+  }
+  if (!net) cam.yaw += dt * 0.06; // slow orbit behind the title screen
+  const k = cam.snap ? 1 : Math.min(1, dt * 10);
+  cam.snap = false;
+  camTarget.x += (px - camTarget.x) * k;
+  camTarget.y += (py - camTarget.y) * k;
+  camTarget.z += (pz - camTarget.z) * k;
+
+  // Keep the camera inside the room (or the arena) so it never looks through a wall.
+  // Outdoors there's no room to stay inside: only keep the camera above the ground.
+  const outdoors = !challenge && !isIndoors(camTarget.x, camTarget.z);
+  const b = challenge ? ARENA_BOX : outdoors ? OPEN_SKY : ROOM;
+  const ox = Math.sin(cam.yaw) * Math.cos(pitch);
+  const oy = Math.sin(pitch);
+  const oz = Math.cos(cam.yaw) * Math.cos(pitch);
+  let d = dist;
+  const m = 0.35;
+  if (ox > 0) d = Math.min(d, (b.maxX - m - camTarget.x) / ox);
+  if (ox < 0) d = Math.min(d, (b.minX + m - camTarget.x) / ox);
+  if (oz > 0) d = Math.min(d, (b.maxZ + (challenge ? -m : 2.0) - camTarget.z) / oz);
+  if (oz < 0) d = Math.min(d, (b.minZ + m - camTarget.z) / oz);
+  if (oy > 0) d = Math.min(d, (b.top - camTarget.y) / oy);
+  d = Math.max(0.8, d);
+  camPos.set(camTarget.x + ox * d, Math.max(0.35, camTarget.y + oy * d), camTarget.z + oz * d);
+  camera.position.copy(camPos);
+  camera.lookAt(camTarget.x, camTarget.y + 0.15, camTarget.z);
+}
+
+export const cameraSystem: System = {
+  name: "camera",
+  init(c) {
+    ctx = c;
+    addEventListener("resize", resize);
+    resize();
+    camTarget = new Vector3(ctx.me.x, 1.5, ctx.me.z);
+    ctx.bus.on("sat", () => {
+      seatTurn = 0.8;
+    });
+    ctx.bus.on("leftCar", () => {
+      resetChaseCamera(ctx.camera);
+      ctx.cam.snap = true;
+    });
+  },
+  update(dt) {
+    placeCamera(dt);
+  },
+};

@@ -1,0 +1,74 @@
+// The frame loop and the ordered system list. Adding a feature = one import + one entry in SYSTEMS.
+
+import type { ServerMsg } from "../../shared/protocol";
+import type { GameCtx, Mode } from "./context";
+import type { System } from "./system";
+import { audioSystem } from "./systems/audio";
+import { cameraSystem } from "./systems/camera";
+import { challengesSystem } from "./systems/challenges";
+import { combatSystem } from "./systems/combat";
+import { controlsSystem } from "./systems/controls";
+import { interactSystem } from "./systems/interact";
+import { menusSystem } from "./systems/menus";
+import { npcSystem } from "./systems/npc";
+import { perfSystem } from "./systems/perf";
+import { playersSystem } from "./systems/players";
+import { tablesSystem } from "./systems/tables";
+import { vehiclesSystem } from "./systems/vehicles";
+import { worldSystem } from "./systems/world";
+
+/** Run order each frame. Movement owners (challenges, vehicles, players) before the camera; world modules after it. */
+export const SYSTEMS: System[] = [
+  controlsSystem,
+  challengesSystem,
+  vehiclesSystem,
+  playersSystem,
+  combatSystem,
+  npcSystem,
+  interactSystem,
+  tablesSystem,
+  menusSystem,
+  audioSystem,
+  cameraSystem,
+  worldSystem,
+  perfSystem,
+];
+
+/** Server messages fanned out to every system. */
+const MESSAGES: ServerMsg["t"][] = ["welcome", "join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error", "punch", "wake", "event", "grab", "release", "interact", "car", "honk"];
+
+function modeOf(ctx: GameCtx): Mode {
+  if (!ctx.net) return "menu";
+  if (ctx.challenge) return "challenge";
+  if (ctx.myCarId()) return "driving";
+  if (ctx.mySeat()) return "seated";
+  return "onFoot";
+}
+
+export function startGame(ctx: GameCtx): void {
+  for (const s of SYSTEMS) s.init?.(ctx);
+  const fanOut = (m: ServerMsg) => {
+    for (const s of SYSTEMS) s.onMessage?.(m);
+  };
+  ctx.bus.on("net", (net) => {
+    // The starting state takes the same path as a reconnect's fresh welcome.
+    fanOut({ t: "welcome", you: net.myId, state: net.state, challenges: net.challenges, serverTime: net.serverNow() });
+    for (const type of MESSAGES) net.on(type, (m) => fanOut(m as ServerMsg));
+  });
+
+  let last = performance.now();
+  let shadowFrame = 0;
+  const frame = (now: number) => {
+    const rawDt = Math.min(0.05, (now - last) / 1000);
+    const dt = rawDt * ctx.juice.timeScale;
+    last = now;
+    ctx.input.update();
+    ctx.mode = modeOf(ctx);
+    for (const s of SYSTEMS) s.update?.(dt, now);
+    ctx.juice.update(rawDt);
+    if (++shadowFrame % 3 === 0) ctx.renderer.shadowMap.needsUpdate = true;
+    ctx.renderer.render(ctx.scene, ctx.camera);
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}

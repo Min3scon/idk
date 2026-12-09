@@ -1,0 +1,277 @@
+// HUD and menus: title, customise, join, pause, settings, invite; the HUD; money moments, casino events, run progress.
+
+import type { ServerMsg } from "../../../shared/protocol";
+import { crowdCheer, crowdGroan } from "../../audio/music";
+import { openNet } from "../../net";
+import { addXp, saveProfile } from "../../progress";
+import { openAchievements } from "../../ui/achievements";
+import { openCustomizer } from "../../ui/customize";
+import { createHud } from "../../ui/hud";
+import { openCredits, openPauseMenu, openSettings, openTitleScreen } from "../../ui/menu";
+import { createScreens } from "../../ui/screens";
+import { loadSettings } from "../../ui/settings";
+import { playSound } from "../../ui/sounds";
+import type { GameCtx } from "../context";
+import type { System } from "../system";
+
+let ctx: GameCtx;
+let pauseClose: (() => void) | null = null;
+let lastRunPhase = "lobby";
+let lastRound = 0; // for "round cleared" achievements
+let teamStreak = 0;
+
+function roomFromUrl() {
+  const url = new URL(location.href);
+  let code = (url.searchParams.get("room") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+  if (code.length < 4) code = Array.from({ length: 5 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random() * 31)]).join("");
+  // Keep the address bar (and so any invite link) identical to the room we actually join.
+  if (url.searchParams.get("room") !== code) {
+    url.searchParams.set("room", code);
+    history.replaceState(null, "", url);
+  }
+  return code;
+}
+
+async function join() {
+  const { loading, profile } = ctx;
+  loading.textContent = "Entering the casino…";
+  loading.classList.add("on");
+  try {
+    ctx.net = await openNet(roomFromUrl(), { name: profile.name, look: profile.look, level: profile.level }, {
+      onMode: (mode) => {
+        const code = roomFromUrl();
+        if (mode === "p2p-host") ctx.toast(`You're hosting room ${code}. Friends join with the same code. Keep this tab open!`);
+        else if (mode === "p2p-client") ctx.toast(`Joined your friend's casino (room ${code}).`);
+      },
+      onSolo: () => {
+        const b = document.createElement("div");
+        b.className = "ll-solo";
+        b.textContent = "SOLO MODE: couldn't connect to your friends, so nobody else sees you. Reload to try again.";
+        b.style.cssText = "position:fixed;left:50%;bottom:12px;transform:translateX(-50%);z-index:20;padding:6px 12px;background:#fff1d6;color:#1b0f2e;border:3px solid #1b0f2e;box-shadow:3px 3px 0 #1b0f2e;font:700 13px Nunito,system-ui,sans-serif;pointer-events:none";
+        b.style.background = "#ff6b8b";
+        document.body.append(b);
+      },
+    });
+  } catch (err) {
+    loading.innerHTML = `<div class="ll-offline"><b>Can't reach the game server.</b><br>Start it with <code>npm run dev</code> (or <code>npm start</code> after a build), then reload.<br><small>${String((err as Error).message || err)}</small><br><button onclick="location.reload()">Retry</button></div>`;
+    return;
+  }
+  loading.classList.remove("on");
+  const net = ctx.net;
+  ctx.bus.emit("net", net);
+  ctx.hud = createHud(ctx.uiRoot, net, {
+    onEmote: (emoji) => net.send({ t: "emote", emoji }),
+    onCustomize: () => customize(false),
+    onInvite: invite,
+  });
+  createScreens(ctx.uiRoot, net, { onStart: () => net.send({ t: "start" }) });
+}
+
+async function invite() {
+  const url = location.href;
+  try {
+    await navigator.clipboard.writeText(url);
+    ctx.toast("Invite link copied! Send it to your friends.");
+  } catch {
+    ctx.toast(url);
+  }
+}
+
+function customize(first: boolean) {
+  const { profile } = ctx;
+  if (ctx.modalOpen) return;
+  ctx.modalOpen = true;
+  const close = openCustomizer({
+    root: ctx.uiRoot,
+    name: profile.name,
+    look: profile.look,
+    ach: ctx.ach,
+    title: first ? "Make your gambler" : "Your gambler",
+    doneLabel: first ? "Enter the casino" : "Save",
+    onDone: (name, look) => {
+      close();
+      ctx.modalOpen = false;
+      profile.name = name;
+      profile.look = look;
+      saveProfile(profile);
+      ctx.myAvatar.setLook(look);
+      ctx.myPlate.set(name, profile.level);
+      if (ctx.net) ctx.net.send({ t: "profile", name, look, level: profile.level });
+      else void join();
+    },
+    onCancel: () => {
+      close();
+      ctx.modalOpen = false;
+      if (!ctx.net && profile.name) void join();
+    },
+  });
+}
+
+function showSettings() {
+  ctx.modalOpen = true;
+  ctx.input.releaseMouse();
+  const close = openSettings(ctx.uiRoot, {
+    onClose: () => {
+      close();
+      ctx.modalOpen = !!pauseClose || !ctx.net;
+    },
+  });
+}
+
+function togglePause() {
+  if (pauseClose) {
+    pauseClose();
+    pauseClose = null;
+    ctx.modalOpen = false;
+    return;
+  }
+  if (!ctx.net || ctx.modalOpen || ctx.panelTable || ctx.talking || ctx.challenge) return;
+  ctx.modalOpen = true;
+  ctx.input.releaseMouse();
+  const resume = () => {
+    pauseClose?.();
+    pauseClose = null;
+    ctx.modalOpen = false;
+  };
+  pauseClose = openPauseMenu(ctx.uiRoot, {
+    roomCode: ctx.net.state.code,
+    onResume: resume,
+    onSettings: showSettings,
+    onAchievements: () => {
+      const back = document.activeElement as HTMLElement | null;
+      openAchievements(ctx.uiRoot, ctx.ach, () => back?.focus());
+    },
+    onInvite: () => void invite(),
+    onLeave: () => {
+      const url = new URL(location.href);
+      url.searchParams.delete("room");
+      location.href = url.toString();
+    },
+  });
+}
+
+/** Boot screen: the title, or straight into the customiser when arriving from an invite link. */
+export function showStart() {
+  ctx.loading.classList.remove("on");
+  if (ctx.params.has("room")) {
+    // Arrived from an invite link: straight in.
+    customize(!ctx.profile.name);
+    return;
+  }
+  ctx.modalOpen = true;
+  const closeTitle = openTitleScreen(ctx.uiRoot, {
+    version: "0.4",
+    onPlay: (room) => {
+      const url = new URL(location.href);
+      if (room) url.searchParams.set("room", room.toUpperCase());
+      history.replaceState(null, "", url);
+      closeTitle();
+      ctx.modalOpen = false;
+      if (ctx.profile.name) void join();
+      else customize(true);
+    },
+    onCustomize: () => {
+      closeTitle();
+      ctx.modalOpen = false;
+      customize(true);
+    },
+    onAchievements: () => {
+      const back = document.activeElement as HTMLElement | null;
+      openAchievements(ctx.uiRoot, ctx.ach, () => back?.focus());
+    },
+    onSettings: showSettings,
+    onCredits: () => {
+      const c = openCredits(ctx.uiRoot, () => c());
+    },
+    onHover: () => playSound("click"),
+  });
+}
+
+function onWallet(m: Extract<ServerMsg, { t: "wallet" }>) {
+  if (m.delta === 0) return;
+  const { juice, net } = ctx;
+  ctx.achieve({ type: "wallet", money: m.money });
+  const who = m.by ? ctx.avatarOf(m.by) : undefined;
+  if (who && m.delta > 0) {
+    ctx.world.effects.coinBurst(who.root.position.clone().setY(2), Math.min(60, 8 + Math.round(m.delta / 25)));
+    if (m.delta >= 1000) ctx.world.effects.confetti(who.root.position.clone().setY(2.5));
+  }
+  // Money moments: a pop for every change, a full celebration (or an OOF) for big ones.
+  const isStake = /bet|ante|stake|call|bank/i.test(m.reason);
+  if (/bank/i.test(m.reason)) { ctx.world.bank.poke(); playSound("coin"); }
+  let sx: number | undefined, sy: number | undefined;
+  if (who) {
+    const v = who.root.position.clone().setY(2.2).project(ctx.camera);
+    if (v.z < 1) {
+      sx = ((v.x + 1) / 2) * innerWidth;
+      sy = ((1 - v.y) / 2) * innerHeight;
+    }
+  }
+  juice.moneyPop(m.delta, sx, sy);
+  if (m.delta >= 500 && loadSettings().winScreens) juice.bigWin(m.delta, m.reason);
+  else if (m.delta <= -500 && !isStake && loadSettings().winScreens) juice.bigLoss(-m.delta, m.reason);
+  else if (m.delta < 0 && !isStake) juice.shake(0.25, 0.3);
+  if (m.delta > 0) {
+    teamStreak++;
+    if (teamStreak >= 2) juice.streak(teamStreak);
+  } else if (!isStake) teamStreak = 0;
+  if (m.delta >= 500) crowdCheer();
+  else if (m.delta <= -500) crowdGroan();
+  if (m.by === net.myId && !m.reason.toLowerCase().includes("bet")) {
+    ctx.myAnim = m.delta > 0 ? "cheer" : "sad";
+    ctx.myAvatar.setAnim(ctx.myAnim);
+    ctx.reactUntil = performance.now() + 1600;
+  }
+}
+
+function onState(m: Extract<ServerMsg, { t: "state" }>) {
+  const { profile, net } = ctx;
+  if (m.state.savings > 0) ctx.achieve({ type: "savings", amount: m.state.savings });
+  if (m.state.phase === "playing" && lastRound > 0 && m.state.round > lastRound) ctx.achieve({ type: "round_cleared", round: m.state.round - 1 });
+  lastRound = m.state.phase === "playing" ? m.state.round : 0;
+  if (m.state.phase === "gameover" && lastRunPhase === "playing") {
+    // Permanent progression between runs: XP for rounds survived and challenges done unlocks cosmetics.
+    ctx.achieve({ type: "run_over", reason: m.state.endReason, round: m.state.round });
+    // Levels only show on nameplates now; cosmetics unlock via achievements / lucky chips.
+    const { levels } = addXp(profile, m.state.round * 40 + m.state.stats.challenges * 15);
+    ctx.myPlate.set(profile.name, profile.level);
+    net.send({ t: "profile", name: profile.name, look: profile.look, level: profile.level });
+    if (levels) setTimeout(() => ctx.toast(`⭐ Level ${profile.level}!`), 1500);
+    if (m.state.round > profile.bestNight) {
+      profile.bestNight = m.state.round;
+      saveProfile(profile);
+    }
+  }
+  lastRunPhase = m.state.phase;
+}
+
+export const menusSystem: System = {
+  name: "menus",
+  init(c) {
+    ctx = c;
+  },
+  update() {
+    if (ctx.net) ctx.hud?.update();
+    if (ctx.input.pressed("pause")) togglePause();
+  },
+  onMessage(m) {
+    switch (m.t) {
+      case "wallet":
+        onWallet(m);
+        break;
+      case "state":
+        onState(m);
+        break;
+      case "event":
+        if (m.event) {
+          ctx.achieve({ type: "casino_event", kind: m.event.kind });
+          ctx.toast(`${m.event.name}: ${m.event.blurb}`);
+          playSound("spin");
+        }
+        break;
+      case "error":
+        ctx.toast(m.msg);
+        break;
+    }
+  },
+};

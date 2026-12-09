@@ -218,7 +218,7 @@ export function openCustomizer(opts: {
     opts.onDone(n, l);
   }
   function onKey(e: KeyboardEvent) {
-    if (e.key === "Escape" && opts.onCancel) { close(); opts.onCancel(); }
+    if (e.key === "Escape" && opts.onCancel) { e.preventDefault(); close(); opts.onCancel(); } // handled: no pause menu too
   }
   window.addEventListener("keydown", onKey);
   doneBtn.addEventListener("click", finish);

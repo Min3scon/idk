@@ -10,6 +10,7 @@ import { toon } from "../src/world/materials";
 import { createCarMesh, type CarMesh } from "../src/vehicles/models";
 import { createCarSim, type CarSim } from "../src/vehicles/physics";
 import { readDrive } from "../src/vehicles/drive-input";
+import { ActionMap } from "../src/input";
 import { chaseCamera } from "../src/vehicles/camera";
 import { playBonk, playHonk, startEngine, startSiren, startSkid, type Engine } from "../src/vehicles/sound";
 
@@ -18,6 +19,9 @@ const quality = params.get("q") === "high" ? "high" : "low";
 const flag = (k: string) => params.get(k) === "1";
 const opts = { head: flag("head"), brake: flag("brake"), reverse: flag("reverse"), siren: flag("siren"), night: flag("night"), damage: Number(params.get("damage") ?? 0) };
 
+const keys = new ActionMap();
+addEventListener("keydown", (e) => { if (!e.repeat) keys.keyDown(e.code); });
+addEventListener("keyup", (e) => keys.keyUp(e.code));
 const renderer = new WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = ACESFilmicToneMapping;
@@ -117,7 +121,8 @@ function frame() {
   const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now;
   for (const { mesh } of lot) mesh.setWheelSpin(opts.reverse ? -2 : 0, dt);
   if (drive) {
-    const { sim, mesh, spec } = drive, input = readDrive();
+    keys.update();
+    const { sim, mesh, spec } = drive, input = readDrive(keys);
     if (sim.step(dt, input, () => colliders) > 0) playBonk(sim.impact);
     mesh.root.position.set(sim.x, 0, sim.z);
     mesh.root.rotation.y = sim.ry;
