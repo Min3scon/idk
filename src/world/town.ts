@@ -670,7 +670,8 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
   }
   function setDrawDistance(m: number) {
     drawDist = stats.drawDistance = m;
-    fogOut.near = Math.min(FOG_OUT.near, m * 0.25); fogOut.far = m - 10;
+    // until update() gets the camera (camera.far unknown, main.ts uses 320) keep today's fog so the edge stays hidden
+    fogOut.near = Math.min(FOG_OUT.near, m * 0.25); fogOut.far = cam ? m - 10 : Math.min(m - 10, FOG_OUT.far);
     if (cam) { cam.far = m + 20; cam.updateProjectionMatrix(); }
   }
   setDrawDistance(drawDist);
