@@ -22,7 +22,7 @@ function ensure() {
     ctx = new AC();
     const comp = ctx.createDynamicsCompressor();
     master = ctx.createGain();
-    master.gain.value = muted ? 0 : VOLUME;
+    master.gain.value = muted ? 0 : VOLUME * volScale;
     master.connect(comp);
     comp.connect(ctx.destination);
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
@@ -134,11 +134,18 @@ export function setMuted(m: boolean): void {
   } catch {
     /* private mode */
   }
-  if (master) master.gain.value = m ? 0 : VOLUME;
+  if (master) master.gain.value = m ? 0 : VOLUME * volScale;
   if (m && typeof speechSynthesis !== "undefined") speechSynthesis.cancel();
 }
 
 export const isMuted = () => muted;
+
+let volScale = 1;
+/** Sound-effect volume from settings (master × sfx, 0..1). */
+export function setSfxVolume(v: number): void {
+  volScale = v;
+  if (master && !muted) master.gain.value = VOLUME * v;
+}
 
 /** Goofy casino announcer via speechSynthesis (respects mute). */
 export function announce(text: string): void {

@@ -3,6 +3,8 @@ import "./ui.css";
 import type { Net } from "../net/types";
 import { EMOTES } from "../../shared/protocol";
 import { CHALLENGE_NAMES } from "../../shared/layout";
+import type { ChallengeKind } from "../../shared/protocol";
+import { JOB_KINDS, jobLog } from "./job-board";
 import { announce, isMuted, playSound, setMuted } from "./sounds";
 
 const money = (n: number) => "$" + Math.round(n).toLocaleString("en-US");
@@ -37,7 +39,15 @@ export function createHud(
   root: HTMLElement,
   net: Net,
   opts: { onEmote(emoji: string): void; onCustomize(): void; onInvite(): void },
-): { update(): void; destroy(): void } {
+): {
+  update(): void;
+  destroy(): void;
+  /** Show the running job's objective in the bottom-right tracker (null when no job is running). */
+  setActiveObjective(text: string | null, kind?: ChallengeKind): void;
+} {
+  let activeText: string | null = null;
+  let activeKind: ChallengeKind | null = null;
+  const jobs = jobLog(net);
   const offs: (() => void)[] = [];
   const timers = new Set<ReturnType<typeof setTimeout>>();
   const later = (fn: () => void, ms: number) => {
@@ -91,7 +101,7 @@ export function createHud(
   const chal = el("div", "ll-panel ll-chal", undefined, hud);
   const chalH = el("h4", "", "Odd jobs", chal);
   const chalUl = el("ul", "", undefined, chal);
-  el("div", "ll-hint", "Walk into a glowing portal to start one", chal);
+  el("div", "ll-hint", "Pick one at the job board by the entrance", chal);
 
   // ---- chat ----
   const chat = el("div", "ll-chat", undefined, hud);
@@ -249,23 +259,34 @@ export function createHud(
       }
     }
 
-    // challenges
-    setText(chalH, s.brokeMode ? "Odd jobs · PAYING ×3" : "Odd jobs");
+    // jobs tracker (bottom right)
+    setText(chalH, s.brokeMode ? "Jobs · PAYING ×3" : `Jobs · ${jobs.left()} left this round`);
     const t = net.serverNow();
-    const ck = net.challenges.map((c) => `${c.kind}${Math.max(0, Math.ceil((c.readyAt - t) / 1000))}`).join() + s.brokeMode;
+    const ck = JOB_KINDS.map((k) => {
+      const c = net.challenges.find((x) => x.kind === k);
+      return `${k}${c ? Math.max(0, Math.ceil((c.readyAt - t) / 1000)) : "?"}${jobs.done.has(k) ? "d" : ""}`;
+    }).join() + s.brokeMode + activeKind + activeText + jobs.left();
     if (chalUl.dataset.k !== ck) {
       chalUl.dataset.k = ck;
       chalUl.textContent = "";
-      for (const c of net.challenges) {
-        const li = el("li", "", undefined, chalUl);
-        const nm = el("span", "", c.name || CHALLENGE_NAMES[c.kind], li);
+      for (const kind of JOB_KINDS) {
+        const c = net.challenges.find((x) => x.kind === kind);
+        const li = el("li", kind === activeKind ? "ll-job-active" : "", undefined, chalUl);
+        const nm = el("span", "", c?.name || CHALLENGE_NAMES[kind], li);
+        if (kind === activeKind && activeText) {
+          el("span", "ll-job-obj", activeText, nm);
+          el("span", "ll-ready", "ON THE CLOCK", li);
+          continue;
+        }
         if (s.brokeMode) {
           nm.append(" ");
           el("span", "ll-emerg", "EMERGENCY ×3", nm);
         }
-        const wait = c.readyAt - t;
+        const wait = c ? c.readyAt - t : 0;
         if (wait > 0) el("span", "ll-cool", `back in ${fmtTime(wait)}`, li);
-        else el("span", "ll-ready", `GO · ${money(c.maxReward * (s.brokeMode ? 3 : 1))}`, li);
+        else if (jobs.left() <= 0) el("span", "ll-cool", "no jobs left", li);
+        else if (jobs.done.has(kind)) el("span", "ll-cool", `done · ${money((c?.maxReward ?? 0) * (s.brokeMode ? 3 : 1))}`, li);
+        else el("span", "ll-ready", `READY · ${money((c?.maxReward ?? 0) * (s.brokeMode ? 3 : 1))}`, li);
       }
     }
   }
@@ -277,6 +298,10 @@ export function createHud(
 
   return {
     update: render,
+    setActiveObjective(text: string | null, kind?: ChallengeKind) {
+      activeText = text;
+      activeKind = text === null ? null : (kind ?? activeKind);
+    },
     destroy() {
       cancelAnimationFrame(raf);
       for (const f of offs) f();

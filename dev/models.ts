@@ -5,6 +5,7 @@ import { createProps } from "../src/world/props";
 import { toon } from "../src/world/materials";
 import { FLOOR, TABLES } from "../shared/layout";
 import type { MachineDetail, MachineTable } from "../shared/protocol";
+import { crashPoint, cupsFinal } from "../shared/tables/machines";
 
 const params = new URLSearchParams(location.search);
 const quality = (params.get("q") === "high" ? "high" : "low") as "low" | "high";
@@ -39,18 +40,22 @@ function fake(id: string, game: MachineDetail["game"]) {
   else if (game === "coinflip") detail = { game, side: Math.random() < 0.5 ? "heads" : "tails", pick: "heads" };
   else if (game === "wheel") { const s = rnd(12); detail = { game, segment: s, multiplier: 0 }; }
   else if (game === "highlow") { const to = 1 + rnd(13); detail = { game, from: card, to, guess: "higher" }; cards[id] = to; }
+  else if (game === "plinko") { const path = Array.from({ length: 8 }, () => rnd(2)); const slot = path.reduce((a, b) => a + b, 0); detail = { game, path, slot, multiplier: 0 }; }
+  else if (game === "crash") detail = { game, crash: crashPoint(Math.random()), target: 2 };
+  else if (game === "cups") { const start = rnd(3), swaps = Array.from({ length: 8 }, () => rnd(3)); detail = { game, start, swaps, ball: cupsFinal(start, swaps), pick: rnd(3) }; }
   else detail = { game, dice: [1 + rnd(6), 1 + rnd(6)], over: 7 };
   const table: MachineTable = { kind: "machine", id, game, seats: [null], last: { playerId: "p", amount: 10, payout: 0, detail, at: now() }, card: cards[id] ?? card, busyUntil: 0 };
   machines.apply(table, now());
   info.dataset.last = `${id}: ${JSON.stringify(detail)}`;
 }
-const views: Record<string, [number, number]> = { overview: [0, 0], slots: [13, -12.6], wheel: [0, -12.4], coinflip: [15, 3], highlow: [-15, -5], dice: [15, -4], entrance: [0, 11], chicken: [-14, 11], waiter: [6, 8], cat: [-15.5, 1.5] };
+const views: Record<string, [number, number]> = { overview: [0, 0], slots: [13, -12.6], wheel: [0, -12.4], coinflip: [15, 3], highlow: [-15, -5], dice: [15, -4], plinko: [-14, -22], crash: [11, 13], cups: [-28, 4], entrance: [0, 11], chicken: [-14, 11], waiter: [6, 8], cat: [-15.5, 1.5] };
 for (const [k, v] of Object.entries(views)) btn("view " + k, () => { look(...v); if (k === "overview") camera.position.set(0, 30, 26); });
 for (const s of TABLES) if (s.kind === "machine" && s.game) { const g = s.game; btn(`play ${s.id}`, () => fake(s.id, g)); }
 btn("play all", () => { for (const s of TABLES) if (s.kind === "machine" && s.game) fake(s.id, s.game); });
 const v = params.get("view") ?? "overview";
 look(...(views[v] ?? views.overview));
 if (v === "overview") camera.position.set(0, 30, 26);
+Object.assign(window, { fake });
 (window as unknown as { fake: typeof fake; playAll: () => void }).playAll = () => { for (const s of TABLES) if (s.kind === "machine" && s.game) fake(s.id, s.game); };
 
 let last = performance.now();

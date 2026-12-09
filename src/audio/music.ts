@@ -18,6 +18,8 @@ let step = 0; // eighth-note step counter
 
 const MUSIC_VOL = 0.12;
 const SFX_VOL = 0.3;
+/** Player volume settings, 0..1. */
+const vol = { master: 1, music: 1, sfx: 1 };
 const LOOKAHEAD = 0.1;
 const TICK_MS = 25;
 
@@ -31,13 +33,13 @@ function getCtx(): AudioContext | null {
   if (!Ctor) return null;
   ctx = new Ctor();
   master = ctx.createGain();
-  master.gain.value = muted ? 0 : 1;
+  master.gain.value = muted ? 0 : vol.master;
   master.connect(ctx.destination);
   musicBus = ctx.createGain();
   musicBus.gain.value = 0;
   musicBus.connect(master);
   sfxBus = ctx.createGain();
-  sfxBus.gain.value = SFX_VOL;
+  sfxBus.gain.value = SFX_VOL * vol.sfx;
   sfxBus.connect(master);
   // 1 second of white noise, reused for hats and sfx
   noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
@@ -222,7 +224,7 @@ export function startMusic(): void {
   if (!c || !musicBus) return;
   if (started) return;
   started = true;
-  ramp(musicBus.gain, MUSIC_VOL, 1.0);
+  ramp(musicBus.gain, MUSIC_VOL * vol.music, 1.0);
   startTimer();
 }
 
@@ -232,7 +234,17 @@ export function setMusicIntensity(level: 0 | 1 | 2): void {
 
 export function setMusicMuted(m: boolean): void {
   muted = m;
-  if (master) ramp(master.gain, m ? 0 : 1, 0.2);
+  if (master) ramp(master.gain, m ? 0 : vol.master, 0.2);
+}
+
+/** Apply the player's volume settings (each 0..1). */
+export function setVolumes(master_: number, music: number, sfx: number): void {
+  vol.master = master_;
+  vol.music = music;
+  vol.sfx = sfx;
+  if (master && !muted) master.gain.value = master_;
+  if (musicBus && timer) musicBus.gain.value = MUSIC_VOL * music;
+  if (sfxBus) sfxBus.gain.value = SFX_VOL * sfx;
 }
 
 export function footstep(): void {

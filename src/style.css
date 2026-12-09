@@ -38,10 +38,10 @@ html, body {
 #prompt kbd { font: 900 13px var(--body); background: var(--cream); border: 2px solid var(--ink); border-radius: 4px; padding: 1px 7px; margin-left: 8px; vertical-align: 2px; }
 @media (pointer: coarse) { #prompt kbd { display: none; } }
 
-#toasts { position: fixed; left: 50%; top: calc(150px + env(safe-area-inset-top)); transform: translateX(-50%); display: grid; gap: 8px; z-index: 30; pointer-events: none; justify-items: center; }
+#toasts { position: fixed; left: calc(50vw - 75px); top: calc(214px + env(safe-area-inset-top)); transform: translateX(-50%); max-width: calc(100vw - 620px); display: grid; gap: 8px; z-index: 30; pointer-events: none; justify-items: center; }
 .toast {
   background: var(--cream); color: var(--ink); border: var(--line); border-radius: 4px; padding: 8px 14px; font-weight: 800;
-  max-width: 90vw; box-shadow: var(--drop); animation: toast-in 0.25s ease-out;
+  max-width: 100%; box-shadow: var(--drop); animation: toast-in 0.25s ease-out;
 }
 .toast:nth-child(odd) { transform: rotate(-1deg); }
 .toast:nth-child(even) { transform: rotate(0.8deg); }
@@ -63,8 +63,8 @@ html, body {
 /* Challenge text: inline-styled in src/challenges/common.ts, so we override here. Bar sits under the wallet sign. */
 #challenge-hud > div { font-family: var(--body) !important; text-shadow: 2px 2px 0 var(--ink), -1px -1px 0 var(--ink), 1px -1px 0 var(--ink), -1px 1px 0 var(--ink) !important; }
 #challenge-hud > div > div:first-child {
-  top: calc(152px + env(safe-area-inset-top)) !important; left: 50% !important; right: auto !important; transform: translateX(-50%) rotate(-1deg);
-  width: max-content; max-width: calc(100vw - 20px); padding: 5px 16px; font-size: 18px !important; font-weight: 900 !important;
+  top: calc(12px + env(safe-area-inset-top)) !important; left: calc(50vw - 75px) !important; right: auto !important; transform: translateX(-50%) rotate(-1deg);
+  width: max-content; max-width: calc(100vw - 630px); padding: 5px 16px; font-size: 18px !important; font-weight: 900 !important;
   color: var(--ink); text-shadow: none !important; background: var(--mustard); border: var(--line); border-radius: 3px; box-shadow: var(--drop);
 }
 #challenge-hud > div > div:first-child:empty { display: none; }
@@ -76,3 +76,10 @@ html, body {
   font: 800 13px var(--body); letter-spacing: 0; text-transform: lowercase; opacity: 0.8; vertical-align: 2px;
 }
 #prompt .pr-alt kbd { margin-left: 4px; }
+
+/* Phone: the pot sign spans the top, so the gap column moves below room/feed. */
+@media (max-width: 600px) {
+  #toasts { left: 50%; top: calc(360px + env(safe-area-inset-top)); max-width: calc(100vw - 20px); }
+  #toasts .toast { max-width: calc(100vw - 20px); }
+  #challenge-hud > div > div:first-child { top: calc(250px + env(safe-area-inset-top)) !important; left: 50% !important; max-width: calc(100vw - 20px); font-size: 16px !important; }
+}

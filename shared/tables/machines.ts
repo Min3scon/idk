@@ -1,8 +1,8 @@
-// Quick machine games (slots, coin flip, prize wheel, high-low, dice). One seat; others watch.
+// Quick machine games (slots, coin flip, prize wheel, high-low, dice, plonko, rocket cashout, shell shuffle). One seat; others watch.
 // Play money only. Pure logic: no Node or DOM APIs.
 
 import type { MachineDetail, MachineGame, MachineTable } from "../protocol";
-import { WHEEL_SEGMENTS } from "../protocol";
+import { CRASH_MAX, CRASH_MIN, CUPS_SWAPS, PLINKO_ROWS, PLINKO_SLOTS, WHEEL_SEGMENTS } from "../protocol";
 import type { TableSpot } from "../layout";
 import type { TableHost, TableLogic } from "./types";
 
@@ -17,7 +17,12 @@ export const SLOT_TRIPLES = [4, 5, 8, 10, 15, 25, 50] as const;
 /** Every segment is equally likely, so the wheel lands where it looks like it should. */
 export const WHEEL_WEIGHTS: readonly number[] = WHEEL_SEGMENTS.map(() => 1);
 
-export const ANIM_MS: Record<MachineGame, number> = { slots: 1800, coinflip: 1600, wheel: 4000, highlow: 1000, dice: 1400 };
+export const ANIM_MS: Record<MachineGame, number> = { slots: 1800, coinflip: 1600, wheel: 4000, highlow: 1000, dice: 1400, plinko: 2800, crash: 4800, cups: 3600 };
+/** Rocket Cashout house edge: P(crash >= m) = CRASH_EDGE / m, so any cash-out has RTP 96%. */
+export const CRASH_EDGE = 0.96;
+/** Shell Shuffle pays this on the right cup: RTP 2.85 / 3 = 95%. */
+export const CUPS_MULT = 2.85;
+export const CUPS_SHUFFLES = 8;
 export const COINFLIP_MULT = 1.95;
 export const MIN_BET = 10;
 
@@ -52,6 +57,40 @@ export function diceMultiplier(over: number): number {
   return p <= 0 ? 0 : Math.floor((100 * 0.96) / p) / 100;
 }
 
+/** Crash point from a uniform r in [0,1): floor to 2 decimals so P(crash >= m) = CRASH_EDGE / m exactly for 2-decimal m >= 1. Capped at 1000. */
+export function crashPoint(r: number): number {
+  const x = CRASH_EDGE / Math.max(1e-6, 1 - r);
+  return Math.min(1000, Math.max(1, Math.floor(x * 100 + 1e-9) / 100));
+}
+
+/** Parse a cash-out multiplier choice: CRASH_MIN..CRASH_MAX, at most 2 decimals. NaN if invalid. */
+export function crashTarget(choice: unknown): number {
+  const v = typeof choice === "number" ? choice : typeof choice === "string" && choice.trim() !== "" ? Number(choice) : NaN;
+  if (!Number.isFinite(v) || v < CRASH_MIN || v > CRASH_MAX) return NaN;
+  const c = Math.round(v * 100);
+  return Math.abs(c - v * 100) < 1e-6 ? c / 100 : NaN;
+}
+
+/** Shared by panel and 3D: how long the rocket climbs before it blows (ms after launch). */
+export function crashFlightMs(crash: number): number {
+  return 500 + 3000 * Math.min(1, Math.log(crash) / Math.log(15));
+}
+
+/** Multiplier shown `elapsed` ms after launch (stops at the crash point). */
+export function crashShown(elapsed: number, crash: number): number {
+  const f = crashFlightMs(crash);
+  if (elapsed <= 500) return 1;
+  if (elapsed >= f) return crash;
+  return Math.floor(Math.exp((Math.log(crash) * (elapsed - 500)) / (f - 500)) * 100) / 100;
+}
+
+/** Cup position the ball ends under after applying swaps (indices into CUPS_SWAPS) to `start`. */
+export function cupsFinal(start: number, swaps: readonly number[]): number {
+  let p = start;
+  for (const s of swaps) { const [a, b] = CUPS_SWAPS[s]; if (p === a) p = b; else if (p === b) p = a; }
+  return p;
+}
+
 function weighted(weights: readonly number[], r: number): number {
   const total = weights.reduce((a, b) => a + b, 0);
   let x = r * total;
@@ -74,7 +113,8 @@ export function createMachine(spot: TableSpot, host: TableHost): TableLogic {
     card: 1 + roll(13),
     busyUntil: 0,
   };
-  const name: Record<MachineGame, string> = { slots: "Slots", coinflip: "Coin Flip", wheel: "Prize Wheel", highlow: "High-Low", dice: "Dice" };
+  const name: Record<MachineGame, string> = { slots: "Slots", coinflip: "Coin Flip", wheel: "Prize Wheel", highlow: "High-Low", dice: "Dice", plinko: "Plonko", crash: "Rocket Cashout", cups: "Shell Shuffle" };
+  const cupPick = (c: unknown) => { const v = typeof c === "number" ? c : typeof c === "string" && c.trim() !== "" ? Number(c) : NaN; return Number.isInteger(v) && v >= 0 && v <= 2 ? v : -1; };
 
   function resolve(choice: string | number | undefined): { detail: MachineDetail; mult: number } | string {
     switch (game) {
@@ -106,6 +146,28 @@ export function createMachine(spot: TableSpot, host: TableHost): TableLogic {
         if (!Number.isInteger(over) || over < 2 || over > 11) return "Pick a number from 2 to 11";
         const dice: [number, number] = [1 + roll(6), 1 + roll(6)];
         return { detail: { game, dice, over }, mult: dice[0] + dice[1] > over ? diceMultiplier(over) : 0 };
+      }
+      case "plinko": {
+        const path: number[] = [];
+        for (let i = 0; i < PLINKO_ROWS; i++) path.push(host.rng() < 0.5 ? 0 : 1);
+        const slot = path.reduce((a, b) => a + b, 0);
+        const multiplier = PLINKO_SLOTS[slot];
+        return { detail: { game, path, slot, multiplier }, mult: multiplier };
+      }
+      case "crash": {
+        const target = crashTarget(choice);
+        if (Number.isNaN(target)) return `Pick a cash-out from ${CRASH_MIN} to ${CRASH_MAX}`;
+        const crash = crashPoint(host.rng());
+        return { detail: { game, crash, target }, mult: crash >= target ? target : 0 };
+      }
+      case "cups": {
+        const pick = cupPick(choice);
+        if (pick < 0) return "Pick a cup";
+        const start = roll(3);
+        const swaps: number[] = [];
+        for (let i = 0; i < CUPS_SHUFFLES; i++) swaps.push(roll(3));
+        const ball = cupsFinal(start, swaps);
+        return { detail: { game, start, swaps, ball, pick }, mult: ball === pick ? CUPS_MULT : 0 };
       }
     }
   }
@@ -145,6 +207,8 @@ export function createMachine(spot: TableSpot, host: TableHost): TableLogic {
         const over = Number(msg.choice);
         if (!Number.isInteger(over) || over < 2 || over > 11) return "Pick a number from 2 to 11";
       }
+      if (game === "crash" && Number.isNaN(crashTarget(msg.choice))) return `Pick a cash-out from ${CRASH_MIN} to ${CRASH_MAX}`;
+      if (game === "cups" && cupPick(msg.choice) < 0) return "Pick a cup";
       if (!host.take(playerId, amount, name[game])) return "Not enough money";
       const res = resolve(msg.choice);
       if (typeof res === "string") {

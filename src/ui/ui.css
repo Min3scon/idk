@@ -57,9 +57,9 @@
 .ll-wallet {
   position: absolute;
   top: 10px;
-  left: 50%;
-  transform: translateX(-50%);
-  min-width: 360px;
+  right: 10px;
+  isolation: isolate;
+  width: 360px;
   text-align: center;
   padding: 16px 30px 18px;
   border-radius: 10px;
@@ -105,24 +105,24 @@
 .ll-bar-label { position: absolute; inset: 0; font-size: 12px; font-weight: 900; line-height: 14px; color: var(--cream); text-shadow: 1px 1px 0 var(--ink), -1px -1px 0 var(--ink), 1px -1px 0 var(--ink), -1px 1px 0 var(--ink); }
 .ll-floater {
   position: absolute;
-  left: 50%;
-  top: 92px;
+  right: calc(100% + 14px);
+  top: 12px;
   white-space: nowrap;
   font-family: var(--display);
   font-size: 20px;
-  transform: translateX(-50%);
   animation: ll-float 2.2s forwards;
   text-shadow: 2px 2px 0 var(--ink);
 }
 .ll-floater.ll-pos { color: #7ef0a0; }
 .ll-floater.ll-neg { color: var(--pink); }
-@keyframes ll-float { from { opacity: 1; margin-top: 0; } 70% { opacity: 1; } to { opacity: 0; margin-top: 60px; } }
+@keyframes ll-float { from { opacity: 1; margin-top: 0; } 70% { opacity: 1; } to { opacity: 0; margin-top: 36px; } }
 .ll-broke {
   position: relative;
-  margin: 8px -6px 0;
+  margin: 8px -14px 0;
   font-family: var(--display);
-  font-size: 15px;
-  letter-spacing: 0.5px;
+  font-size: 12.5px;
+  letter-spacing: 0;
+  white-space: nowrap;
   color: var(--cream);
   background: var(--pink);
   border: 3px solid var(--ink);
@@ -147,8 +147,8 @@
 .ll-dot { width: 14px; height: 14px; border-radius: 3px; border: 2px solid var(--ink); flex: none; transform: rotate(45deg); }
 .ll-reconnect {
   position: absolute;
-  top: 150px;
-  left: 50%;
+  top: 64px;
+  left: calc(50vw - 75px);
   transform: translateX(-50%) rotate(1deg);
   background: var(--pink);
   color: var(--ink);
@@ -160,7 +160,7 @@
 }
 
 /* ---- right: feed (little betting slips) ---- */
-.ll-feed { position: absolute; top: 10px; right: 10px; width: 260px; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+.ll-feed { position: absolute; top: 168px; right: 10px; width: 300px; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
 .ll-feed div {
   font-size: 13px; font-weight: 800; padding: 4px 10px 4px 12px; border-radius: 2px;
   background: var(--cream); color: var(--ink); border: 2px solid var(--ink); border-left: 7px solid var(--teal);
@@ -283,11 +283,11 @@
 .ll-funny { font-style: italic; font-size: 17px; font-weight: 800; margin-bottom: 18px; }
 .ll-banner {
   position: absolute;
-  top: 34%;
-  left: 50%;
+  top: 150px;
+  left: calc(50vw - 75px);
   transform: translate(-50%, -50%) rotate(-2deg);
   font-family: var(--display);
-  font-size: 40px;
+  font-size: clamp(20px, 2.2vw, 36px);
   color: var(--ink);
   background: var(--mustard);
   white-space: nowrap;
@@ -299,14 +299,33 @@
 }
 @keyframes ll-banner { from { transform: translate(-50%, -50%) rotate(-8deg) scale(0.3); opacity: 0; } 12% { transform: translate(-50%, -50%) rotate(-1deg) scale(1.08); opacity: 1; } 20%, 80% { transform: translate(-50%, -50%) rotate(-2deg) scale(1); opacity: 1; } to { opacity: 0; transform: translate(-50%, -80%) rotate(-2deg); } }
 
+/* ---- layout guards: nothing stacks on anything ----
+   Desktop columns: left 10-230px (room, players, chat), right 360px (pot sign, feed, odd jobs, buttons).
+   The gap between them (centre calc(50vw - 75px)) holds the challenge bar, round banner, toasts, reconnect. */
+.ll-feed div:nth-last-child(n + 5) { display: none; }
+.ll-hud:has(.ll-broke:not([style*="none"])) .ll-feed { top: 212px; }
+/* a game panel is open: get the bottom HUD and feed out of its way */
+body:has(.tp-panel, .mp-panel, .hp-panel, .pk-panel) :is(.ll-chal, .ll-chat, .ll-br, .ll-emotes, .ll-feed) { display: none !important; }
+@media (max-height: 660px) {
+  .ll-chal li { padding: 1px 0; }
+  .ll-chal .ll-hint { display: none; }
+  .ll-feed div:nth-last-child(n + 4) { display: none; }
+}
+
 @media (max-width: 600px) {
-  .ll-wallet { min-width: 0; width: calc(100vw - 20px); top: 8px; padding: 14px 22px 16px; }
+  .ll-wallet { min-width: 0; top: 8px; padding: 14px 22px 16px; }
   .ll-money { font-size: 36px; }
   .ll-wallet-top { font-size: 10px; letter-spacing: 0.5px; }
+  .ll-wallet { left: 10px; right: 10px; width: auto; }
+  .ll-broke { font-size: 11px; letter-spacing: 0; padding: 2px 6px; white-space: nowrap; }
+  .ll-floater { display: none; }
   .ll-tl { top: 150px; width: 150px; }
+  .ll-hud:has(.ll-broke:not([style*="none"])) :is(.ll-tl, .ll-feed) { top: 188px; }
+  .ll-reconnect { left: 50%; top: 260px; }
   .ll-room b { font-size: 17px; }
   .ll-tl > .ll-panel:not(.ll-room) { display: none; }
   .ll-feed { top: 150px; width: 200px; }
+  .ll-feed div:nth-last-child(n + 3) { display: none; }
   .ll-feed div { font-size: 12px; }
   .ll-chal { width: 200px; bottom: 66px; font-size: 12px; }
   .ll-chal .ll-hint { display: none; }
@@ -317,6 +336,8 @@
   .ll-btn.ll-big { font-size: 20px; padding: 10px 22px; }
   .ll-howto { font-size: 13px; }
   .ll-card { padding: 22px 20px 16px; }
-  .ll-banner { font-size: 24px; padding: 10px 18px; }
+  .ll-banner { left: 50%; top: 330px; font-size: 18px; padding: 8px 14px; }
   .ll-stats b { font-size: 19px; }
 }
+.ll-chal li.ll-job-active { background: rgba(242, 182, 50, 0.18); margin: 0 -6px; padding: 3px 6px; border-radius: 3px; }
+.ll-job-obj { display: block; font-size: 11px; font-weight: 800; color: var(--cream); opacity: 0.9; margin-top: 1px; }

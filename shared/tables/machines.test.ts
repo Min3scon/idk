@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { TABLES } from "../layout";
 import type { TableSpot } from "../layout";
 import type { MachineTable } from "../protocol";
-import { WHEEL_SEGMENTS } from "../protocol";
+import { CUPS_SWAPS, PLINKO_ROWS, PLINKO_SLOTS, WHEEL_SEGMENTS } from "../protocol";
 import type { TableHost } from "./types";
+import { CRASH_EDGE, crashPoint, crashShown, crashTarget, CUPS_MULT, cupsFinal } from "./machines";
 import { ANIM_MS, COINFLIP_MULT, createMachine, diceMultiplier, diceWinChance, highLowMultiplier, highLowWinChance, SLOT_WEIGHTS, slotsPayout, WHEEL_WEIGHTS } from "./machines";
 
 function fakeHost(rolls: number[] = [], money = 10_000) {
@@ -139,4 +140,91 @@ test("dice: string choice accepted, bad over refused", () => {
   assert.equal(m.handle("a", { t: "play", table: m.state.id, amount: 10, choice: "7" }), null);
   const d = (m.state as MachineTable).last!.detail;
   assert.equal(d.game, "dice");
+});
+
+/** Monte Carlo: play n rounds through handle() with a seeded rng; returns total payout / total staked. */
+function monteCarlo(game: "plinko" | "crash" | "cups", choice: (i: number) => string | number | undefined, n = 200_000) {
+  const h = fakeHost([], 1e12);
+  const m = createMachine(spot(game), h.host);
+  m.sit("a");
+  let paid = 0;
+  for (let i = 0; i < n; i++) {
+    h.t += 100_000;
+    assert.equal(m.handle("a", { t: "play", table: m.state.id, amount: 100, choice: choice(i) }), null);
+    paid += (m.state as MachineTable).last!.payout;
+  }
+  return paid / (n * 100);
+}
+
+test("plinko: exact RTP 92-97%, Monte Carlo within 1.5%", () => {
+  let c = 1, ev = 0;
+  for (let k = 0; k <= PLINKO_ROWS; k++) { ev += (c / 2 ** PLINKO_ROWS) * PLINKO_SLOTS[k]; c = (c * (PLINKO_ROWS - k)) / (k + 1); }
+  console.log("plinko RTP", ev);
+  assert.ok(ev > 0.92 && ev < 0.97, String(ev));
+  const mc = monteCarlo("plinko", () => undefined);
+  console.log("plinko MC", mc);
+  assert.ok(Math.abs(mc - ev) < 0.015, String(mc));
+});
+
+test("plinko: path drives slot and payout", () => {
+  const h = fakeHost([0.5, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9]); // first roll: high-low card
+  const m = createMachine(spot("plinko"), h.host);
+  m.sit("a");
+  assert.equal(m.handle("a", { t: "play", table: m.state.id, amount: 100, choice: undefined }), null);
+  const st = m.state as MachineTable;
+  assert.deepEqual(st.last?.detail, { game: "plinko", path: [1, 1, 1, 1, 1, 1, 1, 1], slot: 8, multiplier: 8 });
+  assert.deepEqual(h.gives, [800]);
+  assert.equal(st.busyUntil, h.t + ANIM_MS.plinko);
+});
+
+test("crash: P(crash >= m) = 0.96/m, validation, payout", () => {
+  assert.equal(crashPoint(0), 1);
+  assert.equal(crashPoint(0.52), 2);
+  assert.ok(crashPoint(0.999999999) <= 1000);
+  assert.equal(crashTarget("2.5"), 2.5);
+  assert.equal(crashTarget(10), 10);
+  for (const bad of [1.19, 10.01, 2.555, "x", "", NaN, Infinity, undefined]) assert.ok(Number.isNaN(crashTarget(bad)), String(bad));
+  assert.equal(crashShown(0, 5), 1);
+  assert.equal(crashShown(1e6, 5), 5);
+  const h = fakeHost([0.5, 0.52]); // card, then crash 2.00
+  const m = createMachine(spot("crash"), h.host);
+  m.sit("a");
+  assert.match(m.handle("a", { t: "play", table: m.state.id, amount: 100, choice: 11 })!, /cash-out/);
+  assert.match(m.handle("a", { t: "play", table: m.state.id, amount: 100, choice: undefined })!, /cash-out/);
+  assert.equal(h.takes.length, 0);
+  assert.equal(m.handle("a", { t: "play", table: m.state.id, amount: 100, choice: 2 }), null);
+  assert.deepEqual((m.state as MachineTable).last?.detail, { game: "crash", crash: 2, target: 2 });
+  assert.deepEqual(h.gives, [200]);
+  h.t += ANIM_MS.crash;
+  h.host.rng = () => 0.52;
+  assert.equal(m.handle("a", { t: "play", table: m.state.id, amount: 100, choice: 2.01 }), null);
+  assert.equal((m.state as MachineTable).last?.payout, 0);
+  for (const target of [1.2, 2, 5, 10]) {
+    const mc = monteCarlo("crash", () => target);
+    console.log("crash MC", target, mc);
+    assert.ok(Math.abs(mc - CRASH_EDGE) < 0.015, `${target} ${mc}`);
+  }
+});
+
+test("cups: shuffle tracks the ball, validation, RTP", () => {
+  assert.equal(cupsFinal(0, []), 0);
+  assert.equal(cupsFinal(0, [0]), 1);
+  assert.equal(cupsFinal(0, [0, 1, 2]), 0); // 0->1 (swap 0,1), 1->2 (swap 1,2), 2->0 (swap 0,2)
+  assert.equal(CUPS_SWAPS.length, 3);
+  const h = fakeHost();
+  const m = createMachine(spot("cups"), h.host);
+  m.sit("a");
+  for (const bad of [3, -1, 1.5, "left", undefined]) assert.match(m.handle("a", { t: "play", table: m.state.id, amount: 100, choice: bad })!, /cup/);
+  assert.equal(h.takes.length, 0);
+  assert.equal(m.handle("a", { t: "play", table: m.state.id, amount: 100, choice: "1" }), null);
+  const l = (m.state as MachineTable).last!;
+  assert.equal(l.detail.game, "cups");
+  if (l.detail.game === "cups") {
+    assert.equal(l.detail.ball, cupsFinal(l.detail.start, l.detail.swaps));
+    assert.equal(l.detail.pick, 1);
+    assert.equal(l.payout, l.detail.ball === 1 ? Math.round(100 * CUPS_MULT) : 0);
+  }
+  const mc = monteCarlo("cups", (i) => i % 3);
+  console.log("cups MC", mc);
+  assert.ok(Math.abs(mc - CUPS_MULT / 3) < 0.015, String(mc));
 });

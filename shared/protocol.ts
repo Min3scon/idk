@@ -69,7 +69,7 @@ export interface RouletteTable {
   deadline: number;
 }
 
-export type MachineGame = "slots" | "coinflip" | "wheel" | "highlow" | "dice";
+export type MachineGame = "slots" | "coinflip" | "wheel" | "highlow" | "dice" | "plinko" | "crash" | "cups";
 
 /** Result of one play on a quick machine game. */
 export type MachineDetail =
@@ -77,7 +77,13 @@ export type MachineDetail =
   | { game: "coinflip"; side: "heads" | "tails"; pick: "heads" | "tails" }
   | { game: "wheel"; segment: number; multiplier: number } // index into WHEEL_SEGMENTS
   | { game: "highlow"; from: number; to: number; guess: "higher" | "lower" } // cards 1..13
-  | { game: "dice"; dice: [number, number]; over: number };
+  | { game: "dice"; dice: [number, number]; over: number }
+  /** path: one bounce per peg row, 0 = left, 1 = right; slot = number of rights (index into PLINKO_SLOTS). */
+  | { game: "plinko"; path: number[]; slot: number; multiplier: number }
+  /** crash: where the rocket blew up (>= 1, 2 decimals); target: the player's cash-out multiplier. */
+  | { game: "crash"; crash: number; target: number }
+  /** Cups by position 0..2 (left..right). start: ball position before the shuffle; swaps: indices into CUPS_SWAPS (cosmetic). */
+  | { game: "cups"; start: number; swaps: number[]; ball: number; pick: number };
 
 /** Quick games one player plays at a time (others can watch). Seats: 1 (slots, coinflip, highlow, dice) or 4 (wheel: everyone bets on the same spin? no: each seat plays in turn). */
 export interface MachineTable {
@@ -95,6 +101,14 @@ export interface MachineTable {
 
 /** Prize wheel: 12 equal segments, payout multipliers (0 = lose). Picked uniformly: RTP = 11.4 / 12 = 95%. */
 export const WHEEL_SEGMENTS = [0, 1.5, 0, 2, 0, 1.5, 0, 1.5, 0.4, 1, 0, 3.5] as const;
+/** Plonko: 8 peg rows, 9 slots, multiplier per slot (binomial odds: RTP 96.25%). */
+export const PLINKO_ROWS = 8;
+export const PLINKO_SLOTS = [8, 2.5, 1.3, 0.8, 0.4, 0.8, 1.3, 2.5, 8] as const;
+/** Rocket Cashout: allowed cash-out range (2 decimals). */
+export const CRASH_MIN = 1.2;
+export const CRASH_MAX = 10;
+/** Shell Shuffle: cup position pairs a shuffle step swaps. */
+export const CUPS_SWAPS = [[0, 1], [1, 2], [0, 2]] as const;
 export const SLOT_SYMBOLS = ["🍒", "🍋", "🔔", "🍀", "⭐", "💎", "7"] as const;
 
 /** Virtual horse racing: everyone bets on the same race shown on a big track. */
@@ -145,7 +159,7 @@ export type Table = BlackjackTable | RouletteTable | MachineTable | HorseTable |
 
 // ---- challenges: played in the arena, simulated in the player's browser, reward paid by the server ----
 
-export type ChallengeKind = "chicken" | "meatball" | "ducks";
+export type ChallengeKind = "vault" | "lasers" | "courier" | "counter";
 
 export interface ChallengeInfo {
   kind: ChallengeKind;
@@ -192,7 +206,7 @@ export type ClientMsg =
   | { t: "bj_bet"; table: string; amount: number }
   | { t: "bj_action"; table: string; action: "hit" | "stand" | "double" }
   | { t: "rl_bet"; table: string; bet: RouletteBet; amount: number }
-  /** Play a machine game. choice: coinflip "heads"|"tails", highlow "higher"|"lower", dice "over" number 2..11 (as string or number); ignored by slots/wheel. */
+  /** Play a machine game. choice: coinflip "heads"|"tails", highlow "higher"|"lower", dice "over" number 2..11 (as string or number), crash cash-out 1.2..10 (2 decimals), cups 0..2; ignored by slots/wheel/plinko. */
   | { t: "play"; table: string; amount: number; choice?: string | number }
   | { t: "horse_bet"; table: string; horse: number; amount: number }
   | { t: "pk_ante"; table: string; amount: number }

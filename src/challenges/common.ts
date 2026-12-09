@@ -68,14 +68,31 @@ export abstract class ChallengeBase implements ChallengeRun {
     ctx.player.speed = 0;
 
     this.wrap = document.createElement("div");
-    this.wrap.style.cssText = "position:absolute;inset:0;pointer-events:none;font-family:system-ui,sans-serif;color:#fff;text-shadow:0 3px 0 #000,0 0 8px #000;";
+    // Top-centre job ticket (clear of the top-right money sign and bottom-right tracker).
+    this.wrap.style.cssText = "position:absolute;inset:0;pointer-events:none;font-family:Nunito,system-ui,sans-serif;color:#1b0f2e;";
+    const head = document.createElement("div");
+    head.style.cssText = "position:absolute;top:12px;left:50%;transform:translateX(-50%);max-width:min(520px,calc(100vw - 24px));text-align:center;";
+    const tag = document.createElement("div");
+    tag.textContent = title + (ctx.emergency ? " · EMERGENCY" : "");
+    tag.style.cssText = `display:inline-block;font-family:'Bowlby One',Impact,sans-serif;font-size:13px;letter-spacing:1px;text-transform:uppercase;padding:2px 10px;border:3px solid #1b0f2e;border-bottom:0;border-radius:8px 8px 0 0;background:${ctx.emergency ? "#7a1730" : "#f2b632"};color:${ctx.emergency ? "#fff1d6" : "#1b0f2e"};`;
     this.bar = document.createElement("div");
-    this.bar.style.cssText = "position:absolute;top:12px;left:0;right:0;text-align:center;font-size:22px;font-weight:800;";
+    this.bar.style.cssText = "background:#fff1d6;border:3px solid #1b0f2e;border-radius:10px;box-shadow:4px 4px 0 #1b0f2e;padding:6px 14px;font-size:18px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;";
+    head.append(tag, this.bar);
     this.big = document.createElement("div");
-    this.big.style.cssText = "position:absolute;top:32%;left:0;right:0;text-align:center;font-size:64px;font-weight:900;letter-spacing:2px;";
-    this.wrap.append(this.bar, this.big);
+    this.big.style.cssText = "position:absolute;top:30%;left:0;right:0;text-align:center;font-family:'Bowlby One',Impact,sans-serif;font-size:64px;letter-spacing:2px;color:#fff1d6;-webkit-text-stroke:3px #1b0f2e;paint-order:stroke fill;text-shadow:4px 4px 0 #1b0f2e;";
+    this.wrap.append(head, this.big);
     ctx.hud.appendChild(this.wrap);
-    this.setBar(title + (ctx.emergency ? " 🚨 EMERGENCY" : ""));
+    this.setBar("Get ready");
+  }
+
+  /** Current objective line (for the bottom-right tracker). */
+  get objective(): string {
+    return this.lastBar;
+  }
+
+  /** Extra HUD layer for challenge-specific widgets (positioned under the top ticket). */
+  protected get hudRoot(): HTMLDivElement {
+    return this.wrap;
   }
 
   get score(): number {
@@ -95,6 +112,11 @@ export abstract class ChallengeBase implements ChallengeRun {
   protected toon(color: number | string, emissive = 0): MeshToonMaterial {
     const m = new MeshToonMaterial({ color: new Color(color) });
     if (emissive) m.emissive = new Color(emissive);
+    this.mats.push(m);
+    return m;
+  }
+  /** Register any material for disposal. */
+  protected track<T extends Material>(m: T): T {
     this.mats.push(m);
     return m;
   }
