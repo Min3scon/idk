@@ -15,6 +15,7 @@ import type { SocialClientMsg, SocialServerMsg } from "./room/social";
 import type { CombatClientMsg, CombatPublic, CombatServerMsg } from "./room/combat";
 
 import type { NpcSnap, NpcsClientMsg, NpcsServerMsg } from "./room/npcs";
+import type { LobbyClientMsg } from "./room/lobby";
 
 export interface Look {
   /** Body colour, CSS hex like "#5ad1ff". */
@@ -272,6 +273,8 @@ export interface RoomState {
   /** Why the last run ended (shown on the game-over screen). */
   endReason: "" | "bankrupt" | "missed_target";
   hostId: string;
+  /** Lobby: ids of crew members who pressed Ready (the host starts once everyone else is). */
+  ready?: string[];
   players: PlayerPublic[];
   tables: Table[];
   /** Room modules' saveRun() data by module name, kept by every browser for P2P host migration. */
@@ -294,7 +297,8 @@ export type ClientMsg =
   | ScuffleClientMsg
   | SocialClientMsg
   | CombatClientMsg
-  | NpcsClientMsg;
+  | NpcsClientMsg
+  | LobbyClientMsg;
 
 // ---- server -> client ----
 
