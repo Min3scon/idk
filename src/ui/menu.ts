@@ -286,7 +286,7 @@ export function openSettings(root: HTMLElement, opts: { onClose(): void }): Clos
         row("Invert Y", toggle("invertY")),
       );
       const keys = h("div", "lm-keys");
-      for (const [k, v] of [["WASD", "Walk"], ["Mouse / drag", "Look"], ["E", "Sit / use"], ["F", "Punch"], ["Esc", "Menu"]]) {
+      for (const [k, v] of [["WASD", "Walk"], ["Mouse / drag", "Look"], ["E", "Sit / use"], ["F", "Punch"], ["G", "Pick up / throw"], ["Esc", "Menu"]]) {
         const r = h("div", "");
         r.append(h("kbd", "", k), h("span", "", v));
         keys.appendChild(r);

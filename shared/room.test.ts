@@ -268,3 +268,38 @@ test("piggy bank: deposit at the booth, savings count toward target, withdraw fe
   s.advance(100);
   assert.equal(s.room.phase, "playing");
 });
+
+test("picking up: grab in reach, carry moves them, throw lands ahead, struggle frees", () => {
+  const s = setup();
+  const a = s.room.join("s1", join("Alice", "ka"))!;
+  const b = s.room.join("s2", join("Bob", "kb"))!;
+  const pa = s.last("welcome", b)!.state.players.find((p) => p.id === a)!;
+  s.advance(1000);
+  s.room.handle(b, { t: "move", x: pa.x + 1, z: pa.z, ry: 0, anim: "idle" });
+  s.room.handle(a, { t: "grab", target: b });
+  assert.equal(s.last("grab")!.target, b);
+  // carried player can't walk; carrier drags them
+  s.advance(300);
+  s.room.handle(b, { t: "move", x: pa.x + 1.5, z: pa.z, ry: 0, anim: "idle" });
+  s.room.handle(a, { t: "move", x: pa.x, z: pa.z - 1, ry: Math.PI, anim: "walk" });
+  // throw: lands THROW_DIST ahead of the carrier (facing -z)
+  s.room.handle(a, { t: "grab" });
+  const r = s.last("release")!;
+  assert.equal(r.thrown, true);
+  assert.ok(Math.abs(r.x - pa.x) < 1e-6 && Math.abs(r.z - (pa.z - 1 - 4)) < 1e-6);
+  // immune right after landing
+  s.room.handle(a, { t: "grab", target: b });
+  assert.equal(s.sent.filter((x) => x.msg.t === "grab").length, 1);
+  // later: grab again, wriggle free
+  s.advance(5000);
+  s.room.handle(b, { t: "move", x: pa.x, z: pa.z - 2, ry: 0, anim: "idle" });
+  s.room.handle(a, { t: "grab", target: b });
+  assert.equal(s.sent.filter((x) => x.msg.t === "grab").length, 2);
+  for (let i = 0; i < 8; i++) { s.advance(150); s.room.handle(b, { t: "struggle" }); }
+  assert.equal(s.last("release")!.thrown, false);
+  // auto put-down after CARRY_MAX_MS
+  s.advance(5000);
+  s.room.handle(a, { t: "grab", target: b });
+  s.advance(10500);
+  assert.equal(s.sent.filter((x) => x.msg.t === "release").length, 3);
+});
