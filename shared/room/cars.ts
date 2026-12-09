@@ -109,7 +109,7 @@ export class CarsModule implements RoomModule {
     switch (msg.t) {
       case "buy_car": {
         const spec = carSpec(msg.model);
-        if (!spec) return;
+        if (!spec || spec.price <= 0) return; // price 0 = police, army etc.: never for sale
         if (this.api.mod<RunModule>("run").phase !== "playing") return err("The dealership opens when the run starts");
         if (!this.inShowroom(p)) return err("Walk into the showroom to buy");
         if (this.cars.size >= MAX_CARS) return err("The lot is full. Sell one first.");
