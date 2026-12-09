@@ -88,7 +88,7 @@ const FAN = [0, 0.785, -0.785, 1.571, -1.571, 2.356, -2.356, Math.PI];
 const FC = FAN.map(Math.cos), FS = FAN.map(Math.sin);
 
 /** Move toward (dx, dz) (unit) at speed; false when boxed in. Walkers that are on the sidewalk stay off the road. */
-function steer(n: Npc, w: NpcWorld, dx: number, dz: number, speed: number, dt: number, sidewalk: boolean): boolean {
+export function steer(n: Npc, w: NpcWorld, dx: number, dz: number, speed: number, dt: number, sidewalk: boolean): boolean {
   const step = speed * dt, look = Math.max(step, 0.6);
   const offRoad = sidewalk && !w.road(n.x, n.z);
   for (let i = 0; i < FAN.length; i++) {
