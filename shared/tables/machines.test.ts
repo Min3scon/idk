@@ -17,7 +17,6 @@ function fakeHost(rolls: number[] = [], money = 10_000) {
   h.host = {
     now: () => h.t,
     rng: () => (rolls.length ? rolls.shift()! : ((s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32)),
-    money: () => h.money,
     take: (_p, a) => { if (a > h.money) return false; h.money -= a; h.takes.push(a); return true; },
     give: (_p, a) => { h.money += a; h.gives.push(a); },
     broadcast: () => {},

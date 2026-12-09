@@ -8,6 +8,8 @@ import type { ChallengeKind, ClientMsg, PlayerPublic, RoomState, ServerMsg } fro
 /** A player as the room sees it. Feature modules set their own fields in onJoin. */
 export interface Player extends PlayerPublic {
   key: string;
+  /** Stable per-browser player key (localStorage): matches the player to their saved money. */
+  pkey: string;
   leftAt: number;
   /** Anti-cheat: last accepted move (server time) for the speed check. */
   lastMoveAt: number;
@@ -19,8 +21,7 @@ export interface Player extends PlayerPublic {
   // challenges
   readyAt: Record<ChallengeKind, number>;
   challenge: { kind: ChallengeKind; token: string; startedAt: number; /** Server-observed path in the arena. */ maxX: number; travelled: number } | null;
-  /** Rewarded challenges this round (farming cap). */
-  roundChallenges: number;
+
   // scuffle: hits left before a knock-out, when last hit / last punched, immunity after waking
   hp: number;
   lastHitAt: number;
@@ -53,7 +54,7 @@ export interface RoomApi {
   /** Every player, including disconnected ones still allowed to reconnect. */
   players(): IterableIterator<Player>;
   hostId(): string;
-  /** The shared wallet (owned by the run module). */
+  /** A player's cash (owned by the economy module). take is false (and takes nothing) if they can't cover it. */
   take(pid: string, amount: number, reason: string): boolean;
   give(pid: string | null, amount: number, reason: string): void;
   /** Broadcast the run fields of the room state (after changing anything a module puts in state()). */
@@ -97,5 +98,5 @@ export const strip = (s: unknown, max: number): string | null => {
 
 /** Positions on the snapshot grid too, so a "player" message and a snapshot of the same spot agree. */
 export function pub(p: Player): PlayerPublic {
-  return { id: p.id, name: p.name, look: { ...p.look }, level: p.level, x: quant(p.x), z: quant(p.z), ry: quant(p.ry), anim: p.anim, seat: p.seat ? { ...p.seat } : null, connected: p.connected, koUntil: p.koUntil, carriedBy: p.carriedBy, inCar: p.inCar };
+  return { id: p.id, name: p.name, look: { ...p.look }, level: p.level, x: quant(p.x), z: quant(p.z), ry: quant(p.ry), anim: p.anim, seat: p.seat ? { ...p.seat } : null, connected: p.connected, koUntil: p.koUntil, carriedBy: p.carriedBy, inCar: p.inCar, cash: p.cash, bank: p.bank };
 }

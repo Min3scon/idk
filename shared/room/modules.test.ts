@@ -47,7 +47,7 @@ test("host migration: a module's saveRun rides in the room state and RunSnapshot
   const old = setup([notes()]);
   old.room.join("s1", join("Ann", "ka"));
   const st = (old.sent.find(({ msg }) => msg.t === "welcome")!.msg as Extract<ServerMsg, { t: "welcome" }>).state;
-  assert.deepEqual(st.saved, { notes: { n: 7 } });
+  assert.deepEqual(st.saved!.notes, { n: 7 });
   const snap = parseSnapshot(JSON.parse(JSON.stringify(takeSnapshot(st, 0, 1000))), "ABCD", 1000)!;
   restoreRun(setup([notes()]).room, snap);
   assert.deepEqual(restored, { n: 7 });

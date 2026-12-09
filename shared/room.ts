@@ -9,15 +9,16 @@ import { ARENA, SPAWN } from "./layout";
 import { ACCESSORIES, HATS, OUTFITS } from "./cosmetics";
 import type { CreateTable } from "./tables/types";
 import { clamp, num, pub, quant, strip, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./room/module";
-import { RunModule } from "./room/run";
+import { EconomyModule } from "./room/economy";
+import { ClockModule } from "./room/clock";
+import { SettingsModule } from "./room/settings";
 import { TablesModule } from "./room/tables";
 import { ScuffleModule } from "./room/scuffle";
 import { CarsModule } from "./room/cars";
 import { ChallengesModule } from "./room/challenges";
 import { SocialModule } from "./room/social";
-import { BankModule } from "./room/bank";
 
-export { START_MONEY, START_TARGET, ROUND_MS, BANKRUPT_BELOW } from "./room/run";
+export { START_CASH, START_DEBT } from "./room/economy";
 export { CHALLENGE_COOLDOWN_MS, MAX_CHALLENGES_PER_ROUND, CHALLENGE_MIN_MS, CHALLENGE_MAX_MS, CHALLENGE_RULES, CHALLENGE_BASE } from "./room/challenges";
 
 export interface RoomOptions {
@@ -58,7 +59,7 @@ export class Room {
   private nextId = 1;
   private lastSnap = 0;
   hostId = "";
-  private run = new RunModule();
+  private economy = new EconomyModule();
   /** Order matters: messages go to the first module that consumes them; ticks run in this order. */
   private modules: RoomModule[];
 
@@ -72,8 +73,9 @@ export class Room {
       new CarsModule(),
       new ChallengesModule(),
       new SocialModule(),
-      new BankModule(),
-      this.run,
+      new ClockModule(),
+      new SettingsModule(),
+      this.economy,
     ];
     const api: RoomApi = {
       now: () => o.now(),
@@ -83,29 +85,17 @@ export class Room {
       player: (id) => this.players.get(id),
       players: () => this.players.values(),
       hostId: () => this.hostId,
-      take: (pid, amount, reason) => this.run.take(pid, amount, reason),
-      give: (pid, amount, reason) => this.run.give(pid, amount, reason),
+      take: (pid, amount, reason) => this.economy.take(pid, amount, reason),
+      give: (pid, amount, reason) => this.economy.give(pid, amount, reason),
       sendState: () => this.sendState(),
       mod: <T extends RoomModule>(name: string) => this.modules.find((m) => m.name === name) as T,
     };
     for (const m of this.modules) m.init?.(api);
   }
 
-  // The run's fields, kept on Room for tests and debugging.
-  get phase() { return this.run.phase; }
-  get money() { return this.run.money; }
-  set money(v: number) { this.run.money = v; }
-  get savings() { return this.run.savings; }
-  get brokeMode() { return this.run.brokeMode; }
-  get stats() { return this.run.stats; }
-  set nextEventAt(v: number) { this.run.nextEventAt = v; }
-
-  private take(pid: string, amount: number, reason: string): boolean {
-    return this.run.take(pid, amount, reason);
-  }
-  private give(pid: string | null, amount: number, reason: string): void {
-    this.run.give(pid, amount, reason);
-  }
+  get phase() { return this.economy.phase; }
+  /** Tests: keep random casino events out of the way. */
+  set nextEventAt(v: number) { this.economy.nextEventAt = v; }
 
   /** True when nobody is connected (disconnected players may still be waiting to reconnect). */
   get empty(): boolean {
@@ -115,9 +105,15 @@ export class Room {
 
   // ---- state ----
 
-  private state(full: boolean) {
+  /** Every module's saveRun() data by name: the save game and the host-migration payload. */
+  save(): Record<string, unknown> {
     const saved: Record<string, unknown> = {};
     for (const m of this.modules) if (m.saveRun) saved[m.name] = m.saveRun();
+    return saved;
+  }
+
+  private state(full: boolean) {
+    const saved = this.save();
     return Object.assign({ code: this.code, hostId: this.hostId }, ...this.modules.map((m) => m.state?.(full)), Object.keys(saved).length ? { saved } : {});
   }
   runState(): Omit<RoomState, "players" | "tables"> {
@@ -140,6 +136,7 @@ export class Room {
   join(socketId: string, msg: Extract<ClientMsg, { t: "join" }>): string | null {
     void socketId;
     const key = typeof msg.key === "string" ? msg.key.slice(0, 64) : "";
+    const pkey = typeof msg.pkey === "string" && msg.pkey ? msg.pkey.slice(0, 64) : key;
     const name = strip(msg.name, 16) ?? "Player";
     const look = validLook(msg.look) ?? { color: "#5ad1ff", hat: "none", outfit: "tee", accessory: "none" };
     const level = num(msg.level) ? clamp(Math.floor(msg.level), 1, 99) : 1;
@@ -165,7 +162,7 @@ export class Room {
       // Modules fill in their own fields (onJoin).
       p = {
         id, name, look, level, x: SPAWN.x + (this.o.rng() - 0.5) * 2, z: SPAWN.z, ry: Math.PI, anim: "idle", seat: null, connected: true,
-        key, leftAt: 0, budget: 40, budgetAt: now, lastMoveAt: now, strikes: 0, koUntil: 0, carriedBy: null, inCar: null,
+        key, pkey, leftAt: 0, budget: 40, budgetAt: now, lastMoveAt: now, strikes: 0, koUntil: 0, carriedBy: null, inCar: null,
       } as Partial<Player> as Player;
       for (const m of this.modules) m.onJoin?.(p);
       this.players.set(id, p);

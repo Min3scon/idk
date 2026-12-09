@@ -32,7 +32,7 @@
 // The transport and storage are injectable so the host/client/migration logic can be tested in memory.
 import { Room } from "../../shared/room";
 import type { ChallengeInfo, ClientMsg, Look, RoomState, ServerMsg } from "../../shared/protocol";
-import { claimRank, parseSnapshot, restoreRun, takeSnapshot, type RunSnapshot } from "./migrate";
+import { autosave, claimRank, localSaves, parseSnapshot, playerKey, readSave, restoreRun, takeSnapshot, type RunSnapshot } from "./migrate";
 import type { MsgOf, Net } from "./types";
 
 const TICK_MS = 50; // same as server/index.ts
@@ -401,6 +401,7 @@ export async function connectP2P(
   const storage = opts.storage === undefined ? defaultStorage() : opts.storage;
   const transport = opts.transport ?? (await peerjsTransport());
   const key = reconnectKey(storage);
+  const pkey = playerKey(localSaves());
   const n = makeNet();
 
   // ---- run snapshot (survives reloads; restored by whoever hosts next) ----
@@ -507,7 +508,7 @@ export async function connectP2P(
             if (!welcomed) return finish("none");
             if (conn === ch) lost();
           });
-          ch.send({ t: "join", room: code, key, ...profile } satisfies ClientMsg);
+          ch.send({ t: "join", room: code, key, pkey, ...profile } satisfies ClientMsg);
         },
         () => finish("none"),
       );
@@ -519,7 +520,7 @@ export async function connectP2P(
   const becomeHost = async (snap: RunSnapshot | null, why: string) => {
     hosting = true;
     conn = null;
-    const host = await startHost(code, n, deliver, key, profile, opts.tickMs ?? TICK_MS, snap, opts.onRoom);
+    const host = await startHost(code, n, deliver, key, pkey, profile, opts.tickMs ?? TICK_MS, snap, opts.onRoom);
     hostPlayer = n.net.myId;
     accept = host.accept;
     for (const c of early.splice(0)) accept(c);
@@ -585,6 +586,7 @@ async function startHost(
   n: NetCtl,
   deliver: (msg: ServerMsg) => void,
   key: string,
+  pkey: string | undefined,
   profile: Profile,
   tickMs: number,
   snap: RunSnapshot | null,
@@ -633,18 +635,23 @@ async function startHost(
 
   const room = new Room({ code, now: () => Date.now(), rng: secureRandom, send });
   // Host migration / reload: put the saved run back before anyone joins, so every "welcome" carries it.
+  // No fresher migration snapshot: continue the crew's save game for this room code, if any.
+  const saves = localSaves();
+  const saved = snap ? null : readSave(saves, code);
   if (snap) restoreRun(room, snap);
+  else if (saved) room.restoreRun(saved);
   onRoom?.(room);
   joining = LOCAL;
   let id: string | null;
   try {
-    id = room.join("host", { t: "join", room: code, key, ...profile });
+    id = room.join("host", { t: "join", room: code, key, pkey, ...profile });
   } finally {
     joining = null;
   }
   if (!id) throw new Error("Couldn't start the room");
   localId = id;
   const iv = setInterval(() => room.tick(), tickMs);
+  autosave(saves, room);
   (iv as unknown as { unref?(): void }).unref?.(); // Node (tests): don't keep the process alive
 
   n.setSend((msg) => {

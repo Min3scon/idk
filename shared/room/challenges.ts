@@ -4,7 +4,7 @@ import type { ChallengeInfo, ChallengeKind, ClientMsg } from "../protocol";
 import { ARENA, CHALLENGE_NAMES, FLOOR, SPAWN } from "../layout";
 import { challengeRewardMultiplier, isEventActive } from "../events";
 import { clamp, num, type Player, type RoomApi, type RoomModule } from "./module";
-import type { RunModule } from "./run";
+import type { EconomyModule } from "./economy";
 
 export type ChallengesClientMsg =
   | { t: "challenge_start"; kind: ChallengeKind }
@@ -16,7 +16,7 @@ export type ChallengesServerMsg =
   | { t: "challenge_result"; by: string; kind: ChallengeKind; score: number; reward: number };
 
 export const CHALLENGE_COOLDOWN_MS = 40_000;
-/** Anti-cheat: rewarded challenges per player per round. */
+/** Legacy: the job board (src/ui) still shows it; not enforced since there are no rounds. */
 export const MAX_CHALLENGES_PER_ROUND = 3;
 export const CHALLENGE_MIN_MS = 8_000;
 export const CHALLENGE_MAX_MS = 120_000;
@@ -52,7 +52,6 @@ export class ChallengesModule implements RoomModule {
     const now = this.api.now();
     p.readyAt = { vault: now, lasers: now, courier: now, counter: now };
     p.challenge = null;
-    p.roundChallenges = 0;
   }
 
   onLeave(p: Player) {
@@ -64,9 +63,7 @@ export class ChallengesModule implements RoomModule {
   }
 
   private list(p: Player): ChallengeInfo[] {
-    const run = this.api.mod<RunModule>("run");
-    const mult = (1 + 0.5 * Math.max(0, run.round - 1)) * (run.brokeMode ? 3 : 1);
-    return KINDS.map((kind) => ({ kind, name: CHALLENGE_NAMES[kind], maxReward: Math.round(CHALLENGE_BASE[kind] * mult), readyAt: p.readyAt[kind] }));
+    return KINDS.map((kind) => ({ kind, name: CHALLENGE_NAMES[kind], maxReward: CHALLENGE_BASE[kind], readyAt: p.readyAt[kind] }));
   }
 
   handle(p: Player, msg: ClientMsg): boolean {
@@ -76,7 +73,7 @@ export class ChallengesModule implements RoomModule {
   }
 
   private on(p: Player, msg: ChallengesClientMsg) {
-    const run = this.api.mod<RunModule>("run");
+    const run = this.api.mod<EconomyModule>("economy");
     const now = this.api.now();
     const playerId = p.id;
     const err = (m: string) => this.api.error(playerId, m);
@@ -89,12 +86,12 @@ export class ChallengesModule implements RoomModule {
         if (p.carrying || p.carriedBy) return err("Hands full");
         if (now < p.readyAt[msg.kind]) return err(`Cooling down: ${Math.ceil((p.readyAt[msg.kind] - now) / 1000)} s`);
         const token = Math.floor(this.api.rng() * 2 ** 32).toString(36) + Math.floor(this.api.rng() * 2 ** 32).toString(36);
-        if (p.roundChallenges >= MAX_CHALLENGES_PER_ROUND) return err(`You've done ${MAX_CHALLENGES_PER_ROUND} challenges this round. Win some money at the tables!`);
+
         p.challenge = { kind: msg.kind, token, startedAt: now, maxX: ARENA.spawn.x, travelled: 0 };
         p.x = ARENA.spawn.x;
         p.z = ARENA.spawn.z;
         p.lastMoveAt = now;
-        this.api.send(playerId, { t: "challenge_go", kind: msg.kind, token, seed: Math.floor(this.api.rng() * 2 ** 31), emergency: run.brokeMode });
+        this.api.send(playerId, { t: "challenge_go", kind: msg.kind, token, seed: Math.floor(this.api.rng() * 2 ** 31), emergency: false });
         return;
       }
       case "challenge_end": {
@@ -119,13 +116,9 @@ export class ChallengesModule implements RoomModule {
         if (rules.minPath > 0) cap = clamp(c.travelled / rules.minPath, 0, 1);
         if (c.kind === "lasers") cap = Math.min(cap, clamp((c.maxX - ARENA.spawn.x) / (66 - ARENA.spawn.x), 0, 1));
         const score = Math.min(clamp(msg.score, 0, 1), cap);
-        p.roundChallenges++;
-        const emergency = run.brokeMode;
-        const reward = Math.round(score * CHALLENGE_BASE[c.kind] * (1 + 0.5 * (run.round - 1)) * (emergency ? 3 : 1) * challengeRewardMultiplier(run.event && isEventActive(run.event, now) ? run.event : null));
+        const reward = Math.round(score * CHALLENGE_BASE[c.kind] * challengeRewardMultiplier(run.event && isEventActive(run.event, now) ? run.event : null));
         p.readyAt[c.kind] = now + rules.cooldownMs;
-        run.stats.challenges++;
-        if (reward > 0) this.api.give(playerId, reward, `${CHALLENGE_NAMES[c.kind]}${emergency ? " (emergency x3)" : ""}`);
-        else this.api.sendState();
+        if (reward > 0) this.api.give(playerId, reward, CHALLENGE_NAMES[c.kind]);
         this.api.send(null, { t: "challenge_result", by: playerId, kind: c.kind, score, reward });
         this.api.send(playerId, { t: "challenges", challenges: this.list(p) });
         return;

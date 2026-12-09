@@ -7,11 +7,9 @@ import type { TableSpot } from "../layout";
 export interface TableHost {
   now(): number;
   rng(): number;
-  /** Current shared wallet. */
-  money(): number;
-  /** Take a stake out of the shared wallet. Returns false (and takes nothing) if the wallet can't cover it. */
+  /** Take a stake out of the bettor's cash. Returns false (and takes nothing) if their cash can't cover it. */
   take(playerId: string, amount: number, reason: string): boolean;
-  /** Pay money back into the shared wallet. */
+  /** Pay winnings / refunds into that player's cash. */
   give(playerId: string | null, amount: number, reason: string): void;
   /** Send the table's full state to everyone (call after every change). */
   broadcast(table: Table): void;
