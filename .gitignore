@@ -10,3 +10,4 @@ CLAUDE.local.md
 node_modules/
 dist/
 .scratch/
+assets-src/previews/_*

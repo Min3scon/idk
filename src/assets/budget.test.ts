@@ -1,0 +1,56 @@
+// Web budget gate for Blender models (docs/spec/assets.md): every GLB in public/models must be within its
+// category's triangle budget and under 200 KB, and listed in MODELS. Reads the GLB JSON chunk only.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { MODELS } from "./models";
+
+const DIR = fileURLToPath(new URL("../../public/models/", import.meta.url));
+const MAX_BYTES = 200 * 1024;
+/** Triangles per model, by "<category>" or an exact "<category>/<name>" (which wins). */
+const BUDGET: Record<string, number> = {
+  handheld: 800, car: 4500, character: 3000, clothing: 900, hat: 600, prop: 600, furniture: 1000,
+  "rv/rv": 8000, "rv/rv_interior": 10000,
+};
+
+interface Gltf {
+  nodes?: { mesh?: number }[];
+  meshes: { primitives: { mode?: number; indices?: number; attributes: Record<string, number> }[] }[];
+  accessors: { count: number }[];
+}
+
+/** Triangles drawn by a GLB: every mesh node's triangle primitives (indexed or not). */
+export function glbTriangles(glb: Buffer): number {
+  assert.equal(glb.readUInt32LE(0), 0x46546c67, "not a GLB");
+  const json = JSON.parse(glb.toString("utf8", 20, 20 + glb.readUInt32LE(12))) as Gltf;
+  let tris = 0;
+  for (const node of json.nodes ?? []) {
+    if (node.mesh === undefined) continue;
+    for (const p of json.meshes[node.mesh].primitives) {
+      if ((p.mode ?? 4) !== 4) continue;
+      tris += json.accessors[p.indices ?? p.attributes.POSITION].count / 3;
+    }
+  }
+  return tris;
+}
+
+const files = readdirSync(DIR).flatMap((cat) =>
+  statSync(DIR + cat).isDirectory()
+    ? readdirSync(DIR + cat).filter((f) => f.endsWith(".glb")).map((f) => `${cat}/${f.slice(0, -4)}`)
+    : []);
+
+test("MODELS lists exactly the GLBs in public/models", () => {
+  assert.deepEqual([...files].sort(), [...MODELS].sort());
+});
+
+for (const name of files) {
+  test(`${name}: within triangle budget and 200 KB`, () => {
+    const budget = BUDGET[name] ?? BUDGET[name.split("/")[0]];
+    assert.ok(budget, `no triangle budget for ${name}: add its category to BUDGET`);
+    const glb = readFileSync(`${DIR}${name}.glb`);
+    const tris = glbTriangles(glb);
+    assert.ok(tris > 0 && tris <= budget, `${name}: ${tris} triangles, budget ${budget}`);
+    assert.ok(glb.length <= MAX_BYTES, `${name}: ${(glb.length / 1024).toFixed(1)} KB > 200 KB`);
+  });
+}
