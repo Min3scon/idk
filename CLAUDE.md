@@ -9,12 +9,15 @@ Personal preferences go in `CLAUDE.local.md` (gitignored), not here.
 ## Project
 
 <!-- TODO: fill in once decided -->
-- **What it is:** _not decided yet_
-- **Stack:** _not decided yet_
-- **How to install:** _TBD_
-- **How to run:** _TBD_
-- **How to test:** _TBD_
+- **What it is:** "Swarm 3D" (working name): a 3D browser arena survival game for PC and phone,
+  with coins, permanent upgrades, daily streaks, self-bets and coin-stake friend challenges.
+- **Stack:** TypeScript, Vite, three.js. No backend yet (progress is saved in localStorage).
+- **How to install:** `npm install`
+- **How to run:** `npm run dev`, then open the printed URL (the "Network" URL works on a phone on the same Wi-Fi)
+- **How to test:** `npm run build` (type-checks and builds). No automated tests yet.
 - **How to lint/format:** _TBD_
+- **Layout:** `src/sim.ts` game rules (no drawing), `src/render.ts` 3D visuals, `src/main.ts` screens
+  and flow, `src/upgrades.ts` balance numbers, `src/challenge.ts` friend challenge links.
 
 When the stack is chosen, update this section in the same PR that adds it.
 
@@ -50,6 +53,10 @@ When the stack is chosen, update this section in the same PR that adds it.
 ## Decisions
 
 Log of team-wide choices, newest first. One line each: date, decision, why.
+
+- 2026-12-09 — Betting uses in-game coins only: earned by playing, never sold, never cashed out.
+  Selling coins (or anything that buys bets) would make it gambling under UK law. Sell cosmetics instead.
+- 2026-12-09 — Build a 3D web game in TypeScript + Vite + three.js, so it runs on PC and phone with no install.
 
 - 2026-12-02 — Vendor Matt Pocock's skills (github.com/mattpocock/skills @ fe3b143, MIT) into
   `.claude/skills/` so all three of us get the same skills. Update by re-copying from upstream.
