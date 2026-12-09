@@ -7,7 +7,7 @@ Personal preferences go in `CLAUDE.local.md` (gitignored).
 
 - **What it is:** House Money: a goofy co-op open-world crime game in the browser (PC). A crew of up
   to 8 friends starts broke next to their RV (the Lucky Rover), owes a loan shark, and makes money by stealing cars, robbing
-  shops, brewing and selling bootleg potions, and gambling in a very good casino (the Lucky Lobby). Gamble With Your
+  shops, brewing and selling bootleg potions, and gambling in a very good casino (The House). Gamble With Your
   Friends look, GTA freedom, Schedule 1 co-op money. Play money only.
 - **Stack:** TypeScript, Vite, three.js, PeerJS (P2P multiplayer on GitHub Pages), optional Node
   `ws` server (`server/`). Models are built in Blender from scripts in `assets-src/`.
