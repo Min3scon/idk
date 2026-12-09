@@ -93,7 +93,7 @@ function carpetTex() {
     }
     g.fillStyle = "#e0b43a";
     for (let i = 0; i < 40; i++) { g.beginPath(); g.arc((i * 97) % 512, (i * 211) % 512, 4, 0, Math.PI * 2); g.fill(); }
-  }, [10, 8]);
+  }, [18, 14]);
 }
 
 function wallTex() {
@@ -123,7 +123,7 @@ function wallTex() {
       g.fillStyle = "#2a120a"; g.fillRect(x, 246, 52, 2);
     }
     g.fillStyle = "#1a0a06"; g.fillRect(0, 250, 256, 6);
-  }, [8, 1]);
+  }, [14, 1]);
 }
 
 function feltTex(kind: "blackjack" | "roulette") {
@@ -273,7 +273,7 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
   scene.add(root);
   // Dark, warm-ish room: the ceiling and far corners fall off so lit tables and neon pop.
   scene.background = new Color(0x140c1e);
-  scene.fog = new Fog(0x1a1024, 24, 62);
+  scene.fog = new Fog(0x1a1024, 30, 95);
 
   const vc = toon(0xffffff, { vertexColors: true });
   const vcGlow = glow(0xffffff, { vertexColors: true });
@@ -292,13 +292,13 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     const sc = sun.shadow.camera;
-    sc.left = -22; sc.right = 22; sc.top = 20; sc.bottom = -20; sc.near = 1; sc.far = 60;
+    sc.left = -36; sc.right = 36; sc.top = 32; sc.bottom = -32; sc.near = 1; sc.far = 80;
     sun.shadow.bias = -0.0005;
     for (const [x, z, c] of [[0, -12, 0xff3fbf], [-9, -12, 0x3ff6ff], [8, -12, 0xfff35c]] as const) {
       const pl = new PointLight(c, 18, 14, 1.6); pl.position.set(x, 4, z); root.add(pl);
     }
     // warm pools under the two busiest pendant lamps
-    for (const [x, z] of [[-8, -2], [7, -4]] as const) {
+    for (const [x, z] of [[-14, 6], [14, 6]] as const) {
       const pl = new PointLight(0xffb060, 14, 7, 1.8); pl.position.set(x, 3.0, z); root.add(pl);
     }
   } else {
@@ -390,7 +390,7 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
 
     // dealer behind the table (-Z side)
     const dx = t.x, dz = t.z - r - 0.45;
-    const dealerMesh = buildDealer(vc);
+    const dealerMesh = buildDealer(vc, t.id);
     dealerMesh.position.set(dx, 0, dz);
     dealerMesh.castShadow = high;
     root.add(dealerMesh);
@@ -450,40 +450,70 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
     root.add(m); signs.push({ mesh: m, base: 1, seed: Math.random() * 10 });
   };
   addSign("LUCKY LOBBY", "#ff3fbf", 0, 3.6, W.minZ + 0.05, 0, 9, 2.25, 64);
-  addSign("BLACKJACK", "#3ff6ff", -9, 3.4, W.minZ + 0.05, 0, 5, 1.25);
-  addSign("ROULETTE", "#fff35c", 8, 3.4, W.minZ + 0.05, 0, 5, 1.25);
   addSign("NO REFUNDS", "#ff4040", W.minX + 0.05, 2.8, 2, Math.PI / 2, 4, 1);
-  addSign("CHALLENGES →", "#7dff5c", 0, 4.3, 6.2, 0, 3.6, 0.9, 60);
-  for (const dx of [-1.5, 1.5]) batch.add(G.cyl8, vc, 0x2a2230, dx, (4.75 + H) / 2, 6.2, 0, 0, 0, 0.02, H - 4.75, 0.02);
+  addSign("← CHALLENGES →", "#7dff5c", 0, 4.3, 14.5, 0, 4.4, 1.0, 60);
+  for (const dx of [-1.8, 1.8]) batch.add(G.cyl8, vc, 0x2a2230, dx, (4.8 + H) / 2, 14.5, 0, 0, 0, 0.02, H - 4.8, 0.02);
   addSign("ARENA THIS WAY ↑", "#3ff6ff", W.maxX - 0.05, 2.8, 2, -Math.PI / 2, 4, 1, 52);
 
   // ---- decor
-  // rubber duck statue on obstacle (3,-11)
+  // chunky pillars (OBSTACLES 0-5): plinth, faceted shaft, brass bands, a neon collar, a flared capital into the ceiling
+  OBSTACLES.slice(0, 6).forEach((o, i) => {
+    const r = o.r, neon = [P.neonPink, P.neonCyan, P.neonCyan, P.neonPink, 0xffb35a, 0xffb35a][i];
+    batch.add(G.box, vc, 0x2a1220, o.x, 0.3, o.z, 0, Math.PI / 4, 0, r * 2.1, 0.6, r * 2.1);
+    batch.add(G.box, vc, P.gold, o.x, 0.63, o.z, 0, Math.PI / 4, 0, r * 2.15, 0.06, r * 2.15);
+    batch.add(G.cyl8, vc, 0x6a1e3a, o.x, H / 2, o.z, 0, 0, 0, r * 0.85, H, r * 0.85);
+    for (const y of [1.2, 1.32]) batch.add(G.cyl8, vc, P.gold, o.x, y, o.z, 0, 0, 0, r * 0.9, 0.05, r * 0.9);
+    batch.add(G.cyl8, vcGlow, neon, o.x, 3.4, o.z, 0, 0, 0, r * 0.9, 0.12, r * 0.9);
+    batch.add(G.cone, vc, 0x4a1428, o.x, H - 0.45, o.z, Math.PI, 0, 0, r * 1.8, 0.9, r * 1.8);
+    batch.add(G.cyl8, vc, P.gold, o.x, H - 0.92, o.z, 0, 0, 0, r * 0.95, 0.06, r * 0.95);
+    // brass up-light sconces on two faces
+    for (const a of [0.4, 0.4 + Math.PI]) batch.add(G.sph, vcGlow, 0xffc070, o.x + Math.sin(a) * r * 0.9, 2.5, o.z + Math.cos(a) * r * 0.9, 0, 0, 0, 0.12, 0.2, 0.12);
+    if (i === 2) { // chipped plaster, the patch someone painted the wrong red
+      batch.add(G.box, vc, 0x8a2a3a, o.x, 2.0, o.z + r * 0.8, 0, 0, 0.3, 0.35, 0.28, 0.06);
+    }
+  });
+  // lobby centrepiece (OBSTACLES 6): giant golden chip standing in a fountain, a rubber duck riding on top
   {
-    const o = OBSTACLES[1];
-    batch.add(G.cyl, vc, P.teal, o.x, 0.4, o.z, 0, 0, 0, o.r, 0.8, o.r);
-    batch.add(G.sph, vc, P.yellow, o.x, 1.35, o.z, 0, 0, 0, 0.75, 0.6, 0.6);
-    batch.add(G.sph, vc, P.yellow, o.x + 0.1, 2.1, o.z + 0.25, 0, 0, 0, 0.42, 0.42, 0.42);
-    batch.add(G.cone, vc, P.orange, o.x + 0.1, 2.05, o.z + 0.75, Math.PI / 2, 0, 0, 0.16, 0.35, 0.1);
-    batch.add(G.sph, vc, P.black, o.x - 0.1, 2.2, o.z + 0.6, 0, 0, 0, 0.07, 0.07, 0.07);
-    batch.add(G.sph, vc, P.black, o.x + 0.3, 2.2, o.z + 0.6, 0, 0, 0, 0.07, 0.07, 0.07);
-    batch.add(G.cone, vc, P.yellow, o.x - 0.7, 1.6, o.z - 0.1, 0, 0, Math.PI / 2.5, 0.2, 0.5, 0.2);
+    const o = OBSTACLES[6], R = o.r;
+    batch.add(G.cyl, vc, 0x1a6a70, o.x, 0.3, o.z, 0, 0, 0, R, 0.6, R);
+    batch.add(G.torus, vc, P.gold, o.x, 0.6, o.z, Math.PI / 2, 0, 0, R, R, 1.6);
+    batch.add(G.disc, vcGlow, 0x2fb8d0, o.x, 0.62, o.z, -Math.PI / 2, 0, 0, R - 0.08, R - 0.08, 1);
+    batch.add(G.cyl8, vc, 0x7a4a1a, o.x, 0.9, o.z, 0, 0, 0, 0.35, 0.8, 0.35);
+    const cy = 2.5, cr = 1.35;
+    batch.add(G.cyl, vc, P.gold, o.x, cy, o.z, Math.PI / 2, 0, 0, cr, 0.36, cr);
+    batch.add(G.cyl, vc, 0xffe07a, o.x, cy, o.z, Math.PI / 2, 0, 0, cr * 0.62, 0.38, cr * 0.62);
+    batch.add(G.torus, vc, 0xb8861a, o.x, cy, o.z, 0, 0, 0, cr * 0.7, cr * 0.7, 2);
+    for (let i = 0; i < 8; i++) { // red edge inserts
+      const a = (i / 8) * Math.PI * 2;
+      batch.add(G.box, vc, P.red, o.x + Math.cos(a) * cr, cy + Math.sin(a) * cr, o.z, 0, 0, a, 0.08, 0.32, 0.4);
+    }
+    // water arcs: glowing jets into the basin
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + 0.3;
+      batch.add(G.cyl8, vcGlow, 0x9fe8ff, o.x + Math.cos(a) * R * 0.55, 1.0, o.z + Math.sin(a) * R * 0.55, Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5, 0.035, 0.9, 0.035);
+    }
+    // the duck
+    const dy = cy + cr + 0.35;
+    batch.add(G.sph, vc, P.yellow, o.x, dy, o.z, 0, 0, 0, 0.5, 0.4, 0.4);
+    batch.add(G.sph, vc, P.yellow, o.x + 0.25, dy + 0.45, o.z, 0, 0, 0, 0.28, 0.28, 0.28);
+    batch.add(G.cone, vc, P.orange, o.x + 0.58, dy + 0.42, o.z, 0, 0, -Math.PI / 2, 0.1, 0.24, 0.07);
+    for (const dz of [-0.13, 0.13]) batch.add(G.sph, vc, P.black, o.x + 0.45, dy + 0.53, o.z + dz, 0, 0, 0, 0.045, 0.045, 0.045);
+    batch.add(G.cyl, vc, P.black, o.x + 0.22, dy + 0.75, o.z, 0, 0, 0.1, 0.18, 0.04, 0.18); // tiny hat brim
+    batch.add(G.cyl, vc, P.black, o.x + 0.22, dy + 0.88, o.z, 0, 0, 0.1, 0.11, 0.26, 0.11);
+    // coins people threw in
+    for (let i = 0; i < 9; i++) {
+      const a = i * 2.4, rr = 0.6 + (i % 3) * 0.35;
+      batch.add(G.cyl8, vc, P.gold, o.x + Math.cos(a) * rr, 0.64, o.z + Math.sin(a) * rr, 0, 0, 0, 0.08, 0.02, 0.08);
+    }
   }
-  // potted cactus at (-3,-6)
+  // potted cactus by the pit
   {
-    const o = OBSTACLES[0];
-    batch.add(G.cyl, vc, P.terracotta, o.x, 0.35, o.z, 0, 0, 0, o.r, 0.7, o.r);
-    batch.add(G.cap, vc, P.cactus, o.x, 1.4, o.z, 0, 0, 0, 0.6, 1.4, 0.6);
-    batch.add(G.cap, vc, P.cactus, o.x + 0.45, 1.6, o.z, 0, 0, -0.2, 0.3, 0.5, 0.3);
-    batch.add(G.cap, vc, P.cactus, o.x - 0.45, 1.3, o.z, 0, 0, 0.3, 0.28, 0.45, 0.28);
-    batch.add(G.sph, vc, P.pink, o.x, 2.25, o.z, 0, 0, 0, 0.15, 0.12, 0.15);
-  }
-  // pillars with lamp at the other two
-  for (const o of [OBSTACLES[2], OBSTACLES[3]]) {
-    batch.add(G.cyl, vc, P.purple, o.x, 1.5, o.z, 0, 0, 0, o.r * 0.8, 3, o.r * 0.8);
-    batch.add(G.cyl, vc, P.gold, o.x, 0.1, o.z, 0, 0, 0, o.r, 0.2, o.r);
-    batch.add(G.cyl, vc, P.gold, o.x, 3.0, o.z, 0, 0, 0, o.r, 0.15, o.r);
-    batch.add(G.sph, vcGlow, P.neonYellow, o.x, 3.35, o.z, 0, 0, 0, 0.3, 0.3, 0.3);
+    const x = -9, z = 17;
+    batch.add(G.cyl, vc, P.terracotta, x, 0.35, z, 0, 0, 0, 0.5, 0.7, 0.5);
+    batch.add(G.cap, vc, P.cactus, x, 1.4, z, 0, 0, 0, 0.6, 1.4, 0.6);
+    batch.add(G.cap, vc, P.cactus, x + 0.45, 1.6, z, 0, 0, -0.2, 0.3, 0.5, 0.3);
+    batch.add(G.cap, vc, P.cactus, x - 0.45, 1.3, z, 0, 0, 0.3, 0.28, 0.45, 0.28);
+    batch.add(G.sph, vc, P.pink, x, 2.25, z, 0, 0, 0, 0.15, 0.12, 0.15);
   }
   // broken slot machine row along the east wall (front part, clear of the real machines)
   for (let i = 0; i < 4; i++) {
@@ -496,7 +526,7 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
   }
   // tilted chandelier above the centre
   {
-    const cx = 0, cy = 5.2, cz = -6;
+    const cx = OBSTACLES[6].x, cy = 5.2, cz = OBSTACLES[6].z;
     batch.add(G.cyl8, vc, P.gold, cx, cy + 0.4, cz, 0, 0, 0, 0.03, 1, 0.03);
     batch.add(G.torus, vc, P.gold, cx, cy, cz, Math.PI / 2 + 0.3, 0, 0.15, 1.2, 1.2, 1.5);
     for (let i = 0; i < 8; i++) {
@@ -507,10 +537,10 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
   }
   // velvet ropes near entrance
   for (const sx of [-4, 4]) for (const dz of [0, 2]) {
-    batch.add(G.cyl8, vc, P.gold, sx, 0.5, 11 + dz, 0, 0, 0, 0.06, 1, 0.06);
-    batch.add(G.sph, vc, P.gold, sx, 1.02, 11 + dz, 0, 0, 0, 0.1, 0.1, 0.1);
+    batch.add(G.cyl8, vc, P.gold, sx, 0.5, SPAWN.z - 3 + dz, 0, 0, 0, 0.06, 1, 0.06);
+    batch.add(G.sph, vc, P.gold, sx, 1.02, SPAWN.z - 3 + dz, 0, 0, 0, 0.1, 0.1, 0.1);
   }
-  for (const sx of [-4, 4]) batch.add(G.cyl8, vc, P.red, sx, 0.85, 12, Math.PI / 2, 0, 0, 0.04, 2, 0.04);
+  for (const sx of [-4, 4]) batch.add(G.cyl8, vc, P.red, sx, 0.85, SPAWN.z - 2, Math.PI / 2, 0, 0, 0.04, 2, 0.04);
 
   // ---- cove glow strips (purple -> blue) along the wall tops
   for (let i = 0; i < 12; i++) {
@@ -540,17 +570,17 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
     batch.add(G.box, vc, P.black, x, 2.4, W.minZ + 0.1, 0, 0, 0, 2.2, 1.3, 0.1);
     batch.add(G.box, vcGlow, x < 0 ? 0x3fd0ff : 0x7dff5c, x, 2.4, W.minZ + 0.16, 0, 0, 0, 2.0, 1.1, 0.02);
   }
-  for (const [x, z] of [[-17, 12.5], [17, 12.5], [-5, -13], [5.5, -13]]) {
+  for (const [x, z] of [[W.minX + 1, W.maxZ - 1.5], [W.maxX - 1, W.maxZ - 1.5], [-10, W.minZ + 0.8], [10.5, W.minZ + 0.8]]) {
     batch.add(G.cyl, vc, P.terracotta, x, 0.35, z, 0, 0, 0, 0.4, 0.7, 0.4);
     for (let i = 0; i < 5; i++) batch.add(G.sph, vc, P.cactus, x + Math.cos(i * 1.3) * 0.25, 1.0 + (i % 2) * 0.3, z + Math.sin(i * 1.3) * 0.25, 0, 0, 0, 0.35, 0.45, 0.35);
   }
-  for (const [x, z] of [[-6, 12.6], [6, 12.6]]) {
+  for (const [x, z] of [[-6, SPAWN.z + 1.6], [6, SPAWN.z + 1.6]]) {
     batch.add(G.cyl, vc, P.teal, x, 0.4, z, 0, 0, 0, 0.3, 0.8, 0.3);
     batch.add(G.cyl, vc, P.gold, x, 0.82, z, 0, 0, 0, 0.32, 0.06, 0.32);
   }
   {
     // "refunds" booth against the west wall (local +z faces into the room)
-    const bx = -16.9, bz = 0.5, ry = Math.PI / 2;
+    const bx = W.minX + 1.1, bz = 0.5, ry = Math.PI / 2;
     const L = (lx: number, lz: number): [number, number] => [bx + lz, bz - lx];
     const put = (c: number, lx: number, y: number, lz: number, rx: number, sx: number, sy: number, sz: number, geo: BufferGeometry = G.box) => {
       const [x, z] = L(lx, lz); batch.add(geo, vc, c, x, y, z, rx, ry, 0, sx, sy, sz);
@@ -663,14 +693,77 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
     for (const d of [-w * 0.4, w * 0.4]) batch.add(G.cyl8, vc, 0x3a3040, x + cs * d, (y + h / 2 + H) / 2, z - sn * d, 0, 0, 0, 0.018, H - y - h / 2, 0.018);
     geo.dispose();
   };
-  hang("BLACKJACK", -8, 4.15, -2.6, 3.2);
-  hang("BLACKJACK", -8, 4.15, -10.6, 3.2);
-  hang("ROULETTE", 7, 4.4, -4.4, 3.6);
-  hang("POKER", 0, 4.1, -3.2, 2.6, 0, flickerAtlas);
-  hang("SLOTS", 13, 4.4, -11.2, 3.6);
-  hang("HIGH / LOW", -15, 3.7, -4.6, 2.2);
-  hang("COIN FLIP", 15, 3.7, 3.2, 2.2);
-  hang("DICE", 15, 3.7, -3.6, 1.8);
+  for (const t of TABLES) {
+    if (t.kind === "blackjack") hang("BLACKJACK", t.x, 4.0, t.z - 0.6, 3.0);
+    else if (t.kind === "roulette") hang("ROULETTE", t.x, 4.0, t.z - 0.8, 3.4);
+    else if (t.kind === "poker") hang("POKER", t.x, 3.95, t.z + 2.0, 2.6, 0, flickerAtlas);
+    else if (t.game === "highlow") hang("HIGH / LOW", t.x, 3.6, t.z - 0.3, 2.2, t.x < 0 ? Math.PI / 2 : -Math.PI / 2);
+    else if (t.game === "coinflip") hang("COIN FLIP", t.x, 3.4, t.z - 0.2, 2.0);
+    else if (t.game === "dice") hang("DICE", t.x, 3.4, t.z - 0.2, 1.6);
+  }
+  hang("SLOTS", 20, 3.9, -19.8, 3.6);
+
+  // wing signs: big, double-sided, hung high and turned towards the lobby so you can steer by them
+  {
+    const WINGS: [string, string, number, number][] = [
+      ["THE PIT", "#3ff6ff", -19, 3.6], ["ROULETTE TERRACE", "#fff35c", 19, 2.4], ["POKER ROOM", "#ff3fbf", -6, -9.8],
+      ["SLOTS HALL", "#ff8c1a", 20, -12.2], ["TRACK LOUNGE", "#7dff5c", -24, -11.6], ["WHEEL STAGE", "#ffd23f", 4, -12.4],
+    ];
+    const wingTex = canvasTex(512, 512, (g) => {
+      g.clearRect(0, 0, 512, 512);
+      WINGS.forEach(([text, col], i) => {
+        const y = i * 64;
+        g.fillStyle = "#170c1e"; roundRect(g, 3, y + 3, 506, 58, 12); g.fill();
+        g.strokeStyle = col; g.lineWidth = 4; roundRect(g, 8, y + 8, 496, 48, 9); g.stroke();
+        g.fillStyle = col; for (const x of [22, 490]) { g.beginPath(); g.arc(x, y + 32, 5, 0, Math.PI * 2); g.fill(); }
+        let fs = 40; g.font = `bold ${fs}px "Arial Black", sans-serif`;
+        while (g.measureText(text).width > 430 && fs > 10) { fs -= 2; g.font = `bold ${fs}px "Arial Black", sans-serif`; }
+        g.textAlign = "center"; g.textBaseline = "middle"; g.shadowColor = col; g.shadowBlur = 14; g.fillStyle = "#ffffff";
+        g.fillText(text, 256, y + 34); g.shadowBlur = 0;
+      });
+    });
+    const wingMat = new MeshBasicMaterial({ map: wingTex, toneMapped: false, vertexColors: true });
+    WINGS.forEach(([, , x, z], i) => {
+      const geo = new PlaneGeometry(1, 1), uv = geo.getAttribute("uv") as BufferAttribute;
+      const v1 = 1 - i / 8 - 0.002, v0 = v1 - 1 / 8 + 0.004;
+      uv.setXY(0, 0, v1); uv.setXY(1, 1, v1); uv.setXY(2, 0, v0); uv.setXY(3, 1, v0);
+      const ry = Math.atan2(0 - x, 12 - z), w = 6.4, h = 0.8, y = 5.05;
+      const cs = Math.cos(ry), sn = Math.sin(ry);
+      batch.add(G.box, vc, 0x1a1020, x, y, z, 0, ry, 0, w + 0.14, h + 0.14, 0.08);
+      batch.add(geo, wingMat, 0xffffff, x + sn * 0.045, y, z + cs * 0.045, 0, ry, 0, w, h, 1);
+      batch.add(geo, wingMat, 0xffffff, x - sn * 0.045, y, z - cs * 0.045, 0, ry + Math.PI, 0, w, h, 1);
+      for (const d of [-w * 0.42, w * 0.42]) batch.add(G.cyl8, vc, 0x3a3040, x + cs * d, (y + h / 2 + H) / 2, z - sn * d, 0, 0, 0, 0.02, H - y - h / 2, 0.02);
+      geo.dispose();
+    });
+  }
+
+  // floor zoning: one patterned rug texture, tinted per wing by vertex colour (one draw call)
+  {
+    const rugTex = canvasTex(256, 256, (g) => {
+      g.fillStyle = "#9a9a9a"; g.fillRect(0, 0, 256, 256);
+      g.strokeStyle = "#b8b8b8"; g.lineWidth = 10;
+      for (let k = -256; k <= 512; k += 48) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k + 256, 256); g.stroke(); g.beginPath(); g.moveTo(k, 0); g.lineTo(k - 256, 256); g.stroke(); }
+      g.fillStyle = "#e8e8e8";
+      for (let y = 0; y < 256; y += 48) for (let x = 0; x < 256; x += 48) { g.beginPath(); g.arc(x + 24, y, 5, 0, Math.PI * 2); g.fill(); }
+    }, [1, 1]);
+    const rugMat = toon(0xffffff, { map: rugTex, vertexColors: true, key: "rug" });
+    const rug = (x0: number, x1: number, z0: number, z1: number, col: number, border: number) => {
+      const w = x1 - x0, d = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+      batch.add(G.box, vc, border, cx, 0.012, cz, 0, 0, 0, w + 0.5, 0.02, d + 0.5);
+      const geo = new PlaneGeometry(1, 1), uv = geo.getAttribute("uv") as BufferAttribute;
+      for (let i = 0; i < 4; i++) uv.setXY(i, uv.getX(i) * w / 3, uv.getY(i) * d / 3);
+      batch.add(geo, rugMat, col, cx, 0.024, cz, -Math.PI / 2, 0, 0, w, d, 1);
+      geo.dispose();
+    };
+    rug(-28.5, -10, -4.5, 13, 0x1f6a46, P.gold);      // the pit: card-room green
+    rug(9.5, 29, -3.5, 10.5, 0x8a1e34, P.gold);       // roulette terrace: oxblood
+    rug(-11, -1, -19.5, -9.5, 0x22306e, 0xb8b8c8);    // poker room: navy with a silver border
+    rug(12, 28.5, -22, -12.5, 0x6a2a7a, P.neonPink);  // slots hall: loud plum
+    rug(-30.5, -18, -21, -12, 0x1f6a6a, P.gold);      // track lounge: teal
+    // wheel stage: a round raised dais with a lit edge
+    batch.add(G.cyl, vc, 0x3a1430, 4, 0.06, -16, 0, 0, 0, 3.2, 0.12, 3.2);
+    batch.add(G.torus, vcGlow, P.neonYellow, 4, 0.13, -16, Math.PI / 2, 0, 0, 3.2, 3.2, 0.7);
+  }
   {
     // green EXIT box over the doors, inside face
     const SZ = W.maxZ + 2.4, g = slotGeo(slot("EXIT"));
@@ -699,13 +792,13 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
   // brass sconces on pilasters around the entrance end (the walls you see when you turn around)
   {
     const SZ = W.maxZ + 2.4;
-    for (const x of [-15, -9, -4.2, 4.2, 9, 15]) {
+    for (const x of [-28, -20, -12, -4.2, 4.2, 12, 20, 28]) {
       batch.add(G.box, vc, 0x3a1a10, x, H / 2, SZ - 0.15, 0, 0, 0, 0.5, H, 0.3);
       batch.add(G.box, vc, P.gold, x, 0.1, SZ - 0.2, 0, 0, 0, 0.6, 0.2, 0.4);
       batch.add(G.sph, vcGlow, 0xffc070, x, 2.7, SZ - 0.38, 0, 0, 0, 0.18, 0.26, 0.12);
       batch.add(G.cone, vc, P.gold, x, 2.45, SZ - 0.36, Math.PI, 0, 0, 0.14, 0.2, 0.1);
     }
-    for (const wx of [W.minX + 0.15, W.maxX - 0.15]) for (const z of [11, 15]) {
+    for (const wx of [W.minX + 0.15, W.maxX - 0.15]) for (const z of [W.maxZ - 3, W.maxZ + 1]) {
       batch.add(G.box, vc, 0x3a1a10, wx, H / 2, z, 0, 0, 0, 0.3, H, 0.5);
       batch.add(G.sph, vcGlow, 0xffc070, wx + Math.sign(-wx) * 0.22, 2.7, z, 0, 0, 0, 0.12, 0.26, 0.18);
     }
@@ -714,12 +807,12 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
   }
 
   // carpet stains (cola, mystery, more cola)
-  for (const [x, z, r, rot] of [[-4.5, 2.5, 0.7, 0.3], [9.5, 6.5, 0.5, 1.2], [-11, -6.5, 0.9, 2.1], [3.5, -8.6, 0.45, 0.7], [-1.8, 12.4, 0.6, 1.9]] as const) {
+  for (const [x, z, r, rot] of [[-4.5, 4.5, 0.7, 0.3], [9.5, 12.5, 0.5, 1.2], [-5, -6.5, 0.9, 2.1], [3.5, 2.6, 0.45, 0.7], [-1.8, 16.4, 0.6, 1.9], [24, -9, 0.7, 0.4]] as const) {
     batch.add(G.disc, vc, 0x26305e, x, 0.006, z, -Math.PI / 2, 0, rot, r, r * 0.65, 1);
   }
 
   // roof leak: ceiling stain, bucket, puddle, yellow wet-floor sign
-  const leak = { x: 6.2, z: 8.6 };
+  const leak = { x: 7, z: 15 };
   {
     batch.add(G.disc, vc, 0x3a2a1a, leak.x, H - 0.02, leak.z, Math.PI / 2, 0, 0, 0.8, 0.6, 1);
     batch.add(G.cyl, vc, 0x8aa0b0, leak.x, 0.2, leak.z, 0, 0, 0, 0.26, 0.4, 0.26);
@@ -738,7 +831,7 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
 
   // "SNAX" vending machine + overflowing bin against the back wall
   {
-    const vx = -2.3, vz = W.minZ + 0.45;
+    const vx = -14.5, vz = W.minZ + 0.45;
     batch.add(G.box, vc, 0xb81f2c, vx, 1.0, vz, 0, 0, 0, 1.1, 2.0, 0.8);
     batch.add(G.box, vc, 0x1a2a44, vx - 0.12, 1.05, vz + 0.41, 0, 0, 0, 0.7, 1.3, 0.02);
     const snacks = [P.yellow, P.orange, P.neonGreen, P.pink, P.teal];
@@ -760,7 +853,7 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
 
   // ATM: "NO REFUNDS"
   {
-    const ax = 7.7, az = W.minZ + 0.35;
+    const ax = 8.6, az = W.minZ + 0.35;
     batch.add(G.box, vc, 0x55606e, ax, 0.85, az, 0, 0, 0, 0.9, 1.7, 0.6);
     batch.add(G.box, vc, 0x3a424c, ax, 1.05, az + 0.32, -0.35, 0, 0, 0.8, 0.12, 0.2);
     batch.add(G.box, vcGlow, 0x2fd8b8, ax, 1.32, az + 0.31, 0, 0, 0, 0.5, 0.32, 0.02);
@@ -783,8 +876,8 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
   }
 
   // a knocked-over velvet rope post
-  batch.add(G.cyl8, vc, P.gold, 4.7, 0.08, 14.0, 0, 0.6, Math.PI / 2, 0.06, 1, 0.06);
-  batch.add(G.sph, vc, P.gold, 5.15, 0.1, 13.7, 0, 0, 0, 0.1, 0.1, 0.1);
+  batch.add(G.cyl8, vc, P.gold, 4.7, 0.08, SPAWN.z + 1, 0, 0.6, Math.PI / 2, 0.06, 1, 0.06);
+  batch.add(G.sph, vc, P.gold, 5.15, 0.1, SPAWN.z + 0.7, 0, 0, 0, 0.1, 0.1, 0.1);
 
   batch.build(root, high);
 
@@ -796,8 +889,6 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
       for (let y = -h / 2 + step; y < h / 2 - 1e-3; y += step) { spots.push([cx - w / 2, cy + y, z]); spots.push([cx + w / 2, cy + y, z]); }
     };
     frame(0, 3.6, W.minZ + 0.15, 9.6, 2.7, 0.45);
-    frame(-9, 3.4, W.minZ + 0.15, 5.4, 1.6, 0.45);
-    frame(8, 3.4, W.minZ + 0.15, 5.4, 1.6, 0.45);
     const bulbs = new InstancedMesh(new SphereGeometry(0.08, 8, 6), glow(0xffffff), spots.length);
     const m = new Matrix4();
     spots.forEach(([x, y, z], i) => { bulbs.setMatrixAt(i, m.makeTranslation(x, y, z)); bulbs.setColorAt(i, new Color(i % 3 ? 0xfff2a0 : 0xff8fd0)); });
@@ -958,24 +1049,74 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
   };
 }
 
-/** Big-headed suspicious dealer: one vertex-coloured mesh, faces +Z. */
-function buildDealer(mat: Material): Mesh {
+/** Per-table dealer looks, so every table has its own regular. */
+const DEALER_LOOKS: Record<string, { body: number; skin: number; hat: "visor" | "tophat" | "fez" | "beehive" | "bowler"; tache: "handlebar" | "pencil" | "bushy" | "none" | "curly"; extra?: "monocle" | "shades" | "bow" | "lipstick" }> = {
+  "bj-1": { body: P.red, skin: P.skin, hat: "visor", tache: "handlebar" },
+  "bj-2": { body: 0x5b2a86, skin: 0xe8a878, hat: "tophat", tache: "pencil", extra: "monocle" },
+  "bj-3": { body: 0x1a7a70, skin: 0xc98a5a, hat: "fez", tache: "bushy" },
+  "roulette-1": { body: 0xff4fa3, skin: 0xf5c8a0, hat: "beehive", tache: "none", extra: "lipstick" },
+  "roulette-2": { body: 0xd9a21a, skin: 0x9a6440, hat: "bowler", tache: "curly", extra: "shades" },
+};
+
+/** Big-headed suspicious dealer: one vertex-coloured mesh, faces +Z. Looks are keyed by table id. */
+function buildDealer(mat: Material, id = "bj-1"): Mesh {
+  const L = DEALER_LOOKS[id] ?? DEALER_LOOKS["bj-1"];
   const b = new Batch();
-  b.add(G.cap, mat, P.red, 0, 1.0, 0, 0, 0, 0, 1.1, 0.9, 0.9);          // vest body
+  b.add(G.cap, mat, L.body, 0, 1.0, 0, 0, 0, 0, 1.1, 0.9, 0.9);          // vest body
   b.add(G.box, mat, P.white, 0, 1.25, 0.42, 0, 0, 0, 0.3, 0.5, 0.05);     // shirt
-  b.add(G.box, mat, P.black, 0, 1.45, 0.46, 0, 0, 0, 0.25, 0.1, 0.05);    // bow tie
-  b.add(G.sph, mat, P.skin, 0, 2.15, 0, 0, 0, 0, 0.62, 0.6, 0.58);        // big head
-  b.add(G.sph, mat, P.skin, 0, 2.08, 0.58, 0, 0, 0, 0.13, 0.13, 0.13);    // nose
-  b.add(G.sph, mat, P.white, -0.2, 2.3, 0.5, 0, 0, 0, 0.12, 0.08, 0.06);  // squinty eyes
-  b.add(G.sph, mat, P.white, 0.2, 2.3, 0.5, 0, 0, 0, 0.12, 0.08, 0.06);
-  b.add(G.sph, mat, P.black, -0.18, 2.3, 0.55, 0, 0, 0, 0.05, 0.05, 0.03);
-  b.add(G.sph, mat, P.black, 0.22, 2.3, 0.55, 0, 0, 0, 0.05, 0.05, 0.03);
-  b.add(G.cap, mat, P.black, -0.2, 1.93, 0.56, 0, 0, Math.PI / 2 + 0.3, 0.13, 0.22, 0.13); // moustache
-  b.add(G.cap, mat, P.black, 0.2, 1.93, 0.56, 0, 0, Math.PI / 2 - 0.3, 0.13, 0.22, 0.13);
-  b.add(G.cyl, mat, P.teal, 0, 2.55, 0.05, 0, 0, 0, 0.6, 0.12, 0.6);     // visor band
-  b.add(G.cyl, mat, P.teal, 0, 2.52, 0.45, 0.25, 0, 0, 0.45, 0.04, 0.4); // brim
-  b.add(G.cap, mat, P.skin, -0.65, 1.15, 0.2, 0.6, 0, 0.3, 0.2, 0.5, 0.2); // arms
-  b.add(G.cap, mat, P.skin, 0.65, 1.15, 0.2, 0.6, 0, -0.3, 0.2, 0.5, 0.2);
+  if (L.extra === "bow") b.add(G.box, mat, P.black, 0, 1.45, 0.46, 0, 0, 0, 0.25, 0.1, 0.05);
+  else b.add(G.box, mat, id === "bj-3" ? P.gold : P.black, 0, 1.45, 0.46, 0, 0, 0, 0.25, 0.1, 0.05); // bow tie
+  b.add(G.sph, mat, L.skin, 0, 2.15, 0, 0, 0, 0, 0.62, 0.6, 0.58);        // big head
+  b.add(G.sph, mat, L.skin, 0, 2.08, 0.58, 0, 0, 0, 0.13, 0.13, 0.13);    // nose
+  if (L.extra === "shades") {
+    for (const x of [-0.2, 0.2]) b.add(G.box, mat, P.black, x, 2.3, 0.53, 0, 0, 0, 0.26, 0.13, 0.05);
+    b.add(G.box, mat, P.black, 0, 2.32, 0.55, 0, 0, 0, 0.2, 0.03, 0.03);
+  } else {
+    b.add(G.sph, mat, P.white, -0.2, 2.3, 0.5, 0, 0, 0, 0.12, 0.08, 0.06);  // squinty eyes
+    b.add(G.sph, mat, P.white, 0.2, 2.3, 0.5, 0, 0, 0, 0.12, 0.08, 0.06);
+    b.add(G.sph, mat, P.black, -0.18, 2.3, 0.55, 0, 0, 0, 0.05, 0.05, 0.03);
+    b.add(G.sph, mat, P.black, 0.22, 2.3, 0.55, 0, 0, 0, 0.05, 0.05, 0.03);
+  }
+  if (L.extra === "monocle") { b.add(G.torus, mat, P.gold, 0.21, 2.3, 0.56, 0, 0, 0, 0.12, 0.12, 0.6); b.add(G.cyl8, mat, P.gold, 0.3, 2.05, 0.55, 0, 0, 0.2, 0.01, 0.45, 0.01); }
+  if (L.extra === "lipstick") b.add(G.sph, mat, P.red, 0, 1.92, 0.52, 0, 0, 0, 0.14, 0.06, 0.06);
+  const hair = id === "roulette-2" ? 0x2a1a10 : P.black;
+  if (L.tache === "handlebar") {
+    b.add(G.cap, mat, hair, -0.2, 1.93, 0.56, 0, 0, Math.PI / 2 + 0.3, 0.13, 0.22, 0.13);
+    b.add(G.cap, mat, hair, 0.2, 1.93, 0.56, 0, 0, Math.PI / 2 - 0.3, 0.13, 0.22, 0.13);
+  } else if (L.tache === "pencil") {
+    b.add(G.box, mat, hair, 0, 1.96, 0.57, 0, 0, 0, 0.36, 0.03, 0.04);
+  } else if (L.tache === "bushy") {
+    b.add(G.sph, mat, 0x3a2414, 0, 1.94, 0.55, 0, 0, 0, 0.34, 0.12, 0.12);
+    b.add(G.sph, mat, 0x3a2414, 0, 2.45, 0.48, 0, 0, 0, 0.36, 0.06, 0.06); // monobrow
+  } else if (L.tache === "curly") {
+    for (const s of [-1, 1]) {
+      b.add(G.cap, mat, hair, s * 0.15, 1.94, 0.57, 0, 0, Math.PI / 2, 0.08, 0.18, 0.08);
+      b.add(G.torus, mat, hair, s * 0.3, 1.99, 0.55, 0, 0, 0, 0.07, 0.07, 1.6);
+    }
+  }
+  if (L.hat === "visor") {
+    b.add(G.cyl, mat, P.teal, 0, 2.55, 0.05, 0, 0, 0, 0.6, 0.12, 0.6);     // visor band
+    b.add(G.cyl, mat, P.teal, 0, 2.52, 0.45, 0.25, 0, 0, 0.45, 0.04, 0.4); // brim
+  } else if (L.hat === "tophat") {
+    b.add(G.cyl, mat, P.black, 0, 2.68, 0, -0.08, 0, 0.06, 0.62, 0.05, 0.62);
+    b.add(G.cyl, mat, P.black, 0, 3.05, -0.03, -0.08, 0, 0.06, 0.4, 0.75, 0.4);
+    b.add(G.cyl, mat, P.red, 0, 2.78, -0.01, -0.08, 0, 0.06, 0.41, 0.1, 0.41);
+  } else if (L.hat === "fez") {
+    b.add(G.cyl, mat, 0xb81f2c, 0.05, 2.82, 0, 0, 0, -0.12, 0.3, 0.45, 0.3);
+    b.add(G.cyl8, mat, P.black, 0.24, 2.85, 0.05, 0, 0, 0.3, 0.015, 0.4, 0.015);
+    b.add(G.sph, mat, P.gold, 0.3, 2.63, 0.06, 0, 0, 0, 0.06, 0.08, 0.06);
+  } else if (L.hat === "beehive") {
+    b.add(G.sph, mat, 0xe0761a, 0, 2.6, -0.05, 0, 0, 0, 0.62, 0.42, 0.6);
+    b.add(G.sph, mat, 0xe0761a, 0, 3.0, -0.08, 0, 0, 0, 0.48, 0.5, 0.48);
+    b.add(G.sph, mat, 0xe0761a, 0.03, 3.4, -0.1, 0, 0, 0, 0.32, 0.36, 0.32);
+    b.add(G.sph, mat, P.neonPink, 0.3, 3.0, 0.3, 0, 0, 0, 0.14, 0.1, 0.08); // bow
+    b.add(G.sph, mat, P.neonPink, 0.1, 3.0, 0.4, 0, 0, 0, 0.14, 0.1, 0.08);
+  } else if (L.hat === "bowler") {
+    b.add(G.cyl, mat, 0x1f4a2a, 0, 2.66, 0, 0, 0, 0, 0.6, 0.04, 0.6);
+    b.add(G.sph, mat, 0x1f4a2a, 0, 2.7, 0, 0, 0, 0, 0.44, 0.34, 0.44);
+  }
+  b.add(G.cap, mat, L.skin, -0.65, 1.15, 0.2, 0.6, 0, 0.3, 0.2, 0.5, 0.2); // arms
+  b.add(G.cap, mat, L.skin, 0.65, 1.15, 0.2, 0.6, 0, -0.3, 0.2, 0.5, 0.2);
   const g = new Group();
   const [mesh] = b.build(g, false);
   g.remove(mesh);
