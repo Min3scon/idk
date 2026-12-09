@@ -1,0 +1,131 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { CARS, carSpec } from "../../shared/cars";
+import type { Collider } from "../../shared/colliders";
+import { createCarSim, type CarInput } from "./physics";
+
+const none: Collider[] = [];
+const open = () => none;
+const DT = 1 / 60;
+const run = (sim: ReturnType<typeof createCarSim>, secs: number, input: CarInput, collide = open) => {
+  for (let t = 0; t < secs; t += DT) sim.step(DT, input, collide);
+};
+const GAS: CarInput = { throttle: 1, steer: 0, brake: false };
+
+test("every car accelerates to about its top speed and never beyond", () => {
+  for (const spec of CARS) {
+    const sim = createCarSim(spec);
+    let max = 0;
+    for (let t = 0; t < 30; t += DT) { sim.step(DT, GAS, open); max = Math.max(max, Math.hypot(sim.speed, sim.slip)); }
+    assert.ok(sim.speed > spec.topSpeed * 0.95, `${spec.model} only reached ${sim.speed.toFixed(2)} of ${spec.topSpeed}`);
+    assert.ok(max <= spec.topSpeed * 1.02 + 1e-9, `${spec.model} hit ${max}`);
+    assert.ok(sim.z > 50 && Math.abs(sim.x) < 1e-6, `${spec.model} drove straight down +Z`);
+  }
+});
+
+test("takes a sensible time to get going (not instant, not forever)", () => {
+  const sim = createCarSim(carSpec("sedan")!);
+  run(sim, 1, GAS);
+  assert.ok(sim.speed > 3 && sim.speed < 8, `sedan after 1 s: ${sim.speed}`);
+});
+
+test("reverses, slower than forward", () => {
+  const spec = carSpec("sedan")!;
+  const sim = createCarSim(spec);
+  run(sim, 10, { throttle: -1, steer: 0, brake: false });
+  assert.ok(sim.speed < -1, "moving backwards");
+  assert.ok(sim.speed >= -spec.topSpeed * 0.4 - 1e-9, `reverse capped: ${sim.speed}`);
+  assert.ok(sim.z < -5, "went backwards along -Z");
+});
+
+test("pressing reverse while moving forward brakes first", () => {
+  const sim = createCarSim(carSpec("sports")!);
+  run(sim, 4, GAS);
+  const v = sim.speed;
+  sim.step(0.1, { throttle: -1, steer: 0, brake: false }, open);
+  assert.ok(sim.speed < v && sim.speed > 0, "slowing, not yet reversing");
+});
+
+test("handbrake stops the car (and skids while doing it)", () => {
+  const sim = createCarSim(carSpec("taxi")!);
+  run(sim, 5, GAS);
+  assert.ok(sim.speed > 10);
+  let skid = false;
+  for (let t = 0; t < 4; t += DT) { sim.step(DT, { throttle: 0, steer: 0, brake: true }, open); skid ||= sim.skidding; }
+  assert.ok(Math.abs(sim.speed) < 0.01, `stopped: ${sim.speed}`);
+  assert.ok(skid, "skidding flag raised");
+});
+
+test("coasting slows down on its own", () => {
+  const sim = createCarSim(carSpec("sedan")!);
+  run(sim, 4, GAS);
+  run(sim, 20, { throttle: 0, steer: 0, brake: false });
+  assert.ok(Math.abs(sim.speed) < 0.01);
+});
+
+test("cannot pass through a box wall, loses speed and reports the hit", () => {
+  for (const spec of CARS) {
+    const wall: Collider[] = [{ kind: "box", minX: -20, maxX: 20, minZ: 30, maxZ: 30.5 }];
+    const sim = createCarSim(spec);
+    let impact = 0;
+    for (let t = 0; t < 12; t += DT) { sim.step(DT, GAS, () => wall); impact = Math.max(impact, sim.impact); }
+    assert.ok(sim.z + spec.length / 2 <= 30 + 0.05, `${spec.model} nose at ${sim.z + spec.length / 2}`);
+    assert.ok(impact > 5, `${spec.model} impact ${impact}`);
+    // also with one big frame step (lag spike)
+    const s2 = createCarSim(spec, { z: 25 });
+    s2.reset(0, 30 - spec.length / 2 - 2, 0, spec.topSpeed);
+    s2.step(0.25, GAS, () => wall);
+    assert.ok(s2.z < 30, `${spec.model} tunnelled on a big step`);
+  }
+});
+
+test("slides along a wall hit at an angle instead of sticking", () => {
+  const wall: Collider[] = [{ kind: "box", minX: 10, maxX: 11, minZ: -100, maxZ: 100 }];
+  const sim = createCarSim(carSpec("sedan")!, { ry: Math.PI / 4 });
+  run(sim, 6, GAS, () => wall);
+  assert.ok(sim.x < 10, "outside the wall");
+  assert.ok(sim.z > 20, `kept moving along the wall: z=${sim.z}`);
+});
+
+test("circle colliders (posts) block too", () => {
+  const post: Collider[] = [{ kind: "circle", x: 0, z: 15, r: 0.3 }];
+  const sim = createCarSim(carSpec("putt")!);
+  run(sim, 6, GAS, () => post);
+  assert.ok(sim.z < 15, `stopped behind the post: z=${sim.z}`);
+});
+
+test("turning radius is sane and steer +1 turns right", () => {
+  for (const spec of CARS) {
+    const sim = createCarSim(spec);
+    // get to a cruising 8 m/s (or the car's top speed), then hold full right lock at that speed
+    const cruise = Math.min(8, spec.topSpeed * 0.9);
+    let minX = 0, maxX = 0;
+    for (let t = 0; t < 30; t += DT) {
+      sim.step(DT, { throttle: sim.speed < cruise ? 1 : 0, steer: t > 3 ? 1 : 0, brake: false }, open);
+      if (t > 3) { minX = Math.min(minX, sim.x); maxX = Math.max(maxX, sim.x); }
+    }
+    const diameter = maxX - minX;
+    assert.ok(minX < -1, `${spec.model} turned right (towards -X as seen from behind)`);
+    assert.ok(diameter > 4 && diameter < 45, `${spec.model} turning circle ${diameter.toFixed(1)} m`);
+  }
+  // the limo turns wider than the putt-putt
+  const circle = (m: string) => {
+    const sim = createCarSim(carSpec(m)!);
+    let minX = 0;
+    for (let t = 0; t < 20; t += DT) { sim.step(DT, { throttle: sim.speed < 6 ? 1 : 0, steer: 1, brake: false }, open); minX = Math.min(minX, sim.x); }
+    return -minX;
+  };
+  assert.ok(circle("limo") > circle("putt") * 1.5);
+});
+
+test("stays inside the bounds", () => {
+  const sim = createCarSim(carSpec("sports")!, { bounds: { minX: -50, maxX: 50, minZ: -50, maxZ: 50 } });
+  run(sim, 10, GAS);
+  assert.ok(sim.z <= 50 && sim.impact >= 0);
+});
+
+test("parked car with no input does not creep", () => {
+  const sim = createCarSim(carSpec("monster")!, { x: 3, z: 4, ry: 1 });
+  run(sim, 5, { throttle: 0, steer: 1, brake: false });
+  assert.equal(sim.x, 3); assert.equal(sim.z, 4); assert.equal(sim.ry, 1);
+});
