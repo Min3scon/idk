@@ -15,7 +15,7 @@ function setup(building = HOUSE) {
   let t = 1_000_000;
   const sent: { to: string | null; msg: ServerMsg }[] = [];
   const crimes: string[] = [];
-  const wanted = { name: "wanted", crime: (_pid: string, kind: string) => void crimes.push(kind) } as RoomModule;
+  const wanted = { name: "wanted", crime: (c: { kind: string }) => void crimes.push(c.kind) } as RoomModule;
   const room = new Room({ code: "ABCD", now: () => t, rng: Math.random, send: (to, msg) => sent.push({ to, msg }), modules: [wanted] });
   const players = (room as unknown as { players: Map<string, { x: number; z: number; cash: number }> }).players;
   const a = room.join("s1", { t: "join", room: "ABCD", name: "Ann", look, level: 1, key: "ka" })!;

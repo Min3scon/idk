@@ -160,7 +160,10 @@ export function setSfxVolume(v: number): void {
 }
 
 /** Goofy casino announcer via speechSynthesis (respects mute). */
+/** Called with every announcer line (the HUD shows it as a subtitle). */
+export const announceHooks: ((text: string) => void)[] = [];
 export function announce(text: string): void {
+  for (const f of announceHooks) f(text);
   if (muted || typeof speechSynthesis === "undefined") return;
   try {
     const u = new SpeechSynthesisUtterance(text);

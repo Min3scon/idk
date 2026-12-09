@@ -84,6 +84,13 @@ export function resolveLook(l: Look): Outfit {
   };
 }
 
+/** What witnesses remember about your clothes (wanted ticket): hat, top, bottom, shoes, glasses and their colours.
+ *  Faces and hair don't count. Change any of it out of sight and the police lose you faster. */
+export function outfitSignature(l: Look): string {
+  const o = resolveLook(l);
+  return [o.hat, o.top, o.topColor, o.bottom, o.bottomColor, o.shoes, o.glasses].join("|");
+}
+
 /** A random, fully dressed look (level-1 hats only) for new players and the creator's Randomise. */
 export function randomLook(rand: () => number = Math.random): Look {
   const pick = <T>(list: readonly T[]) => list[Math.floor(rand() * list.length) % list.length];

@@ -5,7 +5,7 @@
 
 export type CarModel =
   | "putt" | "sedan" | "taxi" | "pickup" | "sports" | "limo" | "monster"
-  | "hatchback" | "muscle" | "van" | "police" | "swat" | "ambulance" | "bus" | "truck" | "armoredVan" | "tank" | "lowrider" | "beachBuggy";
+  | "hatchback" | "muscle" | "van" | "police" | "swat" | "ambulance" | "bus" | "truck" | "armoredVan" | "tank" | "lowrider" | "beachBuggy" | "rv";
 export type CarClass = "civilian" | "emergency" | "military";
 
 export interface CarSpec {
@@ -53,6 +53,8 @@ export const CARS: CarSpec[] = [
   { model: "tank", name: "Lil' Tank", blurb: "Six stars of bad decisions.", price: 0, topSpeed: 8, accel: 3, seats: 1, length: 6.5, width: 3.2, mass: 30000, grip: 1.6, hp: 20000, class: mil, colors: ["#6b7a3a"] },
   { model: "lowrider", name: "Bounce Royale", blurb: "Hydraulics tuned to 'yes'.", price: 2800, topSpeed: 19, accel: 7, seats: 4, length: 5.2, width: 2.0, mass: 1700, grip: 0.9, hp: 350, class: civ, colors: ["#9b6bff", "#ff4fa3", "#5ad1ff"] },
   { model: "beachBuggy", name: "Sandy Dune-it", blurb: "Sand in places you didn't know you had.", price: 1400, topSpeed: 22, accel: 10, seats: 2, length: 3.4, width: 1.9, mass: 700, grip: 0.95, hp: 200, class: civ, colors: ["#ffc83d", "#ff6b00", "#7ef0c8"] },
+  // The crew's free RV (shared/rv.ts): never for sale, slow, heavy and floaty; 2 more can stand in the aisle.
+  { model: "rv", name: "Lucky Rover", blurb: "Free. Yours. Smells like feet and destiny.", price: 0, topSpeed: 13, accel: 3.2, seats: 4, length: 8.4, width: 2.6, mass: 5200, grip: 0.8, hp: 2500, class: civ, colors: ["#ffd23f"] },
 ];
 
 export const carSpec = (m: string): CarSpec | undefined => CARS.find((c) => c.model === m);

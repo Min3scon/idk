@@ -48,6 +48,8 @@ let ctx: GameCtx;
 let wasOutside = false;
 let compiled = false;
 let forced: number | null = null, scale = 1, lampsOn: boolean | null = null;
+/** The hour the world is drawn at (the Rover room paints its window backdrop to match). */
+export let currentHour = 8;
 
 /** Debug (__ll.setTime): run the day from this hour; no argument goes back to the room clock. */
 export function setTime(hour?: number) {
@@ -98,7 +100,7 @@ export const worldSystem: System = {
       town.update(t, dt, me, ctx.camera);
     }
     casinoExt.update(t, dt);
-    const outside = !ctx.challenge && !inside && !isIndoors(ctx.camera.position.x, ctx.camera.position.z);
+    const outside = !ctx.challenge && !inside && !ctx.me.realm && !isIndoors(ctx.camera.position.x, ctx.camera.position.z);
     if (outside !== wasOutside) {
       wasOutside = outside;
       town.setOutside(outside);
@@ -111,6 +113,7 @@ export const worldSystem: System = {
     // day and night
     if (forced === null && scale !== 1) forced = roomHour(now);
     const hour = forced === null ? roomHour(now) : (forced = (forced + ((dt * 1000) / dayMs()) * 24 * scale) % 24);
+    currentHour = hour;
     const day = daylightAt(hour);
     town.setNight(day.lamps);
     if (day.lamps > 0.5 !== lampsOn) { lampsOn = day.lamps > 0.5; ctx.world.vehicles.setLights(lampsOn); ctx.world.townLife.traffic.setNight(lampsOn); }

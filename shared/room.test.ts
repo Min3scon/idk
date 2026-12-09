@@ -37,7 +37,7 @@ function setup(opts: { realTables?: boolean; at?: number } = {}) {
     room, sent, now: () => t, api: () => api,
     advance: (ms: number) => { t += ms; room.tick(); },
     /** Host starts; random casino events (which move cash) are parked. */
-    start: (id: string) => { room.handle(id, { t: "start" }); room.nextEventAt = Number.MAX_SAFE_INTEGER; },
+    start: (id: string) => { for (const p of room.fullState().players) if (p.id !== id) room.handle(p.id, { t: "ready", on: true }); room.handle(id, { t: "start" }); room.nextEventAt = Number.MAX_SAFE_INTEGER; },
     /** [cash, bank] as everyone sees it. */
     money: (id: string) => { const p = room.fullState().players.find((q) => q.id === id)!; return [p.cash, p.bank]; },
     /** Teleport (skips walking past the speed check). */
@@ -455,7 +455,7 @@ test("pay_debt: from cash within 4 m of the shark's office; clearing it broadcas
   assert.equal(s.room.phase, "playing");
 });
 
-test("hooks: wasted drops 10% of cash as a pickup anyone near can grab for 60 s; busted loses 25%", () => {
+test("hooks: wasted drops 10% of cash as a pickup anyone near can grab for 60 s; busted loses 30%", () => {
   const s = setup();
   const a = s.room.join("s1", join("Alice", "ka"))!;
   const b = s.room.join("s2", join("Bob", "kb"))!;
@@ -477,7 +477,7 @@ test("hooks: wasted drops 10% of cash as a pickup anyone near can grab for 60 s;
   s.advance(60_001);
   assert.deepEqual(s.last("snap", b)!.pickups ?? [], []);
   economy.busted(b);
-  assert.deepEqual(s.money(b), [248, 0]);
+  assert.deepEqual(s.money(b), [231, 0]);
 });
 
 test("saves: written by room code, restored in a new room; money comes back by player key", async () => {
@@ -530,7 +530,7 @@ test("new players start at the RV in the outskirts, walk away from it, and may r
   const s = setup();
   const a = s.room.join("s1", join("Alice", "ka"))!;
   const p = s.last("welcome", a)!.state.players[0];
-  assert.ok(Math.hypot(p.x - RV_SPOT.x, p.z - RV_SPOT.z) < 1.5, `spawned at ${p.x}, ${p.z}`);
+  assert.ok(Math.hypot(p.x - RV_SPOT.x, p.z - RV_SPOT.z) < 4, `spawned beside the RV at ${p.x}, ${p.z}`);
   s.advance(1000);
   s.room.handle(a, { t: "move", x: p.x + 5, z: p.z, ry: 0, anim: "run" });
   s.advance(100);

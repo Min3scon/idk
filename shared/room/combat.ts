@@ -12,6 +12,7 @@ import {
 } from "../combat/weapons";
 import { num, quant, type Player, type RoomApi, type RoomModule } from "./module";
 import type { SettingsModule } from "./settings";
+import type { WantedModule } from "./wanted";
 import type { EconomyModule } from "./economy";
 import type { TablesModule } from "./tables";
 import type { CarsModule } from "./cars";
@@ -197,6 +198,7 @@ export class CombatModule implements RoomModule {
     // A wall hit stops just short of the wall, so a blast there reaches the people in front of it.
     const T = hitT >= 0 ? hitT : wall && end > 0.3 ? end - 0.3 : end;
     const ex = m.ox + dx * T, ey = Math.max(0, m.oy + dy * T), ez = m.oz + dz * T;
+    if (!wp.melee) this.api.mod<NpcsModule>("npcs")?.crime({ kind: "shoot", x: p.x, z: p.z, by: p.id }); // gunfire near people
     this.api.send(null, { t: "shot", by: p.id, weapon: m.weapon, ox: quant(m.ox), oy: quant(m.oy), oz: quant(m.oz), ex: quant(ex), ey: quant(ey), ez: quant(ez), hit: hitT >= 0 });
     if (wp.blast) this.explode(p.id, ex, ey, ez, wp.blast, wp.damage, wp.id);
   }
@@ -273,6 +275,7 @@ export class CombatModule implements RoomModule {
     for (const d of HOSPITALS) if (Math.hypot(d.x - p.x, d.z - p.z) < Math.hypot(best.x - p.x, best.z - p.z)) best = d;
     // Cash drops where they fell (economy.wasted), then they wake at the hospital.
     this.api.mod<EconomyModule>("economy")?.wasted?.(p.id);
+    this.api.mod<WantedModule>("wanted")?.clear(p.id);
     Object.assign(f, { hp: MAX_HP, armour: 0, downedUntil: 0, reviving: null });
     p.x = best.x;
     p.z = best.z;

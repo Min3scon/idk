@@ -32,7 +32,7 @@ function nodeBox(g: Gltf, n: Node): Box3 {
 
 const near = (a: number, b: number, tol: number) => Math.abs(a - b) <= tol;
 
-for (const { model } of CARS) {
+for (const { model } of CARS.filter((c) => c.model !== "rv")) { // the Lucky Rover is rv/rv
   test(`car/${model}.glb has the nodes the game drives and fits ticket 05's car`, () => {
     const g = readGlb(model), names = new Set(g.nodes.map((n) => n.name));
     const need = ["body", "wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr", "light_head", "light_brake", "light_reverse", "seat_driver", "exhaust"];

@@ -18,8 +18,9 @@ import {
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Material } from "three";
 import { CARS, type CarModel } from "../../shared/cars";
-import { load, peek, type ModelName } from "../assets/models";
+import { load, MODELS, peek, type ModelName } from "../assets/models";
 import { toon } from "../world/materials";
+import { createRvMesh } from "./rv-mesh";
 
 export type Quality = "low" | "high";
 /** Missing keys keep their current value. */
@@ -723,7 +724,7 @@ const glbName = (m: CarModel) => `car/${m}` as ModelName;
 let carsLoading: Promise<void> | null = null;
 /** Start (once) loading every car GLB; resolves when all are ready. */
 export function loadCarModels(): Promise<void> {
-  carsLoading ??= Promise.resolve().then(() => Promise.all(CARS.map((c) => load(glbName(c.model))))).then(() => undefined); // no loader in node: reject, never throw
+  carsLoading ??= Promise.resolve().then(() => Promise.all(CARS.map((c) => glbName(c.model)).filter((n) => MODELS.includes(n)).map((n) => load(n)))).then(() => undefined); // no loader in node: reject, never throw
   return carsLoading;
 }
 
@@ -792,6 +793,7 @@ export function randomPlate(rand: () => number = Math.random): string {
 }
 
 export function createCarMesh(model: CarModel, color: string, quality: Quality = "low"): CarMesh {
+  if (model === "rv") return createRvMesh(); // the Lucky Rover is a Blender GLB, not a procedural body
   const glb = peek(glbName(model));
   const k = glb ? bakeGlb(model, quality, glb) : bake(model, quality);
   const root = new Group();

@@ -33,8 +33,7 @@ export type InteriorsServerMsg =
 export const SEARCH_SLACK_MS = 250;
 const NPC_OF: Record<Interior["spawns"][number]["role"], NpcKind> = { resident: "ped", clerk: "clerk", worker: "ped", guard: "cop" };
 
-/** What a wanted module (police ticket) offers; absent until it exists. */
-type Wanted = RoomModule & { crime?(playerId: string, kind: "burglary" | "trespass", x: number, z: number): void };
+import type { WantedModule } from "./wanted";
 
 export class InteriorsModule implements RoomModule {
   name = "interiors";
@@ -165,7 +164,7 @@ export class InteriorsModule implements RoomModule {
   /** Crimes happen at the building's front door as far as the city (and its police) is concerned. */
   private wanted(p: Player, kind: "burglary" | "trespass", b: number) {
     const d = DOORS[b]!;
-    this.api.mod<Wanted>("wanted")?.crime?.(p.id, kind, d.x, d.z);
+    this.api.mod<WantedModule>("wanted")?.crime({ kind, x: d.x, z: d.z, by: p.id });
   }
 
   tick() {

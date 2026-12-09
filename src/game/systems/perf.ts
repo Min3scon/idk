@@ -1,6 +1,7 @@
 // Performance: dynamic resolution, the optional FPS readout, and the window.__ll test hook (?debug=1, and in dev).
 
 import { interiorStats } from "./interiors";
+import { wantedDebug } from "./wanted";
 import type { Action } from "../../input";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
@@ -112,6 +113,8 @@ function installTestHook() {
     get ko() { return ctx.myKoUntil; },
     /** Debug weapon grant (host must have ?debug=1): give("pistol"), give("armour"). */
     give(item: string) { ctx.net.send({ t: "debug_give", item: item as never }); },
+    /** Wanted (host ?debug=1 for stars): stars(6), strip() to boxers, outfit({top: "suit"}) or outfit() for my own clothes. */
+    ...wantedDebug,
   };
 }
 

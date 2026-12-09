@@ -23,6 +23,8 @@ function setup() {
   const players = (room as unknown as { players: Map<string, { x: number; z: number; inCar: string | null }> }).players;
   const a = room.join("s1", join("Ann", "ka"))!;
   const b = room.join("s2", join("Ben", "kb"))!;
+  room.handle(b, { t: "ready", on: true });
+  room.handle(a, { t: "start" }); // cars are handed out once the run starts
   const put = (id: string, x: number, z: number) => Object.assign(players.get(id)!, { x, z });
   put(a, 0, -512);
   put(b, 10, -512);
@@ -30,7 +32,7 @@ function setup() {
   const advance = (ms: number) => { const end = t + ms; while (t < end) { t = Math.min(end, t + 1000); room.tick(); } };
   /** Ann tries to take the ambient car `local` next to her (override any field). */
   const promote = (o: Partial<Promote> = {}, by = a) => room.handle(by, { t: "car_promote", local: 7, model: "sedan", color: "#e8dcc0", x: players.get(by)!.x + 2, z: players.get(by)!.z, ry: 0, speed: 0, occupied: false, locked: false, ...o });
-  const cars = () => (room as unknown as { state(full: boolean): { cars?: import("../protocol").CarState[] } }).state(false).cars ?? [];
+  const cars = () => (room as unknown as { state(full: boolean): { cars?: import("../protocol").CarState[] } }).state(false).cars?.filter((c) => c.id !== "rv") ?? []; // world cars (the crew's Rover is always there)
   const mod = <T>(name: string) => (room as unknown as { modules: RoomModule[] }).modules.find((m) => m.name === name) as T;
   return { room, a, b, sent, of, advance, promote, put, players, cars, crimes, rig, mod };
 }

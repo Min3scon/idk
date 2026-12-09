@@ -54,7 +54,7 @@ export const LATE_FEE = 0.2;
 export const MAX_HEAT = 3;
 /** wasted(): share of cash dropped as a pickup; busted(): share of cash lost. */
 export const WASTED_DROP = 0.1;
-export const BUSTED_LOSS = 0.25;
+export const BUSTED_LOSS = 0.3;
 export const PICKUP_MS = 60_000;
 export const PICKUP_RANGE = 2.5;
 const PICKUP_VIEW = 120;

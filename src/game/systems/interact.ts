@@ -12,6 +12,8 @@ import { openDealership } from "../../ui/dealership";
 import { openJobBoard } from "../../ui/job-board";
 import { playSound } from "../../ui/sounds";
 import { createCarMesh } from "../../vehicles/models";
+import { RV_ID } from "../../../shared/rv";
+import { roverAction, useRoverDoor } from "./rover";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
 import { nearDealer, talkTo } from "./npc";
@@ -78,7 +80,11 @@ function findNear() {
   if (!label && !panelTable && !challenge && inShowroom && !closeBoard) label = "Browse cars";
   nearCar = !challenge && !panelTable ? vehicles.nearestCar(me.x, me.z) : null;
   if (nearCar && nearCar.d > CAR_ENTER_RANGE) nearCar = null;
+  const rv = roverAction();
+  if (!label && rv && rv !== "drive" && !closeBoard) label = rv === "enter" ? "Go inside" : "Step outside";
+  let fKey = false;
   if (!label && nearCar && !closeBoard) {
+    fKey = nearCar.id === RV_ID && rv !== "drive"; // E at the Rover's doors, F boards from anywhere beside it
     const st = vehicles.state(nearCar.id);
     label = st && !st.driver ? "Drive" : "Hop in";
   }
@@ -88,12 +94,14 @@ function findNear() {
   if (!label && !panelTable && !challenge && nearExtra && !talking) label = nearExtra.label;
   nearTownGag = isIndoors(me.x, me.z) ? null : townLife.interactables.find((it) => Math.hypot(it.x - me.x, it.z - me.z) <= it.r) ?? null;
   if (!label && !panelTable && !challenge && nearTownGag && !talking) label = nearTownGag.label;
+  const inCar = !!ctx.myCarId();
+  if (inCar) label = "Get out"; // any seat, driver or passenger: F (or E) always gets you out
   if (talking || ctx.modalOpen || closeBoard) label = "";
   if (label) {
-    if (promptBtn.dataset.label !== label) {
-      promptBtn.dataset.label = label;
+    if (promptBtn.dataset.label !== label + fKey) {
+      promptBtn.dataset.label = label + fKey;
       const chat = nearTable && nearDealer() ? ` <span class="pr-alt">chat <kbd>T</kbd></span>` : "";
-      promptBtn.innerHTML = `${label} <kbd>E</kbd>${chat}`;
+      promptBtn.innerHTML = `${label} <kbd>${inCar || fKey ? "F" : "E"}</kbd>${chat}`;
     }
     promptBtn.classList.add("on");
   } else promptBtn.classList.remove("on");
@@ -103,6 +111,7 @@ function interact() {
   const { net, nearTable, panelTable, modalOpen, challenge } = ctx;
   if (ctx.myCarId()) return net.send({ t: "car_exit" });
   if (ctx.talking || ctx.closeBoard) return;
+  if (!panelTable && !challenge && useRoverDoor()) return;
   if (!nearTable && !nearBoard && !nearBank && inShowroom && !panelTable && !modalOpen && !challenge) return openShowroom();
   if (!nearTable && !nearBoard && !nearBank && !nearExtra && nearTownGag && !nearCar && !panelTable && !modalOpen && !challenge) {
     playSound("click");
