@@ -5,16 +5,14 @@
 import {
   BufferGeometry,
   CanvasTexture,
-  Color,
   ConeGeometry,
   CylinderGeometry,
-  DataTexture,
-  DoubleSide,
   Group,
+  InstancedMesh,
   Mesh,
   MeshToonMaterial,
-  NearestFilter,
-  RedFormat,
+  Object3D,
+  Vector3,
   SphereGeometry,
   Sprite,
   SpriteMaterial,
@@ -24,8 +22,10 @@ import {
   CircleGeometry,
   SRGBColorSpace,
 } from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import type { Anim, Look } from "../../shared/protocol";
+import { ANIMS, type Anim, type EmoteId, type Look } from "../../shared/protocol";
+import { type Quality, geo, mat, merge, seg } from "./toon";
+import { EMOTE_TRACKS, P, SHOT_TRACKS, addFlinch, addRecoil, poseFor, sampleTrack, shotWeight, FLINCH, type FireKind, type Fx, type Mouth, type Shot, type Track } from "./poses";
+import { HELD_PARTS, type HeldItem } from "./props";
 
 export interface Avatar {
   root: Group;
@@ -51,56 +51,29 @@ export interface Avatar {
   setLean?(rad: number): void;
   /** Optional: feet height above the ground (0 = grounded). Stretches while rising/falling, squashes on landing. */
   setAirborne?(y: number): void;
+  /** Camera pitch for the aim anims (radians, + = up): arms and head point where you aim. */
+  setAim(pitch: number): void;
+  /** Attach a prop to the right hand, or null for empty-handed. */
+  setHeld(item: HeldItem | null): void;
+  /** Recoil kick (layered one-shot). */
+  fire(kind: FireKind): void;
+  /** Bat / knife arc (layered one-shot). */
+  swing(): void;
+  throwThing(): void;
+  reload(): void;
+  /** Flinch away from a hit coming from local yaw `dir` (0 = from the front, PI/2 = from the avatar's +X side). */
+  flinch(dir: number): void;
+  /** Physics-y tumble from a world-space impulse (m/s): bounces, flails, settles on its back/front until getUp(). */
+  ragdoll(impulse: { x: number; y: number; z: number }): void;
+  getUp(): void;
+  /** Full-body emote; loops or plays once (EMOTES[i].loop). Walking (speed > 0.6) cancels it. */
+  playEmote(id: EmoteId): void;
+  stopEmote(): void;
+  /** The emote playing now, or null. */
+  emoteId(): EmoteId | null;
 }
+export type { FireKind, HeldItem };
 
-type Quality = "low" | "high";
-
-// ---------- shared caches ----------
-
-let gradient: DataTexture | null = null;
-function gradientMap(): DataTexture {
-  if (!gradient) {
-    gradient = new DataTexture(new Uint8Array([90, 175, 255]), 3, 1, RedFormat);
-    gradient.minFilter = NearestFilter;
-    gradient.magFilter = NearestFilter;
-    gradient.generateMipmaps = false;
-    gradient.needsUpdate = true;
-  }
-  return gradient;
-}
-
-const matCache = new Map<string, MeshToonMaterial>();
-function mat(color: string, doubleSide = false): MeshToonMaterial {
-  const key = color + (doubleSide ? "|d" : "");
-  let m = matCache.get(key);
-  if (!m) {
-    m = new MeshToonMaterial({ color: new Color(color), gradientMap: gradientMap() });
-    if (doubleSide) m.side = DoubleSide;
-    matCache.set(key, m);
-  }
-  return m;
-}
-
-const geoCache = new Map<string, BufferGeometry>();
-function geo(key: string, q: Quality, make: (s: number) => BufferGeometry): BufferGeometry {
-  const k = key + q;
-  let g = geoCache.get(k);
-  if (!g) {
-    g = make(q === "high" ? 1 : 0.6);
-    geoCache.set(k, g);
-  }
-  return g;
-}
-const seg = (n: number, s: number) => Math.max(5, Math.round(n * s));
-
-/** Merge primitives (all indexed, same attributes). */
-function merge(parts: BufferGeometry[]): BufferGeometry {
-  const fixed = parts.map((p) => (p.index ? p : p));
-  const g = mergeGeometries(fixed, false);
-  for (const p of parts) p.dispose();
-  if (!g) throw new Error("merge failed");
-  return g;
-}
 
 // ---------- dimensions ----------
 const HIPS_Y = 0.25;
@@ -241,7 +214,6 @@ function hairGeo(full: boolean, q: Quality) {
   });
 }
 
-type Mouth = "grin" | "o" | "frown";
 const MOUTH_Y = -0.24;
 const MOUTH_Z = 0.37;
 function mouthGeo(kind: Mouth, q: Quality) {
@@ -540,117 +512,12 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, maxW: number): string
   return lines.slice(0, 3);
 }
 
-// ---------- pose ----------
-// Pose channels, blended per anim.
-const enum P { BodyY, BodyRX, BodyRZ, HeadRX, HeadRZ, ArmLX, ArmLZ, ArmRX, ArmRZ, LegL, LegR, Squash, BodyRY, N }
-const ANIMS: Anim[] = ["idle", "walk", "sit", "cheer", "sad"];
-
-/** ta = seconds since this anim was entered (for anticipation / one-shot beats). */
-function poseFor(anim: Anim, t: number, ph: number, spd: number, ta: number, out: Float32Array) {
-  out.fill(0);
-  out[P.Squash] = 1;
-  switch (anim) {
-    case "idle": {
-      // breathing: chest swells, shoulders rise, slight sway
-      const b = Math.sin(t * 2.2);
-      out[P.Squash] = 1 + b * 0.03;
-      out[P.BodyRZ] = Math.sin(t * 0.7) * 0.03;
-      out[P.HeadRZ] = Math.sin(t * 1.3) * 0.06;
-      out[P.HeadRX] = Math.sin(t * 0.9) * 0.04;
-      out[P.ArmLZ] = 0.28 + b * 0.05;
-      out[P.ArmRZ] = -0.28 - b * 0.05;
-      out[P.ArmLX] = Math.sin(t * 1.1) * 0.06;
-      out[P.ArmRX] = Math.sin(t * 1.1 + 1) * 0.06;
-      break;
-    }
-    case "walk": {
-      // a: 0.4 at a shuffle, 1 at a jog (~3 u/s), up to 1.6 at a sprint (~6 u/s)
-      const a = Math.min(1.6, 0.4 + spd * 0.2);
-      const s = Math.sin(ph);
-      const c = Math.abs(Math.cos(ph)); // 1 mid-stride (airborne-ish), 0 at foot plant
-      out[P.BodyY] = c * 0.08 * a;
-      out[P.Squash] = 1 + (c - 0.55) * 0.12 * Math.min(a, 1.2); // stretch up mid-stride, squash on plant
-      out[P.BodyRX] = 0.05 * a + (1 - c) * 0.03; // lean into the run
-      out[P.BodyRZ] = s * 0.12 * Math.min(a, 1); // waddle
-      out[P.BodyRY] = s * 0.14 * Math.min(a, 1.2);
-      out[P.HeadRZ] = -s * 0.1;
-      out[P.HeadRX] = -0.04 * a + Math.cos(ph * 2) * 0.05;
-      out[P.ArmLX] = s * 0.9 * a;
-      out[P.ArmRX] = -s * 0.9 * a;
-      out[P.ArmLZ] = 0.3 + c * 0.15 * a; // flappy elbows when sprinting
-      out[P.ArmRZ] = -0.3 - c * 0.15 * a;
-      out[P.LegL] = -s * 0.7 * Math.min(a, 1.3);
-      out[P.LegR] = s * 0.7 * Math.min(a, 1.3);
-      break;
-    }
-    case "sit": {
-      out[P.BodyY] = -0.02;
-      out[P.BodyRX] = -0.1;
-      out[P.LegL] = -1.45 + Math.max(0, Math.sin(t * 2.4)) * 0.2; // happy feet swing
-      out[P.LegR] = -1.45 + Math.max(0, Math.sin(t * 2.4 + 2)) * 0.2;
-      out[P.ArmLX] = -0.7;
-      out[P.ArmRX] = -0.7;
-      out[P.ArmLZ] = 0.2;
-      out[P.ArmRZ] = -0.2;
-      out[P.HeadRZ] = Math.sin(t * 1.1) * 0.06;
-      out[P.Squash] = 1 + Math.sin(t * 2) * 0.02;
-      break;
-    }
-    case "cheer": {
-      if (ta < 0.2) {
-        // anticipation: crouch, arms wind back
-        const u = ta / 0.2;
-        const e = Math.sin(u * Math.PI * 0.5);
-        out[P.BodyY] = -0.06 * e;
-        out[P.Squash] = 1 - 0.18 * e;
-        out[P.BodyRX] = 0.15 * e;
-        out[P.ArmLX] = -0.8 * e;
-        out[P.ArmRX] = -0.8 * e;
-        out[P.ArmLZ] = 0.4;
-        out[P.ArmRZ] = -0.4;
-        out[P.HeadRX] = 0.15 * e;
-        out[P.LegL] = 0.2 * e;
-        out[P.LegR] = 0.2 * e;
-        break;
-      }
-      const tc = ta - 0.2;
-      // arms fling up past the target then settle (overshoot), body hops
-      const over = 1 + Math.exp(-tc * 6) * Math.sin(tc * 22) * 0.35;
-      const j = Math.abs(Math.sin(tc * 7 + 0.4));
-      const first = Math.exp(-tc * 4); // first hop is the biggest
-      out[P.BodyY] = j * (0.22 + first * 0.2);
-      out[P.Squash] = 0.9 + j * 0.16 + first * 0.08;
-      out[P.ArmLZ] = (2.6 + Math.sin(t * 19) * 0.35) * over;
-      out[P.ArmRZ] = -(2.6 + Math.sin(t * 17 + 1) * 0.35) * over;
-      out[P.ArmLX] = -0.2;
-      out[P.ArmRX] = -0.2;
-      out[P.HeadRX] = -0.3;
-      out[P.HeadRZ] = Math.sin(t * 9) * 0.2;
-      out[P.LegL] = -j * 0.6;
-      out[P.LegR] = j * 0.35;
-      out[P.BodyRY] = Math.sin(tc * 3.5) * 0.35;
-      break;
-    }
-    case "sad": {
-      // slumped: hunched, head hanging, arms dangling forward, occasional big sigh
-      const sigh = Math.pow(Math.max(0, Math.sin(t * 1.1)), 8);
-      out[P.BodyRX] = 0.2 - sigh * 0.08;
-      out[P.HeadRX] = 0.26 + Math.sin(t * 0.8) * 0.04 - sigh * 0.12;
-      out[P.HeadRZ] = 0.15;
-      out[P.ArmLX] = 0.35 + Math.sin(t * 1.3) * 0.05;
-      out[P.ArmRX] = 0.35 + Math.sin(t * 1.3 + 0.5) * 0.05;
-      out[P.ArmLZ] = 0.02;
-      out[P.ArmRZ] = -0.02;
-      out[P.Squash] = 0.9 + sigh * 0.06;
-      out[P.BodyY] = -0.04;
-      out[P.LegL] = 0.08;
-      out[P.LegR] = -0.04;
-      break;
-    }
-  }
-}
 
 // ---------- factory ----------
+function fxGeo(kind: Fx, q: Quality) {
+  return geo("fx" + kind, q, (s) => (kind === "cash" ? new BoxGeometry(0.16, 0.006, 0.08) : new SphereGeometry(kind === "steam" ? 0.08 : 0.04, seg(8, s), seg(6, s))));
+}
+
 export function createAvatar(look: Look, quality: Quality): Avatar {
   const q = quality;
   const root = new Group();
@@ -807,6 +674,156 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
   function setMouth(m: Mouth) {
     if (m !== curMouth) { curMouth = m; mouth.geometry = mouthGeo(m, q); }
   }
+  let aim = 0;
+  const held = new Mesh<BufferGeometry, MeshToonMaterial | MeshToonMaterial[]>(undefined, mat("#ffffff"));
+  held.position.y = -0.32; // mitten centre
+  held.visible = false;
+  held.castShadow = q === "high";
+  armR.add(held);
+  // emote layer
+  let emTr: Track | null = null;
+  let emId: EmoteId | null = null;
+  let emOn = false;
+  let emTe = 0;
+  let emW = 0;
+  // layered one-shots
+  let shot: Track | null = null;
+  let shotT = 0;
+  let fireKind: FireKind = "pistol";
+  let fireT = 9;
+  let flinchDir = 0;
+  let flinchT = 9;
+  // ragdoll: 0 off, 1 tumbling, 2 lying still, 3 getting up. Tumbles about the centre of mass.
+  const COM = 0.75;
+  let rd = 0;
+  const rdC = new Vector3(), rdV = new Vector3(), rdAxis = new Vector3(1, 0, 0), rdC0 = new Vector3(), tv = new Vector3();
+  let rdAng = 0, rdW = 0, rdE = 0, rdT = 0, rdAng0 = 0;
+  // emote particles (cash / tears / steam): one instanced mesh, made on first use
+  const FXN = 14;
+  const fxP = new Float32Array(FXN * 7); // x y z vx vy vz life
+  let fx: InstancedMesh | null = null;
+  let fxIn = 0;
+  let fxAlive = 0;
+  let fxKind: Fx = "cash";
+  const dummy = new Object3D();
+
+  function updateRagdoll(dt: number) {
+    rdT += dt;
+    if (rd === 1) {
+      rdV.y -= 18 * dt;
+      rdC.addScaledVector(rdV, dt);
+      rdAng += rdW * dt;
+      const h = 0.36 + 0.39 * Math.abs(Math.cos(rdAng)); // centre height resting on the ground at this tilt
+      if (rdC.y <= h) {
+        rdC.y = h;
+        if (rdV.y < -1.5) { rdV.y *= -0.45; rdW *= 0.7; sqVel -= 2.5; } // bounce + splat
+        else rdV.y = 0;
+        const fr = Math.max(0, 1 - dt * 5);
+        rdV.x *= fr;
+        rdV.z *= fr;
+        // flop onto the nearest side (back or front) with a wobbly spring
+        const tgt = Math.PI / 2 + Math.round((rdAng - Math.PI / 2) / Math.PI) * Math.PI;
+        rdW += ((tgt - rdAng) * 45 - rdW * 5) * dt;
+        if (rdV.lengthSq() < 0.003 && Math.abs(rdW) < 0.08 && Math.abs(tgt - rdAng) < 0.03) {
+          rd = 2; rdAng = tgt; rdW = 0; rdV.set(0, 0, 0); rdC.y = 0.36; // snap still: no jitter
+          emote("💫");
+        }
+      }
+    } else if (rd === 3) {
+      const u = Math.min(1, rdT / 0.8);
+      if (u < 0.3) rdAng = rdAng0 + Math.sin(rdT * 34) * 0.06 * (u / 0.3); // wriggle
+      else {
+        const a = (u - 0.3) / 0.7, b = a - 1;
+        rdAng = rdAng0 * (1 - (1 + 2.70158 * b * b * b + 1.70158 * b * b)); // back-out: overshoots upright
+        rdC.set(rdC0.x * (1 - a), rdC0.y + (COM - rdC0.y) * a + Math.sin(a * Math.PI) * 0.6, rdC0.z * (1 - a));
+      }
+      if (u >= 1) { rd = 0; flopper.position.set(0, 0, 0); flopper.rotation.set(0, 0, 0); sqVel -= 3; return; }
+    }
+    rdE += ((rd === 1 ? Math.min(1, 0.3 + rdV.length() * 0.25 + Math.abs(rdW) * 0.12) : 0) - rdE) * Math.min(1, dt * (rd === 1 ? 10 : 3));
+    flopper.quaternion.setFromAxisAngle(rdAxis, rdAng);
+    tv.set(0, COM, 0).applyQuaternion(flopper.quaternion);
+    flopper.position.copy(rdC).sub(tv);
+    // limbs flail with energy, settle into a starfish, hand back to the pose while getting up
+    const e = rdE, L = rd === 3 ? Math.max(0, 1 - rdT / 0.5) : 1;
+    const tw = rd === 2 ? Math.pow(Math.max(0, Math.sin(t * 1.9)), 30) : 0;
+    armL.rotation.x += (Math.sin(t * 19) * 1.5 * e - armL.rotation.x) * L;
+    armL.rotation.z += (-(1.35 + Math.sin(t * 13) * 0.9 * e) - armL.rotation.z) * L;
+    armR.rotation.x += (Math.sin(t * 17 + 1) * 1.5 * e - armR.rotation.x) * L;
+    armR.rotation.z += (1.35 + Math.sin(t * 15) * 0.9 * e - armR.rotation.z) * L;
+    legL.rotation.x += (Math.sin(t * 21) * 1.1 * e + tw * 0.6 - legL.rotation.x) * L;
+    legR.rotation.x += (Math.sin(t * 23 + 2) * 1.1 * e - legR.rotation.x) * L;
+    legL.rotation.z += (-0.35 - legL.rotation.z) * L;
+    legR.rotation.z += (0.35 - legR.rotation.z) * L;
+    headG.rotation.z += Math.sin(t * 11) * 0.5 * e * L;
+  }
+
+  function updateFx(dt: number) {
+    const cash = fxKind === "cash", steam = fxKind === "steam";
+    if (emOn && emTr?.def.fx) {
+      fxIn -= dt;
+      if (fxIn <= 0) {
+        fxIn = cash ? 0.07 : steam ? 0.12 : 0.05;
+        for (let i = 0; i < FXN; i++) {
+          const o = i * 7;
+          if (fxP[o + 6] > 0) continue;
+          const r = Math.random(), r2 = Math.random(), side = i % 2 ? 1 : -1;
+          // spawn point + velocity: bills tossed from the right hand, tears squirting sideways, steam from the ears
+          fxP[o] = cash ? 0.3 : side * (steam ? 0.48 : 0.17);
+          fxP[o + 1] = cash ? 1.2 : steam ? 1.1 : 1.22;
+          fxP[o + 2] = cash ? 0.1 : steam ? 0 : 0.42;
+          fxP[o + 3] = cash ? (r - 0.3) * 1.6 : side * (steam ? 0.4 + r * 0.3 : 1.4 + r * 0.6);
+          fxP[o + 4] = cash ? 2.5 + r2 * 1.5 : steam ? 1 : 1.2 + r2 * 0.6;
+          fxP[o + 5] = cash ? (r2 - 0.2) * 1.6 : steam ? 0 : 0.6;
+          fxP[o + 6] = cash ? 1.8 : steam ? 0.9 : 0.7;
+          break;
+        }
+      }
+    }
+    fxAlive = 0;
+    for (let i = 0; i < FXN; i++) {
+      const o = i * 7;
+      let s = 0;
+      if (fxP[o + 6] > 0) {
+        const life = (fxP[o + 6] -= dt);
+        if (!steam) fxP[o + 4] -= (cash ? 5 : 9) * dt;
+        if (cash && fxP[o + 4] < -0.7) fxP[o + 4] = -0.7; // bills flutter down
+        fxP[o] += fxP[o + 3] * dt + (cash ? Math.sin(life * 9 + i) * 0.4 * dt : 0);
+        fxP[o + 1] += fxP[o + 4] * dt;
+        fxP[o + 2] += fxP[o + 5] * dt;
+        if (fxP[o + 1] < 0.02) fxP[o + 6] = 0;
+        s = life > 0 ? (steam ? 1 + (0.9 - life) * 1.5 : 1) : 0;
+        fxAlive++;
+        dummy.rotation.set(life * 7 + i, life * 5, 0);
+      }
+      dummy.position.set(fxP[o], fxP[o + 1], fxP[o + 2]);
+      dummy.scale.setScalar(s);
+      dummy.updateMatrix();
+      fx!.setMatrixAt(i, dummy.matrix);
+    }
+    fx!.instanceMatrix.needsUpdate = true;
+  }
+
+  function playEmote(id: EmoteId) {
+    emTr = EMOTE_TRACKS[id];
+    emId = id;
+    emOn = true;
+    emTe = 0;
+    const kind = emTr.def.fx;
+    if (kind) {
+      fxKind = kind;
+      const g = fxGeo(kind, q);
+      if (!fx) {
+        fx = new InstancedMesh(g, mat("#ffffff"), FXN);
+        fx.frustumCulled = false;
+        root.add(fx);
+      }
+      fx.geometry = g;
+      fx.material = mat(kind === "cash" ? "#3cc46b" : kind === "tears" ? "#7fd4ff" : "#f4f4f4");
+      fxP.fill(0);
+      fxIn = 0;
+    }
+  }
+  const play = (s: Shot) => { shot = SHOT_TRACKS[s]; shotT = 0; };
 
   function update(dt: number, speed: number) {
     if (dt > 0.1) dt = 0.1;
@@ -822,10 +839,37 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
       const w = weights[i];
       if (w < 0.001) continue;
       sum += w;
-      poseFor(ANIMS[i], t, phase, speed, ANIMS[i] === target ? animT : 9, tmp);
+      poseFor(ANIMS[i], t, phase, speed, ANIMS[i] === target ? animT : 9, tmp, aim);
       for (let c = 0; c < P.N; c++) pose[c] += tmp[c] * w;
     }
     if (sum > 0) for (let c = 0; c < P.N; c++) pose[c] /= sum;
+
+    // emote layer: full-body override, cancelled by walking
+    if (emOn && speed > 0.6) emOn = false;
+    if (emTr) {
+      emTe += dt;
+      if (emOn && !emTr.loop && emTe >= emTr.len) emOn = false;
+      emW += ((emOn ? 1 : 0) - emW) * Math.min(1, dt * (emOn ? 10 : 6));
+      if (!emOn && emW < 0.002) { emTr = null; emId = null; emW = 0; }
+      else {
+        sampleTrack(emTr, emTe, tmp);
+        for (let c = 0; c < P.N; c++) pose[c] += (tmp[c] - pose[c]) * emW;
+      }
+    }
+    // one-shots: keyed overrides on the channels they own, then additive recoil / flinch
+    if (shot) {
+      shotT += dt;
+      if (shotT >= shot.len) shot = null;
+      else {
+        const w = shotWeight(shot, shotT);
+        sampleTrack(shot, shotT, tmp);
+        for (let c = 0; c < P.N; c++) if (shot.mask[c]) pose[c] += (tmp[c] - pose[c]) * w;
+      }
+    }
+    fireT += dt;
+    addRecoil(fireKind, fireT, pose);
+    flinchT += dt;
+    addFlinch(flinchDir, flinchT, pose);
 
     // lean into turns
     lean += (leanGoal - lean) * Math.min(1, dt * 10);
@@ -836,7 +880,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     sqVel += (-sqOff * 260 - sqVel * 11) * dt;
     sqOff += sqVel * dt;
 
-    body.position.y = pose[P.BodyY];
+    body.position.set(pose[P.BodyX], pose[P.BodyY], pose[P.BodyZ]);
     body.rotation.set(pose[P.BodyRX], pose[P.BodyRY], pose[P.BodyRZ] - lean);
     const sq = Math.max(0.6, pose[P.Squash] + stretch + sqOff);
     body.scale.set(1 / Math.sqrt(sq), sq, 1 / Math.sqrt(sq));
@@ -853,10 +897,10 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
       lookGoalY = r < 0.35 ? 0 : (Math.random() - 0.5) * 1.6;
       lookGoalX = (Math.random() - 0.6) * 0.3;
     }
-    const idleW = weights[0] + weights[2] * 0.6;
+    const idleW = (weights[0] + weights[2] * 0.6) * (1 - emW);
     lookY += (lookGoalY * idleW - lookY) * Math.min(1, dt * 7);
     lookX += (lookGoalX * idleW - lookX) * Math.min(1, dt * 7);
-    headG.rotation.set(pose[P.HeadRX] + lookX, lookY, pose[P.HeadRZ] + lean * 0.5);
+    headG.rotation.set(pose[P.HeadRX] + lookX, lookY + pose[P.HeadRY], pose[P.HeadRZ] + lean * 0.5);
     armL.rotation.set(pose[P.ArmLX], 0, -pose[P.ArmLZ]);
     armR.rotation.set(pose[P.ArmRX], 0, -pose[P.ArmRZ]);
     // arms in rotation.z sign: positive ArmLZ lifts left arm outward
@@ -864,6 +908,8 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     armR.rotation.z = -pose[P.ArmRZ];
     legL.rotation.x = pose[P.LegL];
     legR.rotation.x = pose[P.LegR];
+    legL.rotation.z = -pose[P.LegLZ];
+    legR.rotation.z = -pose[P.LegRZ];
 
     // googly pupils: spring driven by vertical body motion + random twitch
     const vy = (body.position.y - lastBodyY) / Math.max(dt, 1e-4);
@@ -884,8 +930,9 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
       lid = Math.max(0.08, Math.abs(1 - blinkT / 0.07));
       if (blinkT >= 0.14) { blinkT = -1; lid = 1; }
     }
-    if (flopT >= 0 || hitT >= 0 || carried) lid = 1.25; // wide-eyed panic
-    if (koW > 0.5) lid = 0.08; // out cold
+    lid = Math.max(0.08, lid * (1 + pose[P.Lid]));
+    if (flopT >= 0 || hitT >= 0 || carried || rd === 1 || flinchT < FLINCH) lid = 1.25; // wide-eyed panic
+    if (koW > 0.5 || rd === 2) lid = 0.08; // out cold
     const ws0 = weights[4];
     lid *= 1 - ws0 * 0.3; // droopy when sad
     eyes.scale.set(lid > 1 ? lid : 1, lid, 1);
@@ -895,18 +942,22 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     pupils.position.y = pup[1] + EYE_Y * (1 - lid) - ws0 * 0.03;
     // expressive brows: raised when cheering, slanted when sad
     const wc = weights[3], ws = weights[4];
-    brows.position.y = wc * 0.05 - ws * 0.01 + Math.sin(t * 3) * 0.004;
+    brows.position.y = wc * 0.05 - ws * 0.01 + Math.sin(t * 3) * 0.004 + pose[P.Brow];
     brows.rotation.z = 0;
     brows.scale.y = 1 + wc * 0.3;
     brows.rotation.x = -ws * 0.15;
 
     // mouth shape per mood
     const cheerAnt = target === "cheer" && animT < 0.35;
-    if (flopT >= 0 || cheerAnt || hitT >= 0 || koW > 0.5) setMouth("o");
+    const emMouth = emW > 0.5 ? emTr?.def.mouth : undefined;
+    if (flopT >= 0 || cheerAnt || hitT >= 0 || koW > 0.5 || rd === 1 || flinchT < FLINCH) setMouth("o");
+    else if (emMouth) setMouth(emMouth);
     else if (ws > 0.5) setMouth("frown");
+    else if (pose[P.Mouth] > 0.25) setMouth("o");
+    else if (pose[P.Mouth] < -0.25) setMouth("frown");
     else setMouth("grin");
-    let ms = 0.75 + wc * 0.5 + weights[1] * Math.min(speed, 6) * 0.04;
-    if (curMouth === "o") ms = 1 + Math.sin(t * 20) * 0.08;
+    let ms = 0.75 + wc * 0.5 + weights[1] * Math.min(speed, 6) * 0.04 + Math.max(-0.4, pose[P.Mouth]) * 0.5;
+    if (curMouth === "o") ms = 1 + Math.sin(t * 20) * 0.08 + Math.max(0, pose[P.Mouth]) * 0.4;
     const talk = bubT > 0 && bubT > 1 ? 0.5 + Math.abs(Math.sin(t * 16)) * 0.7 : 1;
     mouth.scale.set(ms, ms * talk, 1);
     mouth.position.y = MOUTH_Y * (1 - ms * talk) + (curMouth === "frown" ? -0.01 : 0);
@@ -1003,6 +1054,9 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
       armR.rotation.z = 1.6 + k3 * 0.5;
     }
 
+    if (rd) updateRagdoll(dt);
+    if (fx && (fxAlive || emOn)) updateFx(dt);
+
     if (emoT > 0) {
       emoT -= dt;
       const pop = Math.min(1, (2.5 - emoT) * 6);
@@ -1081,6 +1135,48 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     emote,
     say,
     flop() { flopT = 0; },
+    setAim(pitch: number) { aim = Math.max(-1.2, Math.min(1.2, pitch)); },
+    setHeld(item: HeldItem | null) {
+      held.visible = !!item;
+      if (!item) return;
+      const p = HELD_PARTS(item, q);
+      held.geometry = p.g;
+      held.material = p.mats;
+    },
+    fire(kind: FireKind) { fireKind = kind; fireT = 0; },
+    swing() { play("swing"); },
+    throwThing() { play("throw"); },
+    reload() { play("reload"); },
+    flinch(dir: number) { flinchDir = dir; flinchT = 0; sqVel -= 1.5; },
+    ragdoll(imp: { x: number; y: number; z: number }) {
+      // world -> root-local (the root only ever yaws)
+      const c = Math.cos(root.rotation.y), s = Math.sin(root.rotation.y);
+      const lx = imp.x * c - imp.z * s, lz = imp.x * s + imp.z * c;
+      const hl = Math.hypot(lx, lz);
+      if (rd === 0) {
+        rdC.set(0, COM, 0);
+        rdAng = 0;
+        rdW = 0;
+        if (hl > 0.01) rdAxis.set(lz / hl, 0, -lx / hl); else rdAxis.set(1, 0, 0); // tip toward the push
+      }
+      rdV.set(lx, Math.max(2.5, imp.y), lz);
+      rdW += hl * 1.6 + 5;
+      rd = 1;
+      rdT = 0;
+      sqVel -= 2;
+      emOn = false;
+      shot = null;
+    },
+    getUp() {
+      if (rd !== 1 && rd !== 2) return;
+      rd = 3;
+      rdT = 0;
+      rdAng0 = Math.atan2(Math.sin(rdAng), Math.cos(rdAng)); // shortest way back upright
+      rdC0.copy(rdC);
+    },
+    playEmote,
+    stopEmote() { emOn = false; },
+    emoteId: () => (emOn ? emId : null),
     punch() { punchT = 0; },
     hit() { hitT = 0; sqVel -= 2; },
     setKO(on: boolean) { if (on !== ko) { ko = on; koStarT = 0; } },
@@ -1096,6 +1192,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
       emo.sprite.material.dispose();
       bub.tex.dispose();
       bub.sprite.material.dispose();
+      fx?.dispose();
       root.removeFromParent();
       void current;
     },

@@ -13,7 +13,41 @@ export interface Look {
   accessory: AccessoryId;
 }
 
-export type Anim = "idle" | "walk" | "sit" | "cheer" | "sad";
+export const ANIMS = [
+  "idle", "walk", "sit", "cheer", "sad",
+  "run", "drive", "aimPistol", "aimRifle", "aimMelee", "handsUp", "downed", "dead",
+] as const;
+export type Anim = (typeof ANIMS)[number];
+
+export const BODY_EMOTES = [
+  { id: "wave", name: "Wave", loop: false, icon: "wave" },
+  { id: "laugh", name: "Laugh", loop: true, icon: "laugh" },
+  { id: "facepalm", name: "Facepalm", loop: false, icon: "facepalm" },
+  { id: "clap", name: "Clap", loop: true, icon: "clap" },
+  { id: "cheer", name: "Cheer", loop: false, icon: "cheer" },
+  { id: "cry", name: "Cry", loop: true, icon: "cry" },
+  { id: "shrug", name: "Shrug", loop: false, icon: "shrug" },
+  { id: "point", name: "Point", loop: false, icon: "point" },
+  { id: "thumbsUp", name: "Thumbs Up", loop: false, icon: "thumb" },
+  { id: "salute", name: "Salute", loop: false, icon: "salute" },
+  { id: "flex", name: "Flex", loop: false, icon: "flex" },
+  { id: "dance1", name: "Noodle Arms", loop: true, icon: "noodle" },
+  { id: "dance2", name: "Hip Wiggle", loop: true, icon: "wiggle" },
+  { id: "dance3", name: "Spin Hop", loop: true, icon: "spin" },
+  { id: "dance4", name: "Disco Stomp", loop: true, icon: "disco" },
+  { id: "chickenDance", name: "Chicken Flap", loop: true, icon: "chicken" },
+  { id: "theWorm", name: "The Worm", loop: true, icon: "worm" },
+  { id: "sitDown", name: "Sit Down", loop: true, icon: "sit" },
+  { id: "layDown", name: "Lay Down", loop: true, icon: "lay" },
+  { id: "makeItRain", name: "Make It Rain", loop: true, icon: "cash" },
+  { id: "pushups", name: "Push-ups", loop: true, icon: "pushup" },
+  { id: "airGuitar", name: "Air Guitar", loop: true, icon: "guitar" },
+  { id: "beg", name: "Beg", loop: true, icon: "beg" },
+  { id: "angry", name: "Angry", loop: true, icon: "angry" },
+  { id: "bow", name: "Bow", loop: false, icon: "bow" },
+  { id: "yawn", name: "Yawn", loop: false, icon: "yawn" },
+] as const;
+export type EmoteId = (typeof BODY_EMOTES)[number]["id"];
 
 export interface CarState {
   id: string;
