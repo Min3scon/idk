@@ -1,12 +1,14 @@
-// Combat HUD (DOM): crosshair, hit / kill markers, health-armour-ammo panel, the weapon wheel,
-// the downed overlay and the revive prompt. Updated only when values change.
+// Combat HUD (DOM): crosshair, hit / kill markers, the weapon wheel and the downed overlay. Health, armour, weapon,
+// ammo and the revive prompt go to the game HUD (src/hud/hud.ts: minimap ring, weapon corner, the one prompt style).
+// Updated only when values change.
 
 import { WEAPON, WEAPON_IDS, type WeaponId } from "../../shared/combat/weapons";
+import { setPrompt, setVitals, setWeapon } from "../hud/hud";
+import { WEAPON_ICON, svgIcon } from "../hud/icons";
 
 /** Settings hooks (the settings ticket adds UI): aim look-speed multiplier, crosshair colour and size. */
 export const combatPrefs = { aimSensitivity: 0.6, crosshairColor: "#fff1d6", crosshairSize: 1 };
 
-const ICON: Record<WeaponId, string> = { fists: "👊", bat: "🏏", knife: "🔪", pistol: "🔫", smg: "💥", shotgun: "🧨", rifle: "🎯", launcher: "🎆" };
 const INK = "#1b0f2e";
 
 export function createCombatHud() {
@@ -20,48 +22,38 @@ export function createCombatHud() {
 .ll-combat .hm{position:absolute;left:50%;top:50%;width:30px;height:30px;margin:-15px;opacity:0}
 .ll-combat .hm i{position:absolute;left:13px;top:-2px;width:4px;height:12px;background:#fff;box-shadow:0 0 0 1.5px ${INK};border-radius:2px}
 .ll-combat .hm.on{animation:llhm .22s ease-out}
-.ll-combat .hm.head i{background:#ffe14a}
-.ll-combat .hm.kill i{background:#ff3fa4;height:16px}
-.ll-combat .kill{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);font:900 34px 'Bowlby One',system-ui,sans-serif;color:#ffe14a;text-shadow:3px 3px 0 ${INK};opacity:0}
+.ll-combat .hm.head i{background:#f2b632}
+.ll-combat .hm.kill i{background:#ff3d7f;height:16px}
+.ll-combat .kill{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);font:400 34px 'Bowlby One',system-ui,sans-serif;color:#f2b632;text-shadow:3px 3px 0 ${INK};opacity:0}
 .ll-combat .kill.on{animation:llkill .9s ease-out}
 @keyframes llhm{0%{opacity:1;transform:scale(1.5)}100%{opacity:0;transform:scale(1)}}
-@keyframes llkill{0%{opacity:0;transform:translate(-50%,-50%) scale(2)}15%{opacity:1;transform:translate(-50%,-50%) scale(1)}80%{opacity:1}100%{opacity:0}}
-.ll-combat .panel{position:absolute;right:18px;bottom:18px;min-width:190px;padding:10px 12px;border-radius:14px;background:rgba(27,15,46,.72);border:2px solid #3ff3ff55}
-.ll-combat .wname{display:flex;justify-content:space-between;gap:12px;font-size:16px}
-.ll-combat .ammo{font:900 22px 'Bowlby One',system-ui,sans-serif}
-.ll-combat .bar{height:9px;border-radius:5px;background:#ffffff22;margin-top:6px;overflow:hidden}
-.ll-combat .bar b{display:block;height:100%;width:100%;transition:width .15s}
-.ll-combat .hp b{background:linear-gradient(90deg,#7dff5a,#3ff3ff)}
-.ll-combat .ar b{background:linear-gradient(90deg,#b46bff,#3fa4ff)}
-.ll-combat .ouch{position:absolute;inset:0;box-shadow:inset 0 0 90px 30px #b46bffaa;opacity:0}
+@keyframes llkill{0%{opacity:0;transform:translate(-50%,-50%) scale(1.4)}15%{opacity:1;transform:translate(-50%,-50%) scale(1)}80%{opacity:1}100%{opacity:0}}
+.ll-combat .ouch{position:absolute;inset:0;box-shadow:inset 0 0 90px 30px rgba(255,61,127,.55);opacity:0}
 .ll-combat .ouch.on{animation:llouch .35s ease-out}
 @keyframes llouch{0%{opacity:1}100%{opacity:0}}
-.ll-combat .wheel{position:absolute;left:50%;top:50%;width:340px;height:340px;margin:-170px;border-radius:50%;background:radial-gradient(circle,rgba(27,15,46,.55) 25%,rgba(27,15,46,.85) 70%);display:none}
-.ll-combat .wheel div{position:absolute;width:74px;height:74px;margin:-37px;border-radius:50%;display:grid;place-items:center;text-align:center;font-size:12px;line-height:1.1;background:#ffffff14;border:2px solid #ffffff22}
-.ll-combat .wheel div span{font-size:28px;display:block}
+.ll-combat .wheel{position:absolute;left:50%;top:50%;width:340px;height:340px;margin:-170px;border-radius:50%;background:rgba(27,15,46,.9);box-shadow:inset 0 0 0 3px ${INK};display:none}
+.ll-combat .wheel div{position:absolute;width:84px;height:62px;margin:-31px -42px;border-radius:12px;display:grid;justify-items:center;align-content:center;gap:4px;font-size:12px;line-height:1.1;color:#fff1d6}
+.ll-combat .wheel svg{width:56px;height:28px;fill:currentColor}
 .ll-combat .wheel div.no{opacity:.3}
-.ll-combat .wheel div.sel{background:#ff3fa4;border-color:#ffe14a;transform:scale(1.15)}
-.ll-combat .down{position:absolute;inset:0;display:none;place-items:center;text-align:center;background:radial-gradient(ellipse at center,rgba(180,107,255,.1) 30%,rgba(27,15,46,.7));font:900 44px 'Bowlby One',system-ui,sans-serif;text-shadow:4px 4px 0 ${INK}}
+.ll-combat .wheel div.sel{background:#f2b632;color:${INK}}
+.ll-combat .wheel b{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font:400 20px 'Bowlby One',system-ui,sans-serif;white-space:nowrap}
+.ll-combat .down{position:absolute;inset:0;display:none;place-items:center;text-align:center;background:rgba(27,15,46,.55);font:400 44px 'Bowlby One',system-ui,sans-serif;text-shadow:4px 4px 0 ${INK}}
 .ll-combat .down small{display:block;font:800 18px Nunito,system-ui,sans-serif;margin-top:8px;text-shadow:2px 2px 0 ${INK}}
-.ll-combat .prompt{position:absolute;left:50%;bottom:22%;transform:translateX(-50%);padding:8px 14px;border-radius:12px;background:rgba(27,15,46,.8);display:none;text-align:center}
-.ll-combat .prompt .bar b{background:#7dff5a;width:0}
+@media (prefers-reduced-motion: reduce){.ll-combat .kill.on{animation-duration:1.4s}}
 </style>
 <div class="ouch"></div><div class="xh"><i class="d"></i><i></i><i></i><i></i><i></i></div><div class="hm"><i></i><i></i><i></i><i></i></div><div class="kill">FLATTENED!</div>
-<div class="panel"><div class="wname"><span class="wn"></span><span class="ammo"></span></div><div class="bar hp"><b></b></div><div class="bar ar"><b></b></div></div>
-<div class="wheel"></div><div class="down"></div><div class="prompt"><span></span><div class="bar"><b></b></div></div>`;
+<div class="wheel"><b></b></div><div class="down"></div>`;
   document.body.append(root);
   const $ = <T extends HTMLElement>(s: string) => root.querySelector(s) as T;
-  const xh = $(".xh"), hm = $(".hm"), kill = $(".kill"), ouch = $(".ouch"), wn = $(".wn"), ammo = $(".ammo");
-  const hpBar = $(".hp b"), arBar = $(".ar b"), arWrap = $(".ar"), wheel = $(".wheel"), down = $(".down"), prompt = $(".prompt");
-  const promptText = prompt.querySelector("span")!, promptBar = prompt.querySelector(".bar b") as HTMLElement;
+  const xh = $(".xh"), hm = $(".hm"), kill = $(".kill"), ouch = $(".ouch"), wheel = $(".wheel"), down = $(".down"), wheelName = $(".wheel b");
   // Hit marker: four ticks rotated into an X.
   hm.querySelectorAll("i").forEach((el, i) => { (el as HTMLElement).style.transform = `rotate(${45 + i * 90}deg)`; (el as HTMLElement).style.transformOrigin = "2px 17px"; });
   const slots = WEAPON_IDS.map((id, i) => {
     const el = document.createElement("div");
     const a = (i / WEAPON_IDS.length) * Math.PI * 2;
-    el.style.left = `${170 + Math.sin(a) * 120}px`;
-    el.style.top = `${170 - Math.cos(a) * 120}px`;
-    el.innerHTML = `<span>${ICON[id]}</span>${WEAPON[id].name}`;
+    el.style.left = `${170 + Math.sin(a) * 118}px`;
+    el.style.top = `${170 - Math.cos(a) * 118}px`;
+    el.append(svgIcon(WEAPON_ICON[id], "", true), WEAPON[id].name);
     wheel.append(el);
     return el;
   });
@@ -91,28 +83,23 @@ export function createCombatHud() {
       const key = `${weapon}|${mag}|${reserve}|${reloading}|${hp}|${armour}`;
       if (key === last) return;
       last = key;
-      const w = WEAPON[weapon];
-      wn.textContent = `${ICON[weapon]} ${w.name}`;
-      ammo.textContent = w.melee ? "" : reloading ? "reloading…" : `${mag} / ${reserve}`;
-      hpBar.style.width = `${hp}%`;
-      arBar.style.width = `${armour}%`;
-      arWrap.style.display = armour > 0 ? "block" : "none";
+      setVitals(hp, armour);
+      setWeapon(weapon, mag, reserve, reloading);
     },
     /** Weapon wheel: index under the mouse (or -1), owned weapons lit. */
     wheel(open: boolean, sel = -1, owned?: (id: WeaponId) => boolean) {
       wheel.style.display = open ? "block" : "none";
       if (!open) return;
       slots.forEach((el, i) => { el.classList.toggle("sel", i === sel); el.classList.toggle("no", !!owned && !owned(WEAPON_IDS[i])); });
+      wheelName.textContent = sel >= 0 ? WEAPON[WEAPON_IDS[sel]].name : "";
     },
     downed(text: string | null) {
       down.style.display = text ? "grid" : "none";
       if (text) down.innerHTML = text;
     },
+    /** The revive prompt, in the HUD's one prompt style (key E). */
     prompt(text: string | null, progress = 0) {
-      prompt.style.display = text ? "block" : "none";
-      if (!text) return;
-      promptText.textContent = text;
-      promptBar.style.width = `${Math.round(progress * 100)}%`;
+      setPrompt(text, "E", text ? progress : -1);
     },
   };
 }

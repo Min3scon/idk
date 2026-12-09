@@ -7,6 +7,7 @@ import { addXp, saveProfile } from "../../progress";
 import { openAchievements } from "../../ui/achievements";
 import { openCustomizer } from "../../ui/customize";
 import { createHud } from "../../ui/hud";
+import { closeOverlays } from "./hud";
 import { openCredits, openLobby, openPauseMenu, openSettings, openTitleScreen, type LobbyView } from "../../ui/menu";
 import { connectLocal } from "../../net/local";
 import { introSeen, playIntro } from "../../ui/intro";
@@ -114,7 +115,7 @@ function customize(first: boolean) {
   });
 }
 
-function showSettings() {
+export function showSettings() {
   ctx.modalOpen = true;
   ctx.input.releaseMouse();
   const close = openSettings(ctx.uiRoot, {
@@ -280,7 +281,7 @@ function onState(m: Extract<ServerMsg, { t: "state" }>) {
     const { levels } = addXp(profile, m.state.round * 40 + m.state.stats.challenges * 15);
     ctx.myPlate.set(profile.name, profile.level);
     net.send({ t: "profile", name: profile.name, look: profile.look, level: profile.level });
-    if (levels) setTimeout(() => ctx.toast(`⭐ Level ${profile.level}!`), 1500);
+    if (levels) setTimeout(() => ctx.toast(`Level ${profile.level}!`), 1500);
     if (m.state.round > profile.bestNight) {
       profile.bestNight = m.state.round;
       saveProfile(profile);
@@ -297,7 +298,7 @@ export const menusSystem: System = {
   },
   update() {
     if (ctx.net) ctx.hud?.update();
-    if (ctx.input.pressed("pause")) togglePause();
+    if (ctx.input.pressed("pause") && !closeOverlays()) togglePause();
   },
   onMessage(m) {
     switch (m.t) {

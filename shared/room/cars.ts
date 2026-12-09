@@ -3,7 +3,7 @@
 // ride along. Cars have health: crashes, bullets and blasts take it down; at 0 they burn, then explode.
 
 import type { CarOwner, CarState, ClientMsg, Look, RoomState } from "../protocol";
-import { TOWN_BOUNDS, DEALERSHIP } from "../town";
+import { TOWN_BOUNDS, DEALERSHIP, nearestRoad } from "../town";
 import { AMBIENT_MODELS, CAR_CAP, CAR_ENTER_RANGE, CAR_RESALE, MAX_CAR_SPEED, MAX_CARS, carExitSpot, carSpec, type CarModel } from "../cars";
 import { CAR_HP } from "../combat/weapons";
 import { clamp, num, pub, quant, validLook, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
@@ -28,7 +28,9 @@ export type CarsClientMsg =
   /** Take ambient car `local` (my traffic / parked car): it becomes a world car and I get in. occupied = someone was driving it
    *  (carjack); locked = I smashed a window first (may set the alarm off). */
   | { t: "car_promote"; local: number; model: CarModel; color: string; x: number; z: number; ry: number; speed: number; occupied: boolean; driverLook?: Look; locked: boolean }
-  | { t: "honk" };
+  | { t: "honk" }
+  /** Phone: pay the mechanic MECHANIC_FEE cash to bring the nearest parked crew car to the road next to you. */
+  | { t: "car_deliver" };
 
 export type CarsServerMsg =
   /** A car was bought, stolen, changed driver/passengers/health, or (gone: true) sold / despawned. */
@@ -53,7 +55,9 @@ export const ALARM_MS = 20_000;
 export const ALARM_ODDS = 0.6;
 /** Slack for a moving car (it rolls on a little after you grabbed it on your screen). */
 const PROMOTE_SLACK = 3;
-const MSGS = new Set<string>(["buy_car", "sell_car", "car_enter", "car_exit", "car_move", "car_crash", "car_promote", "honk"]);
+const MSGS = new Set<string>(["buy_car", "sell_car", "car_enter", "car_exit", "car_move", "car_crash", "car_promote", "honk", "car_deliver"]);
+/** Phone: what the mechanic charges (cash) to bring a parked crew car to the road next to you. */
+export const MECHANIC_FEE = 50;
 
 type Car = CarState & { speed: number; lastMoveAt: number; seenAt: number; burnAt: number; wreckAt: number; crashAt: number };
 interface Wanted { crime?(c: { kind: string; x: number; z: number; by: string }): void }
@@ -377,6 +381,26 @@ export class CarsModule implements RoomModule {
           const q = id ? this.api.player(id) : undefined;
           if (q) { q.x = nx; q.z = nz; q.lastMoveAt = now; }
         }
+        return;
+      }
+      case "car_deliver": {
+        // Phone: the mechanic brings the crew's nearest parked car to the near side of the road next to you.
+        if (p.inCar) return;
+        let car: (CarState & { speed: number; lastMoveAt: number }) | null = null;
+        for (const c of this.cars.values())
+          if (c.id !== RV_ID && !c.driver && !c.passengers.length && (!car || Math.hypot(c.x - p.x, c.z - p.z) < Math.hypot(car.x - p.x, car.z - p.z))) car = c;
+        if (!car) return err("No parked crew car to bring");
+        if (!this.api.take(p.id, MECHANIC_FEE, "mechanic")) return err(`The mechanic wants $${MECHANIC_FEE} cash`);
+        const { road } = nearestRoad(p.x, p.z);
+        const horiz = road.az === road.bz;
+        const off = (road.width / 4) * ((horiz ? Math.sign(p.z - road.az) : Math.sign(p.x - road.ax)) || 1);
+        car.x = horiz ? clamp(p.x, Math.min(road.ax, road.bx), Math.max(road.ax, road.bx)) : road.ax + off;
+        car.z = horiz ? road.az + off : clamp(p.z, Math.min(road.az, road.bz), Math.max(road.az, road.bz));
+        car.ry = horiz ? Math.PI / 2 : 0;
+        car.speed = 0;
+        car.lastMoveAt = now;
+        this.api.send(null, { t: "car", car: carPub(car) });
+        this.api.sendState();
         return;
       }
       case "honk": {

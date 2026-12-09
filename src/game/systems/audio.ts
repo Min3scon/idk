@@ -28,9 +28,11 @@ export const audioSystem: System = {
     const { net, me } = ctx;
     if (!net) return;
     const st = net.state;
-    const late = st.phase === "playing" && st.roundEndsAt - net.serverNow() < 30_000;
-    setMusicIntensity(st.phase !== "playing" ? 0 : st.brokeMode || late ? 2 : 1);
-    const wantDanger = st.phase === "playing" && (st.brokeMode || late);
+    // No rounds any more (roundEndsAt stays 0): the danger vignette and loud music follow your own cash running out.
+    const mine = st.players.find((p) => p.id === net.myId);
+    const broke = st.phase === "playing" && !!mine && mine.cash + mine.bank < 50;
+    setMusicIntensity(st.phase !== "playing" ? 0 : broke ? 2 : 1);
+    const wantDanger = broke;
     if (wantDanger !== danger) {
       danger = wantDanger;
       ctx.juice.vignette(danger ? "danger" : "none");
