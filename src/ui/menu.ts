@@ -1,6 +1,8 @@
 // Front-end shell: title screen, settings, pause menu, credits. DOM only, overlaid on the live 3D scene.
 import "./menu.css";
+import { ACTIONS, type Action } from "../input";
 import { loadSettings, onSettingsChange, saveSettings, type Settings } from "./settings";
+import { PRESETS, conflicts, keyLabel, rebind, resetBindings } from "./settings-logic";
 
 type Close = () => void;
 
@@ -181,14 +183,25 @@ export function openTitleScreen(root: HTMLElement, opts: TitleOpts): Close {
 
 /* --------------------------------------------------------------- settings */
 
-type Tab = "video" | "audio" | "controls";
+type Tab = "controls" | "mouse" | "camera" | "graphics" | "audio" | "gameplay";
+const TABS: [Tab, string][] = [["controls", "CONTROLS"], ["mouse", "MOUSE"], ["camera", "CAMERA"], ["graphics", "GRAPHICS"], ["audio", "AUDIO"], ["gameplay", "GAMEPLAY"]];
+type NumKey = { [K in keyof Settings]: Settings[K] extends number ? K : never }[keyof Settings];
+type BoolKey = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
+
+const ACTION_LABELS: Record<Action, string> = {
+  moveForward: "Move forward", moveBack: "Move back", moveLeft: "Move left", moveRight: "Move right", sprint: "Sprint", jump: "Jump",
+  interact: "Interact", enterVehicle: "Enter / exit vehicle", attack: "Attack", aim: "Aim", reload: "Reload", weaponWheel: "Weapon wheel",
+  emoteWheel: "Emote wheel", map: "Map", phone: "Phone", horn: "Horn", handbrake: "Handbrake", handsUp: "Hands up", lookBehind: "Look behind",
+  chat: "Chat", pause: "Pause", grab: "Pick up / throw",
+};
 
 export function openSettings(root: HTMLElement, opts: { onClose(): void }): Close {
   let s: Settings = loadSettings();
-  const set = <K extends keyof Settings>(k: K, v: Settings[K]) => {
-    s = { ...s, [k]: v };
+  const setMany = (p: Partial<Settings>) => {
+    s = { ...s, ...p };
     saveSettings(s);
   };
+  const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setMany({ [k]: v });
 
   const el = h("div", "lm-screen lm-dim");
   const card = h("div", "lm-card lm-settings");
@@ -212,7 +225,7 @@ export function openSettings(root: HTMLElement, opts: { onClose(): void }): Clos
     r.append(l, ctl);
     return r;
   };
-  const slider = (k: "masterVolume" | "musicVolume" | "sfxVolume" | "lookSensitivity", min: number, max: number, step: number, fmt: (v: number) => string) => {
+  const slider = (k: NumKey, min: number, max: number, step: number, fmt: (v: number) => string) => {
     const wrap = h("span", "lm-slider");
     const r = h("input", "lm-nav");
     r.type = "range";
@@ -227,12 +240,12 @@ export function openSettings(root: HTMLElement, opts: { onClose(): void }): Clos
       const v = Number(r.value);
       out.textContent = fmt(v);
       paint();
-      set(k, v);
+      set(k, v as never);
     });
     wrap.append(r, out);
     return wrap;
   };
-  const toggle = (k: "invertY" | "showFps" | "reduceMotion" | "winScreens") => {
+  const toggle = (k: BoolKey) => {
     const b = h("button", "lm-toggle lm-nav");
     b.type = "button";
     b.setAttribute("role", "switch");
@@ -242,21 +255,22 @@ export function openSettings(root: HTMLElement, opts: { onClose(): void }): Clos
     };
     paint();
     b.addEventListener("click", () => {
-      set(k, !s[k]);
+      set(k, !s[k] as never);
       paint();
       if (k === "reduceMotion") document.querySelectorAll(".lm-screen").forEach((x) => x.classList.toggle("lm-still", s.reduceMotion));
     });
     return b;
   };
-  const segmented = () => {
+  /** A row of chunky buttons; `pick` replaces the plain set (presets re-render the tab). */
+  const choice = <V extends string | number | boolean>(k: keyof Settings, items: [V, string][], pick?: (v: V) => void) => {
     const g = h("span", "lm-seg");
-    const opts2: [Settings["quality"], string][] = [["auto", "AUTO"], ["low", "LOW"], ["high", "HIGH"]];
-    for (const [v, label] of opts2) {
+    for (const [v, label] of items) {
       const b = h("button", "lm-seg-btn lm-nav", label);
       b.type = "button";
-      b.setAttribute("aria-pressed", String(s.quality === v));
+      b.setAttribute("aria-pressed", String(s[k] === v));
       b.addEventListener("click", () => {
-        set("quality", v);
+        if (pick) pick(v);
+        else set(k, v as never);
         g.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
       });
       g.appendChild(b);
@@ -264,56 +278,135 @@ export function openSettings(root: HTMLElement, opts: { onClose(): void }): Clos
     return g;
   };
   const pct = (v: number) => Math.round(v * 100) + "%";
+  const x = (v: number) => v.toFixed(1) + "x";
 
+  let capturing = false;
+  /** Modal: "Press a key for Sprint..." Esc cancels; middle/right/side mouse buttons bind too. */
+  const capture = (action: Action, slot: 0 | 1) => {
+    capturing = true;
+    const m = h("div", "lm-capture");
+    m.setAttribute("role", "alertdialog");
+    m.append(h("b", "", `Press a key for ${ACTION_LABELS[action]}...`), h("small", "", "(Esc to cancel)"));
+    el.appendChild(m);
+    const end = (code?: string) => {
+      removeEventListener("keydown", kd, true);
+      removeEventListener("mousedown", md, true);
+      m.remove();
+      setTimeout(() => (capturing = false));
+      if (!code) return;
+      const clash = conflicts(s.bindings, action, code);
+      setMany({ bindings: rebind(s.bindings, action, slot, code) });
+      render("controls");
+      const n = body.querySelector<HTMLElement>(".lm-note");
+      if (n && clash.length) n.textContent = `${keyLabel(code)} is also used by ${clash.map((a) => ACTION_LABELS[a]).join(", ")}.`;
+    };
+    const kd = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      end(e.code === "Escape" ? undefined : e.code);
+    };
+    const md = (e: MouseEvent) => {
+      if (e.button === 0) return; // a left click is how you pick a slot; leave it alone
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      end("Mouse" + e.button);
+    };
+    addEventListener("keydown", kd, true);
+    addEventListener("mousedown", md, true);
+  };
+
+  const keysTab = () => {
+    const note = h("div", "lm-note");
+    note.setAttribute("aria-live", "polite");
+    const reset = button("RESET TO DEFAULTS", "lm-reset", () => {
+      setMany({ bindings: resetBindings() });
+      render("controls");
+    });
+    const grid = h("div", "lm-binds");
+    for (const a of ACTIONS) {
+      const r = h("div", "lm-bind");
+      r.append(h("span", "", ACTION_LABELS[a]));
+      for (const slot of [0, 1] as const) {
+        const b = h("button", "lm-key lm-nav", keyLabel(s.bindings[a][slot]));
+        b.type = "button";
+        if (!s.bindings[a][slot]) b.classList.add("lm-unbound");
+        b.addEventListener("click", () => capture(a, slot));
+        r.appendChild(b);
+      }
+      grid.appendChild(r);
+    }
+    body.append(note, grid, reset);
+  };
+
+  const autoPreset = () => (matchMedia("(pointer: coarse)").matches || navigator.hardwareConcurrency <= 4 ? "low" : "high");
   const render = (t: Tab) => {
+    tab = t;
     body.replaceChildren();
     tabs.querySelectorAll("button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === t)));
-    if (t === "video") {
+    if (t === "controls") keysTab();
+    else if (t === "mouse") {
       body.append(
-        row("Quality", segmented(), "Low helps older phones"),
+        row("Look sensitivity", slider("lookSensitivity", 0.3, 3, 0.1, x)),
+        row("Aim sensitivity", slider("aimSensitivity", 0.2, 2, 0.1, x), "Multiplier while aiming"),
+        row("Invert Y", toggle("invertY")),
+        row("Mouse look", choice("mouseSmooth", [[false, "RAW"], [true, "SMOOTH"]] as [boolean, string][])),
+      );
+    } else if (t === "camera") {
+      body.append(
+        row("Field of view", slider("fov", 60, 100, 1, (v) => v + "°")),
+        row("Camera distance", slider("camDistance", 2.5, 8, 0.1, (v) => v.toFixed(1) + " m")),
+        row("Camera shake", toggle("cameraShake")),
+        row("Head bob", toggle("headBob"), "Off by default"),
+      );
+    } else if (t === "graphics") {
+      const preset = (v: Settings["quality"]) => {
+        setMany({ quality: v, ...PRESETS[v === "auto" ? autoPreset() : v] });
+        render("graphics");
+      };
+      body.append(
+        row("Preset", choice("quality", [["auto", "AUTO"], ["low", "LOW"], ["medium", "MEDIUM"], ["high", "HIGH"]] as [Settings["quality"], string][], preset), "Low is safe on a school PC"),
+        row("Render scale", slider("renderScale", 0.5, 1, 0.05, pct)),
+        row("Draw distance", choice("drawDistance", [[250, "250 m"], [400, "400 m"], [600, "600 m"]] as [number, string][])),
+        row("Shadows", choice("shadows", [["off", "OFF"], ["low", "LOW"], ["high", "HIGH"]] as [string, string][])),
+        row("Crowd density", choice("crowdDensity", [[0.5, "LOW"], [1, "MED"], [1.5, "HIGH"]] as [number, string][]), "Applies on reload"),
+        row("Traffic density", choice("trafficDensity", [[0.5, "LOW"], [1, "MED"], [1.5, "HIGH"]] as [number, string][]), "Applies on reload"),
+        row("Max FPS", choice("maxFps", [[30, "30"], [60, "60"], [0, "UNCAPPED"]] as [number, string][])),
         row("Show FPS", toggle("showFps")),
-        row("Big win screens", toggle("winScreens")),
-        row("Reduce motion", toggle("reduceMotion"), "Fewer wobbles and screen shakes"),
+        row("Show draw calls", toggle("showDrawCalls")),
       );
     } else if (t === "audio") {
       body.append(
         row("Master", slider("masterVolume", 0, 1, 0.05, pct)),
         row("Music", slider("musicVolume", 0, 1, 0.05, pct), "Lounge jazz, mostly"),
         row("Effects", slider("sfxVolume", 0, 1, 0.05, pct)),
+        row("Radio", slider("radioVolume", 0, 1, 0.05, pct)),
+        row("Voices", slider("voiceVolume", 0, 1, 0.05, pct)),
       );
     } else {
       body.append(
-        row("Look sensitivity", slider("lookSensitivity", 0.3, 3, 0.1, (v) => v.toFixed(1) + "x")),
-        row("Invert Y", toggle("invertY")),
+        row("Subtitles", toggle("subtitles")),
+        row("Big win / loss screens", toggle("winScreens")),
+        row("Reduce motion", toggle("reduceMotion"), "Fewer wobbles and screen shakes"),
+        row("Crosshair", choice("crosshair", [["none", "NONE"], ["dot", "DOT"], ["cross", "CROSS"]] as [string, string][])),
       );
-      const keys = h("div", "lm-keys");
-      for (const [k, v] of [["WASD", "Walk"], ["Mouse / drag", "Look"], ["E", "Sit / use"], ["F", "Punch"], ["G", "Pick up / throw"], ["Esc", "Menu"]]) {
-        const r = h("div", "");
-        r.append(h("kbd", "", k), h("span", "", v));
-        keys.appendChild(r);
-      }
-      body.appendChild(keys);
     }
   };
-  let tab: Tab = "video";
-  for (const [t, label] of [["video", "VIDEO"], ["audio", "AUDIO"], ["controls", "CONTROLS"]] as [Tab, string][]) {
+  let tab: Tab = "controls";
+  for (const [t, label] of TABS) {
     const b = h("button", "lm-tab", label);
     b.type = "button";
     b.dataset.tab = t;
     b.setAttribute("role", "tab");
-    b.addEventListener("click", () => {
-      tab = t;
-      render(t);
-    });
+    b.addEventListener("click", () => render(t));
     tabs.appendChild(b);
   }
   render(tab);
 
   const close = mount(root, el);
   (tabs.firstElementChild as HTMLElement).focus();
-  const order: Tab[] = ["video", "audio", "controls"];
+  const step = (dir: number) => render(TABS[(TABS.findIndex(([t]) => t === tab) + dir + TABS.length) % TABS.length][0]);
   const onKey = (e: KeyboardEvent) => {
-    if (!isTop(el)) return;
+    if (!isTop(el) || capturing) return;
     if (e.key === "Escape") {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -322,17 +415,13 @@ export function openSettings(root: HTMLElement, opts: { onClose(): void }): Clos
     }
     if (e.key === "Tab" && e.shiftKey === false && (e.target as HTMLElement).classList.contains("lm-tab")) return;
     if ((e.key === "q" || e.key === "e" || e.key === "[" || e.key === "]") && !(e.target instanceof HTMLInputElement && e.target.type !== "range")) {
-      const dir = e.key === "q" || e.key === "[" ? -1 : 1;
-      tab = order[(order.indexOf(tab) + dir + 3) % 3];
-      render(tab);
+      step(e.key === "q" || e.key === "[" ? -1 : 1);
       return;
     }
     const t = e.target as HTMLElement;
     if (t instanceof HTMLInputElement && t.type === "range" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) return;
     if (t.classList.contains("lm-tab") && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
-      const dir = e.key === "ArrowLeft" ? -1 : 1;
-      tab = order[(order.indexOf(tab) + dir + 3) % 3];
-      render(tab);
+      step(e.key === "ArrowLeft" ? -1 : 1);
       (tabs.querySelector(`[data-tab="${tab}"]`) as HTMLElement).focus();
       e.preventDefault();
       return;

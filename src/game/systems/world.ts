@@ -44,6 +44,13 @@ export const worldSystem: System = {
   name: "world",
   init(c) {
     ctx = c;
+    const applyDist = () => {
+      ctx.world.town.setDrawDistance(ctx.settings.drawDistance);
+      ctx.camera.far = ctx.settings.drawDistance + 20;
+      ctx.camera.updateProjectionMatrix();
+    };
+    applyDist();
+    ctx.bus.on("settings", applyDist);
   },
   update(dt, now) {
     const t = now / 1000;

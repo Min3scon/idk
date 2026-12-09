@@ -224,3 +224,28 @@
   .lm-menu { gap: 8px; }
   .lm-logo-top { font-size: 64px; } .lm-logo-bot { font-size: 76px; }
 }
+
+/* ---------- settings: key bindings, capture modal ---------- */
+.lm-settings { width: min(720px, calc(100vw - 40px)); }
+.lm-tabs { flex-wrap: wrap; }
+.lm-tab { font-size: 14px; padding: 6px 10px; }
+.lm-binds { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 28px; max-height: 46vh; overflow: auto; padding-right: 6px; }
+.lm-bind { display: grid; grid-template-columns: 1fr 104px 104px; gap: 6px; align-items: center; padding: 4px 0; font-size: 15px; border-bottom: 2px dashed rgba(27, 15, 46, 0.2); }
+.lm-key {
+  font-family: var(--display); font-size: 13px; min-height: 34px; color: var(--ink); background: var(--paper); cursor: pointer;
+  border: 3px solid var(--ink); border-radius: 6px; padding: 2px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.lm-key:hover, .lm-key:focus-visible { background: var(--mustard); outline: 3px solid var(--pink); outline-offset: 1px; }
+.lm-unbound { opacity: 0.5; }
+.lm-note { min-height: 22px; font-size: 14px; color: var(--burgundy); margin-bottom: 4px; }
+.lm-reset { margin-top: 12px; min-height: 40px; font-size: 14px; }
+.lm-capture {
+  position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  background: rgba(27, 15, 46, 0.86); color: var(--cream); font-family: var(--display); text-align: center;
+}
+.lm-capture b { font-size: 34px; }
+.lm-capture small { font-size: 16px; opacity: 0.75; }
+.ll-cross { position: fixed; left: 50%; top: 50%; z-index: 20; pointer-events: none; transform: translate(-50%, -50%); }
+.ll-cross.dot { width: 6px; height: 6px; border-radius: 50%; background: #fff1d6; box-shadow: 0 0 0 2px #1b0f2e; }
+.ll-cross.cross { width: 18px; height: 18px; background: linear-gradient(#fff1d6, #fff1d6) center / 2px 100% no-repeat, linear-gradient(#fff1d6, #fff1d6) center / 100% 2px no-repeat; filter: drop-shadow(0 0 1px #1b0f2e); }
+@media (max-width: 640px) { .lm-binds { grid-template-columns: 1fr; } }

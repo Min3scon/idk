@@ -12,7 +12,7 @@ let lastStepPhase = 0;
 
 function applyVolumes(s: Settings) {
   setVolumes(s.masterVolume, s.musicVolume, s.sfxVolume);
-  setSfxVolume(s.masterVolume * s.sfxVolume);
+  setSfxVolume(s.masterVolume * s.sfxVolume); // radio and voice volumes: stored, no radio/voice audio yet
 }
 
 export const audioSystem: System = {
