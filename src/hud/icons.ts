@@ -105,3 +105,20 @@ export function drawBlip(g: CanvasRenderingContext2D, x: number, y: number, r: n
   g.fill(p, "evenodd");
   g.restore();
 }
+
+/** Item glyphs for the hotbar / backpack (shared/items.ts `icon`); weapons use WEAPON_ICON, the phone uses ICON.phone. */
+export const ITEM_ICON: Record<string, string> = {
+  ammo: "M4.5 10h4v11h-4z M4.5 10Q6.5 3 8.5 10z M10 10h4v11h-4z M10 10Q12 3 14 10z M15.5 10h4v11h-4z M15.5 10Q17.5 3 19.5 10z",
+  rocket: "M12 1.5c3 2.5 4.5 6 4.5 10V17h-9v-5.5c0-4 1.5-7.5 4.5-10z M7.5 13L4 17v3h3.5z M16.5 13l3.5 4v3h-3.5z M9.5 18h5l-1 4h-3z",
+  potion: "M9 2h6v2h-1v4.2l5.6 9.3A3 3 0 0 1 17 22H7a3 3 0 0 1-2.6-4.5L10 8.2V4H9z",
+  leaf: "M20.5 3.5C11 3.5 4 8 4 15.5c0 1.6.4 3 1 4.2L3 22l1.4 1 2-2.2C7.7 21.6 9.2 22 11 22c6.5 0 9.5-7 9.5-18.5z",
+  shroom: "M12 3C6.5 3 2.5 6.5 2.5 11h19C21.5 6.5 17.5 3 12 3z M9.5 12h5l.8 8.5a1.5 1.5 0 0 1-1.5 1.5h-3.6a1.5 1.5 0 0 1-1.5-1.5z",
+  watch: "M8.5 1.5h7l.8 3.6A7.5 7.5 0 0 1 16.3 18.9l-.8 3.6h-7l-.8-3.6A7.5 7.5 0 0 1 7.7 5.1z M12 7a5 5 0 1 0 0 10 5 5 0 1 0 0-10z M11.2 8.5h1.6v3.9l2.4 1.4-.8 1.4-3.2-1.9z",
+  gem: "M7 3h10l5 6-10 12.5L2 9z M7.8 5L5.2 9h4.3z M16.2 5l2.6 4h-4.3z",
+  bar: "M6.5 7h11L22 18H2z M8 9l-.6 2h9.2L16 9z",
+  burger: "M3 10.5C3 6 7 3.5 12 3.5S21 6 21 10.5z M2 12.5h20V15H2z M3 17h18v1.5a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3z",
+  can: "M7 3.5h10l1 2V19l-1 2H7l-1-2V5.5z M8 8h8v8H8z",
+  crowbar: "M18.5 2.5a3.5 3.5 0 0 1 2.9 5.4l-1.7-1.1a1.5 1.5 0 0 0-2.6-1.4L5.3 21.6 3.6 20.4 15.6 3.9a3.5 3.5 0 0 1 2.9-1.4z M3.6 20.4L1.5 20l.6 2.4 3.2-.8z",
+  key: "M7.5 6a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11z M7.5 9.5a2 2 0 1 0 0 4 2 2 0 1 0 0-4z M12.5 10.5H22v3h-2v3h-3v-3h-4.5z",
+  phone: ICON.phone,
+};

@@ -18,6 +18,7 @@ import type { CombatClientMsg, CombatPublic, CombatServerMsg } from "./room/comb
 import type { NpcSnap, NpcsClientMsg, NpcsServerMsg } from "./room/npcs";
 import type { LobbyClientMsg, LobbyServerMsg } from "./room/lobby";
 import type { InteriorsClientMsg, InteriorsServerMsg } from "./room/interiors";
+import type { InventoryClientMsg, InventoryServerMsg } from "./items";
 import type { WantedClientMsg, WantedServerMsg } from "./room/wanted";
 
 export interface Look {
@@ -326,6 +327,7 @@ export type ClientMsg =
   | NpcsClientMsg
   | LobbyClientMsg
   | InteriorsClientMsg
+  | InventoryClientMsg
   | WantedClientMsg;
 
 // ---- server -> client ----
@@ -349,6 +351,7 @@ export type ServerMsg =
   | CombatServerMsg
   | NpcsServerMsg
   | InteriorsServerMsg
+  | InventoryServerMsg
   | WantedServerMsg
   | LobbyServerMsg;
 
