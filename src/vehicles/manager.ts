@@ -13,6 +13,14 @@ import { createCarSim, type Bounds, type CarSim, type CollideFn } from "./physic
 import type { DriveInput } from "./drive-input";
 import { playBonk, playHonk, startEngine, startSiren, type Engine } from "./sound";
 
+/** Outer roof height (m) over the seats, measured from the car GLBs (B1). Not listed: open top or roof well clear. */
+const ROOF: Partial<Record<CarModel, number>> = {
+  sedan: 1.49, taxi: 1.5, police: 1.48, limo: 1.5, hatchback: 1.58, muscle: 1.4, sports: 1.11, lowrider: 1.27,
+  armoredVan: 1.51, putt: 1.33, pickup: 1.94, ambulance: 2.02, van: 2.23, swat: 2.38, monster: 2.95,
+};
+/** Under a roof the rider is drawn at this scale; its seated head top is AVATAR_TOP * scale above the root. */
+const ROOF_SCALE = 0.8, AVATAR_TOP = 1.6, ROOF_LINING = 0.08, HIPS = 0.25;
+
 const INTERP_DELAY = 130; // ms behind the server clock, like players
 const SEND_EVERY = 1 / 12;
 const BUF = 16;
@@ -38,7 +46,8 @@ export interface Vehicles {
   myCar(): CarPose | null;
   nearestCar(x: number, z: number): { id: string; d: number } | null;
   carObject(id: string): Object3D | undefined;
-  seatPosition(carId: string, playerId: string): { x: number; y: number; z: number; ry: number } | null;
+  /** Where to draw a seated player: root position, facing, and avatar scale (small cars fit a smaller, lower rider). */
+  seatPosition(carId: string, playerId: string): { x: number; y: number; z: number; ry: number; scale: number } | null;
   /** Strongest wall hit of my car since the last call (m/s), for screen shake. */
   takeImpact(): number;
   /** Car state as last received (driver, passengers...). */
@@ -365,9 +374,12 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
       if (st.driver !== playerId) idx += 1;
       const seats = c.mesh.seats, seat = seats[Math.min(idx, seats.length - 1)];
       c.mesh.root.updateMatrixWorld();
-      _v.set(seat.x, seat.y, seat.z);
+      // The chunky avatars stand 1.6 m: seated on the cushion their heads came out through the roof.
+      const roof = ROOF[c.model], scale = roof === undefined ? 1 : ROOF_SCALE;
+      const y = roof === undefined ? seat.y : Math.min(seat.y - HIPS * scale, roof - ROOF_LINING - AVATAR_TOP * scale);
+      _v.set(seat.x, y, seat.z);
       c.mesh.bodyRoll.localToWorld(_v);
-      return { x: _v.x, y: _v.y, z: _v.z, ry: c.ry };
+      return { x: _v.x, y: _v.y, z: _v.z, ry: c.ry, scale };
     },
     takeImpact() { const v = impactAcc; impactAcc = 0; return v; },
     state(id) { return cars.get(id)?.state; },
