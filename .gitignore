@@ -12,3 +12,4 @@ dist/
 .scratch/
 assets-src/previews/_*
 assets-src/__pycache__/
+__pycache__/
