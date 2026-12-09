@@ -25,7 +25,7 @@ const KEYS: Key[] = [
   { h: 8, zenith: 0x3d98f2, horizon: 0xbfe6ff, fog: 0xbfe2f6, key: 0xfff0d8, keyI: 2.7, hemiSky: 0xd4eaff, hemiGround: 0x8a7a5a, hemiI: 2.0, lamps: 0, stars: 0 },
   { h: 12, zenith: 0x2c8cf2, horizon: 0xaadcff, fog: 0xb4dcf6, key: 0xfff6e6, keyI: 3.0, hemiSky: 0xd4eaff, hemiGround: 0x9a8462, hemiI: 2.0, lamps: 0, stars: 0 },
   { h: 16.5, zenith: 0x3688ea, horizon: 0xcfe2f4, fog: 0xc8dcee, key: 0xffe6bc, keyI: 2.8, hemiSky: 0xe0e4f8, hemiGround: 0x9a7c5a, hemiI: 2.0, lamps: 0, stars: 0 },
-  { h: 18.5, zenith: 0x4a62bc, horizon: 0xffac5a, fog: 0xf0a070, key: 0xffa04a, keyI: 2.6, hemiSky: 0xffc8a8, hemiGround: 0x7a5048, hemiI: 2.0, lamps: 0.45, stars: 0 },
+  { h: 18.5, zenith: 0x4a62bc, horizon: 0xffac5a, fog: 0xf0a070, key: 0xffb060, keyI: 2.6, hemiSky: 0xffd0b8, hemiGround: 0x7a5048, hemiI: 2.0, lamps: 0.45, stars: 0 },
   { h: 19.6, zenith: 0x2a2272, horizon: 0xc84c9c, fog: 0x6c3a7e, key: 0xff8c90, keyI: 1.2, hemiSky: 0xb492e4, hemiGround: 0x5a3a5c, hemiI: 2.3, lamps: 0.9, stars: 0.25 },
   { h: 20.75, ...NIGHT },
   { h: 24, ...NIGHT },

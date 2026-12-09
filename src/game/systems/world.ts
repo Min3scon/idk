@@ -1,10 +1,12 @@
 // World: builds the casino, the town and everything in them at boot; ticks every world module after the camera moves.
 
 import type { Scene } from "three";
+import { DAY_MINUTES, START_HOUR } from "../../../shared/room/clock";
 import { isIndoors } from "../../../shared/town";
 import { createVehicles, type VehiclesOpts } from "../../vehicles/manager";
 import { createBank } from "../../world/bank";
 import { createCasino } from "../../world/casino";
+import { daylightAt } from "../../world/daylight";
 import { createDealership } from "../../world/dealership";
 import { createEffects } from "../../world/effects";
 import { createExtras } from "../../world/extras";
@@ -12,6 +14,7 @@ import { createHorseTrack } from "../../world/horses3d";
 import { createMachines3D } from "../../world/machines3d";
 import { createPokerTable3D } from "../../world/poker3d";
 import { createProps } from "../../world/props";
+import { createSky } from "../../world/sky";
 import { createTown } from "../../world/town";
 import { createCasinoExterior } from "../../world/town-exterior";
 import { createTownLife } from "../../world/townlife";
@@ -32,15 +35,33 @@ export function buildWorld(scene: Scene, quality: "low" | "high", vehicleOpts: V
   const dealership = createDealership(scene, quality);
   const town = createTown(scene, quality);
   const casinoExt = createCasinoExterior(scene, quality);
+  const sky = createSky(scene, quality, town.atmos);
   const townLife = createTownLife(scene, quality);
   const vehicles = createVehicles(scene, quality, vehicleOpts);
-  return { casino, effects, machines3d, horseTrack, poker3d, props, bank, extras, dealership, town, casinoExt, townLife, vehicles };
+  return { casino, effects, machines3d, horseTrack, poker3d, props, bank, extras, dealership, town, sky, casinoExt, townLife, vehicles };
 }
 export type World = ReturnType<typeof buildWorld>;
 
 let ctx: GameCtx;
 let wasOutside = false;
 let compiled = false;
+let forced: number | null = null, scale = 1, lampsOn: boolean | null = null;
+
+/** Debug (__ll.setTime): run the day from this hour; no argument goes back to the room clock. */
+export function setTime(hour?: number) {
+  forced = hour === undefined ? null : ((hour % 24) + 24) % 24;
+  if (forced === null) scale = 1;
+}
+/** Debug (__ll.timeScale): how fast the day runs, 1 = the room clock's pace. */
+export function setTimeScale(x: number) { scale = x; }
+
+const dayMs = () => ctx.net?.state.clock?.dayMs ?? DAY_MINUTES * 60_000;
+/** Hour of day as a fraction (timeOfDay's maths without its rounding to minutes); a local clock until we're online. */
+function roomHour(now: number) {
+  const c = ctx.net?.state.clock;
+  const days = c ? Math.max(0, ctx.net.serverNow() - c.epoch) / c.dayMs : START_HOUR / 24 + now / dayMs();
+  return (days - Math.floor(days)) * 24;
+}
 
 function applyDrawDistance(s: Settings) {
   ctx.world.town.setDrawDistance(s.drawDistance === "auto" ? (ctx.quality === "high" ? 400 : 250) : s.drawDistance);
@@ -52,6 +73,7 @@ export const worldSystem: System = {
     ctx = c;
     applyDrawDistance(ctx.settings);
     onSettingsChange(applyDrawDistance);
+    if (ctx.params.get("night") === "1") setTime(23); // old dev flag
   },
   update(dt, now) {
     const t = now / 1000;
@@ -75,6 +97,14 @@ export const worldSystem: System = {
       compiled = true;
       ctx.renderer.compile(ctx.scene, ctx.camera);
     }
+    // day and night
+    if (forced === null && scale !== 1) forced = roomHour(now);
+    const hour = forced === null ? roomHour(now) : (forced = (forced + ((dt * 1000) / dayMs()) * 24 * scale) % 24);
+    const day = daylightAt(hour);
+    town.setNight(day.lamps);
+    if (day.lamps > 0.5 !== lampsOn) { lampsOn = day.lamps > 0.5; ctx.world.vehicles.setLights(lampsOn); }
+    ctx.world.sky.root.visible = outside;
+    if (outside) ctx.world.sky.update(day, ctx.camera, me, t);
     if (net) bank.update(t, net.state.savings ?? 0);
     poker3d.update(t, dt);
     if (net) {
