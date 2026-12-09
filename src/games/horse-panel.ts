@@ -62,7 +62,8 @@ export function openHorsePanel(root: HTMLElement, tableId: string, net: Net): ()
     }
     const seated = t.seats.includes(net.myId);
     const playing = net.state.phase === "playing";
-    const canBet = seated && playing && t.phase === "betting";
+    const hasBet = t.bets.some((b) => b.playerId === net.myId);
+    const canBet = seated && playing && t.phase === "betting" && !hasBet;
     const totals = t.horses.map((_, i) => t.bets.filter((b) => b.horse === i).reduce((a, b) => a + b.amount, 0));
     const myTotals = t.horses.map((_, i) => t.bets.filter((b) => b.horse === i && b.playerId === net.myId).reduce((a, b) => a + b.amount, 0));
     const winner = t.race && t.phase === "result" ? t.race.order[0] : -1;
@@ -81,10 +82,10 @@ export function openHorsePanel(root: HTMLElement, tableId: string, net: Net): ()
       b.disabled = !canBet || v > max;
     });
     betBtn.disabled = !canBet || selHorse < 0 || net.state.money < HR_MIN_BET;
-    betBtn.textContent = selHorse >= 0 ? `BET ${fmt(Math.min(chip, net.state.money))} on #${selHorse + 1}` : "Pick a pony first";
+    betBtn.textContent = hasBet && t.phase === "betting" ? "Bet placed. Wait for the race" : selHorse >= 0 ? `BET ${fmt(Math.min(chip, net.state.money))} on #${selHorse + 1}` : "Pick a pony first";
     $(".hp-controls").classList.toggle("hp-hidden", !seated);
 
-    status.textContent = !playing ? "Run not active" : !seated ? "Spectating – sit at the counter to bet" : t.phase === "betting" ? "Bets open. Pick a pony." : t.phase === "racing" ? "And they're off!" : "Photo finish!";
+    status.textContent = !playing ? "Run not active" : !seated ? "Spectating – sit at the counter to bet" : t.phase === "betting" ? (hasBet ? "Bet locked in. Race starts soon." : "Bets open. Pick a pony.") : t.phase === "racing" ? "And they're off!" : "Photo finish!";
     const myBetsTotal = myTotals.reduce((a, b) => a + b, 0);
     if (t.phase === "result" && winner >= 0) {
       const pay = t.payouts[net.myId];

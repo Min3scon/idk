@@ -160,6 +160,7 @@ export class HorseLogic implements TableLogic {
     if (!this.host.canBet()) return "Betting is closed";
     if (!this.state.seats.includes(playerId)) return "Take a seat first";
     if (this.state.phase !== "betting") return "Wait for the next race";
+    if (this.state.bets.some((b) => b.playerId === playerId)) return "One bet per race";
     const { horse, amount } = msg;
     if (!Number.isInteger(horse) || horse < 0 || horse >= this.state.horses.length) return "Pick a horse";
     if (!Number.isInteger(amount) || amount < HR_MIN_BET) return `Minimum bet is ${HR_MIN_BET}`;

@@ -57,8 +57,9 @@ test("full cycle: bet → race → payout → next race", () => {
   assert.equal(logic.sit("a"), 0);
   assert.ok(logic.handle("a", { t: "horse_bet", table: spot.id, horse: 0, amount: 5 }));
   assert.ok(logic.handle("a", { t: "horse_bet", table: spot.id, horse: 6, amount: 50 }));
-  for (let i = 0; i < 6; i++) assert.equal(logic.handle("a", { t: "horse_bet", table: spot.id, horse: i, amount: 100 }), null);
-  assert.equal(h.money, 10_000 - 600);
+  assert.equal(logic.handle("a", { t: "horse_bet", table: spot.id, horse: 0, amount: 100 }), null);
+  assert.equal(logic.handle("a", { t: "horse_bet", table: spot.id, horse: 1, amount: 100 }), "One bet per race");
+  assert.equal(h.money, 10_000 - 100);
   h.t += HR_BET_MS;
   logic.tick();
   assert.equal(st().phase, "racing");
@@ -68,9 +69,9 @@ test("full cycle: bet → race → payout → next race", () => {
   h.t += HR_RACE_MS;
   logic.tick();
   assert.equal(st().phase, "result");
-  const win = Math.floor(100 * st().horses[race.order[0]].odds);
+  const win = race.order[0] === 0 ? Math.floor(100 * st().horses[0].odds) : 0;
   assert.equal(st().payouts.a, win);
-  assert.equal(h.money, 10_000 - 600 + win);
+  assert.equal(h.money, 10_000 - 100 + win);
   assert.ok(h.feeds.some((f) => f.includes(st().horses[race.order[0]].name)));
   h.t += HR_RESULT_MS;
   logic.tick();
