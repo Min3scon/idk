@@ -455,7 +455,7 @@ test("pay_debt: from cash within 4 m of the shark's office; clearing it broadcas
   assert.equal(s.room.phase, "playing");
 });
 
-test("hooks: wasted drops 10% of cash as a pickup anyone near can grab for 60 s; busted loses 25%", () => {
+test("hooks: wasted drops 10% of cash as a pickup anyone near can grab for 60 s; busted loses 30%", () => {
   const s = setup();
   const a = s.room.join("s1", join("Alice", "ka"))!;
   const b = s.room.join("s2", join("Bob", "kb"))!;
@@ -477,7 +477,7 @@ test("hooks: wasted drops 10% of cash as a pickup anyone near can grab for 60 s;
   s.advance(60_001);
   assert.deepEqual(s.last("snap", b)!.pickups ?? [], []);
   economy.busted(b);
-  assert.deepEqual(s.money(b), [248, 0]);
+  assert.deepEqual(s.money(b), [231, 0]);
 });
 
 test("saves: written by room code, restored in a new room; money comes back by player key", async () => {

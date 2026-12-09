@@ -10,6 +10,8 @@ import { clamp, num, pub, quant, validLook, type Player, type RoomApi, type Room
 import type { EconomyModule } from "./economy";
 import type { NpcsModule } from "./npcs";
 import type { CombatModule } from "./combat";
+import type { CrimeKind } from "./npcs";
+import type { WantedModule } from "./wanted";
 
 export type CarsClientMsg =
   /** Dealership: buy a car with the shared wallet (stand in the showroom). */
@@ -54,7 +56,6 @@ const PROMOTE_SLACK = 3;
 const MSGS = new Set<string>(["buy_car", "sell_car", "car_enter", "car_exit", "car_move", "car_crash", "car_promote", "honk"]);
 
 type Car = CarState & { speed: number; lastMoveAt: number; seenAt: number; burnAt: number; wreckAt: number; crashAt: number };
-interface Wanted { crime?(c: { kind: string; x: number; z: number; by: string }): void }
 
 export function carPub(c: CarState): CarState {
   const o: CarState = { id: c.id, model: c.model, color: c.color, x: c.x, z: c.z, ry: c.ry, driver: c.driver, passengers: [...c.passengers] };
@@ -127,6 +128,23 @@ export class CarsModule implements RoomModule {
   }
   private boomBy = new Map<string, string | null>();
 
+  /** A car the host drives (police units): driver may be an NPC id. null at the cap. */
+  spawn(model: CarModel, color: string, x: number, z: number, ry: number, owner: CarOwner, driver: string | null): CarState | null {
+    if (this.cars.size >= CAR_CAP) return null;
+    const c = this.add({ model, color, x, z, ry, driver, passengers: [], owner, hp: CAR_HP, speed: 0, lastMoveAt: this.api.now() });
+    this.changed(c.id);
+    return c;
+  }
+  /** Host-driven cars move here (snapshots carry it). */
+  place(id: string, x: number, z: number, ry: number, speed: number) {
+    const c = this.cars.get(id);
+    if (c) { c.x = x; c.z = z; c.ry = ry; c.speed = speed; }
+  }
+  /** Tell everyone about a car whose driver / paint the host changed. */
+  changed(id: string) { const c = this.cars.get(id); if (c) this.api.send(null, { t: "car", car: carPub(c) }); }
+  repaint(id: string, color: string) { const c = this.cars.get(id); if (c) { c.color = color; this.changed(id); } }
+  despawn(id: string) { const c = this.cars.get(id); if (c) this.remove(c); }
+
   tick(now: number) {
     for (const c of [...this.cars.values()]) {
       if (c.hp === 0 && !c.wreck && now >= c.burnAt) this.explode(c, now);
@@ -157,8 +175,8 @@ export class CarsModule implements RoomModule {
     this.api.send(null, { t: "car", car: carPub(c), gone: true });
   }
 
-  private crime(kind: string, x: number, z: number, by: string) {
-    (this.api.mod("wanted") as Wanted | undefined)?.crime?.({ kind, x, z, by });
+  private crime(kind: CrimeKind, x: number, z: number, by: string) {
+    this.api.mod<WantedModule>("wanted")?.crime({ kind, x, z, by });
   }
 
   private inShowroom(p: Player) {

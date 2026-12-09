@@ -17,6 +17,7 @@ import type { CombatClientMsg, CombatPublic, CombatServerMsg } from "./room/comb
 
 import type { NpcSnap, NpcsClientMsg, NpcsServerMsg } from "./room/npcs";
 import type { InteriorsClientMsg, InteriorsServerMsg } from "./room/interiors";
+import type { WantedClientMsg, WantedServerMsg } from "./room/wanted";
 
 export interface Look {
   /** Body colour, CSS hex like "#5ad1ff". */
@@ -320,14 +321,15 @@ export type ClientMsg =
   | SocialClientMsg
   | CombatClientMsg
   | NpcsClientMsg
-  | InteriorsClientMsg;
+  | InteriorsClientMsg
+  | WantedClientMsg;
 
 // ---- server -> client ----
 
 export type ServerMsg =
   | { t: "welcome"; you: string; state: RoomState; challenges: ChallengeInfo[]; serverTime: number }
   /** Per player: only players / cars near you (interest radius), positions to 0.01 m, angles to 0.01 rad. */
-  | { t: "snap"; serverTime: number; players: { id: string; x: number; z: number; ry: number; anim: Anim }[]; cars?: { id: string; x: number; z: number; ry: number; speed: number }[]; /** Dropped cash near you. */ pickups?: { id: string; x: number; z: number; amount: number }[]; npcs?: NpcSnap[] }
+  | { t: "snap"; serverTime: number; players: { id: string; x: number; z: number; ry: number; anim: Anim }[]; cars?: { id: string; x: number; z: number; ry: number; speed: number }[]; /** Dropped cash near you. */ pickups?: { id: string; x: number; z: number; amount: number }[]; npcs?: NpcSnap[]; /** Police helicopter near you (5+ stars). */ heli?: { x: number; z: number }[] }
   | { t: "join"; player: PlayerPublic }
   | { t: "leave"; id: string }
   | { t: "player"; player: PlayerPublic } // profile/seat/connection changed
@@ -342,7 +344,8 @@ export type ServerMsg =
   | SocialServerMsg
   | CombatServerMsg
   | NpcsServerMsg
-  | InteriorsServerMsg;
+  | InteriorsServerMsg
+  | WantedServerMsg;
 
 // ---- punching ----
 export const PUNCH_RANGE = 1.9;

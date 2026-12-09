@@ -34,7 +34,9 @@ export type NpcsServerMsg =
 
 /** One NPC in a snapshot (quantised); `full` the first time this player sees it. */
 export interface NpcSnap { id: string; x: number; z: number; ry: number; anim: Anim; full?: NpcState }
-export interface Crime { kind: DamageKind | "rob"; x: number; z: number; by: string }
+export type CrimeKind = DamageKind | "rob" | "shoot" | "car_theft" | "carjack" | "car_alarm" | "burglary" | "trespass";
+/** A crime by player `by` at (x, z). victim = the kind of NPC hurt (dead: killed). */
+export interface Crime { kind: CrimeKind; x: number; z: number; by: string; victim?: NpcKind; dead?: boolean }
 
 export const NPC_CAP = 64;
 export const NPC_TICK_MS = 100;
@@ -59,7 +61,7 @@ type HostNpc = Npc & { seenAt: number };
 export class NpcsModule implements RoomModule {
   name = "npcs";
   /** Later brains (police calls, goons...) replace these. Default: the witness runs, cowers or fights. */
-  hooks = { onWitness: (n: Npc, c: Crime) => scare(n, c.x, c.z, this.api.now(), c.by) };
+  hooks = { onWitness: (n: Npc, c: Crime) => scare(n, c.x, c.z, this.api.now(), c.by), onCrime: (_c: Crime) => {} };
   private api!: RoomApi;
   private world!: NpcWorld;
   private npcs = new Map<string, HostNpc>();
@@ -102,12 +104,13 @@ export class NpcsModule implements RoomModule {
     if (r === "dead") { n.until = now + DEAD_MS; this.api.send(null, { t: "npc", ev: "die", id, dx, dz }); }
     if (r === "hit" && this.api.rng() < 0.5) this.api.send(null, { t: "npc", ev: "say", id, text: pick(OUCH, () => this.api.rng()) });
     const p = this.api.player(byPlayerId);
-    this.crime({ kind, x: p?.x ?? n.x - dx * 2, z: p?.z ?? n.z - dz * 2, by: byPlayerId });
+    this.crime({ kind, x: p?.x ?? n.x - dx * 2, z: p?.z ?? n.z - dz * 2, by: byPlayerId, victim: n.kind, dead: r === "dead" });
     return r;
   }
 
   /** A crime at (x, z): NPCs near it witness it (the victim too), and every client's crowd panics. */
   crime(c: Crime) {
+    this.hooks.onCrime(c);
     for (const n of this.npcs.values()) if (Math.hypot(n.x - c.x, n.z - c.z) < PANIC_R) this.hooks.onWitness(n, c);
     const now = this.api.now();
     if (now - this.lastPanic < 500) return;
@@ -154,7 +157,7 @@ export class NpcsModule implements RoomModule {
     return false;
   }
 
-  private remove(id: string) {
+  remove(id: string) {
     this.npcs.delete(id);
     for (const k of this.known.values()) k.delete(id);
     this.api.send(null, { t: "npc", ev: "gone", id });

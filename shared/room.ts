@@ -20,6 +20,7 @@ import { SocialModule } from "./room/social";
 import { CombatModule } from "./room/combat";
 import { NpcsModule } from "./room/npcs";
 import { InteriorsModule } from "./room/interiors";
+import { WantedModule } from "./room/wanted";
 
 export { START_CASH, START_DEBT } from "./room/economy";
 export { CHALLENGE_COOLDOWN_MS, MAX_CHALLENGES_PER_ROUND, CHALLENGE_MIN_MS, CHALLENGE_MAX_MS, CHALLENGE_RULES, CHALLENGE_BASE } from "./room/challenges";
@@ -70,6 +71,7 @@ export class Room {
       new SettingsModule(),
       new NpcsModule(),
       new InteriorsModule(),
+      new WantedModule(),
       this.economy,
     ];
     const api: RoomApi = {
