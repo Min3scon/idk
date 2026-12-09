@@ -1,4 +1,5 @@
 // Player settings: saved in localStorage, live-updated via onSettingsChange.
+import { ACTIONS, DEFAULT_BINDINGS, type Bindings } from "../input";
 export interface Settings {
   quality: "auto" | "low" | "high";
   masterVolume: number; // 0..1
@@ -10,9 +11,13 @@ export interface Settings {
   /** Show the full-screen BIG WIN / big loss celebrations. */
   winScreens: boolean;
   reduceMotion: boolean;
+  /** Action -> key codes (defaults in src/input.ts). */
+  bindings: Bindings;
 }
 
-const KEY = "lucky-lobby-settings-v1";
+const KEY = "lucky-lobby-settings-v2";
+/** v1 had no bindings; its values carry over the first time v2 loads. */
+const OLD_KEY = "lucky-lobby-settings-v1";
 
 export const DEFAULT_SETTINGS: Settings = {
   quality: "auto",
@@ -24,11 +29,22 @@ export const DEFAULT_SETTINGS: Settings = {
   showFps: false,
   winScreens: true,
   reduceMotion: typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches,
+  bindings: DEFAULT_BINDINGS,
 };
 
 const clamp = (v: unknown, lo: number, hi: number, d: number) =>
   typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d;
 const bool = (v: unknown, d: boolean) => (typeof v === "boolean" ? v : d);
+/** Saved bindings, falling back to the default for any action that is missing or malformed. */
+function bindings(v: unknown): Bindings {
+  const raw = v && typeof v === "object" ? (v as Record<string, unknown>) : {};
+  const out = { ...DEFAULT_BINDINGS };
+  for (const a of ACTIONS) {
+    const keys = raw[a];
+    if (Array.isArray(keys) && keys.every((k) => typeof k === "string")) out[a] = keys as string[];
+  }
+  return out;
+}
 
 let current: Settings | null = null;
 const listeners = new Set<(s: Settings) => void>();
@@ -37,7 +53,7 @@ export function loadSettings(): Settings {
   if (current) return { ...current };
   let raw: Record<string, unknown> = {};
   try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(KEY) ?? "{}");
+    const parsed: unknown = JSON.parse(localStorage.getItem(KEY) ?? localStorage.getItem(OLD_KEY) ?? "{}");
     if (parsed && typeof parsed === "object") raw = parsed as Record<string, unknown>;
   } catch {
     /* corrupt or unavailable storage: use defaults */
@@ -53,6 +69,7 @@ export function loadSettings(): Settings {
     showFps: bool(raw.showFps, d.showFps),
     winScreens: bool(raw.winScreens, d.winScreens),
     reduceMotion: bool(raw.reduceMotion, d.reduceMotion),
+    bindings: bindings(raw.bindings),
   };
   return { ...current };
 }

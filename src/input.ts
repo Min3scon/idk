@@ -1,24 +1,121 @@
 // PC: WASD / arrows move, drag with the mouse to look around (or click to lock the pointer).
 // Phone: left half of the screen is a floating move stick, drag on the right half to look.
 // Pushing the stick all the way out sprints. The #jump button (touch only) sets a one-shot flag: takeJump().
+// Gameplay asks for named actions (down / pressed / axis), never key codes; bindings live in settings.
 
 const RADIUS = 56;
 
-export class Input {
+/** Everything gameplay asks the controls for. "move" is the four move* actions, read with axis(). */
+export const ACTIONS = [
+  "moveForward", "moveBack", "moveLeft", "moveRight", "sprint", "jump", "interact", "enterVehicle", "attack", "aim",
+  "reload", "weaponWheel", "emoteWheel", "map", "phone", "horn", "handbrake", "handsUp", "lookBehind", "chat", "pause", "grab",
+] as const;
+export type Action = (typeof ACTIONS)[number];
+export type Bindings = Record<Action, string[]>;
+
+/** Default bindings: KeyboardEvent.code values, plus "Mouse0" / "Mouse2" for the mouse buttons (pointer locked). */
+export const DEFAULT_BINDINGS: Bindings = {
+  moveForward: ["KeyW", "ArrowUp"],
+  moveBack: ["KeyS", "ArrowDown"],
+  moveLeft: ["KeyA", "ArrowLeft"],
+  moveRight: ["KeyD", "ArrowRight"],
+  sprint: ["ShiftLeft", "ShiftRight"],
+  jump: ["Space"],
+  interact: ["KeyE"],
+  enterVehicle: ["KeyF"],
+  attack: ["Mouse0"],
+  aim: ["Mouse2"],
+  reload: ["KeyR"],
+  weaponWheel: ["Tab"],
+  emoteWheel: ["KeyB"],
+  map: ["KeyM"],
+  phone: ["KeyP"], // not ArrowUp: the arrows walk
+  horn: ["KeyH"],
+  handbrake: ["Space"],
+  handsUp: ["KeyX"],
+  lookBehind: ["KeyC"],
+  chat: ["Enter", "KeyT"],
+  pause: ["Escape"],
+  grab: ["KeyG"],
+};
+
+/** Held keys -> actions. DOM-free so it runs under node:test; Input feeds it real events. */
+export class ActionMap {
+  /** Move direction, length 0..1 (x right, y back: W gives y = -1). Set by update(). */
   x = 0;
   y = 0;
+  protected readonly keys = new Set<string>();
+  /** Keys that went down since the last update(); they become "pressed" for the next frame. */
+  protected pending = new Set<string>();
+  private now = new Set<string>();
+  private readonly ax: [number, number] = [0, 0];
+  constructor(public bindings: Bindings = DEFAULT_BINDINGS) {}
+
+  keyDown(code: string) {
+    this.keys.add(code);
+    this.pending.add(code);
+  }
+
+  keyUp(code: string) {
+    this.keys.delete(code);
+  }
+
+  /** True while any key bound to the action is held. */
+  down(action: Action): boolean {
+    for (const c of this.bindings[action]) if (this.keys.has(c)) return true;
+    return false;
+  }
+
+  /** True for the one frame after a bound key went down (a quick tap between frames still counts). */
+  pressed(action: Action): boolean {
+    for (const c of this.bindings[action]) if (this.now.has(c)) return true;
+    return false;
+  }
+
+  /** The move action as a direction (same numbers as x / y). Reused array: copy it to keep it. */
+  axis(): readonly [number, number] {
+    this.ax[0] = this.x;
+    this.ax[1] = this.y;
+    return this.ax;
+  }
+
+  reset() {
+    this.keys.clear();
+    this.pending.clear();
+    this.now.clear();
+    this.x = this.y = 0;
+  }
+
+  /** Once per frame, before gameplay reads anything: latch this frame's presses and the move axis. */
+  update() {
+    const t = this.now;
+    t.clear();
+    this.now = this.pending;
+    this.pending = t;
+    const kx = (this.down("moveRight") ? 1 : 0) - (this.down("moveLeft") ? 1 : 0);
+    const ky = (this.down("moveBack") ? 1 : 0) - (this.down("moveForward") ? 1 : 0);
+    const len = Math.hypot(kx, ky) || 1;
+    this.x = kx / len;
+    this.y = ky / len;
+  }
+}
+
+const typing = (t: EventTarget | null) => t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement;
+
+export class Input extends ActionMap {
   enabled = false;
-  private readonly keys = new Set<string>();
   /** Shift held (PC sprint). */
   get sprint() {
     if (!this.enabled) return false;
-    if (this.keys.has("ShiftLeft") || this.keys.has("ShiftRight")) return true;
+    if (this.down("sprint")) return true;
     // Phone: stick pushed (nearly) all the way out = sprint.
     return this.pointer !== -1 && Math.hypot(this.jx, this.jy) > 0.92;
   }
   /** Set when the touch jump button is pressed; read and clear it with takeJump(). */
   jumpPressed = false;
   private readonly jumpBtn = document.getElementById("jump");
+  /** Key presses this frame; a UI handler that preventDefault()s one (Esc closing a panel) keeps it from gameplay. */
+  private readonly events: KeyboardEvent[] = [];
   private pointer = -1;
   private ox = 0;
   private oy = 0;
@@ -33,10 +130,25 @@ export class Input {
   /** Seconds since the player last moved the camera. */
   idleLook = 99;
 
-  constructor(area: HTMLElement, private readonly joy: HTMLElement, private readonly knob: HTMLElement) {
-    addEventListener("keydown", (e) => this.keys.add(e.code));
-    addEventListener("keyup", (e) => this.keys.delete(e.code));
+  constructor(area: HTMLElement, private readonly joy: HTMLElement, private readonly knob: HTMLElement, bindings?: Bindings) {
+    super(bindings);
+    addEventListener("keydown", (e) => {
+      this.keys.add(e.code);
+      if (e.repeat || typing(e.target)) return;
+      // Esc while the mouse is captured only frees the mouse (the browser does that); the next Esc pauses.
+      if (e.code === "Escape" && document.pointerLockElement) return;
+      if (e.code === "Space" && this.enabled) {
+        e.preventDefault(); // we own Space while playing: don't let it "click" a focused HUD button
+        this.pending.add(e.code);
+      } else this.events.push(e);
+    });
+    addEventListener("keyup", (e) => this.keyUp(e.code));
     addEventListener("blur", () => this.reset());
+    // Mouse buttons are actions only while the pointer is captured (the first click just captures it).
+    addEventListener("mousedown", (e) => {
+      if (document.pointerLockElement === area) this.keyDown(`Mouse${e.button}`);
+    });
+    addEventListener("mouseup", (e) => this.keyUp(`Mouse${e.button}`));
     phoneGuards();
 
     this.jumpBtn?.addEventListener("pointerdown", (e) => {
@@ -117,8 +229,8 @@ export class Input {
     return j;
   }
 
-  /** Look movement since the last call, in pixels. */
-  takeLook(): [number, number] {
+  /** Mouse/touch look delta since the last call, in pixels (the "look" action). */
+  look(): [number, number] {
     const r: [number, number] = [this.lookX, this.lookY];
     this.lookX = this.lookY = 0;
     return r;
@@ -140,25 +252,21 @@ export class Input {
   }
 
   reset() {
-    this.keys.clear();
+    super.reset();
+    this.events.length = 0;
     this.release();
     this.lookPointer = -1;
     this.lookX = this.lookY = 0;
-    this.x = this.y = 0;
     this.jumpPressed = false;
   }
 
-  /** Read once per simulation step. Gives a direction with length 0..1. */
+  /** Once per frame (the game loop does it first): latches presses, then the move direction, keys or stick. */
   update() {
+    for (const e of this.events) if (!e.defaultPrevented) this.pending.add(e.code);
+    this.events.length = 0;
+    super.update();
     this.jumpBtn?.classList.toggle("on", this.enabled);
-    const k = this.keys;
-    const kx = (k.has("KeyD") || k.has("ArrowRight") ? 1 : 0) - (k.has("KeyA") || k.has("ArrowLeft") ? 1 : 0);
-    const ky = (k.has("KeyS") || k.has("ArrowDown") ? 1 : 0) - (k.has("KeyW") || k.has("ArrowUp") ? 1 : 0);
-    if (kx !== 0 || ky !== 0) {
-      const len = Math.hypot(kx, ky);
-      this.x = kx / len;
-      this.y = ky / len;
-    } else {
+    if (this.x === 0 && this.y === 0) {
       // Small dead zone so a resting thumb doesn't drift.
       const mag = Math.hypot(this.jx, this.jy);
       this.x = mag < 0.15 ? 0 : this.jx;
