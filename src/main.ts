@@ -20,8 +20,9 @@ import { addXp, loadProfile, saveProfile } from "./progress";
 import { openCustomizer } from "./ui/customize";
 import { createHud } from "./ui/hud";
 import { createScreens } from "./ui/screens";
-import { announce, playSound } from "./ui/sounds";
-import { cardDeal, crowdCheer, crowdGroan, footstep, setMusicIntensity, startMusic } from "./audio/music";
+import { announce, playSound, setSfxVolume } from "./ui/sounds";
+import { cardDeal, crowdCheer, crowdGroan, footstep, setMusicIntensity, setVolumes, startMusic } from "./audio/music";
+import { openCredits, openPauseMenu, openSettings, openTitleScreen } from "./ui/menu";
 import { createCasino } from "./world/casino";
 import { createEffects } from "./world/effects";
 import { createHorseTrack } from "./world/horses3d";
@@ -651,6 +652,8 @@ const debug = params.has("debug");
 function applySettings() {
   fpsEl.style.display = settings.showFps || debug ? "block" : "none";
   LOOK_SCALE.v = settings.lookSensitivity * (settings.invertY ? -1 : 1);
+  setVolumes(settings.masterVolume, settings.musicVolume, settings.sfxVolume);
+  setSfxVolume(settings.masterVolume * settings.sfxVolume);
   pixelRatio = Math.min(pixelRatio, maxRatio());
   renderer.setPixelRatio(pixelRatio);
 }
@@ -732,6 +735,7 @@ function placeCamera(dt: number) {
     pitch = Math.max(pitch, 0.55);
     dist = Math.max(dist, 3.2 + table.r);
   }
+  if (!net) cam.yaw += dt * 0.06; // slow orbit behind the title screen
   const k = cam.snap ? 1 : Math.min(1, dt * 10);
   cam.snap = false;
   camTarget.x += (px - camTarget.x) * k;
@@ -964,6 +968,81 @@ function customize(first: boolean) {
 // Browsers only allow audio after a click or key press.
 for (const ev of ["pointerdown", "keydown"]) addEventListener(ev, () => startMusic(), { once: true });
 
+// ---- menus: title screen, settings, pause ----
+
+function showSettings() {
+  modalOpen = true;
+  input.releaseMouse();
+  const close = openSettings(uiRoot, {
+    onClose: () => {
+      close();
+      modalOpen = !!pauseClose || !net;
+    },
+  });
+}
+
+let pauseClose: (() => void) | null = null;
+function togglePause() {
+  if (pauseClose) {
+    pauseClose();
+    pauseClose = null;
+    modalOpen = false;
+    return;
+  }
+  if (!net || modalOpen || panelTable || talking || challenge) return;
+  modalOpen = true;
+  input.releaseMouse();
+  const resume = () => {
+    pauseClose?.();
+    pauseClose = null;
+    modalOpen = false;
+  };
+  pauseClose = openPauseMenu(uiRoot, {
+    roomCode: net.state.code,
+    onResume: resume,
+    onSettings: showSettings,
+    onInvite: () => void invite(),
+    onLeave: () => {
+      const url = new URL(location.href);
+      url.searchParams.delete("room");
+      location.href = url.toString();
+    },
+  });
+}
+addEventListener("keydown", (e) => {
+  if (e.code !== "Escape" || e.defaultPrevented) return;
+  // Esc first frees the captured mouse (the browser does that); the next Esc opens the pause menu.
+  if (document.pointerLockElement) return;
+  togglePause();
+});
+
 requestAnimationFrame(frame);
 loading.classList.remove("on");
-customize(!profile.name);
+if (params.has("room")) {
+  // Arrived from an invite link: straight in.
+  customize(!profile.name);
+} else {
+  modalOpen = true;
+  const closeTitle = openTitleScreen(uiRoot, {
+    version: "0.4",
+    onPlay: (room) => {
+      const url = new URL(location.href);
+      if (room) url.searchParams.set("room", room.toUpperCase());
+      history.replaceState(null, "", url);
+      closeTitle();
+      modalOpen = false;
+      if (profile.name) void join();
+      else customize(true);
+    },
+    onCustomize: () => {
+      closeTitle();
+      modalOpen = false;
+      customize(true);
+    },
+    onSettings: showSettings,
+    onCredits: () => {
+      const c = openCredits(uiRoot, () => c());
+    },
+    onHover: () => playSound("click"),
+  });
+}
