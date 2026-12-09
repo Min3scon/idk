@@ -37,7 +37,7 @@ function setup(opts: { realTables?: boolean; at?: number } = {}) {
     room, sent, now: () => t, api: () => api,
     advance: (ms: number) => { t += ms; room.tick(); },
     /** Host starts; random casino events (which move cash) are parked. */
-    start: (id: string) => { room.handle(id, { t: "start" }); room.nextEventAt = Number.MAX_SAFE_INTEGER; },
+    start: (id: string) => { for (const p of room.fullState().players) if (p.id !== id) room.handle(p.id, { t: "ready", on: true }); room.handle(id, { t: "start" }); room.nextEventAt = Number.MAX_SAFE_INTEGER; },
     /** [cash, bank] as everyone sees it. */
     money: (id: string) => { const p = room.fullState().players.find((q) => q.id === id)!; return [p.cash, p.bank]; },
     /** Teleport (skips walking past the speed check). */

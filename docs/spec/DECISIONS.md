@@ -3,6 +3,16 @@
 Newest first. Each: what, why, what else was considered. Made overnight on 2026-12-09 while Jack
 slept; he was asked these in chat with these defaults.
 
+## 0009 Jack's first playtest (21:20 UTC): polish over breadth
+- Main menu is Schedule 1-style from OUTSIDE the Lucky Rover (you standing beside it); the run starts with
+  everyone standing outside, third person, never stuck in a seat (F always gets you out).
+- The Rover's inside is its own enclosed room, bigger on the inside, no view of the outside world.
+- UI rebuilt from scratch in Schedule 1's look and layout; no legacy casino-run widgets, nothing overlaps,
+  every UI change animates, no HUD in menus, health only shown when it matters.
+- Schedule 1-style hotbar + backpack inventory; unarmed shows no weapon widget.
+- Every action has a real animation (car smash/entry/carjack, safe cracking, searching...), fluid blends.
+- Every model is audited by eye for clipping and fit (Rover interior first).
+
 ## 0008 "House Money": nothing fake, every building enterable, start next to the Lucky Rover (21:30)
 - The game is called **House Money** (gambling phrase + you rob every house; runners-up Snake Eyes, Bad
   Odds). The crew's RV is the **Lucky Rover** (Jack's name for the van). The casino keeps the name Lucky Lobby.

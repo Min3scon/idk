@@ -19,6 +19,7 @@ import { ChallengesModule } from "./room/challenges";
 import { SocialModule } from "./room/social";
 import { CombatModule } from "./room/combat";
 import { NpcsModule } from "./room/npcs";
+import { LobbyModule } from "./room/lobby";
 import { InteriorsModule } from "./room/interiors";
 import { WantedModule } from "./room/wanted";
 
@@ -61,6 +62,7 @@ export class Room {
     this.code = o.code;
     this.modules = [
       ...(o.modules ?? []),
+      new LobbyModule(),
       new TablesModule(o.createTable),
       new ScuffleModule(),
       new CombatModule(),

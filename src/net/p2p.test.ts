@@ -106,6 +106,8 @@ test("two browsers with the same code share one room; host leaving is reported",
   b.send({ t: "start" });
   await wait(50);
   assert.equal(a.state.phase, "lobby");
+  b.send({ t: "ready", on: true });
+  await wait(50);
   a.send({ t: "start" });
   await until(() => a.state.phase === "playing" && b.state.phase === "playing");
   assert.deepEqual(cashes(a), cashes(b));
@@ -200,6 +202,8 @@ const myCash = (n: Net) => n.state.players.find((p) => p.id === n.myId)?.cash;
 
 /** Start a run and give everyone a recognisable amount of cash (so we can see it survive). */
 async function startRunWithMoney(hostTab: ReturnType<typeof tab>, host: Net, others: Net[], money: number) {
+  for (const n of others) n.send({ t: "ready", on: true });
+  await until(() => others.every((n) => host.state.ready?.includes(n.myId)));
   host.send({ t: "start" });
   await until(() => [host, ...others].every((n) => n.state.phase === "playing"));
   const economy = Reflect.get(hostTab.room()!, "economy") as { give(pid: string, n: number, why: string): void };
