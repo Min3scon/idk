@@ -36,6 +36,17 @@ import { createProps } from "./world/props";
 import { createBank } from "./world/bank";
 import { createExtras } from "./world/extras";
 import { startUpdateWatcher } from "./update";
+import { createVehicles } from "./vehicles/manager";
+import { readDrive } from "./vehicles/drive-input";
+import { chaseCamera, resetChaseCamera } from "./vehicles/camera";
+import { createCarMesh } from "./vehicles/models";
+import { carSpec, CAR_ENTER_RANGE } from "../shared/cars";
+import { createDealership } from "./world/dealership";
+import { createTownLife } from "./world/townlife";
+import { createTown } from "./world/town";
+import { createCasinoExterior } from "./world/town-exterior";
+import { openDealership } from "./ui/dealership";
+import { DEALERSHIP, isIndoors } from "../shared/town";
 import { npcLine, type NpcGag } from "./npc/reactions";
 import { openBankPanel } from "./ui/bank-panel";
 import { createJuice } from "./fx/juice";
@@ -88,7 +99,7 @@ const maxRatio = () => Math.min(devicePixelRatio, settings.quality === "low" || 
 let pixelRatio = maxRatio();
 renderer.setPixelRatio(pixelRatio);
 const scene = new Scene();
-const camera = new PerspectiveCamera(50, 1, 0.3, 100); // fog hides everything past ~95
+const camera = new PerspectiveCamera(50, 1, 0.3, 320); // fog hides the far town
 const casino = createCasino(scene, quality);
 const effects = createEffects(scene, quality);
 const machines3d = createMachines3D(scene, quality);
@@ -98,6 +109,23 @@ startUpdateWatcher();
 const props = createProps(scene, quality);
 const bank = createBank(scene, quality);
 const extras = createExtras(scene, quality);
+const dealership = createDealership(scene, quality);
+const town = createTown(scene, quality);
+const casinoExt = createCasinoExterior(scene, quality);
+const townLife = createTownLife(scene, quality);
+let wasOutside = false;
+let nearTownGag: (typeof townLife.interactables)[number] | null = null;
+const vehicles = createVehicles(scene, quality, {
+  send: (m) => net?.send(m),
+  myId: () => net?.myId ?? "",
+  serverNow: () => (net ? net.serverNow() : performance.now()),
+});
+let dealershipUi: ReturnType<typeof openDealership> | null = null;
+let nearCar: { id: string; d: number } | null = null;
+let inShowroom = false;
+/** The car I'm sitting in (driver or passenger), from the server's view of me. */
+const myCarId = () => (net ? net.state.players.find((p) => p.id === net.myId)?.inCar ?? null : null);
+let wasInCar = false;
 let nearExtra: (typeof extras.interactables)[number] | null = null;
 let bankPanel: ReturnType<typeof openBankPanel> | null = null;
 let nearBank = false;
@@ -308,9 +336,20 @@ function findNear() {
   }
   if (!label && !panelTable && !challenge && nearBoard && !closeBoard) label = "Pick a job";
   if (!label && !panelTable && !challenge && nearBank && !closeBoard) label = "Use the Piggy Bank";
+  const S = DEALERSHIP.showroom;
+  inShowroom = me.x > S.minX && me.x < S.maxX && me.z > S.minZ && me.z < S.maxZ;
+  if (!label && !panelTable && !challenge && inShowroom && !closeBoard) label = "Browse cars";
+  nearCar = !challenge && !panelTable ? vehicles.nearestCar(me.x, me.z) : null;
+  if (nearCar && nearCar.d > CAR_ENTER_RANGE) nearCar = null;
+  if (!label && nearCar && !closeBoard) {
+    const st = vehicles.state(nearCar.id);
+    label = st && !st.driver ? "Drive" : "Hop in";
+  }
   if (!label && !panelTable && !challenge && nearTalker && !talking) label = `Talk to ${nearTalker.name}`;
   nearExtra = extras.interactables.find((it) => Math.hypot(it.x - me.x, it.z - me.z) <= it.r) ?? null;
   if (!label && !panelTable && !challenge && nearExtra && !talking) label = nearExtra.label;
+  nearTownGag = isIndoors(me.x, me.z) ? null : townLife.interactables.find((it) => Math.hypot(it.x - me.x, it.z - me.z) <= it.r) ?? null;
+  if (!label && !panelTable && !challenge && nearTownGag && !talking) label = nearTownGag.label;
   if (talking || modalOpen || closeBoard) label = "";
   if (label) {
     if (promptBtn.dataset.label !== label) {
@@ -323,7 +362,14 @@ function findNear() {
 }
 
 function interact() {
+  if (myCarId()) return net.send({ t: "car_exit" });
   if (talking || closeBoard) return;
+  if (!nearTable && !nearBoard && !nearBank && inShowroom && !panelTable && !modalOpen && !challenge) return openShowroom();
+  if (!nearTable && !nearBoard && !nearBank && !nearExtra && nearTownGag && !nearCar && !panelTable && !modalOpen && !challenge) {
+    playSound("click");
+    return toast(nearTownGag.onUse());
+  }
+  if (!nearTable && !nearBoard && !nearBank && nearCar && !panelTable && !modalOpen && !challenge) return net.send({ t: "car_enter", car: nearCar.id });
   if (!nearTable && nearBoard && !panelTable && !modalOpen && !challenge) return openBoard();
   if (!nearTable && nearBank && !panelTable && !modalOpen && !challenge) return openBank();
   if (!nearTable && nearTalker && !panelTable && !modalOpen && !challenge) return talkTo(nearTalker);
@@ -375,6 +421,26 @@ addEventListener("keydown", (e) => {
     if (d) talkTo(d);
   }
 });
+
+// ---- car dealership ----
+
+function openShowroom() {
+  if (net.state.phase !== "playing") return toast("The dealership opens when the run starts.");
+  input.reset();
+  input.releaseMouse();
+  playSound("click");
+  dealershipUi = openDealership(uiRoot, net, () => {
+    dealershipUi = null;
+    closeBoard = null;
+  }, {
+    onPreview: (model, color) => {
+      dealership.showcase.clear();
+      dealership.showcase.add(createCarMesh(model, color, quality).root);
+    },
+    onSay: (text) => dealership.say(text),
+  });
+  closeBoard = () => dealershipUi?.close();
+}
 
 // ---- piggy bank ----
 
@@ -821,6 +887,15 @@ function onMessage(m: ServerMsg) {
     case "player": {
       const p = m.player;
       if (p.id === net.myId) {
+        if (!p.inCar && wasInCar) {
+          // Got out: stand where the server put us, beside the car.
+          me.x = p.x;
+          me.z = p.z;
+          me.vx = me.vz = 0;
+          resetChaseCamera(camera);
+          cam.snap = true;
+        }
+        wasInCar = !!p.inCar;
         if (p.seat) {
           const spot = TABLES.find((t) => t.id === p.seat!.table);
           const seat = spot?.seats[p.seat.seat];
@@ -849,7 +924,15 @@ function onMessage(m: ServerMsg) {
       }
       break;
     }
+    case "car":
+      vehicles.apply(m.car, m.gone);
+      dealershipUi?.update();
+      break;
+    case "honk":
+      vehicles.honk(m.car);
+      break;
     case "snap":
+      if (m.cars) vehicles.snap(m.serverTime, m.cars);
       for (const p of m.players) {
         const r = remotes.get(p.id);
         if (!r) continue;
@@ -994,7 +1077,7 @@ fpsEl.style.cssText = "position:fixed;left:8px;bottom:56px;z-index:30;font:700 1
 document.body.append(fpsEl);
 const debug = params.has("debug");
 // Test hook for automated browser checks (?debug=1 only).
-if (debug) (window as unknown as { __ll: unknown }).__ll = { me, remotes, extras, props, get carries() { return carries; }, get cam() { return cam; }, get net() { return net; }, get ko() { return myKoUntil; } };
+if (debug) (window as unknown as { __ll: unknown }).__ll = { me, remotes, extras, props, vehicles, get carries() { return carries; }, get cam() { return cam; }, get net() { return net; }, get ko() { return myKoUntil; } };
 function applySettings() {
   fpsEl.style.display = settings.showFps || debug ? "block" : "none";
   LOOK_SCALE.v = settings.lookSensitivity * (settings.invertY ? -1 : 1);
@@ -1063,6 +1146,14 @@ function updateLook(dt: number) {
 }
 
 function placeCamera(dt: number) {
+  const mine = net && myCarId() ? vehicles.myCar() : null;
+  if (mine) {
+    const st = vehicles.state(mine.id);
+    chaseCamera(camera, mine, dt, 0, st ? carSpec(st.model)?.length : undefined);
+    camTarget.set(mine.x, 1.55, mine.z);
+    cam.yaw = mine.ry + Math.PI;
+    return;
+  }
   const seat = net ? mySeat() : null;
   const table = seat ? TABLES.find((x) => x.id === seat.table) : null;
   let pitch = cam.pitch;
@@ -1094,7 +1185,9 @@ function placeCamera(dt: number) {
   camTarget.z += (pz - camTarget.z) * k;
 
   // Keep the camera inside the room (or the arena) so it never looks through a wall.
-  const b = challenge ? { minX: ARENA.minX - 5, maxX: ARENA.maxX + 5, minZ: ARENA.minZ - 5, maxZ: ARENA.maxZ + 5, top: 30 } : { ...FLOOR, top: 5.6 };
+  // Outdoors there's no room to stay inside: only keep the camera above the ground.
+  const outdoors = !challenge && !isIndoors(camTarget.x, camTarget.z);
+  const b = challenge ? { minX: ARENA.minX - 5, maxX: ARENA.maxX + 5, minZ: ARENA.minZ - 5, maxZ: ARENA.maxZ + 5, top: 30 } : outdoors ? { minX: -1e4, maxX: 1e4, minZ: -1e4, maxZ: 1e4, top: 1e4 } : { ...FLOOR, top: 5.6 };
   const ox = Math.sin(cam.yaw) * Math.cos(pitch);
   const oy = Math.sin(pitch);
   const oz = Math.cos(cam.yaw) * Math.cos(pitch);
@@ -1139,6 +1232,20 @@ function frame(now: number) {
       me.speed = p.speed;
       if (challenge.run.done) endChallenge(true);
       promptBtn.classList.remove("on");
+    } else if (myCarId()) {
+      // In a car: the car moves us (driver steers it, passengers ride along).
+      const mine = vehicles.myCar();
+      vehicles.update(dt, mine && !closeBoard && !talking ? readDrive() : undefined);
+      const seat = vehicles.seatPosition(myCarId()!, net.myId);
+      if (seat) {
+        me.x = seat.x;
+        me.z = seat.z;
+        me.ry = seat.ry;
+      }
+      me.speed = 0;
+      const hit = vehicles.takeImpact();
+      if (hit > 4) juice.shake(Math.min(0.6, hit * 0.03), 0.25);
+      findNear();
     } else if (!mySeat()) {
       me.sprint = input.sprint;
       updateKO();
@@ -1146,7 +1253,9 @@ function frame(now: number) {
       else if (!panelTable && !modalOpen && !talking) me.update(dt, moveInput.x, moveInput.y);
       else me.speed = 0;
       updateTalkers(dt, now);
-      me.setExtraSolids(props.npcs.filter((n) => !npcHeld(n.id)).map((n) => ({ x: n.x, z: n.z, r: 0.45 })));
+      const solids = props.npcs.filter((n) => !npcHeld(n.id)).map((n) => ({ x: n.x, z: n.z, r: 0.45 }));
+      if (!isIndoors(me.x, me.z)) for (const c of townLife.solids(me.x, me.z, 4)) solids.push({ x: c.x, z: c.z, r: c.r });
+      me.setExtraSolids(solids);
       if (input.takeJump() && !knockedOut()) me.jump();
       if (!knockedOut()) findNear();
       else promptBtn.classList.remove("on");
@@ -1155,14 +1264,16 @@ function frame(now: number) {
       findNear();
     }
 
+    if (!myCarId()) vehicles.update(dt);
     if (now > reactUntil) {
-      const want: Anim = mySeat() ? "sit" : me.speed > 0.3 ? "walk" : "idle";
+      const want: Anim = mySeat() || myCarId() ? "sit" : me.speed > 0.3 ? "walk" : "idle";
       if (want !== myAnim) {
         myAnim = want;
         myAvatar.setAnim(want);
       }
     }
-    myAvatar.root.position.set(me.x, challenge ? 0 : me.y, me.z);
+    const mySeatPos = myCarId() ? vehicles.seatPosition(myCarId()!, net.myId) : null;
+    myAvatar.root.position.set(me.x, mySeatPos ? mySeatPos.y : challenge ? 0 : me.y, me.z);
     myAvatar.root.rotation.y = me.ry;
     myAvatar.setLean?.(challenge ? 0 : -me.lean);
     myAvatar.setAirborne?.(challenge ? 0 : me.y);
@@ -1172,7 +1283,7 @@ function frame(now: number) {
     if (moveTimer <= 0) {
       moveTimer = 1 / 12;
       const key = `${me.x.toFixed(2)},${me.z.toFixed(2)},${me.ry.toFixed(2)},${myAnim}`;
-      if (key !== lastSent && !knockedOut() && !carriedBy()) {
+      if (key !== lastSent && !knockedOut() && !carriedBy() && !myCarId()) {
         lastSent = key;
         net.send({ t: "move", x: me.x, z: me.z, ry: me.ry, anim: myAnim });
       }
@@ -1180,7 +1291,7 @@ function frame(now: number) {
 
     // Remote players are drawn ~130 ms in the past, between snapshots, for smooth movement.
     const renderTime = net.serverNow() - 130;
-    for (const r of remotes.values()) {
+    for (const [rid, r] of remotes) {
       const b = r.buf;
       let [, x, z, ry] = b[b.length - 1];
       for (let i = b.length - 1; i > 0; i--) {
@@ -1195,7 +1306,13 @@ function frame(now: number) {
       const speed = Math.hypot(x - r.lastX, z - r.lastZ) / Math.max(dt, 0.001);
       r.lastX = x;
       r.lastZ = z;
-      r.avatar.root.position.set(x, 0, z);
+      const rp = net.state.players.find((q) => q.id === rid);
+      const rs = rp?.inCar ? vehicles.seatPosition(rp.inCar, rp.id) : null;
+      if (rs) {
+        x = rs.x; z = rs.z; ry = rs.ry;
+        if (r.anim !== "sit") { r.anim = "sit"; r.avatar.setAnim("sit"); }
+      }
+      r.avatar.root.position.set(x, rs ? rs.y : 0, z);
       r.avatar.root.rotation.y = ry;
       r.avatar.update(dt, speed);
     }
@@ -1230,6 +1347,16 @@ function frame(now: number) {
   effects.update(dt);
   props.update(t, dt);
   extras.update(t, dt);
+  dealership.update(t, dt);
+  townLife.update(t, dt, me);
+  town.update(t, dt, me);
+  casinoExt.update(t, dt);
+  const outside = !!net && !challenge && !isIndoors(camera.position.x, camera.position.z);
+  if (outside !== wasOutside) {
+    wasOutside = outside;
+    town.setOutside(outside);
+  }
+  dealershipUi?.update();
   if (net) bank.update(t, net.state.savings ?? 0);
   poker3d.update(t, dt);
   if (net) {
@@ -1273,7 +1400,8 @@ async function join() {
 
   for (const p of net.state.players) addRemote(p);
   for (const tb of net.state.tables) applyTable(tb);
-  const types: ServerMsg["t"][] = ["join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error", "punch", "wake", "event", "grab", "release", "interact"];
+  for (const c of net.state.cars ?? []) vehicles.apply(c);
+  const types: ServerMsg["t"][] = ["join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error", "punch", "wake", "event", "grab", "release", "interact", "car", "honk"];
   for (const type of types) net.on(type, (m) => onMessage(m as ServerMsg));
   net.on("welcome", (m) => {
     // Reconnected: rebuild remote players from the fresh state.
@@ -1281,6 +1409,7 @@ async function join() {
     carries.clear();
     for (const p of m.state.players) addRemote(p);
     for (const tb of m.state.tables) applyTable(tb);
+    for (const c of m.state.cars ?? []) vehicles.apply(c);
   });
 
   hud = createHud(uiRoot, net, {

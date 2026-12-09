@@ -2,6 +2,8 @@
 // Velocity-based with snappy acceleration, sprint, a visual-only jump, smooth turning with lean, and footstep phase.
 
 import { FLOOR } from "../shared/layout";
+import { DEALERSHIP, TOWN_BOUNDS, townCollidersNear } from "../shared/town";
+import { DEALERSHIP_COLLIDERS } from "../shared/dealership";
 import { COLLIDERS, type Collider } from "../shared/colliders";
 
 export interface Solid {
@@ -40,6 +42,7 @@ for (const c of COLLIDERS) {
   for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) grid[j * GW + i].push(c);
 }
 const EMPTY: Collider[] = [];
+const NONE: readonly Collider[] = [];
 /** Static colliders that could touch a player centred at (x, z). */
 export function collidersNear(x: number, z: number): Collider[] {
   const i = Math.floor((x - GX0) / CELL), j = Math.floor((z - GZ0) / CELL);
@@ -164,10 +167,11 @@ export class PlayerController {
     }
     this.resolveStatic();
 
-    const minX = FLOOR.minX + RADIUS;
-    const maxX = FLOOR.maxX - RADIUS;
-    const minZ = FLOOR.minZ + RADIUS;
-    const maxZ = FLOOR.maxZ - RADIUS;
+    // Casino walls are colliders now (shared/town.ts), so the only hard limit is the edge of the town.
+    const minX = TOWN_BOUNDS.minX + RADIUS;
+    const maxX = TOWN_BOUNDS.maxX - RADIUS;
+    const minZ = TOWN_BOUNDS.minZ + RADIUS;
+    const maxZ = TOWN_BOUNDS.maxZ - RADIUS;
     if (this.x < minX) {
       this.x = minX;
       if (this.vx < 0) this.vx = 0;
@@ -241,7 +245,11 @@ export class PlayerController {
   private resolveStatic() {
     for (let it = 0; it < RESOLVE_ITERS; it++) {
       let hit = false;
-      for (const c of collidersNear(this.x, this.z)) {
+      const near = collidersNear(this.x, this.z), town = townCollidersNear(this.x, this.z, RADIUS + 0.05);
+      const dealer = Math.abs(this.x - DEALERSHIP.x) < 30 && Math.abs(this.z - DEALERSHIP.z) < 30 ? DEALERSHIP_COLLIDERS : NONE;
+      const n1 = near.length, n2 = n1 + town.length;
+      for (let k = 0; k < n2 + dealer.length; k++) {
+        const c = k < n1 ? near[k] : k < n2 ? town[k - n1] : dealer[k - n2];
         let nx: number, nz: number, px: number, pz: number;
         if (c.kind === "circle") {
           const dx = this.x - c.x, dz = this.z - c.z, min = c.r + RADIUS, d2 = dx * dx + dz * dz;

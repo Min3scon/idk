@@ -1,4 +1,5 @@
 import type { CasinoEvent } from "./events";
+import type { CarModel } from "./cars";
 // Messages between browser and server. Shared by client (src/) and server (server/).
 // Money is fictional play money only: no real-money deposits or withdrawals, ever.
 
@@ -13,6 +14,19 @@ export interface Look {
 }
 
 export type Anim = "idle" | "walk" | "sit" | "cheer" | "sad";
+
+export interface CarState {
+  id: string;
+  model: CarModel;
+  color: string;
+  x: number;
+  z: number;
+  ry: number;
+  /** Player driving it, or null when parked. */
+  driver: string | null;
+  /** Other players riding along (passenger seats). */
+  passengers: string[];
+}
 
 export interface PlayerPublic {
   id: string;
@@ -30,6 +44,8 @@ export interface PlayerPublic {
   koUntil: number;
   /** Id of the player carrying this one over their head, or null. */
   carriedBy: string | null;
+  /** Car this player is in (driving or riding), or null. */
+  inCar: string | null;
 }
 
 // ---- cards: 0..51, rank = c % 13 (0 = A, 9 = 10, 10 = J, 11 = Q, 12 = K), suit = Math.floor(c / 13) (♠ ♥ ♦ ♣). -1 = face down ----
@@ -187,6 +203,8 @@ export interface RoomState {
   round: number;
   /** Server ms when the round ends (0 outside "playing"). */
   roundEndsAt: number;
+  /** Team-owned cars (bought at the dealership with the shared wallet). */
+  cars: CarState[];
   /** Money stored in the Piggy Bank: safe from bets and the Tax Man; counts toward the target. */
   savings: number;
   /** The random casino event happening now, if any. */
@@ -228,6 +246,16 @@ export type ClientMsg =
   | { t: "punch"; target: string }
   /** Pick up a player in reach (over your head), or throw the one you're carrying if target is omitted. */
   | { t: "grab"; target?: string }
+  /** Dealership: buy a car with the shared wallet (stand in the showroom). */
+  | { t: "buy_car"; model: CarModel; color: string }
+  /** Dealership: sell a parked team car back for CAR_RESALE of its price. */
+  | { t: "sell_car"; car: string }
+  /** Get into a car in reach (driver seat if free, else a passenger seat). */
+  | { t: "car_enter"; car: string }
+  | { t: "car_exit" }
+  /** Driver only: the car's new position (instead of "move" while driving). speed in m/s. */
+  | { t: "car_move"; x: number; z: number; ry: number; speed: number }
+  | { t: "honk" }
   /** Use a cosmetic casino object (secret lever, confetti cannon, claw machine...). Everyone sees it. */
   | { t: "interact"; id: string }
   /** Wriggle while being carried: enough wriggles and you break free. */
@@ -239,7 +267,10 @@ export type ClientMsg =
 
 export type ServerMsg =
   | { t: "welcome"; you: string; state: RoomState; challenges: ChallengeInfo[]; serverTime: number }
-  | { t: "snap"; serverTime: number; players: { id: string; x: number; z: number; ry: number; anim: Anim }[] }
+  | { t: "snap"; serverTime: number; players: { id: string; x: number; z: number; ry: number; anim: Anim }[]; cars?: { id: string; x: number; z: number; ry: number; speed: number }[] }
+  /** A car was bought, changed driver/passengers, or (gone: true) sold. */
+  | { t: "car"; car: CarState; gone?: boolean }
+  | { t: "honk"; car: string }
   | { t: "join"; player: PlayerPublic }
   | { t: "leave"; id: string }
   | { t: "player"; player: PlayerPublic } // profile/seat/connection changed

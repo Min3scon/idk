@@ -357,14 +357,22 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
   }
   // South wall with the entrance doors, set back behind the rail so a third-person camera fits inside.
   {
-    const SZ = W.maxZ + 2.4, gap = 2.6;
+    const SZ = W.maxZ + 2.4, gap = 3; // walkable doorway x -3..3 (the town is outside)
     batch.add(G.plane, carpetMat, 0xffffff, 0, 0.001, (W.maxZ + SZ) / 2, -Math.PI / 2, 0, 0, W.maxX - W.minX, SZ - W.maxZ, 1);
     for (const [a, b] of [[W.minX - 0.5, SPAWN.x - gap], [SPAWN.x + gap, W.maxX + 0.5]]) {
       batch.add(G.box, wallMat, 0xffffff, (a + b) / 2, H / 2, SZ + wallT / 2, 0, 0, 0, b - a, H, wallT);
     }
     batch.add(G.box, wallMat, 0xffffff, SPAWN.x, (H + 3.2) / 2, SZ + wallT / 2, 0, 0, 0, gap * 2, H - 3.2, wallT);
-    // glass doors, slightly ajar: dark night outside with a sliver of neon
-    batch.add(G.box, vc, 0x10162e, SPAWN.x, 1.6, SZ + wallT + 0.3, 0, 0, 0, gap * 2, 3.2, 0.1);
+    // glass doors swung wide open outwards, flat against the jambs (one leaf per side, gold-framed)
+    for (const sx of [-1, 1]) {
+      const lx = SPAWN.x + sx * (gap - 0.25), lz = SZ + wallT + gap / 2;
+      batch.add(G.box, vc, 0x9fd8e8, lx, 1.6, lz, 0, 0, 0, 0.06, 3.0, gap - 0.1);
+      batch.add(G.box, vc, P.gold, lx, 1.6, lz, 0, 0, 0, 0.1, 3.2, 0.1);
+      batch.add(G.box, vc, P.gold, lx, 1.6, lz + gap / 2 - 0.05, 0, 0, 0, 0.1, 3.2, 0.1);
+      batch.add(G.box, vc, P.gold, lx, 3.15, lz, 0, 0, 0, 0.1, 0.1, gap);
+      batch.add(G.box, vc, P.gold, lx, 0.05, lz, 0, 0, 0, 0.1, 0.1, gap);
+      batch.add(G.box, vc, P.gold, lx + sx * -0.06, 1.1, lz + gap / 2 - 0.5, 0, 0, 0, 0.06, 0.06, 0.6); // push bar
+    }
     batch.add(G.box, vc, P.gold, SPAWN.x, 3.25, SZ + wallT / 2, 0, 0, 0, gap * 2 + 0.3, 0.12, wallT + 0.1);
     batch.add(G.box, vc, P.gold, SPAWN.x - gap, 1.6, SZ + wallT / 2, 0, 0, 0, 0.14, 3.2, wallT + 0.1);
     batch.add(G.box, vc, P.gold, SPAWN.x + gap, 1.6, SZ + wallT / 2, 0, 0, 0, 0.14, 3.2, wallT + 0.1);

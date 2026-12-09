@@ -1,0 +1,335 @@
+// All team cars on the client: meshes, interpolation of cars other people drive, local simulation of
+// the car I drive (sends car_move at 12 Hz), wheel spin/steer, body roll, dust puffs, honks, engine hum.
+import { Color, DynamicDrawUsage, InstancedMesh, Matrix4, Object3D, Quaternion, Scene, SphereGeometry, Vector3 } from "three";
+import { carSpec, type CarModel } from "../../shared/cars";
+import type { ClientMsg, CarState } from "../../shared/protocol";
+import { TOWN_BOUNDS, townCollidersNear } from "../../shared/town";
+import { toon } from "../world/materials";
+import { createCarMesh, type CarMesh, type Quality } from "./models";
+import { createCarSim, type Bounds, type CarSim, type CollideFn } from "./physics";
+import type { DriveInput } from "./drive-input";
+import { playBonk, playHonk, startEngine, type Engine } from "./sound";
+
+const INTERP_DELAY = 130; // ms behind the server clock, like players
+const SEND_EVERY = 1 / 12;
+const BUF = 16;
+
+export interface CarPose { id: string; x: number; z: number; ry: number; speed: number }
+
+export interface VehiclesOpts {
+  send(msg: ClientMsg): void;
+  myId(): string;
+  serverNow(): number;
+  /** Override the world (dev page / tests). Defaults to the town. */
+  collide?: CollideFn;
+  bounds?: Bounds;
+  /** Where the listener is, for honk volume falloff. Defaults to my car (or full volume). */
+  listener?(): { x: number; z: number } | null;
+}
+
+export interface Vehicles {
+  apply(car: CarState, gone?: boolean): void;
+  snap(serverTime: number, cars: { id: string; x: number; z: number; ry: number; speed: number }[]): void;
+  honk(carId: string): void;
+  update(dt: number, input?: DriveInput): void;
+  myCar(): CarPose | null;
+  nearestCar(x: number, z: number): { id: string; d: number } | null;
+  carObject(id: string): Object3D | undefined;
+  seatPosition(carId: string, playerId: string): { x: number; y: number; z: number; ry: number } | null;
+  /** Strongest wall hit of my car since the last call (m/s), for screen shake. */
+  takeImpact(): number;
+  /** Car state as last received (driver, passengers...). */
+  state(id: string): CarState | undefined;
+  setLights(on: boolean): void;
+  dispose(): void;
+}
+
+interface Car {
+  state: CarState;
+  mesh: CarMesh;
+  model: CarModel;
+  color: string;
+  // render pose
+  x: number; z: number; ry: number; speed: number;
+  // snapshot ring buffer (remote-driven)
+  bt: Float64Array; bx: Float64Array; bz: Float64Array; bry: Float64Array; bs: Float64Array; bn: number; bi: number;
+  // visuals
+  spin: number; steer: number; roll: number; pitch: number; prevRy: number; prevSpeed: number; puffT: number;
+}
+
+const PUFFS = 64;
+
+export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpts): Vehicles {
+  const cars = new Map<string, Car>();
+  const collide: CollideFn = opts.collide ?? townCollidersNear;
+  const bounds = opts.bounds ?? TOWN_BOUNDS;
+  let sim: CarSim | null = null, simId: string | null = null;
+  let sendT = 0, lastSent = { x: Infinity, z: 0, ry: 0, speed: 0 };
+  let engine: Engine | null = null, engineTried = false;
+  let impactAcc = 0, bonkCooldown = 0, lastLocalHonk = 0, lights = false;
+  const idle: DriveInput = { throttle: 0, steer: 0, brake: false, honk: false };
+
+  // ---- dust / skid puffs: one instanced mesh for every car ----
+  const puffMesh = new InstancedMesh(new SphereGeometry(1, 6, 4), toon(0xffffff, { opacity: 0.75 }), PUFFS);
+  puffMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+  puffMesh.frustumCulled = false;
+  puffMesh.count = 0;
+  scene.add(puffMesh);
+  const pAge = new Float32Array(PUFFS).fill(99), pLife = new Float32Array(PUFFS), pX = new Float32Array(PUFFS), pY = new Float32Array(PUFFS), pZ = new Float32Array(PUFFS), pVy = new Float32Array(PUFFS), pS = new Float32Array(PUFFS);
+  let pNext = 0;
+  const _m = new Matrix4(), _q = new Quaternion(), _v = new Vector3(), _s = new Vector3();
+  const skidCol = new Color(0x8a8f98), dustCol = new Color(0xd8c7a3);
+  function puff(x: number, z: number, size: number, life: number, skid: boolean) {
+    const i = pNext; pNext = (pNext + 1) % PUFFS;
+    pAge[i] = 0; pLife[i] = life; pX[i] = x; pY[i] = 0.2; pZ[i] = z; pVy[i] = 0.6 + Math.random() * 0.6; pS[i] = size;
+    puffMesh.setColorAt(i, skid ? skidCol : dustCol);
+    if (puffMesh.instanceColor) puffMesh.instanceColor.needsUpdate = true;
+  }
+  function updatePuffs(dt: number) {
+    let any = false;
+    for (let i = 0; i < PUFFS; i++) {
+      if (pAge[i] >= pLife[i]) { _m.makeScale(0, 0, 0); puffMesh.setMatrixAt(i, _m); continue; }
+      any = true;
+      pAge[i] += dt; pY[i] += pVy[i] * dt;
+      const t = pAge[i] / pLife[i], s = pS[i] * (0.5 + t) * (1 - t * t);
+      _m.compose(_v.set(pX[i], pY[i], pZ[i]), _q.identity(), _s.set(s, s * 0.8, s));
+      puffMesh.setMatrixAt(i, _m);
+    }
+    puffMesh.count = any ? PUFFS : 0;
+    puffMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  function makeCar(st: CarState): Car {
+    const mesh = createCarMesh(st.model, st.color, quality);
+    mesh.setLights(lights);
+    scene.add(mesh.root);
+    const c: Car = {
+      state: st, mesh, model: st.model, color: st.color, x: st.x, z: st.z, ry: st.ry, speed: 0,
+      bt: new Float64Array(BUF), bx: new Float64Array(BUF), bz: new Float64Array(BUF), bry: new Float64Array(BUF), bs: new Float64Array(BUF), bn: 0, bi: 0,
+      spin: 0, steer: 0, roll: 0, pitch: 0, prevRy: st.ry, prevSpeed: 0, puffT: 0,
+    };
+    return c;
+  }
+  function removeCar(id: string) {
+    const c = cars.get(id);
+    if (!c) return;
+    scene.remove(c.mesh.root);
+    c.mesh.dispose();
+    cars.delete(id);
+  }
+  function push(c: Car, t: number, x: number, z: number, ry: number, speed: number) {
+    // keep in time order; drop out-of-order
+    if (c.bn > 0 && t <= c.bt[(c.bi - 1 + BUF) % BUF]) return;
+    const i = c.bi;
+    c.bt[i] = t; c.bx[i] = x; c.bz[i] = z; c.bry[i] = ry; c.bs[i] = speed;
+    c.bi = (i + 1) % BUF; c.bn = Math.min(BUF, c.bn + 1);
+  }
+
+  function dropSim() {
+    sim = null; simId = null;
+    engine?.stop(); engine = null; engineTried = false;
+  }
+
+  const listenerPos = () => opts.listener?.() ?? (sim ? { x: sim.x, z: sim.z } : null);
+
+  function sendMove(force: boolean) {
+    if (!sim) return;
+    const ch = Math.abs(sim.x - lastSent.x) + Math.abs(sim.z - lastSent.z) + Math.abs(sim.ry - lastSent.ry) + Math.abs(sim.speed - lastSent.speed);
+    if (!force && !(ch > 0.005)) return;
+    const r = (v: number) => Math.round(v * 1000) / 1000;
+    lastSent = { x: sim.x, z: sim.z, ry: sim.ry, speed: sim.speed };
+    opts.send({ t: "car_move", x: r(sim.x), z: r(sim.z), ry: r(sim.ry), speed: r(Math.abs(sim.speed)) });
+  }
+
+  function sample(c: Car, t: number) {
+    // find the two snapshots around t (ring buffer, oldest first)
+    const n = c.bn, start = (c.bi - n + BUF) % BUF;
+    const at = (k: number) => (start + k) % BUF;
+    if (n === 0) return;
+    const last = at(n - 1);
+    if (n === 1 || t >= c.bt[last]) {
+      // extrapolate a little (max 150 ms) along the heading
+      const ex = Math.min(0.15, Math.max(0, (t - c.bt[last]) / 1000));
+      c.x = c.bx[last] + Math.sin(c.bry[last]) * c.bs[last] * ex;
+      c.z = c.bz[last] + Math.cos(c.bry[last]) * c.bs[last] * ex;
+      c.ry = c.bry[last]; c.speed = c.bs[last];
+      return;
+    }
+    for (let k = n - 2; k >= 0; k--) {
+      const a = at(k), b = at(k + 1);
+      if (c.bt[a] <= t) {
+        const u = (t - c.bt[a]) / Math.max(1, c.bt[b] - c.bt[a]);
+        c.x = c.bx[a] + (c.bx[b] - c.bx[a]) * u;
+        c.z = c.bz[a] + (c.bz[b] - c.bz[a]) * u;
+        let d = c.bry[b] - c.bry[a];
+        while (d > Math.PI) d -= Math.PI * 2;
+        while (d < -Math.PI) d += Math.PI * 2;
+        c.ry = c.bry[a] + d * u;
+        c.speed = c.bs[a] + (c.bs[b] - c.bs[a]) * u;
+        return;
+      }
+    }
+    const first = at(0);
+    c.x = c.bx[first]; c.z = c.bz[first]; c.ry = c.bry[first]; c.speed = c.bs[first];
+  }
+
+  function visuals(c: Car, dt: number, mine: boolean) {
+    const spec = carSpec(c.model)!;
+    const m = c.mesh;
+    m.root.position.set(c.x, 0, c.z);
+    m.root.rotation.y = c.ry;
+    // signed speed: snaps carry |speed|; guess direction from motion for remote cars
+    const sp = mine && sim ? sim.speed : c.speed;
+    let dRy = c.ry - c.prevRy;
+    while (dRy > Math.PI) dRy -= Math.PI * 2;
+    while (dRy < -Math.PI) dRy += Math.PI * 2;
+    const yawRate = dt > 0 ? dRy / dt : 0;
+    c.prevRy = c.ry;
+    const k = 1 - Math.exp(-8 * dt);
+    // wheels
+    c.spin += (sp / m.wheelRadius) * dt;
+    const wantSteer = mine && sim ? -sim.steerAngle : Math.abs(sp) > 0.5 ? Math.max(-0.6, Math.min(0.6, Math.atan((yawRate * spec.length * 0.6) / sp))) : c.steer;
+    c.steer += (wantSteer - c.steer) * k;
+    for (const w of m.wheels) w.rotation.x = c.spin;
+    for (const w of m.frontWheels) w.rotation.y = c.steer;
+    m.syncWheels();
+    // body roll (lean out of the turn) and pitch (squat on accel, dive on brake)
+    const lat = yawRate * sp;
+    const accel = dt > 0 ? (sp - c.prevSpeed) / dt : 0;
+    c.prevSpeed = sp;
+    const wantRoll = Math.max(-0.14, Math.min(0.14, lat * 0.012));
+    const wantPitch = Math.max(-0.08, Math.min(0.08, -accel * 0.006));
+    c.roll += (wantRoll - c.roll) * k;
+    c.pitch += (wantPitch - c.pitch) * k;
+    m.bodyRoll.rotation.set(c.pitch, 0, c.roll);
+    // monster truck bounces a bit, everything jiggles when moving
+    m.bodyRoll.position.y = Math.abs(sp) > 1 ? Math.sin(c.spin * 1.7) * (c.model === "monster" ? 0.05 : 0.012) : 0;
+    // puffs
+    const skidding = mine && sim ? sim.skidding : Math.abs(lat) > 40;
+    c.puffT -= dt;
+    if (c.puffT <= 0 && (skidding || (Math.abs(sp) > spec.topSpeed * 0.75 && Math.random() < 0.3))) {
+      c.puffT = skidding ? 0.05 : 0.12;
+      const back = -spec.length * 0.45, fx = Math.sin(c.ry), fz = Math.cos(c.ry), side = spec.width * 0.4;
+      const sx = Math.random() < 0.5 ? -side : side;
+      puff(c.x + fx * back + fz * sx, c.z + fz * back - fx * sx, skidding ? 0.35 : 0.25, skidding ? 0.7 : 0.5, skidding);
+    }
+  }
+
+  const api: Vehicles = {
+    apply(st, gone) {
+      if (gone) {
+        if (simId === st.id) dropSim();
+        removeCar(st.id);
+        return;
+      }
+      let c = cars.get(st.id);
+      if (c && (c.model !== st.model || c.color !== st.color)) { removeCar(st.id); c = undefined; }
+      if (!c) { c = makeCar(st); cars.set(st.id, c); }
+      const wasDriver = c.state.driver;
+      c.state = st;
+      const me = opts.myId();
+      if (st.driver === me) {
+        if (simId !== st.id) {
+          dropSim();
+          sim = createCarSim(carSpec(st.model)!, { bounds, x: c.x, z: c.z, ry: c.ry });
+          simId = st.id; sendT = 0; lastSent.x = Infinity;
+        }
+      } else {
+        if (simId === st.id) dropSim();
+        if (!st.driver) {
+          // parked: sit where the server says (the last driver's final car_move)
+          c.x = st.x; c.z = st.z; c.ry = st.ry; c.speed = 0; c.bn = 0;
+        } else if (wasDriver !== st.driver) c.bn = 0;
+      }
+    },
+    snap(serverTime, list) {
+      for (const s of list) {
+        const c = cars.get(s.id);
+        if (!c) continue;
+        if (s.id === simId) {
+          // I'm authoritative; only accept a big correction (server clamp / teleport)
+          if (sim && Math.hypot(sim.x - s.x, sim.z - s.z) > 15) sim.reset(s.x, s.z, s.ry, 0);
+          continue;
+        }
+        push(c, serverTime, s.x, s.z, s.ry, s.speed);
+      }
+    },
+    honk(carId) {
+      const c = cars.get(carId);
+      if (!c) return;
+      if (carId === simId && performance.now() - lastLocalHonk < 600) return; // already played locally
+      const l = listenerPos();
+      const d = l ? Math.hypot(l.x - c.x, l.z - c.z) : 0;
+      playHonk(c.model, Math.max(0, 1 - d / 70));
+    },
+    update(dt, input) {
+      dt = Math.min(dt, 0.1);
+      const now = opts.serverNow() - INTERP_DELAY;
+      bonkCooldown -= dt;
+      for (const [id, c] of cars) {
+        if (id === simId && sim) {
+          const inp = input ?? idle;
+          sim.step(dt, inp, collide);
+          c.x = sim.x; c.z = sim.z; c.ry = sim.ry; c.speed = sim.speed;
+          if (sim.impact > 0) {
+            impactAcc = Math.max(impactAcc, sim.impact);
+            if (sim.impact > 2.5 && bonkCooldown <= 0) { playBonk(sim.impact); bonkCooldown = 0.25; }
+            if (sim.impact > 4) { const h = sim.spec.length / 2; for (let i = 0; i < 4; i++) puff(sim.x + Math.sin(sim.ry) * h * (Math.random() * 2 - 1), sim.z + Math.cos(sim.ry) * h * (Math.random() * 2 - 1), 0.4, 0.6, false); }
+          }
+          if (inp.honk) { lastLocalHonk = performance.now(); playHonk(c.model, 1); opts.send({ t: "honk" }); }
+          sendT -= dt;
+          if (sendT <= 0) { sendT += SEND_EVERY; if (sendT < 0) sendT = SEND_EVERY; sendMove(false); }
+          if (!engine && !engineTried) { engine = startEngine(c.model); engineTried = !!engine; }
+          engine?.set(sim.speed, sim.spec.topSpeed, Math.abs(inp.throttle));
+          visuals(c, dt, true);
+        } else {
+          if (c.state.driver && c.bn > 0) sample(c, now);
+          else c.speed *= Math.exp(-6 * dt);
+          visuals(c, dt, false);
+        }
+      }
+      updatePuffs(dt);
+    },
+    myCar() {
+      if (!sim || !simId) return null;
+      return { id: simId, x: sim.x, z: sim.z, ry: sim.ry, speed: sim.speed };
+    },
+    nearestCar(x, z) {
+      let best: { id: string; d: number } | null = null;
+      for (const [id, c] of cars) {
+        const spec = carSpec(c.model)!;
+        // distance to the car's footprint edge, not its centre (long limo)
+        const dx = x - c.x, dz = z - c.z, fx = Math.sin(c.ry), fz = Math.cos(c.ry);
+        const along = dx * fx + dz * fz, side = dx * fz - dz * fx;
+        const ea = Math.max(0, Math.abs(along) - spec.length / 2), es = Math.max(0, Math.abs(side) - spec.width / 2);
+        const d = Math.hypot(ea, es);
+        if (!best || d < best.d) best = { id, d };
+      }
+      return best;
+    },
+    carObject(id) { return cars.get(id)?.mesh.root; },
+    seatPosition(carId, playerId) {
+      const c = cars.get(carId);
+      if (!c) return null;
+      const st = c.state;
+      let idx = st.driver === playerId ? 0 : st.passengers.indexOf(playerId);
+      if (idx < 0) return null;
+      if (st.driver !== playerId) idx += 1;
+      const seats = c.mesh.seats, seat = seats[Math.min(idx, seats.length - 1)];
+      c.mesh.root.updateMatrixWorld();
+      _v.set(seat.x, seat.y, seat.z);
+      c.mesh.bodyRoll.localToWorld(_v);
+      return { x: _v.x, y: _v.y, z: _v.z, ry: c.ry };
+    },
+    takeImpact() { const v = impactAcc; impactAcc = 0; return v; },
+    state(id) { return cars.get(id)?.state; },
+    setLights(on) { lights = on; for (const c of cars.values()) c.mesh.setLights(on); },
+    dispose() {
+      dropSim();
+      for (const id of [...cars.keys()]) removeCar(id);
+      scene.remove(puffMesh);
+      puffMesh.dispose();
+    },
+  };
+  return api;
+}
