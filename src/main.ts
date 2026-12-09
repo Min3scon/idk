@@ -7,6 +7,9 @@ import type { Anim, ChallengeKind, PlayerPublic, ServerMsg, Table } from "../sha
 import { createAvatar, type Avatar } from "./avatar/avatar";
 import { createNameplate } from "./avatar/nameplate";
 import { startChallenge, type ChallengeRun } from "./challenges/index";
+import { openHorsePanel } from "./games/horse-panel";
+import { openMachinePanel } from "./games/machine-panel";
+import { openPokerPanel } from "./games/poker-panel";
 import { openTablePanel } from "./games/table-panel";
 import { Input } from "./input";
 import { connect } from "./net/client";
@@ -20,6 +23,10 @@ import { announce, playSound } from "./ui/sounds";
 import { cardDeal, crowdCheer, crowdGroan, footstep, setMusicIntensity, startMusic } from "./audio/music";
 import { createCasino } from "./world/casino";
 import { createEffects } from "./world/effects";
+import { createHorseTrack } from "./world/horses3d";
+import { createMachines3D } from "./world/machines3d";
+import { createPokerTable3D } from "./world/poker3d";
+import { createProps } from "./world/props";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const uiRoot = $("ui");
@@ -53,6 +60,10 @@ const scene = new Scene();
 const camera = new PerspectiveCamera(50, 1, 0.3, 160);
 const casino = createCasino(scene, quality);
 const effects = createEffects(scene, quality);
+const machines3d = createMachines3D(scene, quality);
+const horseTrack = createHorseTrack(scene, quality);
+const poker3d = createPokerTable3D(scene, quality);
+const props = createProps(scene, quality);
 
 function resize() {
   renderer.setSize(innerWidth, innerHeight);
@@ -133,12 +144,16 @@ const TABLE_NAMES: Record<string, string> = {
   dice: "Dice",
 };
 
+/** Table kinds that have a working panel in this build. */
+const PLAYABLE = new Set<string>(["blackjack", "roulette", "machine", "horses", "poker"]);
+
 const mySeat = () => net.state.players.find((p) => p.id === net.myId)?.seat ?? null;
 
 function findNear() {
   let best: TableSpot | null = null;
   let bestD = Infinity;
   for (const t of TABLES) {
+    if (!PLAYABLE.has(t.kind)) continue; // panels for newer games plug in here when they land
     const d = Math.hypot(t.x - me.x, t.z - me.z);
     if (d <= t.reach && d < bestD) {
       best = t;
@@ -177,7 +192,9 @@ function openPanel(id: string) {
   panelTable = id;
   input.reset();
   playSound("click");
-  const close = openTablePanel(uiRoot, id, net);
+  const kind = TABLES.find((t) => t.id === id)?.kind;
+  const open = kind === "machine" ? openMachinePanel : kind === "horses" ? openHorsePanel : kind === "poker" ? openPokerPanel : openTablePanel;
+  const close = open(uiRoot, id, net);
   const finish = () => {
     if (!panelTable) return;
     panelTable = null;
@@ -191,7 +208,7 @@ function openPanel(id: string) {
   };
   // The panel's own close button removes it from the page: notice and clean up.
   const observer = new MutationObserver(() => {
-    if (!uiRoot.querySelector(".tp-panel")) finish();
+    if (!uiRoot.querySelector(".tp-panel, .mp-panel, .hp-panel, .pk-panel")) finish();
   });
   observer.observe(uiRoot, { childList: true, subtree: true });
 }
@@ -265,7 +282,13 @@ const lastPhase = new Map<string, string>();
 const cardCounts = new Map<string, number>();
 
 /** Extra 3D renderers for newer table kinds (machines, horses, poker) register here. */
-const tableViews: ((t: Table) => void)[] = [];
+const tableViews: ((t: Table) => void)[] = [
+  (t) => {
+    if (t.kind === "machine") machines3d.apply(t, net.serverNow());
+    else if (t.kind === "horses") horseTrack.apply(t);
+    else if (t.kind === "poker") poker3d.apply(t);
+  },
+];
 
 function applyTable(t: Table) {
   for (const view of tableViews) view(t);
@@ -509,6 +532,12 @@ function frame(now: number) {
 
   casino.update(t, dt);
   effects.update(dt);
+  props.update(t, dt);
+  poker3d.update(t, dt);
+  if (net) {
+    machines3d.update(t, dt, net.serverNow());
+    horseTrack.update(t, dt, net.serverNow());
+  }
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }

@@ -113,7 +113,12 @@ test("challenges: reward, cooldown, bad token, timing", () => {
   s.room.handle(a, { t: "challenge_end", kind: "chicken", token: "nope", score: 1 });
   assert.match(s.last("error", a)!.msg, /Invalid/);
   // token consumed by the failed attempt? no: wrong token leaves challenge running
-  s.advance(10_000);
+  // Anti-cheat: the server must actually see the player run down the track.
+  for (let x = 46; x <= 68; x += 4) {
+    s.advance(1000);
+    s.room.handle(a, { t: "move", x, z: 0, ry: 0, anim: "walk" });
+  }
+  s.advance(4_000);
   s.room.handle(a, { t: "challenge_end", kind: "chicken", token: go.token, score: 2 });
   const res = s.last("challenge_result")!;
   assert.equal(res.reward, 300);
@@ -148,19 +153,39 @@ test("chat broadcast, rate limit, emotes", () => {
   assert.equal(s.last("emote")!.emoji, "🔥");
 });
 
+test("anti-cheat: arena is off-limits and challenge scores are capped by the observed path", () => {
+  const s = setup({ realTables: false });
+  const a = s.room.join("s1", join("Oli", "ko"))!;
+  s.room.handle(a, { t: "start" });
+  // Walking into the arena without a challenge: clamped to the casino floor.
+  s.advance(60_000);
+  s.room.handle(a, { t: "move", x: 60, z: 0, ry: 0, anim: "walk" });
+  s.advance(100);
+  assert.ok(s.last("snap")!.players[0].x <= 18);
+  // Claiming a perfect chicken race without running: no reward.
+  s.room.handle(a, { t: "challenge_start", kind: "chicken" });
+  const go = s.last("challenge_go", a)!;
+  s.advance(12_000);
+  s.room.handle(a, { t: "challenge_end", kind: "chicken", token: go.token, score: 1 });
+  assert.equal(s.last("challenge_result")!.reward, 0);
+});
+
 test("real tables: sit needs reach, move clamps, snap sent", () => {
   const s = setup({ realTables: true });
   const a = s.room.join("s1", join("Alice", "ka"))!;
   s.room.handle(a, { t: "sit", table: "bj-1" });
   assert.match(s.last("error", a)!.msg, /closer/);
   const spot = TABLES[0];
+  s.advance(5000); // walking there takes time: the server rejects teleports
   s.room.handle(a, { t: "move", x: spot.x, z: spot.z + 3, ry: 0, anim: "walk" });
   s.room.handle(a, { t: "sit", table: "bj-1" });
   assert.equal(s.last("player")!.player.seat?.table, "bj-1");
   s.room.handle(a, { t: "stand" });
   assert.equal(s.last("player")!.player.seat, null);
+  // Teleport attempt: rejected, the player stays where the server last saw them.
+  const before = s.last("player")!.player;
   s.room.handle(a, { t: "move", x: 999, z: -999, ry: 0, anim: "walk" });
   s.advance(100);
   const p = s.last("snap")!.players[0];
-  assert.deepEqual([p.x, p.z], [70, -15]);
+  assert.deepEqual([p.x, p.z], [before.x, before.z]);
 });

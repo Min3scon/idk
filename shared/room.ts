@@ -26,6 +26,9 @@ export const ROUND_MS = 180_000;
 export const BANKRUPT_BELOW = 10;
 export const RECONNECT_MS = 60_000;
 export const CHALLENGE_COOLDOWN_MS = 40_000;
+/** Anti-cheat: fastest legal movement (units/s) and rewarded challenges per player per round. */
+export const MAX_SPEED = 6.5;
+export const MAX_CHALLENGES_PER_ROUND = 3;
 export const CHALLENGE_MIN_MS = 8_000;
 export const CHALLENGE_MAX_MS = 120_000;
 export const CHALLENGE_BASE: Record<ChallengeKind, number> = { chicken: 300, meatball: 400, ducks: 350 };
@@ -37,7 +40,13 @@ interface Player extends PlayerPublic {
   key: string;
   leftAt: number;
   readyAt: Record<ChallengeKind, number>;
-  challenge: { kind: ChallengeKind; token: string; startedAt: number } | null;
+  challenge: { kind: ChallengeKind; token: string; startedAt: number; /** Server-observed path in the arena. */ maxX: number; travelled: number } | null;
+  /** Anti-cheat: last accepted move (server time) for the speed check. */
+  lastMoveAt: number;
+  /** Rewarded challenges this round (farming cap). */
+  roundChallenges: number;
+  /** Moves rejected for impossible speed (for logging / kicking). */
+  strikes: number;
   lastChat: number;
   /** Simple message budget (token bucket) against floods. */
   budget: number;
@@ -170,6 +179,7 @@ export class Room {
     this.money = START_MONEY;
     this.target = START_TARGET;
     this.round = 1;
+    for (const q of this.players.values()) q.roundChallenges = 0;
     this.roundEndsAt = this.o.now() + ROUND_MS;
     this.brokeMode = false;
     this.endReason = "";
@@ -200,6 +210,7 @@ export class Room {
   private endRound() {
     if (this.money >= this.target) {
       this.round++;
+      for (const q of this.players.values()) q.roundChallenges = 0;
       this.target = Math.ceil((this.target * 1.6) / 100) * 100;
       this.roundEndsAt = this.o.now() + ROUND_MS;
       this.bestRound = Math.max(this.bestRound, this.round);
@@ -237,7 +248,7 @@ export class Room {
       const now = this.o.now();
       p = {
         id, name, look, level, x: SPAWN.x + (this.o.rng() - 0.5) * 2, z: SPAWN.z, ry: Math.PI, anim: "idle", seat: null, connected: true,
-        key, leftAt: 0, readyAt: { chicken: now, meatball: now, ducks: now }, challenge: null, lastChat: 0, budget: 40, budgetAt: now,
+        key, leftAt: 0, readyAt: { chicken: now, meatball: now, ducks: now }, challenge: null, lastChat: 0, budget: 40, budgetAt: now, lastMoveAt: now, roundChallenges: 0, strikes: 0,
       };
       this.players.set(id, p);
       if (!this.hostId || !this.players.get(this.hostId)?.connected) this.hostId = id;
@@ -306,10 +317,31 @@ export class Room {
     switch (msg.t) {
       case "move": {
         if (!num(msg.x) || !num(msg.z) || !num(msg.ry)) return;
-        const b = msg.x > (FLOOR.maxX + ARENA.minX) / 2 ? ARENA : FLOOR;
-        p.x = clamp(msg.x, b.minX, b.maxX);
-        p.z = clamp(msg.z, b.minZ, b.maxZ);
-        p.ry = msg.ry;
+        // Anti-cheat: seated players are placed by the server; the arena is only reachable during a
+        // challenge; and nobody may move faster than the game allows (no speed hacks or teleports).
+        if (p.seat) return;
+        const inArena = !!p.challenge;
+        const b = inArena ? ARENA : FLOOR;
+        const nx = clamp(msg.x, b.minX, b.maxX);
+        const nz = clamp(msg.z, b.minZ, b.maxZ);
+        const wasInBounds = p.x >= b.minX - 0.01 && p.x <= b.maxX + 0.01 && p.z >= b.minZ - 0.01 && p.z <= b.maxZ + 0.01;
+        const elapsed = Math.max(now - p.lastMoveAt, 1) / 1000;
+        const dist = Math.hypot(nx - p.x, nz - p.z);
+        // Walking is 4.6–5 units/s; allow slack for network jitter and knock-backs.
+        if (wasInBounds && dist > MAX_SPEED * elapsed + 1.5) {
+          p.strikes++;
+          // Snap the cheater back to where the server last saw them.
+          this.o.send(playerId, { t: "player", player: pub(p) });
+          return;
+        }
+        if (p.challenge && wasInBounds) {
+          p.challenge.travelled += dist;
+          p.challenge.maxX = Math.max(p.challenge.maxX, nx);
+        }
+        p.x = nx;
+        p.z = nz;
+        p.lastMoveAt = now;
+        if (Number.isFinite(msg.ry)) p.ry = msg.ry % (Math.PI * 2);
         if (ANIMS.includes(msg.anim)) p.anim = msg.anim;
         return;
       }
@@ -371,7 +403,11 @@ export class Room {
         if (p.challenge) return err("Already in a challenge");
         if (now < p.readyAt[msg.kind]) return err(`Cooling down: ${Math.ceil((p.readyAt[msg.kind] - now) / 1000)} s`);
         const token = Math.floor(this.o.rng() * 2 ** 32).toString(36) + Math.floor(this.o.rng() * 2 ** 32).toString(36);
-        p.challenge = { kind: msg.kind, token, startedAt: now };
+        if (p.roundChallenges >= MAX_CHALLENGES_PER_ROUND) return err(`You've done ${MAX_CHALLENGES_PER_ROUND} challenges this round. Win some money at the tables!`);
+        p.challenge = { kind: msg.kind, token, startedAt: now, maxX: ARENA.spawn.x, travelled: 0 };
+        p.x = ARENA.spawn.x;
+        p.z = ARENA.spawn.z;
+        p.lastMoveAt = now;
         this.o.send(playerId, { t: "challenge_go", kind: msg.kind, token, seed: Math.floor(this.o.rng() * 2 ** 31), emergency: this.brokeMode });
         return;
       }
@@ -383,9 +419,20 @@ export class Room {
         if (!c || c.token !== msg.token || c.kind !== msg.kind || !num(msg.score)) return err("Invalid challenge");
         const dt = now - c.startedAt;
         p.challenge = null;
+        // Back to the casino floor in front of the portals.
+        p.x = clamp(p.x, FLOOR.minX, FLOOR.maxX) === p.x ? p.x : SPAWN.x;
+        p.z = clamp(p.z, FLOOR.minZ, FLOOR.maxZ) === p.z ? p.z : SPAWN.z;
+        p.lastMoveAt = now;
         if (dt < CHALLENGE_MIN_MS || dt > CHALLENGE_MAX_MS) return err("Challenge timing invalid");
         if (this.phase !== "playing") return;
-        const score = clamp(msg.score, 0, 1);
+        // Anti-cheat: the score is simulated in the browser, so cap it by what the server actually saw.
+        // Chicken race: progress along the track (start x 42, finish x 68). Meatball/ducks: you have to
+        // move around a lot to collect coins or chips, so the score is capped by distance travelled.
+        let cap = 1;
+        if (c.kind === "chicken") cap = clamp((c.maxX - 42) / (66 - 42), 0, 1);
+        else cap = clamp(c.travelled / (c.kind === "ducks" ? 45 : 35), 0, 1);
+        const score = Math.min(clamp(msg.score, 0, 1), cap);
+        p.roundChallenges++;
         const emergency = this.brokeMode;
         const reward = Math.round(score * CHALLENGE_BASE[c.kind] * (1 + 0.5 * (this.round - 1)) * (emergency ? 3 : 1));
         p.readyAt[c.kind] = now + CHALLENGE_COOLDOWN_MS;

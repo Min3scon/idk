@@ -93,8 +93,8 @@ export interface MachineTable {
   busyUntil: number;
 }
 
-/** Prize wheel: 12 segments, payout multipliers (0 = lose). RTP is about 95%. */
-export const WHEEL_SEGMENTS = [0, 1.5, 0, 2, 0, 1.5, 0, 3, 0, 1.5, 0, 10] as const;
+/** Prize wheel: 12 equal segments, payout multipliers (0 = lose). Picked uniformly: RTP = 11.4 / 12 = 95%. */
+export const WHEEL_SEGMENTS = [0, 1.5, 0, 2, 0, 1.5, 0, 1.5, 0.4, 1, 0, 3.5] as const;
 export const SLOT_SYMBOLS = ["🍒", "🍋", "🔔", "🍀", "⭐", "💎", "7"] as const;
 
 /** Virtual horse racing: everyone bets on the same race shown on a big track. */

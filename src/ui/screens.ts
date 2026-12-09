@@ -52,23 +52,23 @@ export function createScreens(root: HTMLElement, net: Net, opts: { onStart(): vo
     const scr = el("div", "ll-screen");
     const card = el("div", "ll-panel ll-card", undefined, scr);
     el("h1", "ll-title", "LUCKY LOBBY", card);
-    el("div", "ll-sub", "Share one wallet. Hit the target. Don't go broke.", card);
+    el("div", "ll-sub", "One wallet. Several idiots. Try not to go broke.", card);
     const code = el("div", "ll-code", "Room ", card);
     el("b", "", s.code, code);
-    el("div", "", "Send this link to friends", card).style.opacity = "0.8";
+    el("div", "", "Send the link to your friends", card).style.opacity = "0.8";
     const chips = el("div", "ll-chips", undefined, card);
     for (const p of s.players) {
-      const c = el("span", "", `${p.id === s.hostId ? "👑 " : ""}${p.name}${p.id === net.myId ? " (you)" : ""}`, chips);
+      const c = el("span", "", `${p.name}${p.id === net.myId ? " (you)" : ""}${p.id === s.hostId ? " · host" : ""}`, chips);
       c.style.borderColor = p.look.color;
       if (!p.connected) c.style.opacity = "0.4";
     }
-    if (isHost()) startBtn("START RUN 🎲", card);
-    else el("div", "ll-wait", "Waiting for host to start…", card);
+    if (isHost()) startBtn("Open the doors", card);
+    else el("div", "ll-wait", "Waiting on the host. Stretch your fingers.", card);
     const how = el("div", "ll-howto", undefined, card);
     how.innerHTML =
       "<kbd>WASD</kbd>/<kbd>↑↓←→</kbd> move · <kbd>E</kbd> sit at tables / use · <kbd>Enter</kbd> chat<br>" +
-      "Win at blackjack & roulette, walk into glowing portals for challenges.<br>Beat each round's target before the 3-minute timer runs out!";
-    el("div", "ll-foot", "Fictional money only. No real-money gambling.", card);
+      "Win at the tables. Walk into glowing portals for odd jobs.<br>Hit the target before the 3-minute clock runs out.";
+    el("div", "ll-foot", "Pretend money only. No real gambling here.", card);
     return scr;
   }
 
@@ -78,7 +78,7 @@ export function createScreens(root: HTMLElement, net: Net, opts: { onStart(): vo
     const scr = el("div", "ll-screen");
     const card = el("div", "ll-panel ll-card", undefined, scr);
     el("h1", "ll-title ll-bad", bankrupt ? "BANKRUPT!" : "TARGET MISSED", card);
-    el("div", "ll-sub", bankrupt ? "The shared wallet hit rock bottom." : `Needed ${money(s.target)}, had ${money(s.money)}.`, card);
+    el("div", "ll-sub", bankrupt ? "The pot hit zero. We are so broke." : `Needed ${money(s.target)}, had ${money(s.money)}.`, card);
     const st = el("div", "ll-stats", undefined, card);
     const stat = (v: string, l: string) => {
       const d = el("div", "", undefined, st);
@@ -92,9 +92,9 @@ export function createScreens(root: HTMLElement, net: Net, opts: { onStart(): vo
     stat(money(s.stats.lost), "total lost");
     stat(String(s.stats.challenges), "challenges done");
     el("div", "ll-funny", pick(bankrupt ? FUNNY_BANKRUPT : FUNNY_MISSED), card);
-    if (isHost()) startBtn("RESTART RUN 🔁", card);
-    else el("div", "ll-wait", "Waiting for host to restart…", card);
-    el("div", "ll-foot", "Fictional money only. No real-money gambling.", card);
+    if (isHost()) startBtn("Run it back", card);
+    else el("div", "ll-wait", "Waiting on the host to run it back.", card);
+    el("div", "ll-foot", "Pretend money only. No real gambling here.", card);
     return scr;
   }
 

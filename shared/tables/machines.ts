@@ -14,7 +14,8 @@ export const SLOT_TRIPLES = [4, 5, 8, 10, 15, 25, 50] as const;
  * Wheel landing weights per segment. WHEEL_SEGMENTS averages 1.625× if picked uniformly (162% RTP),
  * so the 0× segments are weighted 29 vs 12 for paying ones: RTP = 19.5·12 / 246 ≈ 95.1%.
  */
-export const WHEEL_WEIGHTS: readonly number[] = WHEEL_SEGMENTS.map((m) => (m === 0 ? 29 : 12));
+/** Every segment is equally likely, so the wheel lands where it looks like it should. */
+export const WHEEL_WEIGHTS: readonly number[] = WHEEL_SEGMENTS.map(() => 1);
 
 export const ANIM_MS: Record<MachineGame, number> = { slots: 1800, coinflip: 1600, wheel: 4000, highlow: 1000, dice: 1400 };
 export const COINFLIP_MULT = 1.95;

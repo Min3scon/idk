@@ -59,13 +59,13 @@ export function createHud(
   const wallet = el("div", "ll-panel ll-wallet", undefined, hud);
   const wTop = el("div", "ll-wallet-top", undefined, wallet);
   const roundEl = el("span", "", "ROUND 1", wTop);
-  el("span", "", "SHARED WALLET", wTop);
+  el("span", "", "THE POT (everyone's)", wTop);
   const timerEl = el("span", "ll-timer", "3:00", wTop);
   const moneyEl = el("div", "ll-money", money(net.state.money), wallet);
   const bar = el("div", "ll-bar", undefined, wallet);
   const fill = el("div", "ll-bar-fill", undefined, bar);
   const barLabel = el("div", "ll-bar-label", "", bar);
-  const brokeEl = el("div", "ll-broke", "⚠ BROKE MODE · EMERGENCY CHALLENGES PAY ×3 ⚠", wallet);
+  const brokeEl = el("div", "ll-broke", "WE ARE SO BROKE · emergency jobs pay ×3", wallet);
   let shown = net.state.money;
 
   // ---- top-left ----
@@ -75,7 +75,7 @@ export function createHud(
   btn("", "Invite", "Copy invite link", () => opts.onInvite(), roomP);
   const playersP = el("div", "ll-panel", undefined, tl);
   const plist = el("ul", "ll-players", undefined, playersP);
-  const reconnect = el("div", "ll-reconnect", "Reconnecting…", hud);
+  const reconnect = el("div", "ll-reconnect", "Lost you for a sec. Reconnecting…", hud);
 
   // ---- feed ----
   const feed = el("div", "ll-feed", undefined, hud);
@@ -89,9 +89,9 @@ export function createHud(
 
   // ---- challenges ----
   const chal = el("div", "ll-panel ll-chal", undefined, hud);
-  const chalH = el("h4", "", "🎯 Challenges", chal);
+  const chalH = el("h4", "", "Odd jobs", chal);
   const chalUl = el("ul", "", undefined, chal);
-  el("div", "ll-hint", "Walk into a glowing portal", chal);
+  el("div", "ll-hint", "Walk into a glowing portal to start one", chal);
 
   // ---- chat ----
   const chat = el("div", "ll-chat", undefined, hud);
@@ -99,9 +99,9 @@ export function createHud(
   const row = el("div", "ll-chat-row", undefined, chat);
   const input = el("input", "", undefined, row);
   input.maxLength = 120;
-  input.placeholder = "Say something… (Enter to send)";
+  input.placeholder = "Say something dumb…";
   input.style.display = "none";
-  const chatBtn = btn("ll-round", "💬", "Chat (Enter)", () => openChat(), row);
+  const chatBtn = btn("ll-round", "Chat", "Chat (Enter)", () => openChat(), row);
   function openChat() {
     input.style.display = "";
     chatBtn.style.display = "none";
@@ -159,14 +159,14 @@ export function createHud(
       opts.onEmote(em);
     });
   }
-  const muteBtn = btn("ll-round", isMuted() ? "🔇" : "🔊", "Mute", () => {
+  const muteBtn = btn("ll-round", isMuted() ? "Sound off" : "Sound on", "Mute", () => {
     setMuted(!isMuted());
-    muteBtn.textContent = isMuted() ? "🔇" : "🔊";
+    muteBtn.textContent = isMuted() ? "Sound off" : "Sound on";
   }, br);
-  btn("ll-round", "😀", "Emotes", () => {
+  btn("ll-round", "Emote", "Emotes", () => {
     picker.style.display = picker.style.display === "none" ? "" : "none";
   }, br);
-  btn("ll-round", "👕", "Customise", () => opts.onCustomize(), br);
+  btn("ll-round", "Outfit", "Customise", () => opts.onCustomize(), br);
 
   // ---- events ----
   offs.push(
@@ -212,7 +212,7 @@ export function createHud(
 
     setText(roundEl, `ROUND ${s.round}`);
     const left = s.roundEndsAt ? s.roundEndsAt - net.serverNow() : 0;
-    setText(timerEl, `⏱ ${fmtTime(left)}`);
+    setText(timerEl, fmtTime(left));
     const urgent = s.phase === "playing" && left > 0 && left < 30000;
     timerEl.classList.toggle("ll-urgent", urgent);
     const sec = Math.ceil(left / 1000);
@@ -224,7 +224,7 @@ export function createHud(
     const pct = s.target > 0 ? Math.min(1, s.money / s.target) : 0;
     fill.style.width = `${(pct * 100).toFixed(1)}%`;
     fill.classList.toggle("ll-done", pct >= 1);
-    setText(barLabel, pct >= 1 ? `TARGET ${money(s.target)} ✔ HIT!` : `${money(s.money)} / ${money(s.target)} target`);
+    setText(barLabel, pct >= 1 ? `TARGET ${money(s.target)} · WE DID IT` : `${money(s.money)} of ${money(s.target)}`);
 
     brokeEl.style.display = s.brokeMode ? "" : "none";
     if (s.brokeMode && !lastBroke && s.phase === "playing") {
@@ -233,7 +233,7 @@ export function createHud(
     }
     lastBroke = s.brokeMode;
 
-    setText(roomCode, `🎰 ${s.code}`);
+    setText(roomCode, s.code);
     reconnect.style.display = net.status === "reconnecting" ? "" : "none";
 
     // players
@@ -245,12 +245,12 @@ export function createHud(
         const li = el("li", p.connected ? "" : "ll-off", undefined, plist);
         const dot = el("span", "ll-dot", undefined, li);
         dot.style.background = p.look.color;
-        el("span", "", `${p.name}${p.id === net.myId ? " (you)" : ""}${p.id === s.hostId ? " 👑" : ""}${p.seat ? " 🪑" : ""}`, li);
+        el("span", "", `${p.name}${p.id === net.myId ? " (you)" : ""}${p.id === s.hostId ? " · host" : ""}${p.seat ? " · seated" : ""}`, li);
       }
     }
 
     // challenges
-    setText(chalH, s.brokeMode ? "🚨 Challenges" : "🎯 Challenges");
+    setText(chalH, s.brokeMode ? "Odd jobs · PAYING ×3" : "Odd jobs");
     const t = net.serverNow();
     const ck = net.challenges.map((c) => `${c.kind}${Math.max(0, Math.ceil((c.readyAt - t) / 1000))}`).join() + s.brokeMode;
     if (chalUl.dataset.k !== ck) {
@@ -264,8 +264,8 @@ export function createHud(
           el("span", "ll-emerg", "EMERGENCY ×3", nm);
         }
         const wait = c.readyAt - t;
-        if (wait > 0) el("span", "ll-cool", `⏳ ${fmtTime(wait)}`, li);
-        else el("span", "ll-ready", `READY · ${money(c.maxReward * (s.brokeMode ? 3 : 1))}`, li);
+        if (wait > 0) el("span", "ll-cool", `back in ${fmtTime(wait)}`, li);
+        else el("span", "ll-ready", `GO · ${money(c.maxReward * (s.brokeMode ? 3 : 1))}`, li);
       }
     }
   }

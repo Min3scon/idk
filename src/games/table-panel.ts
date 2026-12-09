@@ -21,7 +21,7 @@ function cardHtml(c: number, i: number): string {
 export function openTablePanel(root: HTMLElement, tableId: string, net: Net): () => void {
   const el = document.createElement("div");
   el.className = "tp-panel";
-  el.innerHTML = `<div class="tp-head"><div class="tp-title"></div><div class="tp-timer"><div class="tp-timer-text"></div><div class="tp-bar"><div class="tp-bar-fill"></div></div></div><div class="tp-head-btns"><button class="tp-btn tp-leave" data-act="leave">Leave seat</button><button class="tp-btn tp-close" data-act="close" title="Close (Esc)">✕</button></div></div><div class="tp-body"></div><div class="tp-toast"></div>`;
+  el.innerHTML = `<div class="tp-head"><div class="tp-title"></div><div class="tp-timer"><div class="tp-timer-text"></div><div class="tp-bar"><div class="tp-bar-fill"></div></div></div><div class="tp-head-btns"><button class="tp-btn tp-leave" data-act="leave">Leave table</button><button class="tp-btn tp-close" data-act="close" title="Close (Esc)">Close</button></div></div><div class="tp-body"></div><div class="tp-toast"></div>`;
   root.appendChild(el);
   const body = el.querySelector<HTMLElement>(".tp-body")!;
   const title = el.querySelector<HTMLElement>(".tp-title")!;
@@ -94,12 +94,12 @@ export function openTablePanel(root: HTMLElement, tableId: string, net: Net): ()
       const block = betBlock();
       if (t.phase === "betting" && seat.status !== "bet") {
         const reason = block ?? (money < 10 ? "Wallet too low" : "");
-        controls = `${chipsHtml(-1, reason ? 0 : money, "bjchip")}<div class="tp-row"><span class="tp-pending">Bet: <b>${fmt(pendingBet)}</b></span><button class="tp-btn" data-act="bjclear" ${pendingBet ? "" : "disabled"}>Clear</button><button class="tp-btn tp-go" data-act="bjbet" ${pendingBet >= 10 && !reason ? "" : "disabled"}>Bet</button>${reason ? `<span class="tp-reason">${reason}</span>` : ""}</div>`;
+        controls = `${chipsHtml(-1, reason ? 0 : money, "bjchip")}<div class="tp-row"><span class="tp-pending">Bet: <b>${fmt(pendingBet)}</b></span><button class="tp-btn" data-act="bjclear" ${pendingBet ? "" : "disabled"}>Clear</button><button class="tp-btn tp-go" data-act="bjbet" ${pendingBet >= 10 && !reason ? "" : "disabled"}>Deal me in</button>${reason ? `<span class="tp-reason">${reason}</span>` : ""}</div>`;
       } else {
         const myTurn = t.phase === "playing" && t.turn === me;
         const canDouble = myTurn && seat.cards.length === 2 && !seat.doubled && money >= seat.bet;
         const reason = myTurn ? "" : t.phase === "betting" ? "Bet placed — waiting for others" : seat.status === "waiting" ? "You'll join next round" : t.phase === "playing" ? `Waiting for ${esc(nameOf(t.seats[t.turn]?.playerId ?? null))}` : t.phase === "dealer" ? "Dealer is drawing…" : "Round over";
-        controls = `<div class="tp-row"><button class="tp-btn tp-big tp-go" data-act="hit" ${myTurn ? "" : "disabled"}>Hit <kbd>H</kbd></button><button class="tp-btn tp-big" data-act="stand" ${myTurn ? "" : "disabled"}>Stand <kbd>S</kbd></button><button class="tp-btn tp-big tp-gold-btn" data-act="double" ${canDouble ? "" : "disabled"}>Double <kbd>D</kbd></button>${reason ? `<span class="tp-reason">${reason}</span>` : `<span class="tp-reason tp-yourturn">Your turn!</span>`}</div>`;
+        controls = `<div class="tp-row"><button class="tp-btn tp-big tp-go" data-act="hit" ${myTurn ? "" : "disabled"}>Hit me <kbd>H</kbd></button><button class="tp-btn tp-big" data-act="stand" ${myTurn ? "" : "disabled"}>Stand <kbd>S</kbd></button><button class="tp-btn tp-big tp-gold-btn" data-act="double" ${canDouble ? "" : "disabled"}>Double <kbd>D</kbd></button>${reason ? `<span class="tp-reason">${reason}</span>` : `<span class="tp-reason tp-yourturn">You're up.</span>`}</div>`;
       }
     }
     body.innerHTML = `<div class="tp-bj"><div class="tp-dealer"><div class="tp-seat-name">Dealer</div><div class="tp-hand">${t.dealer.map(cardHtml).join("")}</div>${t.dealer.length ? `<span class="tp-total">${dealerVal}${t.dealer.includes(-1) ? "+?" : ""}</span>` : ""}${t.dealer.length && !t.dealer.includes(-1) && dealerVal > 21 ? `<span class="tp-badge tp-bad">BUST</span>` : ""}</div><div class="tp-seats">${seats}</div><div class="tp-controls">${controls}</div></div>`;
@@ -150,7 +150,7 @@ export function openTablePanel(root: HTMLElement, tableId: string, net: Net): ()
     const seated = mySeat(t) >= 0;
     (el.querySelector(".tp-leave") as HTMLButtonElement).style.display = seated ? "" : "none";
     const phaseName = t.kind === "blackjack" ? { betting: "Place your bets", playing: "Playing", dealer: "Dealer's turn", payout: "Payout" }[t.phase] : { betting: "Place your bets", spinning: "No more bets!", result: "Result" }[t.phase];
-    title.innerHTML = `<span class="tp-game">${t.kind === "blackjack" ? "🃏 Blackjack" : "🎡 Roulette"}</span><span class="tp-phase">${phaseName}</span><span class="tp-wallet">💰 ${fmt(net.state.money)}</span>`;
+    title.innerHTML = `<span class="tp-game">${t.kind === "blackjack" ? "Blackjack" : "Roulette"}</span><span class="tp-phase">${phaseName}</span><span class="tp-wallet">Pot $${fmt(net.state.money)}</span>`;
     if (pendingBet > net.state.money) pendingBet = Math.max(0, net.state.money);
     if (t.kind === "blackjack") renderBlackjack(t);
     else renderRoulette(t);

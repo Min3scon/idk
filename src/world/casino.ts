@@ -503,7 +503,7 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
     // "refunds" booth against the west wall (local +z faces into the room)
     const bx = -16.9, bz = 0.5, ry = Math.PI / 2;
     const L = (lx: number, lz: number): [number, number] => [bx + lz, bz - lx];
-    const put = (c: number, lx: number, y: number, lz: number, rx: number, sx: number, sy: number, sz: number, geo = G.box) => {
+    const put = (c: number, lx: number, y: number, lz: number, rx: number, sx: number, sy: number, sz: number, geo: BufferGeometry = G.box) => {
       const [x, z] = L(lx, lz); batch.add(geo, vc, c, x, y, z, rx, ry, 0, sx, sy, sz);
     };
     put(P.teal, 0, 0.6, 0, 0, 3, 1.2, 1.2);

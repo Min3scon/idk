@@ -80,7 +80,7 @@ function getRoom(code: string): RoomEntry {
       if (ws && ws.readyState === ws.OPEN) ws.send(data);
     }
   };
-  entry.room = new Room({ code, now: () => Date.now(), rng: Math.random, send });
+  entry.room = new Room({ code, now: () => Date.now(), rng: secureRandom, send });
   rooms.set(code, entry);
   return entry;
 }
@@ -163,3 +163,18 @@ setInterval(() => {
 }, 10_000);
 
 server.listen(PORT, () => console.log(`Lucky Lobby server on http://localhost:${PORT} (ws at /ws, static from ${DIST})`));
+
+/**
+ * Anti-cheat: all game outcomes (cards, wheel, dice, races) come from the OS's cryptographically
+ * secure generator, so knowing the source code doesn't let anyone predict the next card or spin.
+ * Values are drawn in batches for speed.
+ */
+function secureRandom(): number {
+  if (randPos >= randBuf.length) {
+    crypto.getRandomValues(randBuf);
+    randPos = 0;
+  }
+  return randBuf[randPos++] / 2 ** 32;
+}
+const randBuf = new Uint32Array(1024);
+let randPos = randBuf.length;
