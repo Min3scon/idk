@@ -8,6 +8,8 @@ import { AMBIENT_MODELS, CAR_CAP, CAR_ENTER_RANGE, CAR_RESALE, MAX_CAR_SPEED, MA
 import { CAR_HP } from "../combat/weapons";
 import { clamp, num, pub, quant, validLook, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
 import type { EconomyModule } from "./economy";
+import { RV_COLOR, RV_ID, RV_LOST_RANGE, RV_RESPAWN_MS, RV_STANDING, canBoard } from "../rv";
+import { RV_SPOT } from "../town";
 import type { NpcsModule } from "./npcs";
 import type { CombatModule } from "./combat";
 
@@ -74,8 +76,43 @@ export class CarsModule implements RoomModule {
   private nextCarId = 1;
   private promotedAt = new Map<string, number>();
 
+  /** When the empty Rover was first seen with no crew member near it (0 = not lost). */
+  private rvLostAt = 0;
+
   init(api: RoomApi) {
     this.api = api;
+    this.parkRv();
+  }
+
+  /** The crew's Lucky Rover: always there, never sold. */
+  rv() {
+    return this.cars.get(RV_ID)!;
+  }
+
+  private parkRv() {
+    const now = this.api.now();
+    const rv: Car = this.cars.get(RV_ID) ?? { id: RV_ID, model: "rv" as CarModel, color: RV_COLOR, x: 0, z: 0, ry: 0, driver: null, passengers: [], owner: "crew", speed: 0, lastMoveAt: now, seenAt: now, burnAt: 0, wreckAt: 0, crashAt: 0 };
+    Object.assign(rv, { x: RV_SPOT.x, z: RV_SPOT.z, ry: RV_SPOT.ry, speed: 0, lastMoveAt: now, wreck: false, hp: carSpec("rv")!.hp });
+    this.cars.set(RV_ID, rv);
+    this.rvLostAt = 0;
+    return rv;
+  }
+
+  /** Lost (abandoned far from the whole crew) or wrecked: back to the trailer park after RV_RESPAWN_MS. */
+  private tickRv(now: number) {
+    const rv = this.rv();
+    if (rv.wreck) {
+      if (now - rv.wreckAt >= RV_RESPAWN_MS) this.api.send(null, { t: "car", car: carPub(this.parkRv()) });
+      return;
+    }
+    let near = false;
+    for (const p of this.api.players()) if (p.connected && Math.hypot(p.x - rv.x, p.z - rv.z) <= RV_LOST_RANGE) near = true;
+    if (rv.driver || rv.passengers.length || near) return void (this.rvLostAt = 0);
+    if (!this.rvLostAt) this.rvLostAt = now;
+    else if (now - this.rvLostAt >= RV_RESPAWN_MS && (rv.x !== RV_SPOT.x || rv.z !== RV_SPOT.z)) {
+      this.api.send(null, { t: "car", car: carPub(this.parkRv()) });
+      this.api.send(null, { t: "feed", text: "Someone towed the Lucky Rover back to the trailer park.", kind: "info" });
+    }
   }
 
   onJoin(p: Player) {
@@ -107,8 +144,9 @@ export class CarsModule implements RoomModule {
   /** New run: everyone out, every car gone. */
   clear() {
     for (const p of this.api.players()) if (p.inCar) this.leaveCar(p);
-    for (const c of this.cars.values()) this.api.send(null, { t: "car", car: carPub(c), gone: true });
+    for (const c of this.cars.values()) if (c.id !== RV_ID) this.api.send(null, { t: "car", car: carPub(c), gone: true });
     this.cars.clear();
+    this.api.send(null, { t: "car", car: carPub(this.parkRv()) });
   }
 
   /** The one damage path for cars: bullets, blasts (combat.ts) and crashes. Returns the hp left, null if no such car. */
@@ -130,7 +168,7 @@ export class CarsModule implements RoomModule {
   tick(now: number) {
     for (const c of [...this.cars.values()]) {
       if (c.hp === 0 && !c.wreck && now >= c.burnAt) this.explode(c, now);
-      else if (c.wreck && now - c.wreckAt >= WRECK_MS) this.remove(c);
+      else if (c.wreck && c.id !== RV_ID && now - c.wreckAt >= WRECK_MS) this.remove(c);
       else if (c.owner && c.owner !== "crew") {
         let near = !!c.driver || c.passengers.length > 0;
         for (const p of this.api.players()) if (!near && p.connected && Math.hypot(p.x - c.x, p.z - c.z) <= KEEP_R) near = true;
@@ -139,6 +177,7 @@ export class CarsModule implements RoomModule {
       }
       if (c.alarm && now >= c.alarm) { c.alarm = 0; if (this.cars.has(c.id)) this.api.send(null, { t: "car", car: carPub(c) }); }
     }
+    this.tickRv(now);
   }
 
   /** Cartoon explosion: everyone out, a blast for people, NPCs and other cars nearby; the wreck stays a minute. */
@@ -216,7 +255,7 @@ export class CarsModule implements RoomModule {
       return this.on(p, { t: "car_enter", car: c.id });
     }
     if (now - (this.promotedAt.get(p.id) ?? -Infinity) < 1000) return;
-    if (this.cars.size >= CAR_CAP) {
+    if (this.cars.size - 1 >= CAR_CAP) { // - 1: the crew's Rover is always there and never counts
       let old: Car | null = null;
       for (const c of this.cars.values()) if (c.owner && c.owner !== "crew" && !c.driver && !c.passengers.length && (!old || c.seenAt < old.seenAt)) old = c;
       if (!old) return err("Too many cars about. Ditch one first.");
@@ -262,7 +301,7 @@ export class CarsModule implements RoomModule {
         if (this.api.mod<EconomyModule>("economy").phase !== "playing") return err("The dealership opens when the run starts");
         if (!this.inShowroom(p)) return err("Walk into the showroom to buy");
         if ([...this.cars.values()].filter((c) => !c.owner || c.owner === "crew").length >= MAX_CARS) return err("The lot is full. Sell one first.");
-        if (this.cars.size >= CAR_CAP) return err("Too many cars about. Ditch one first.");
+        if (this.cars.size - 1 >= CAR_CAP) return err("Too many cars about. Ditch one first.");
         const color = spec.colors.includes(msg.color) ? msg.color : spec.colors[0];
         const used = new Set([...this.cars.values()].map((c) => `${c.x.toFixed(1)},${c.z.toFixed(1)}`));
         const slot = DEALERSHIP.lot.find((l) => !used.has(`${l.x.toFixed(1)},${l.z.toFixed(1)}`)) ?? DEALERSHIP.lot[0];
@@ -276,6 +315,7 @@ export class CarsModule implements RoomModule {
       case "sell_car": {
         const car = this.cars.get(String(msg.car));
         if (!car || (car.owner && car.owner !== "crew")) return;
+        if (car.id === RV_ID) return err("The Lucky Rover isn't for sale. It's family.");
         if (!this.inShowroom(p)) return err("Sell it at the dealership");
         if (car.driver || car.passengers.length) return err("Someone's in it!");
         const spec = carSpec(car.model)!;
@@ -293,8 +333,9 @@ export class CarsModule implements RoomModule {
         const spec = carSpec(car.model)!;
         // Measured to the car's footprint (long cars can be entered from the side), plus jitter slack.
         if (Math.hypot(car.x - p.x, car.z - p.z) > CAR_ENTER_RANGE + spec.length / 2 + 1) return err("Walk up to the car");
+        if (car.id === RV_ID && !canBoard(car, p.x, p.z)) return err("Wait till it stops");
         if (!car.driver) car.driver = p.id;
-        else if (car.passengers.length < spec.seats - 1) car.passengers.push(p.id);
+        else if (car.passengers.length < spec.seats - 1 + (car.id === RV_ID ? RV_STANDING : 0)) car.passengers.push(p.id);
         else return err("Car's full");
         p.inCar = car.id;
         p.x = car.x;

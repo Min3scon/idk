@@ -60,46 +60,48 @@ function button(label: string, cls: string, onClick: () => void, onHover?: () =>
 /* ------------------------------------------------------------------ title */
 
 export interface TitleOpts {
-  onPlay(room: string | null): void;
+  /** Play: host a new crew (friends join with your code). */
+  onHost(): void;
+  onJoin(code: string): void;
+  onSolo(): void;
   onCustomize(): void;
-  onAchievements(): void;
   onSettings(): void;
-  onCredits?(): void;
+  onCredits(): void;
   onHover?(): void;
   version: string;
-  /** Show a "press any key" splash first. Default true. */
-  splash?: boolean;
 }
 
-const TAGLINES = [
-  "The house always wins. The house has never met you.",
-  "Fictional money. Real bad decisions.",
-  "Bring friends. Lose together.",
-  "Now with 40% more chickens.",
-];
+/** Chunky toy lettering: eight burgundy layers for the extrusion, mustard on top. */
+function logo(): HTMLElement {
+  const wrap = h("div", "hm-logo");
+  const layers = Array.from({ length: 8 }, (_, i) => `<use href="#hm-word" x="${i + 1}" y="${i + 1}" fill="#7a1730" stroke="#1b0f2e" stroke-width="8"/>`).join("");
+  wrap.innerHTML = `<svg viewBox="0 0 500 236" role="img" aria-label="House Money">
+    <defs><g id="hm-word" font-family="'Bowlby One', Impact, sans-serif" font-size="112" stroke-linejoin="round" paint-order="stroke">
+      <text x="6" y="104">HOUSE</text><text x="34" y="220">MONEY</text></g></defs>
+    ${layers}<use href="#hm-word" fill="#f2b632" stroke="#1b0f2e" stroke-width="8"/></svg>`;
+  return wrap;
+}
+
+function item(title: string, sub: string, onClick: () => void, onHover?: () => void): HTMLButtonElement {
+  const b = button("", "hm-item", onClick, onHover);
+  b.classList.remove("lm-btn");
+  b.append(h("span", "hm-item-t", title), h("span", "hm-item-s", sub));
+  return b;
+}
 
 export function openTitleScreen(root: HTMLElement, opts: TitleOpts): Close {
-  const el = h("div", "lm-screen lm-title");
-  const logo = h("div", "lm-logo");
-  logo.append(h("div", "lm-logo-top", "LUCKY"), h("div", "lm-logo-bot", "LOBBY"));
-  const tag = h("div", "lm-tagline", TAGLINES[Math.floor(Math.random() * TAGLINES.length)]);
-  const head = h("div", "lm-title-head");
-  head.append(logo, tag);
-
-  const menu = h("div", "lm-menu");
-  const press = h("button", "lm-press", "PRESS ANY KEY");
-  press.type = "button";
-
-  const join = h("form", "lm-join");
-  const input = h("input", "lm-input lm-nav");
+  const el = h("div", "hm-panel hm-title");
+  const menu = h("div", "hm-menu");
+  const join = h("form", "hm-join");
+  const input = h("input", "hm-input lm-nav");
   input.maxLength = 8;
-  input.placeholder = "ROOM CODE";
+  input.placeholder = "Room code";
   input.autocomplete = "off";
   input.spellcheck = false;
   input.setAttribute("aria-label", "Room code, 4 to 8 letters or numbers");
-  const go = button("GO", "lm-go", () => undefined, opts.onHover);
+  const go = h("button", "hm-go lm-nav", "Join");
   go.type = "submit";
-  const err = h("div", "lm-err");
+  const err = h("div", "hm-err");
   join.append(input, go, err);
   input.addEventListener("input", () => {
     input.value = input.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
@@ -109,63 +111,30 @@ export function openTitleScreen(root: HTMLElement, opts: TitleOpts): Close {
     e.preventDefault();
     if (!/^[A-Z0-9]{4,8}$/.test(input.value)) {
       err.textContent = "Codes are 4 to 8 letters or numbers.";
-      join.classList.remove("lm-shake");
-      void join.offsetWidth;
-      join.classList.add("lm-shake");
       input.focus();
       return;
     }
-    opts.onPlay(input.value);
+    opts.onJoin(input.value);
   });
-
-  const play = button("PLAY", "lm-primary", () => opts.onPlay(null), opts.onHover);
-  const sub = h("span", "lm-btn-sub", "new casino, invite friends");
-  play.appendChild(sub);
-  const joinBtn = button("JOIN WITH CODE", "", () => {
+  const play = item("Play", "Host a crew. Friends join with your code.", () => opts.onHost(), opts.onHover);
+  const joinBtn = item("Join", "Got a code from a friend?", () => {
     join.classList.toggle("on");
     if (join.classList.contains("on")) input.focus();
   }, opts.onHover);
   menu.append(
-    play,
-    joinBtn,
-    join,
-    button("CHARACTER", "", () => opts.onCustomize(), opts.onHover),
-    button("ACHIEVEMENTS", "", () => opts.onAchievements(), opts.onHover),
-    button("SETTINGS", "", () => opts.onSettings(), opts.onHover),
-    button("CREDITS", "", () => (opts.onCredits ? opts.onCredits() : openCredits(root, () => undefined)), opts.onHover),
+    play, joinBtn, join,
+    item("Solo", "Just you, the Rover and a lot of debt.", () => opts.onSolo(), opts.onHover),
+    item("Character", "Change your look and name.", () => opts.onCustomize(), opts.onHover),
+    item("Settings", "Controls, graphics, sound.", () => opts.onSettings(), opts.onHover),
+    item("Credits", "Who to blame.", () => opts.onCredits(), opts.onHover),
   );
-
-  const foot = h("div", "lm-foot");
-  foot.append(h("span", "", opts.version), h("span", "lm-foot-note", "Fictional money only. No real gambling."));
-
-  el.append(head, press, menu, foot);
+  const foot = h("div", "hm-foot");
+  foot.append(h("span", "", `v${opts.version}`), h("span", "", "Play money only. No real gambling."));
+  el.append(logo(), menu, foot);
   const close = mount(root, el);
-
-  let revealed = false;
-  const reveal = () => {
-    if (revealed) return;
-    revealed = true;
-    el.classList.add("lm-revealed");
-    play.focus();
-  };
-  if (opts.splash === false) reveal();
-  press.addEventListener("click", reveal);
-  el.addEventListener("pointerdown", (e) => {
-    if (!revealed) {
-      e.preventDefault();
-      reveal();
-    }
-  });
-
+  play.focus();
   const onKey = (e: KeyboardEvent) => {
     if (!isTop(el)) return;
-    if (!revealed) {
-      if (e.key.length === 1 || e.key === "Enter" || e.key === "Escape" || e.key.startsWith("Arrow")) {
-        e.preventDefault();
-        reveal();
-      }
-      return;
-    }
     if (e.key === "Escape" && join.classList.contains("on")) {
       join.classList.remove("on");
       joinBtn.focus();
@@ -178,6 +147,56 @@ export function openTitleScreen(root: HTMLElement, opts: TitleOpts): Close {
   return () => {
     removeEventListener("keydown", onKey);
     close();
+  };
+}
+
+/* ------------------------------------------------------------------ lobby */
+
+export interface LobbyCrew { id: string; name: string; color: string; host: boolean; ready: boolean; you: boolean }
+export interface LobbyView { update(s: { code: string; crew: LobbyCrew[]; isHost: boolean; waiting: string[] }): void; close: Close }
+
+/** The crew lobby inside the Rover: room code + copy, who's here and ready, Ready / Start / Leave. */
+export function openLobby(root: HTMLElement, opts: { onReady(on: boolean): void; onStart(): void; onLeave(): void; onCopy(): void }): LobbyView {
+  const el = h("div", "hm-panel hm-lobby");
+  const head = h("div", "hm-lobby-head");
+  head.append(h("h2", "hm-h", "The crew"), h("span", "hm-count"));
+  const codeRow = h("div", "hm-code");
+  const code = h("b", "");
+  const copy = button("Copy invite link", "hm-small", () => opts.onCopy());
+  copy.classList.remove("lm-btn");
+  codeRow.append(h("span", "", "Room"), code, copy);
+  const list = h("ul", "hm-crew");
+  const ready = button("", "hm-primary", () => opts.onReady(!amReady));
+  const start = button("Start the run", "hm-primary", () => opts.onStart());
+  const note = h("div", "hm-note");
+  const leave = button("Leave", "hm-small", () => opts.onLeave());
+  for (const b of [ready, start]) b.classList.remove("lm-btn");
+  leave.classList.remove("lm-btn");
+  const hint = h("div", "hm-hint", "Drag to look around the Rover.");
+  el.append(head, codeRow, list, ready, start, note, leave, hint);
+  const close = mount(root, el);
+  let amReady = false;
+  return {
+    update(s) {
+      code.textContent = s.code;
+      (head.lastElementChild as HTMLElement).textContent = `${s.crew.length} of 8`;
+      list.replaceChildren(...s.crew.map((c) => {
+        const li = h("li", c.ready || c.host ? "on" : "");
+        const dot = h("i", "");
+        dot.style.background = c.color;
+        li.append(dot, h("span", "hm-name", c.name + (c.you ? " (you)" : "")), h("span", "hm-tag", c.host ? "Host" : c.ready ? "Ready" : "Not ready"));
+        return li;
+      }));
+      amReady = !!s.crew.find((c) => c.you)?.ready;
+      ready.hidden = s.isHost;
+      ready.textContent = amReady ? "Not ready yet" : "Ready";
+      start.hidden = !s.isHost;
+      start.disabled = s.waiting.length > 0;
+      note.textContent = s.isHost
+        ? s.waiting.length ? `Waiting for ${s.waiting.join(", ")} to get ready.` : s.crew.length > 1 ? "Everyone's in. Hit the road." : "Just you? Start whenever, friends can join later."
+        : amReady ? "Waiting for the host to start." : "Press Ready when you are.";
+    },
+    close,
   };
 }
 

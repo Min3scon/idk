@@ -131,7 +131,7 @@ test("parked car with no input does not creep", () => {
 });
 
 test("every model has full specs; emergency and military rides are not for sale; the server speed cap is unchanged", () => {
-  const ids = ["putt", "sedan", "taxi", "pickup", "sports", "limo", "monster", "hatchback", "muscle", "van", "police", "swat", "ambulance", "bus", "truck", "armoredVan", "tank", "lowrider", "beachBuggy"];
+  const ids = ["putt", "sedan", "taxi", "pickup", "sports", "limo", "monster", "hatchback", "muscle", "van", "police", "swat", "ambulance", "bus", "truck", "armoredVan", "tank", "lowrider", "beachBuggy", "rv"];
   assert.deepEqual(CARS.map((c) => c.model).sort(), [...ids].sort());
   for (const c of CARS) {
     assert.ok(c.mass > 0 && c.grip > 0 && c.hp > 0 && c.length > 0 && c.width > 0 && c.seats > 0, c.model);
