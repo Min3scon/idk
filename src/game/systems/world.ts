@@ -12,6 +12,7 @@ import { createHorseTrack } from "../../world/horses3d";
 import { createMachines3D } from "../../world/machines3d";
 import { createPokerTable3D } from "../../world/poker3d";
 import { createProps } from "../../world/props";
+import { createInteriorView } from "../../world/interior";
 import { createTown } from "../../world/town";
 import { createCasinoExterior } from "../../world/town-exterior";
 import { createTownLife } from "../../world/townlife";
@@ -34,7 +35,8 @@ export function buildWorld(scene: Scene, quality: "low" | "high", vehicleOpts: V
   const casinoExt = createCasinoExterior(scene, quality);
   const townLife = createTownLife(scene, quality);
   const vehicles = createVehicles(scene, quality, vehicleOpts);
-  return { casino, effects, machines3d, horseTrack, poker3d, props, bank, extras, dealership, town, casinoExt, townLife, vehicles };
+  const interior = createInteriorView(scene);
+  return { casino, effects, machines3d, horseTrack, poker3d, props, bank, extras, dealership, town, casinoExt, townLife, vehicles, interior };
 }
 export type World = ReturnType<typeof buildWorld>;
 
@@ -62,10 +64,16 @@ export const worldSystem: System = {
     props.update(t, dt);
     extras.update(t, dt);
     dealership.update(t, dt);
-    townLife.update(t, dt, me);
-    town.update(t, dt, me, ctx.camera);
+    // Inside a building the city is hidden and stops streaming (it stays built in memory).
+    const inside = !!ctx.world.interior.active;
+    townLife.root.visible = !inside;
+    if (inside) town.root.visible = false;
+    else {
+      townLife.update(t, dt, me);
+      town.update(t, dt, me, ctx.camera);
+    }
     casinoExt.update(t, dt);
-    const outside = !ctx.challenge && !isIndoors(ctx.camera.position.x, ctx.camera.position.z);
+    const outside = !ctx.challenge && !inside && !isIndoors(ctx.camera.position.x, ctx.camera.position.z);
     if (outside !== wasOutside) {
       wasOutside = outside;
       town.setOutside(outside);

@@ -9,6 +9,7 @@ import { challengesSystem } from "./systems/challenges";
 import { combatSystem } from "./systems/combat";
 import { controlsSystem } from "./systems/controls";
 import { interactSystem } from "./systems/interact";
+import { interiorsSystem } from "./systems/interiors";
 import { menusSystem } from "./systems/menus";
 import { npcSystem } from "./systems/npc";
 import { npcsSystem } from "./systems/npcs";
@@ -28,6 +29,7 @@ export const SYSTEMS: System[] = [
   npcSystem,
   npcsSystem,
   interactSystem,
+  interiorsSystem,
   tablesSystem,
   menusSystem,
   audioSystem,
@@ -37,7 +39,7 @@ export const SYSTEMS: System[] = [
 ];
 
 /** Server messages fanned out to every system. */
-const MESSAGES: ServerMsg["t"][] = ["welcome", "join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error", "punch", "wake", "event", "grab", "release", "interact", "car", "honk", "npc", "panic"];
+const MESSAGES: ServerMsg["t"][] = ["welcome", "join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error", "punch", "wake", "event", "grab", "release", "interact", "car", "honk", "npc", "panic", "interior"];
 
 function modeOf(ctx: GameCtx): Mode {
   if (!ctx.net) return "menu";

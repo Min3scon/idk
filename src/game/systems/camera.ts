@@ -5,7 +5,7 @@ import { carSpec } from "../../../shared/cars";
 import { ARENA, FLOOR, TABLES } from "../../../shared/layout";
 import { isIndoors } from "../../../shared/town";
 import { chaseCamera, resetChaseCamera } from "../../vehicles/camera";
-import { camPullSmoother, cameraCollide } from "../../world/camera-collide";
+import { camPullSmoother, cameraCollide, collideBoxes } from "../../world/camera-collide";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
 
@@ -77,8 +77,9 @@ function placeCamera(dt: number) {
 
   // Keep the camera inside the room (or the arena) so it never looks through a wall.
   // Outdoors there's no room to stay inside: only keep the camera above the ground.
-  const outdoors = !challenge && !isIndoors(camTarget.x, camTarget.z);
-  const b = challenge ? ARENA_BOX : outdoors ? OPEN_SKY : ROOM;
+  const inside = ctx.world.interior.active;
+  const outdoors = !challenge && !inside && !isIndoors(camTarget.x, camTarget.z);
+  const b = challenge ? ARENA_BOX : inside ? ctx.world.interior.box : outdoors ? OPEN_SKY : ROOM;
   const ox = Math.sin(cam.yaw) * Math.cos(pitch);
   const oy = Math.sin(pitch);
   const oz = Math.cos(cam.yaw) * Math.cos(pitch);
@@ -86,12 +87,13 @@ function placeCamera(dt: number) {
   const m = 0.35;
   if (ox > 0) d = Math.min(d, (b.maxX - m - camTarget.x) / ox);
   if (ox < 0) d = Math.min(d, (b.minX + m - camTarget.x) / ox);
-  if (oz > 0) d = Math.min(d, (b.maxZ + (challenge ? -m : 2.0) - camTarget.z) / oz);
+  if (oz > 0) d = Math.min(d, (b.maxZ + (challenge || inside ? -m : 2.0) - camTarget.z) / oz);
   if (oz < 0) d = Math.min(d, (b.minZ + m - camTarget.z) / oz);
   if (oy > 0) d = Math.min(d, (b.top - camTarget.y) / oy);
   d = Math.max(0.8, d);
   camPos.set(camTarget.x + ox * d, Math.max(0.35, camTarget.y + oy * d), camTarget.z + oz * d);
   if (outdoors) collide(camTarget, camPos, dt);
+  else if (inside) camPos.lerpVectors(camTarget, camPos, smoothPull(collideBoxes(camTarget, camPos, pulled, inside.walls, inside.height), dt));
   camera.position.copy(camPos);
   camera.lookAt(camTarget.x, camTarget.y + 0.15, camTarget.z);
 }
