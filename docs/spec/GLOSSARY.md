@@ -1,0 +1,22 @@
+# Glossary
+
+- **Crew**: the friends in one room. Up to 8.
+- **Crew bank**: the shared money (`Room.money`). Casino bets, houses, cars and the debt use it.
+- **Pocket**: one player's own cash. Street income goes here; at risk until deposited.
+- **Deposit**: moving pocket cash into the crew bank (ATM, bank, casino cage).
+- **Debt / the shark**: the loan the crew owes. The shark collects a payment each in-game morning.
+- **Goons**: the shark's enforcers, sent when a payment is missed.
+- **Stars / wanted level**: 0-6, per player. Heat that police act on.
+- **Witness**: an NPC who saw a crime and will phone the police unless stopped.
+- **Search area**: the circle around where police last saw a wanted player.
+- **Busted / Wasted**: arrested / killed. Both cost pocket cash, never crew bank, never the session.
+- **Downed**: at 0 health a player is down for a few seconds and a crewmate can revive them.
+- **Ambient**: local, unsynced crowd and traffic decoration.
+- **Promotion**: turning an ambient ped or car into a networked entity when a player touches it.
+- **Networked NPC**: a host-simulated character everyone sees (cops, goons, clerks, promoted peds).
+- **Host**: whoever runs the Room: the Node server, the P2P host browser, or solo.
+- **Place**: a point of interest in the city (shop, ATM, house for sale, police station...).
+- **District**: a zone with its own look and places (casino strip, downtown, old town, ...).
+- **Chunk**: a 128 m square of the city, the unit of rendering and streaming.
+- **System**: a client module with init/update/onMessage, registered in the game loop.
+- **Room module**: a host-side feature module (rules, messages, state, tick) inside the Room.
