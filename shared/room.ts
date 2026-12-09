@@ -695,8 +695,9 @@ export class Room {
       case "car_enter": {
         const car = this.cars.get(String(msg.car));
         if (!car || p.inCar || p.seat || p.challenge || p.carrying || p.carriedBy) return;
-        if (Math.hypot(car.x - p.x, car.z - p.z) > CAR_ENTER_RANGE + 1) return err("Walk up to the car");
         const spec = carSpec(car.model)!;
+        // Measured to the car's footprint (long cars can be entered from the side), plus jitter slack.
+        if (Math.hypot(car.x - p.x, car.z - p.z) > CAR_ENTER_RANGE + spec.length / 2 + 1) return err("Walk up to the car");
         if (!car.driver) car.driver = p.id;
         else if (car.passengers.length < spec.seats - 1) car.passengers.push(p.id);
         else return err("Car's full");
