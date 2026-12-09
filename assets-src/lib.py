@@ -406,6 +406,44 @@ def node(name, parts, pivot=None, smooth_angle=50, extra=()):
     return base
 
 
+def mend(ob, dissolve=0.0):
+    """Make a union result watertight (same as character/kit.py): dissolve slivers, weld near-doubles, fill open
+    seams, drop fins where 3+ faces share an edge and re-fill. dissolve = degrees: also merge the flat splits
+    booleans leave (colour and material borders kept) to win back triangles."""
+    def fill(bm):
+        new = bmesh.ops.holes_fill(bm, edges=[e for e in bm.edges if e.is_boundary], sides=0)["faces"]
+        if new:
+            bmesh.ops.triangulate(bm, faces=new)
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    if dissolve:
+        col = bm.loops.layers.color.get("Col")
+        for e in bm.edges:
+            if len(e.link_faces) == 2:
+                a, b = e.link_faces
+                e.seam = a.material_index != b.material_index or bool(col and tuple(a.loops[0][col]) != tuple(b.loops[0][col]))
+        bmesh.ops.dissolve_limit(bm, angle_limit=math.radians(dissolve), use_dissolve_boundaries=False, verts=bm.verts,
+                                 edges=bm.edges, delimit={"SEAM", "MATERIAL"})
+    bmesh.ops.dissolve_degenerate(bm, edges=bm.edges[:], dist=2e-4)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=2e-4)
+    fill(bm)
+    for _ in range(4):
+        fins = {f for e in bm.edges if len(e.link_faces) > 2 for f in e.link_faces}
+        if not fins:
+            break
+        bmesh.ops.delete(bm, geom=list(fins), context="FACES")
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+        fill(bm)
+    bm.to_mesh(ob.data)
+    bm.free()
+    clean(ob, recalc=False)
+    if dissolve:  # faces changed: smooth again like node()
+        ob.data.shade_smooth()
+        ob.data.set_sharp_from_angle(angle=math.radians(50))
+        mod(ob, "WEIGHTED_NORMAL", keep_sharp=True)
+    return ob
+
+
 def empty(name, loc=(0, 0, 0), parent=None):
     e = bpy.data.objects.new(name, None)
     e.empty_display_size = 0.05
