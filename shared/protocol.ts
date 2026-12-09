@@ -6,6 +6,8 @@ import type { CarModel } from "./cars";
 import type { AccessoryId, HatId, OutfitId } from "./cosmetics";
 import type { TablesClientMsg, TablesServerMsg } from "./room/tables";
 import type { EconomyClientMsg, EconomyServerMsg } from "./room/economy";
+import type { Clock } from "./room/clock";
+import type { RoomSettings, SettingsClientMsg } from "./room/settings";
 import type { ChallengesClientMsg, ChallengesServerMsg } from "./room/challenges";
 import type { CarsClientMsg, CarsServerMsg } from "./room/cars";
 import type { ScuffleClientMsg, ScuffleServerMsg } from "./room/scuffle";
@@ -212,6 +214,10 @@ export interface RoomState {
   debt: number;
   /** 0..3: missed shark collections (goons act on it). */
   sharkHeat: number;
+  /** World clock: shared/room/clock.ts timeOfDay(clock, serverNow). */
+  clock: Clock;
+  /** Host's room settings. */
+  settings: RoomSettings;
   /** Legacy until the HUD is rewired: money / target / roundEndsAt / savings 0, round 1 while playing. */
   money: number;
   target: number;
@@ -245,6 +251,7 @@ export type ClientMsg =
   // Feature messages live beside their room module (shared/room/*.ts): one line each.
   | TablesClientMsg
   | EconomyClientMsg
+  | SettingsClientMsg
   | ChallengesClientMsg
   | CarsClientMsg
   | ScuffleClientMsg

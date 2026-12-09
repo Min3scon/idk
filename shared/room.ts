@@ -10,6 +10,8 @@ import { ACCESSORIES, HATS, OUTFITS } from "./cosmetics";
 import type { CreateTable } from "./tables/types";
 import { clamp, num, pub, quant, strip, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./room/module";
 import { EconomyModule } from "./room/economy";
+import { ClockModule } from "./room/clock";
+import { SettingsModule } from "./room/settings";
 import { TablesModule } from "./room/tables";
 import { ScuffleModule } from "./room/scuffle";
 import { CarsModule } from "./room/cars";
@@ -71,6 +73,8 @@ export class Room {
       new CarsModule(),
       new ChallengesModule(),
       new SocialModule(),
+      new ClockModule(),
+      new SettingsModule(),
       this.economy,
     ];
     const api: RoomApi = {

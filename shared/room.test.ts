@@ -5,6 +5,8 @@ import type { ClientMsg, ServerMsg, Look } from "./protocol";
 import type { CreateTable } from "./tables/types";
 import type { RoomApi, RoomModule } from "./room/module";
 import { BANK, TABLES } from "./layout";
+import { SHARK_OFFICE } from "./room/economy";
+import { timeOfDay } from "./room/clock";
 
 const look: Look = { color: "#5ad1ff", hat: "cap", outfit: "tee", accessory: "none" };
 const join = (name: string, key: string, pkey?: string): Extract<ClientMsg, { t: "join" }> => ({ t: "join", room: "ABCD", name, look, level: 1, key, ...(pkey ? { pkey } : {}) });
@@ -28,6 +30,8 @@ function setup(opts: { realTables?: boolean; at?: number } = {}) {
   return {
     room, sent, now: () => t, api: () => api,
     advance: (ms: number) => { t += ms; room.tick(); },
+    /** Host starts; random casino events (which move cash) are parked. */
+    start: (id: string) => { room.handle(id, { t: "start" }); room.nextEventAt = Number.MAX_SAFE_INTEGER; },
     /** [cash, bank] as everyone sees it. */
     money: (id: string) => { const p = room.fullState().players.find((q) => q.id === id)!; return [p.cash, p.bank]; },
     /** Teleport (skips walking past the speed check). */
@@ -74,7 +78,7 @@ test("start: only the host starts; lobby then playing; late joiners join straigh
   assert.equal(s.last("welcome", a)!.state.phase, "lobby");
   s.room.handle(b, { t: "start" });
   assert.match(s.last("error", b)!.msg, /host/);
-  s.room.handle(a, { t: "start" });
+  s.start(a);
   assert.equal(s.last("state")!.state.phase, "playing");
   const c = s.room.join("s3", join("Cat", "kc"))!;
   assert.equal(s.last("welcome", c)!.state.phase, "playing");
@@ -127,7 +131,7 @@ test("casino: a bet comes out of the bettor's cash", () => {
   const s = setup();
   const a = s.room.join("s1", join("Alice", "ka"))!;
   const b = s.room.join("s2", join("Bob", "kb"))!;
-  s.room.handle(a, { t: "start" });
+  s.start(a);
   const spot = TABLES[0];
   s.place(a, spot.x, spot.z);
   s.room.handle(a, { t: "sit", table: spot.id });
@@ -143,7 +147,7 @@ test("challenges: reward to the doer's cash, cooldown, bad token, timing", () =>
   const a = s.room.join("s1", join("Alice", "ka"))!;
   s.room.handle(a, { t: "challenge_start", kind: "lasers" });
   assert.match(s.last("error", a)!.msg, /Start the run/);
-  s.room.handle(a, { t: "start" });
+  s.start(a);
   s.room.handle(a, { t: "challenge_start", kind: "lasers" });
   const go = s.last("challenge_go", a)!;
   assert.equal(go.emergency, false);
@@ -195,7 +199,7 @@ test("chat broadcast, rate limit, emotes", () => {
 test("anti-cheat: arena is off-limits and challenge scores are capped by the observed path", () => {
   const s = setup({ realTables: false });
   const a = s.room.join("s1", join("Oli", "ko"))!;
-  s.room.handle(a, { t: "start" });
+  s.start(a);
   // Walking into the arena without a challenge: refused (it's a locked building in the town).
   s.advance(60_000);
   s.room.handle(a, { t: "move", x: 60, z: 0, ry: 0, anim: "walk" });
@@ -313,7 +317,7 @@ test("cars: buy in showroom with the buyer's cash, drive with speed check, passe
   const s = setup();
   const a = s.room.join("s1", join("Alice", "ka"))!;
   const b = s.room.join("s2", join("Bob", "kb"))!;
-  s.room.handle(a, { t: "start" });
+  s.start(a);
   const players = (s.room as unknown as { players: Map<string, { x: number; z: number; lastMoveAt: number }> }).players;
   const spec = CARS[0];
   s.room.handle(a, { t: "buy_car", model: spec.model, color: spec.colors[0] });
@@ -359,4 +363,87 @@ test("cars: buy in showroom with the buyer's cash, drive with speed check, passe
   s.room.handle(a, { t: "sell_car", car: car.id });
   assert.equal(s.last("car")!.gone, true);
   assert.equal(s.money(a)[0], m + Math.floor(spec.price * CAR_RESALE));
+});
+
+test("clock: 08:00 on day 1, a day lasts 24 real minutes; timeOfDay gives day, hour, minute and night", () => {
+  const s = setup();
+  const a = s.room.join("s1", join("Alice", "ka"))!;
+  const { clock } = s.last("welcome", a)!.state;
+  assert.equal(clock.dayMs, 24 * 60_000);
+  assert.deepEqual(timeOfDay(clock, s.now()), { day: 1, hour: 8, minute: 0, night: 0 });
+  assert.deepEqual(timeOfDay(clock, s.now() + 12.5 * 60_000), { day: 1, hour: 20, minute: 30, night: 0.75 });
+  assert.deepEqual(timeOfDay(clock, s.now() + 18 * 60_000), { day: 2, hour: 2, minute: 0, night: 1 });
+});
+
+test("room settings: host only, validated, broadcast; a new day length keeps the time of day", () => {
+  const s = setup();
+  const a = s.room.join("s1", join("Alice", "ka"))!;
+  const b = s.room.join("s2", join("Bob", "kb"))!;
+  assert.deepEqual(s.last("welcome", a)!.state.settings, { friendlyFire: true, shark: "normal", dayMinutes: 24, crowd: 1, traffic: 1 });
+  s.room.handle(b, { t: "room_settings", settings: { shark: "off" } });
+  assert.match(s.last("error", b)!.msg, /host/);
+  s.advance(6 * 60_000); // 14:00
+  s.room.handle(a, { t: "room_settings", settings: { dayMinutes: 48, shark: "brutal", crowd: 1.5, traffic: 7 as never, friendlyFire: false } });
+  const st = s.last("state")!.state;
+  assert.deepEqual(st.settings, { friendlyFire: false, shark: "brutal", dayMinutes: 48, crowd: 1.5, traffic: 1 });
+  assert.equal(st.clock.dayMs, 48 * 60_000);
+  assert.deepEqual(timeOfDay(st.clock, s.now()), { day: 1, hour: 14, minute: 0, night: 0 });
+  s.start(a);
+  assert.equal(s.last("state")!.state.debt, 50_000);
+});
+
+test("shark: collects max($400, 4%) at 06:00 from banks first, then cash, split evenly", () => {
+  const s = setup();
+  const a = s.room.join("s1", join("Alice", "ka"))!;
+  const b = s.room.join("s2", join("Bob", "kb"))!;
+  s.start(a);
+  s.api().player(a)!.bank = 800;
+  s.advance(22 * 60_000 - 1); // day 2, 05:59
+  assert.equal(s.last("state")!.state.debt, 25_000);
+  s.advance(1);
+  assert.deepEqual([s.money(a), s.money(b)], [[200, 0], [200, 0]]);
+  const st = s.last("state")!.state;
+  assert.deepEqual([st.debt, st.sharkHeat], [24_000, 0]);
+  s.advance(60_000); // 07:00: once a day
+  assert.equal(s.last("state")!.state.debt, 24_000);
+});
+
+test("shark: a short collection adds a 20% fee and heat (max 3, -1 per good morning); never a game over", () => {
+  const s = setup();
+  const a = s.room.join("s1", join("Alice", "ka"))!;
+  s.start(a);
+  const day = 24 * 60_000;
+  const st = () => s.last("state")!.state;
+  s.advance(22 * 60_000);
+  assert.deepEqual(s.money(a), [0, 0]);
+  assert.deepEqual([st().debt, st().sharkHeat, st().phase], [24_840, 1, "playing"]); // paid 300 of 1000, +140 fee
+  s.advance(day);
+  assert.deepEqual([st().debt, st().sharkHeat, st().phase], [25_039, 2, "playing"]); // 994 unpaid, +199
+  s.advance(day);
+  s.advance(day);
+  assert.equal(st().sharkHeat, 3);
+  s.api().player(a)!.bank = 5_000;
+  s.advance(day);
+  assert.equal(st().sharkHeat, 2);
+  assert.equal(s.room.phase, "playing");
+});
+
+test("pay_debt: from cash within 4 m of the shark's office; clearing it broadcasts debt_cleared once", () => {
+  const s = setup();
+  const a = s.room.join("s1", join("Alice", "ka"))!;
+  s.start(a);
+  s.api().give(a, 30_000, "test");
+  s.place(a, SHARK_OFFICE.x + 4.5, SHARK_OFFICE.z);
+  s.room.handle(a, { t: "pay_debt", amount: 100 });
+  assert.match(s.last("error", a)!.msg, /office/);
+  s.place(a, SHARK_OFFICE.x + 3.5, SHARK_OFFICE.z);
+  s.room.handle(a, { t: "pay_debt", amount: 1000 });
+  assert.deepEqual([s.money(a)[0], s.last("state")!.state.debt], [29_300, 24_000]);
+  s.room.handle(a, { t: "pay_debt", amount: 99_999 }); // pays what's left
+  assert.deepEqual([s.money(a)[0], s.last("state")!.state.debt], [5_300, 0]);
+  s.room.handle(a, { t: "pay_debt", amount: 10 });
+  s.advance(24 * 60_000); // no collection on a cleared debt
+  assert.deepEqual(s.money(a), [5_300, 0]);
+  assert.equal(s.count("debt_cleared"), 1);
+  assert.equal(s.room.phase, "playing");
 });
