@@ -23,8 +23,10 @@ export const P = {
 };
 
 export class VB {
-  pos: number[] = []; nor: number[] = []; col: number[] = []; uv: number[] = [];
-  constructor(readonly withUv = false) {}
+  pos: number[] = []; nor: number[] = []; col: number[] = []; uv: number[] = []; litA: number[] = [];
+  /** Value written to the per-vertex `aLit` attribute (only when withLit): the town uses it for per-building lit windows. */
+  lit = 0;
+  constructor(readonly withUv = false, readonly withLit = false) {}
 
   /** Append a transformed, coloured copy of a non-indexed primitive. */
   add(g: BufferGeometry, color: number, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) {
@@ -37,6 +39,7 @@ export class VB {
       _v.fromBufferAttribute(na, i).applyMatrix3(_n).normalize(); this.nor.push(_v.x, _v.y, _v.z);
       this.col.push(_c.r, _c.g, _c.b);
       if (this.withUv) this.uv.push(0.01, 0.01);
+      if (this.withLit) this.litA.push(this.lit);
     }
   }
   /** Axis-aligned box from min/max corners. */
@@ -52,6 +55,7 @@ export class VB {
     for (const k of [0, 1, 2, 0, 2, 3]) {
       this.pos.push(c[k][0], c[k][1], c[k][2]); this.nor.push(_v.x, _v.y, _v.z); this.col.push(_c.r, _c.g, _c.b);
       if (this.withUv) this.uv.push(uv ? uv[k][0] : 0.01, uv ? uv[k][1] : 0.01);
+      if (this.withLit) this.litA.push(this.lit);
     }
     void cc;
   }
@@ -76,6 +80,7 @@ export class VB {
     g.setAttribute("normal", new BufferAttribute(new Float32Array(this.nor), 3));
     g.setAttribute("color", new BufferAttribute(new Float32Array(this.col), 3));
     if (this.withUv) g.setAttribute("uv", new BufferAttribute(new Float32Array(this.uv), 2));
+    if (this.withLit) g.setAttribute("aLit", new BufferAttribute(new Float32Array(this.litA), 1));
     g.computeBoundingSphere(); g.computeBoundingBox();
     return g;
   }

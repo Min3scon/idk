@@ -5,7 +5,7 @@ import {
   BoxGeometry, ConeGeometry, CylinderGeometry, DynamicDrawUsage, Euler, Group, InstancedMesh, Matrix4, Quaternion, SphereGeometry, Vector3, Color,
 } from "three";
 import { glow, toon } from "./materials";
-import { add, merged, type Parts, type RoadGraph } from "./townlife-geo";
+import { add, edgeLookup, merged, type Parts, type RoadGraph } from "./townlife-geo";
 
 const B = new BoxGeometry(1, 1, 1), S = new SphereGeometry(1, 12, 8), C = new CylinderGeometry(1, 1, 1, 14), CO = new ConeGeometry(1, 1, 10);
 
@@ -80,6 +80,7 @@ const HIDE = 100, RECYCLE = 140;
 export function createTraffic(graph: RoadGraph, count: number, rand: () => number, castShadow: boolean, home: { x: number; z: number }): Traffic {
   const group = new Group(); group.name = "traffic";
   const { nodes, edges } = graph;
+  const nearEdges = edgeLookup(graph);
   const n = edges.length ? count : 0;
   const nB = Math.floor(n / 3), nA = n - nB;
   const bodies = [new InstancedMesh(bodyGeo(0), toon(0xffffff, { vertexColors: true }), Math.max(1, nA)),
@@ -124,11 +125,12 @@ export function createTraffic(graph: RoadGraph, count: number, rand: () => numbe
   }
   /** Random edge (length-weighted) among those passing within `reach` of (vx, vz). No allocation: two passes. */
   function pickEdge(vx: number, vz: number, reach: number): number {
+    const cand = nearEdges(vx, vz, reach);
     let total = 0;
-    for (let e = 0; e < edges.length; e++) if (edgeDist(e, vx, vz) <= reach) total += edges[e].len;
+    for (let i = 0; i < cand.length; i++) if (edgeDist(cand[i], vx, vz) <= reach) total += edges[cand[i]].len;
     if (total <= 0) return -1;
     let r = rand() * total;
-    for (let e = 0; e < edges.length; e++) if (edgeDist(e, vx, vz) <= reach) { r -= edges[e].len; if (r <= 0) return e; }
+    for (let i = 0; i < cand.length; i++) if (edgeDist(cand[i], vx, vz) <= reach) { r -= edges[cand[i]].len; if (r <= 0) return cand[i]; }
     return -1;
   }
   function edgeDist(e: number, x: number, z: number) {

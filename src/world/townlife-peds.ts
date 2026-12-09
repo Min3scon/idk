@@ -5,7 +5,7 @@
 // Only people near the viewer are animated; far wanderers are hidden and recycled into the fog ring.
 import { BoxGeometry, Color, ConeGeometry, CylinderGeometry, DynamicDrawUsage, Euler, Group, InstancedMesh, Matrix4, Quaternion, SphereGeometry, Vector3 } from "three";
 import { PALETTE as P, toon } from "./materials";
-import { add, merged, roadClearance, type Parts, type Road, type RoadGraph } from "./townlife-geo";
+import { add, edgeLookup, merged, roadClearance, type Parts, type Road, type RoadGraph } from "./townlife-geo";
 
 const B = new BoxGeometry(1, 1, 1), S = new SphereGeometry(1, 10, 8), C = new CylinderGeometry(1, 1, 1, 10), CO = new ConeGeometry(1, 1, 8);
 
@@ -116,6 +116,7 @@ export function createPeds(opts: {
 }): Peds {
   const { graph, roads, rand, home } = opts;
   const { nodes, edges } = graph;
+  const nearEdges = edgeLookup(graph);
   const group = new Group(); group.name = "townsfolk";
 
   // ---- sidewalks: which edge sides are walkable (no building, not on another road)
@@ -187,11 +188,12 @@ export function createPeds(opts: {
     if (walkLen <= 0) return false;
     for (let k = 0; k < tries; k++) {
       // length-weighted pick among nearby edges (two passes, no allocation)
+      const cand = nearEdges(vx, vz, dMax);
       let total = 0;
-      for (let e = 0; e < edges.length; e++) if (near(e, vx, vz, dMax)) total += (walkable[e * 2] + walkable[e * 2 + 1]) * edges[e].len;
+      for (let i = 0; i < cand.length; i++) { const e = cand[i]; if (near(e, vx, vz, dMax)) total += (walkable[e * 2] + walkable[e * 2 + 1]) * edges[e].len; }
       if (total <= 0) return false;
       let r = rand() * total, pick = -1;
-      for (let e = 0; e < edges.length && pick < 0; e++) if (near(e, vx, vz, dMax)) { r -= (walkable[e * 2] + walkable[e * 2 + 1]) * edges[e].len; if (r <= 0) pick = e; }
+      for (let i = 0; i < cand.length && pick < 0; i++) { const e = cand[i]; if (near(e, vx, vz, dMax)) { r -= (walkable[e * 2] + walkable[e * 2 + 1]) * edges[e].len; if (r <= 0) pick = e; } }
       if (pick < 0) continue;
       const d = rand() < 0.5 ? 0 : 1;
       let side = rand() < 0.5 ? -1 : 1;

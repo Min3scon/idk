@@ -89,7 +89,8 @@ function makeBubble(parent: Group) {
   };
 }
 
-export function createTownLife(scene: Scene, quality: "low" | "high", seed = 7): TownLife {
+/** density scales the ambient cars and walkers (0.5 / 1 / 1.5); both recycle around the viewer, so any map size works. */
+export function createTownLife(scene: Scene, quality: "low" | "high", seed = 7, density = 1): TownLife {
   const hi = quality === "high";
   const root = new Group(); root.name = "townlife"; scene.add(root);
   const graph = buildRoadGraph(ROADS);
@@ -126,9 +127,9 @@ export function createTownLife(scene: Scene, quality: "low" | "high", seed = 7):
   // ---- build
   const stat: Parts = [], glowP: Parts = [];
   const r = rng(seed);
-  const traffic = createTraffic(graph, hi ? 20 : 12, rng(seed * 31 + 1), hi, home);
+  const traffic = createTraffic(graph, Math.round((hi ? 20 : 12) * density), rng(seed * 31 + 1), hi, home);
   const peds = createPeds({
-    graph, roads: ROADS, count: hi ? 40 : 26, rand: rng(seed * 17 + 3), castShadow: hi, home,
+    graph, roads: ROADS, count: Math.round((hi ? 40 : 26) * density), rand: rng(seed * 17 + 3), castShadow: hi, home,
     blocked: (x, z) => blocked(x, z, 0.4), specials, groups, stat,
   });
   const gags = createGags(gagSpots, stat, glowP);
