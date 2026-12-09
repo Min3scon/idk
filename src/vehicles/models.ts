@@ -202,7 +202,7 @@ function build(model: CarModel, color: string, g: Geos): Spec {
       add(b, g.cyl, CHROME, -0.35, 0.38, -2.1, P / 2, 0, 0, 0.09, 0.2, 0.09); // exhausts
       add(b, g.cyl, CHROME, 0.35, 0.38, -2.1, P / 2, 0, 0, 0.09, 0.2, 0.09);
       for (const sx of [-0.62, 0.62]) add(l, g.box, HEAD, sx, 0.58, 2.0, -0.4, 0, 0, 0.44, 0.07, 0.2); // slit headlights
-      add(l, g.box, TAIL, 0, 0.6, -2.06, 0, 0, 0, 1.6, 0.08, 0.04); // light bar
+      add(l, g.box, TAIL, 0, 0.6, -2.08, 0, 0, 0, 1.6, 0.1, 0.06); // light bar
       return { body: b, lights: l, wheels: wheels4(0.9, 1.35, -1.35, 0.36, 0.38), seats: [{ x: 0.36, y: 0.42, z: -0.3 }, { x: -0.36, y: 0.42, z: -0.3 }] };
     }
     case "limo": {

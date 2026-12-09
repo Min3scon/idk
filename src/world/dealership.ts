@@ -223,7 +223,7 @@ export function createDealership(scene: Scene, quality: "low" | "high"): Dealers
   }
   add(p, box, trim, 0, H - 0.2, fz, 0, 0, 0, W, 0.4, T + 0.06); // header over the glass + doorway
   // façade: a tall fascia above the front that holds the name sign, with a zig-zag crown
-  const FH = 2.2, fy = H + FH / 2;
+  const FH = 2.9, fy = H + FH / 2;
   add(p, box, 0xff6b8b, 0, fy, hd - 0.1, 0, 0, 0, W + 0.6, FH, 0.3);
   for (let i = 0; i < Math.round(W / 1.2); i++) add(p, cone, 0xffc83d, -hw + 0.6 + i * 1.2, H + FH + 0.3, hd - 0.1, 0, Math.PI / 4, 0, 0.42, 0.6, 0.42);
   // door canopy (striped awning) over the doorway
@@ -328,8 +328,8 @@ export function createDealership(scene: Scene, quality: "low" | "high"): Dealers
     document.fonts?.ready.then(redraw).catch(() => {});
     const sp: Parts = [];
     const nameW = Math.min(W - 0.4, 9.5);
-    quad(sp, R.name, nameW, nameW * (224 / 1024), 0, fy + 0.15, hd + 0.06);
-    quad(sp, R.tag, nameW * 0.8, nameW * 0.8 * (96 / 1024), 0, H + 0.32, hd + 0.06);
+    quad(sp, R.name, nameW, nameW * (224 / 1024), 0, H + FH - 0.15 - nameW * (112 / 1024), hd + 0.06);
+    quad(sp, R.tag, nameW * 0.8, nameW * 0.8 * (96 / 1024), 0, H + 0.48, hd + 0.06);
     for (let i = 0; i < 4; i++) quad(sp, [R.posters[0] + i * 256, R.posters[1], 256, 256], 1.2, 1.2, posterX(i), 2.05, -hd + T + 0.05);
     quad(sp, R.plate, 1.3, 1.3 * (96 / 512), desk.x, 0.62, desk.z + desk.d / 2 + 0.02);
     quad(sp, R.door, 2 * door * 0.9, 2 * door * 0.9 * (96 / 512), 0, H - 0.2, hd + 0.04);

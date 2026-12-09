@@ -32,7 +32,7 @@ if (params.get("colliders")) for (const c of DEALERSHIP_COLLIDERS) {
 }
 const view = params.get("view") ?? "exterior";
 const at = (lx: number, ly: number, lz: number) => { const p = dealerToWorld(DEALER, lx, lz); return [p.x, ly, p.z] as const; };
-if (view === "interior") { camera.position.set(...at(2, 9, DEALER.D / 2 + 4)); controls.target.set(...at(0, 0, -1)); }
+if (view === "interior") { camera.position.set(...at(4, 17, DEALER.D / 2 + 6)); controls.target.set(...at(0, 0, -3)); }
 else if (view === "lot") { camera.position.set(DEALER.cx - 10, 40, DEALER.cz - 40); controls.target.set(DEALER.cx - 14, 0, DEALER.cz); }
 else { camera.position.set(...at(-14, 10, DEALER.D / 2 + 20)); controls.target.set(...at(-4, 2, 0)); }
 controls.update();

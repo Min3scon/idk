@@ -64,7 +64,7 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
   const collide: CollideFn = opts.collide ?? townCollidersNear;
   const bounds = opts.bounds ?? TOWN_BOUNDS;
   let sim: CarSim | null = null, simId: string | null = null;
-  let sendT = 0, lastSent = { x: NaN, z: NaN, ry: NaN, speed: NaN };
+  let sendT = 0, lastSent = { x: Infinity, z: 0, ry: 0, speed: 0 };
   let engine: Engine | null = null, engineTried = false;
   let impactAcc = 0, bonkCooldown = 0, lastLocalHonk = 0, lights = false;
   const idle: DriveInput = { throttle: 0, steer: 0, brake: false, honk: false };
@@ -232,7 +232,7 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
         if (simId !== st.id) {
           dropSim();
           sim = createCarSim(carSpec(st.model)!, { bounds, x: c.x, z: c.z, ry: c.ry });
-          simId = st.id; sendT = 0;
+          simId = st.id; sendT = 0; lastSent.x = Infinity;
         }
       } else {
         if (simId === st.id) dropSim();

@@ -71,7 +71,7 @@ addEventListener("keydown", (e) => {
 let controls: OrbitControls | null = null;
 if (view === "lineup") {
   controls = new OrbitControls(camera, renderer.domElement);
-  controls.target.set(0, 1, 0); camera.position.set(4, 9, 17); controls.update();
+  controls.target.set(0, 1, 0); camera.position.set(2, 10, 24); controls.update(); vehicles.setLights(lights = true);
 } else drive(Number(params.get("car") ?? 4));
 
 let last = performance.now(), simT = 0;
