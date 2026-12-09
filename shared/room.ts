@@ -4,7 +4,7 @@
 
 import { CARRY_MAX_MS, EMOTES, GRAB_IMMUNE_MS, GRAB_RANGE, KO_IMMUNE_MS, KO_MS, STRUGGLE_GAP_MS, STRUGGLES_TO_ESCAPE, THROW_DIST, PUNCH_COOLDOWN_MS, PUNCH_HP, PUNCH_RANGE, PUNCH_REGEN_MS } from "./protocol";
 import type { Anim, ChallengeInfo, ChallengeKind, ClientMsg, Look, PlayerPublic, RoomState, ServerMsg, Table } from "./protocol";
-import { ARENA, BANK, BANK_FEE, BANK_INTEREST, CHALLENGE_NAMES, FLOOR, SPAWN, TABLES } from "./layout";
+import { ARENA, BANK, NPC_IDS, BANK_FEE, BANK_INTEREST, CHALLENGE_NAMES, FLOOR, SPAWN, TABLES } from "./layout";
 import { challengeRewardMultiplier, isEventActive, nextEventDelayMs, payoutMultiplier, pickEvent, walletEffect, type CasinoEvent } from "./events";
 import { ACCESSORIES, HATS, OUTFITS } from "./cosmetics";
 import type { CreateTable, TableHost, TableLogic } from "./tables/types";
@@ -80,6 +80,7 @@ interface Player extends PlayerPublic {
   struggles: number;
   lastStruggle: number;
   grabImmuneUntil: number;
+  lastInteract: number;
 }
 
 const strip = (s: unknown, max: number): string | null => {
@@ -118,6 +119,10 @@ export class Room {
   savings = 0;
   event: CasinoEvent | null = null;
   private nextEventAt = 0;
+  /** Casino staff gags: who's holding them, punch hits left, knocked out until. Cosmetic only. */
+  private npcs = new Map<string, { heldBy: string | null; hp: number; lastHitAt: number; koUntil: number }>(
+    NPC_IDS.map((id) => [id, { heldBy: null, hp: PUNCH_HP, lastHitAt: 0, koUntil: 0 }]),
+  );
   stats = { won: 0, lost: 0, peak: START_MONEY, challenges: 0 };
   bestRound = 0;
   endReason: RoomState["endReason"] = "";
@@ -332,7 +337,7 @@ export class Room {
         id, name, look, level, x: SPAWN.x + (this.o.rng() - 0.5) * 2, z: SPAWN.z, ry: Math.PI, anim: "idle", seat: null, connected: true,
         key, leftAt: 0, readyAt: { vault: now, lasers: now, courier: now, counter: now }, challenge: null, lastChat: 0, budget: 40, budgetAt: now, lastMoveAt: now, roundChallenges: 0, strikes: 0,
         hp: PUNCH_HP, lastHitAt: 0, lastPunchAt: 0, immuneUntil: 0, koUntil: 0,
-        carriedBy: null, carrying: null, carryStart: 0, struggles: 0, lastStruggle: 0, grabImmuneUntil: 0,
+        carriedBy: null, carrying: null, carryStart: 0, struggles: 0, lastStruggle: 0, grabImmuneUntil: 0, lastInteract: 0,
       };
       this.players.set(id, p);
       if (!this.hostId || !this.players.get(this.hostId)?.connected) this.hostId = id;
@@ -374,13 +379,28 @@ export class Room {
     }
   }
 
+  /** Put down (or throw) whatever carrier c is holding: a player or an NPC ("npc:<id>"). */
+  private putDown(c: Player, thrown: boolean) {
+    if (!c.carrying) return;
+    if (c.carrying.startsWith("npc:")) {
+      const id = c.carrying.slice(4);
+      const n = this.npcs.get(id);
+      if (n) n.heldBy = null;
+      const d = thrown ? THROW_DIST : 0.9;
+      const x = clamp(c.x + Math.sin(c.ry) * d, FLOOR.minX, FLOOR.maxX);
+      const z = clamp(c.z + Math.cos(c.ry) * d, FLOOR.minZ, FLOOR.maxZ);
+      c.carrying = null;
+      this.o.send(null, { t: "release", by: c.id, target: `npc:${id}`, x, z, thrown });
+      return;
+    }
+    const v = this.players.get(c.carrying);
+    if (v) this.release(v, thrown);
+    else c.carrying = null;
+  }
+
   /** Put down whoever p carries, and free p if p is being carried. */
   private dropCarry(p: Player) {
-    if (p.carrying) {
-      const v = this.players.get(p.carrying);
-      if (v) this.release(v, false);
-      else p.carrying = null;
-    }
+    this.putDown(p, false);
     if (p.carriedBy) this.release(p, false);
   }
 
@@ -573,10 +593,15 @@ export class Room {
         return;
       }
       case "grab": {
-        if (p.carrying) {
-          const v = this.players.get(p.carrying);
-          if (v) this.release(v, true);
-          else p.carrying = null;
+        if (p.carrying) return this.putDown(p, true);
+        if (typeof msg.target === "string" && msg.target.startsWith("npc:")) {
+          const n = this.npcs.get(msg.target.slice(4));
+          if (!n || n.heldBy || p.seat || p.challenge || p.carriedBy) return;
+          n.heldBy = p.id;
+          n.koUntil = 0;
+          p.carrying = msg.target;
+          p.carryStart = now;
+          this.o.send(null, { t: "grab", by: p.id, target: msg.target });
           return;
         }
         const v = typeof msg.target === "string" ? this.players.get(msg.target) : undefined;
@@ -591,6 +616,13 @@ export class Room {
         v.x = p.x;
         v.z = p.z;
         this.o.send(null, { t: "grab", by: p.id, target: v.id });
+        return;
+      }
+      case "interact": {
+        // Cosmetic only: relay to everyone so the whole room sees the lever pulled / cannon fired.
+        if (typeof msg.id !== "string" || !/^[a-z0-9-]{1,32}$/.test(msg.id) || now - p.lastInteract < 400) return;
+        p.lastInteract = now;
+        this.o.send(null, { t: "interact", by: p.id, id: msg.id });
         return;
       }
       case "struggle": {
@@ -627,6 +659,21 @@ export class Room {
       }
       case "punch": {
         // Anti-cheat: the server decides every hit (range, cooldown, nobody in a job, no knock-out loops).
+        if (typeof msg.target === "string" && msg.target.startsWith("npc:")) {
+          const n = this.npcs.get(msg.target.slice(4));
+          if (!n || n.heldBy || n.koUntil > now) return;
+          if (p.seat || p.challenge || p.carrying || p.carriedBy || now - p.lastPunchAt < PUNCH_COOLDOWN_MS) return;
+          p.lastPunchAt = now;
+          if (now - n.lastHitAt > PUNCH_REGEN_MS) n.hp = PUNCH_HP;
+          n.lastHitAt = now;
+          const ko = --n.hp <= 0;
+          if (ko) {
+            n.hp = PUNCH_HP;
+            n.koUntil = now + KO_MS;
+          }
+          this.o.send(null, { t: "punch", by: p.id, target: msg.target, hp: ko ? 0 : n.hp, ko, koUntil: n.koUntil, dx: Math.sin(p.ry), dz: Math.cos(p.ry) });
+          return;
+        }
         const v = typeof msg.target === "string" ? this.players.get(msg.target) : undefined;
         if (!v || v === p || !v.connected) return;
         if (p.seat || p.challenge || p.carrying || p.carriedBy || now - p.lastPunchAt < PUNCH_COOLDOWN_MS) return;
@@ -639,10 +686,7 @@ export class Room {
         v.hp--;
         const ko = v.hp <= 0;
         // Punching a carrier makes them drop whoever they're holding.
-        if (v.carrying) {
-          const held = this.players.get(v.carrying);
-          if (held) this.release(held, false);
-        }
+        this.putDown(v, false);
         if (ko) {
           this.standUp(v);
           v.hp = PUNCH_HP;
@@ -666,9 +710,15 @@ export class Room {
     for (const p of [...this.players.values()]) if (!p.connected && now - p.leftAt > RECONNECT_MS) this.remove(p.id);
     for (const p of this.players.values()) {
       if (!p.carrying) continue;
-      const v = this.players.get(p.carrying);
-      if (!v || !v.connected) p.carrying = null;
-      else if (now - p.carryStart > CARRY_MAX_MS) this.release(v, false);
+      const v = p.carrying.startsWith("npc:") ? null : this.players.get(p.carrying);
+      if (v === undefined || (v && !v.connected)) p.carrying = null;
+      else if (now - p.carryStart > CARRY_MAX_MS) this.putDown(p, false);
+    }
+    for (const [id, n] of this.npcs) {
+      if (n.koUntil && now >= n.koUntil) {
+        n.koUntil = 0;
+        this.o.send(null, { t: "wake", id: `npc:${id}`, x: 0, z: 0 });
+      }
     }
     // Knocked-out players wake up back at the entrance, still in the same room.
     for (const p of this.players.values()) {

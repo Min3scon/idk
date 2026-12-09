@@ -118,7 +118,17 @@ function makeBubble(parent: Object3D) {
   };
 }
 
-export function createProps(scene: Scene, quality: "low" | "high"): { root: Group; update(t: number, dt: number): void; npcs: Npc[] } {
+/** Physical gags on NPCs (picked up, thrown, punched). Positions while held are set by the caller. */
+export interface NpcPhysics {
+  obj(id: string): Object3D | undefined;
+  setHeld(id: string, held: boolean): void;
+  /** Land at (x, z) after a throw / drop; dazed for a bit, then waddle home. */
+  drop(id: string, x: number, z: number, thrown: boolean): void;
+  hit(id: string): void;
+  knockOut(id: string, seconds: number): void;
+}
+
+export function createProps(scene: Scene, quality: "low" | "high"): { root: Group; update(t: number, dt: number): void; npcs: Npc[]; physics: NpcPhysics } {
   const root = new Group(); root.name = "props"; scene.add(root);
   const q = quality === "high" ? 16 : 10;
   const S = sph(q), C = cyl(q);
@@ -290,6 +300,66 @@ export function createProps(scene: Scene, quality: "low" | "high"): { root: Grou
     mk("chicken", "The Chicken", "Inflatable chicken", chicken, 4.0),
   ];
   const talking = (id: string) => now < st[id].talkUntil;
+  // ---- gags: held / dropped / punched / knocked out ----
+  interface Gag { home: Vector3; homeRy: number; held: boolean; drop: Vector3 | null; dazedUntil: number; backT: number; hitT: number; koUntil: number }
+  const gag: Record<string, Gag> = {};
+  for (const id of Object.keys(st)) {
+    const o = st[id].obj;
+    gag[id] = { home: o.position.clone(), homeRy: o.rotation.y, held: false, drop: null, dazedUntil: 0, backT: 0, hitT: -1, koUntil: 0 };
+  }
+  const PATROL = new Set(["waiter", "accountant"]);
+  const _v = new Vector3();
+  const physics: NpcPhysics = {
+    obj: (id) => st[id]?.obj,
+    setHeld(id, held) {
+      const g = gag[id];
+      if (!g) return;
+      g.held = held;
+      if (held) { g.drop = null; g.koUntil = 0; }
+    },
+    drop(id, x, z, thrown) {
+      const g = gag[id];
+      if (!g) return;
+      g.held = false;
+      g.drop = new Vector3(x, 0, z);
+      g.dazedUntil = now + (thrown ? 5 : 3);
+      g.backT = 0;
+      st[id].obj.rotation.set(0, st[id].obj.rotation.y, 0);
+    },
+    hit(id) { const g = gag[id]; if (g) g.hitT = 0; },
+    knockOut(id, seconds) {
+      const g = gag[id];
+      if (!g) return;
+      g.koUntil = now + seconds;
+      if (!g.drop) { g.drop = st[id].obj.position.clone(); g.drop.y = 0; }
+      g.dazedUntil = Math.max(g.dazedUntil, now + seconds + 1);
+      g.backT = 0;
+    },
+  };
+  /** After the normal animation: apply held / dropped / hit / KO overrides. */
+  function applyGags(dt: number) {
+    for (const id of Object.keys(gag)) {
+      const g = gag[id], o = st[id].obj;
+      if (g.held) continue; // main.ts places it over the carrier's head
+      if (g.drop) {
+        const normal = PATROL.has(id) ? _v.copy(o.position) : _v.copy(g.home);
+        const away = now < g.dazedUntil;
+        if (!away) g.backT = Math.min(1, g.backT + dt / 2);
+        const k = g.backT * g.backT * (3 - 2 * g.backT);
+        o.position.set(g.drop.x + (normal.x - g.drop.x) * k, normal.y * k, g.drop.z + (normal.z - g.drop.z) * k);
+        if (now < g.koUntil) o.rotation.set(-Math.PI / 2 + Math.sin(now * 2) * 0.05, o.rotation.y, 0);
+        else if (away) o.rotation.set(0, o.rotation.y + dt * 3, Math.sin(now * 7) * 0.15); // dizzy spin
+        else o.rotation.x = o.rotation.z = 0;
+        if (g.backT >= 1) { g.drop = null; if (!PATROL.has(id)) { o.position.copy(g.home); o.rotation.set(0, g.homeRy, 0); } }
+      }
+      if (g.hitT >= 0) {
+        g.hitT += dt;
+        const u = g.hitT / 0.4;
+        if (u >= 1) g.hitT = -1;
+        else { o.rotation.z += Math.sin(g.hitT * 45) * 0.25 * (1 - u); o.position.y += Math.sin(u * Math.PI) * 0.15; }
+      }
+    }
+  }
   /** Smoothly turn `o` to yaw `a`. */
   const turn = (o: Object3D, a: number, dt: number) => {
     let d = a - o.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d));
@@ -299,6 +369,7 @@ export function createProps(scene: Scene, quality: "low" | "high"): { root: Grou
   return {
     root,
     npcs,
+    physics,
     update(t, dt) {
       now = t;
       bouncer.position.y = Math.abs(Math.sin(t * 1.2)) * 0.03;
@@ -326,7 +397,8 @@ export function createProps(scene: Scene, quality: "low" | "high"): { root: Grou
       chicken.rotation.x = Math.sin(t * 0.7 + 1) * 0.04;
       chicken.scale.setScalar(1 + Math.sin(t * 2.1) * 0.015);
       if (talking("chicken")) turn(chicken, st.chicken.yaw, dt);
-      for (const s of Object.values(st)) s.bub.tick(t, s.obj.position.x, s.h, s.obj.position.z);
+      applyGags(dt);
+      for (const [id, s] of Object.entries(st)) s.bub.tick(t, s.obj.position.x, s.h + Math.max(0, s.obj.position.y - gag[id].home.y), s.obj.position.z);
     },
   };
 }

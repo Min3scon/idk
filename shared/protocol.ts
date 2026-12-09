@@ -228,6 +228,8 @@ export type ClientMsg =
   | { t: "punch"; target: string }
   /** Pick up a player in reach (over your head), or throw the one you're carrying if target is omitted. */
   | { t: "grab"; target?: string }
+  /** Use a cosmetic casino object (secret lever, confetti cannon, claw machine...). Everyone sees it. */
+  | { t: "interact"; id: string }
   /** Wriggle while being carried: enough wriggles and you break free. */
   | { t: "struggle" }
   /** Piggy Bank: move money between the wallet and savings (stand at the booth). */
@@ -252,6 +254,8 @@ export type ServerMsg =
   | { t: "emote"; id: string; emoji: string }
   /** A punch landed. hp = hits the target can still take; ko = knocked out until koUntil. (dx, dz) = knock-back direction. */
   | { t: "punch"; by: string; target: string; hp: number; ko: boolean; koUntil: number; dx: number; dz: number }
+  /** Someone used a cosmetic casino object. */
+  | { t: "interact"; by: string; id: string }
   /** Someone picked someone up. */
   | { t: "grab"; by: string; target: string }
   /** A carried player was thrown (or dropped / broke free) and lands at (x, z). */

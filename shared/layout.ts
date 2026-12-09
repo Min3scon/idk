@@ -68,6 +68,9 @@ function machine(id: string, game: NonNullable<TableSpot["game"]>, x: number, z:
 
 /** The job board kiosk in the lobby: press E nearby to open the jobs menu. */
 export const JOB_BOARD = { x: 0, z: 14, r: 1.0 };
+/** Casino staff that players can pick up, throw and punch (cosmetic only; drawn in src/world/props.ts). */
+export const NPC_IDS = ["bouncer", "waiter", "cat", "accountant", "chicken"] as const;
+
 /** The Piggy Bank & Trust booth: store team money safely (can't be bet, small fee to take out). */
 export const BANK = { x: -12, z: 20, r: 1.3, reach: 2.8 };
 /** Withdrawal fee (the raccoon's cut) and interest paid on savings each cleared round. */
