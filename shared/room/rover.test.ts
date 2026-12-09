@@ -6,7 +6,13 @@ import { Room } from "../room";
 import type { ClientMsg, Look, ServerMsg } from "../protocol";
 import { carSpec } from "../cars";
 import { RV_SPOT } from "../town";
-import { RV_ID, besideDoor, clampInside, doorAction, insideRv, lobbySpot } from "../rv";
+import { RV_ID, RV_REALM, besideDoor, doorAction, lobbySpot, realmDoor, toLocal } from "../rv";
+
+/** Clear of the Rover's body (8.4 x 2.6 m), with a little air. */
+const clearOfRv = (rv: { x: number; z: number; ry: number }, x: number, z: number) => {
+  const l = toLocal(rv, x, z);
+  return Math.abs(l.x) > 1.3 + 0.3 || Math.abs(l.z) > 4.2 + 0.3;
+};
 
 const look: Look = { color: "#5ad1ff", hat: "cap", outfit: "tee", accessory: "none" };
 const join = (name: string): Extract<ClientMsg, { t: "join" }> => ({ t: "join", room: "ABCD", name, look, level: 1, key: "k" + name });
@@ -46,16 +52,106 @@ test("a new room has the crew's Rover parked at the trailer park", () => {
   assert.deepEqual([rv.x, rv.z, rv.ry], [RV_SPOT.x, RV_SPOT.z, RV_SPOT.ry]);
 });
 
-test("lobby: each crew member joins at their own spawn spot inside the Rover", () => {
+test("lobby: the crew lines up outside beside the Rover, each at their own spot", () => {
   const s = setup();
   const ids = ["Al", "Bo", "Cy"].map((n) => s.room.join("s", join(n))!);
   const spots = ids.map((id) => s.me(id));
   for (const [i, p] of spots.entries()) {
     const want = lobbySpot(s.rv(), i);
-    assert.ok(Math.hypot(p.x - want.x, p.z - want.z) < 0.02, `player ${i} at spawn_${i + 1}`);
-    assert.ok(insideRv(s.rv(), p.x, p.z));
+    assert.ok(Math.hypot(p.x - want.x, p.z - want.z) < 0.02, `player ${i} at line-up spot ${i}`);
+    assert.ok(clearOfRv(s.rv(), p.x, p.z), "outside the Rover");
+    assert.ok(Math.hypot(p.x - besideDoor(s.rv()).x, p.z - besideDoor(s.rv()).z) < 8, "near its door");
   }
-  assert.equal(new Set(spots.map((p) => `${p.x},${p.z}`)).size, 3);
+  for (let i = 1; i < spots.length; i++) assert.ok(Math.hypot(spots[i].x - spots[i - 1].x, spots[i].z - spots[i - 1].z) > 0.8, "nobody overlaps");
+});
+
+test("start: everyone is standing outside the Rover, out of every seat, free to walk", () => {
+  const s = setup();
+  const [a, b] = ["Al", "Bo"].map((n) => s.room.join("s", join(n))!);
+  s.room.handle(b, { t: "car_enter", car: RV_ID }); // the lobby hands out no seats (R1: Jack got stuck in one)
+  assert.equal(s.me(b).inCar, null);
+  s.room.handle(b, { t: "ready", on: true });
+  s.room.handle(a, { t: "start" });
+  assert.equal(s.room.phase, "playing");
+  for (const id of [a, b]) {
+    const p = s.me(id);
+    assert.equal(p.inCar, null);
+    assert.ok(clearOfRv(s.rv(), p.x, p.z));
+    s.advance(500);
+    s.room.handle(id, { t: "move", x: p.x - 1, z: p.z, ry: 0, anim: "walk" });
+    assert.ok(Math.abs(s.me(id).x - (p.x - 1)) < 0.01, "moves are accepted");
+  }
+});
+
+test("never stuck: every Rover seat (driver, 3 seats, 2 standing) has a way out, clear of the van", () => {
+  const s = setup();
+  const ids = ["A", "B", "C", "D", "E", "F"].map((n) => s.room.join("s", join(n))!);
+  for (const id of ids.slice(1)) s.room.handle(id, { t: "ready", on: true });
+  s.room.handle(ids[0], { t: "start" });
+  for (const id of ids) s.room.handle(id, { t: "car_enter", car: RV_ID });
+  assert.deepEqual(ids.map((id) => s.me(id).inCar), ids.map(() => RV_ID));
+  for (const id of [...ids].reverse()) {
+    s.room.handle(id, { t: "car_exit" });
+    const p = s.me(id);
+    assert.equal(p.inCar, null, `${id} got out`);
+    assert.ok(clearOfRv(s.rv(), p.x, p.z), `${id} stands clear of the van`);
+  }
+  assert.equal(s.rv().driver, null);
+  assert.deepEqual(s.rv().passengers, []);
+});
+
+test("inside the Rover is its own room: in at the door, out next to the Rover, refused when far or moving", () => {
+  const s = setup();
+  const [a, b] = ["Al", "Bo"].map((n) => s.room.join("s", join(n))!);
+  s.room.handle(a, { t: "rv_door", in: true });
+  assert.ok(Math.hypot(s.me(a).x - RV_REALM.x, s.me(a).z - RV_REALM.z) > 100, "not in the lobby");
+  s.room.handle(b, { t: "ready", on: true });
+  s.room.handle(a, { t: "start" });
+  const door = besideDoor(s.rv());
+  s.place(a, door.x, door.z);
+  s.place(b, door.x + 20, door.z);
+  s.room.handle(b, { t: "rv_door", in: true });
+  assert.ok(Math.hypot(s.me(b).x - RV_REALM.x, s.me(b).z - RV_REALM.z) > 100, "too far from the door");
+  s.room.handle(a, { t: "rv_door", in: true });
+  const inside = s.me(a);
+  assert.ok(Math.hypot(inside.x - RV_REALM.x, inside.z - RV_REALM.z) < 6, "in the Rover room, far from town");
+  assert.ok(realmDoor(inside.x, inside.z), "standing at the inside of the door");
+  const told = [...s.sent].reverse().find((m) => m.to === a && m.msg.t === "rv_door");
+  assert.ok(told && (told.msg as { in: boolean }).in === true);
+  // Walls: a move through the side wall stays in the room.
+  s.advance(300);
+  s.room.handle(a, { t: "move", x: inside.x + 30, z: inside.z, ry: 0, anim: "walk" });
+  assert.ok(Math.hypot(s.me(a).x - RV_REALM.x, s.me(a).z - RV_REALM.z) < 6, "the room holds you");
+  s.place(a, inside.x, inside.z);
+  // Someone drives off: no stepping out at speed.
+  s.place(b, door.x, door.z);
+  s.room.handle(b, { t: "car_enter", car: RV_ID });
+  s.advance(1000);
+  s.room.handle(b, { t: "car_move", x: RV_SPOT.x + 4, z: RV_SPOT.z, ry: RV_SPOT.ry, speed: 4 });
+  s.room.handle(a, { t: "rv_door", in: false });
+  assert.match(s.lastError(a)?.msg ?? "", /stop/i);
+  s.advance(1000);
+  s.room.handle(b, { t: "car_move", x: RV_SPOT.x + 4, z: RV_SPOT.z, ry: RV_SPOT.ry, speed: 0 });
+  s.room.handle(a, { t: "rv_door", in: false });
+  const out = s.me(a), at = besideDoor(s.rv());
+  assert.ok(Math.hypot(out.x - at.x, out.z - at.z) < 0.05, "out beside the Rover's door, wherever it is");
+  assert.ok(clearOfRv(s.rv(), out.x, out.z));
+});
+
+test("crew inside the Rover's room keep it from being towed home", () => {
+  const s = setup();
+  const a = s.room.join("s", join("Al"))!;
+  s.room.handle(a, { t: "start" });
+  s.room.handle(a, { t: "car_enter", car: RV_ID });
+  s.advance(20_000);
+  s.room.handle(a, { t: "car_move", x: RV_SPOT.x + 600, z: RV_SPOT.z, ry: 0, speed: 0 });
+  s.room.handle(a, { t: "car_exit" });
+  const door = besideDoor(s.rv());
+  s.place(a, door.x, door.z);
+  s.room.handle(a, { t: "rv_door", in: true });
+  s.advance(0);
+  s.advance(70_000);
+  assert.equal(s.rv().x, RV_SPOT.x + 600, "still where we parked it");
 });
 
 test("ready/start: the host starts only when everyone else is ready", () => {
@@ -95,7 +191,7 @@ test("late join: after the start you appear beside the Rover's door, wherever it
   const late = s.room.join("s", join("Late"))!;
   const p = s.me(late), want = besideDoor(s.rv());
   assert.ok(Math.hypot(p.x - want.x, p.z - want.z) < 0.02);
-  assert.ok(!insideRv(s.rv(), p.x, p.z));
+  assert.ok(clearOfRv(s.rv(), p.x, p.z), "outside the van");
 });
 
 test("the Rover can't be sold and holds a driver, 3 seated and 2 standing", () => {
@@ -113,10 +209,10 @@ test("the Rover can't be sold and holds a driver, 3 seated and 2 standing", () =
   assert.match(s.lastError(ids[6])!.msg, /full/i);
 });
 
-test("boarding: not from outside while it moves faster than 2 m/s; from inside it's fine", () => {
+test("boarding: not while it moves faster than 2 m/s", () => {
   const s = setup();
-  const [a, b, c] = ["A", "B", "C"].map((n) => s.room.join("s", join(n))!);
-  for (const id of [b, c]) s.room.handle(id, { t: "ready", on: true });
+  const [a, b] = ["A", "B"].map((n) => s.room.join("s", join(n))!);
+  s.room.handle(b, { t: "ready", on: true });
   s.room.handle(a, { t: "start" });
   s.room.handle(a, { t: "car_enter", car: RV_ID });
   s.advance(1000);
@@ -125,10 +221,10 @@ test("boarding: not from outside while it moves faster than 2 m/s; from inside i
   s.place(b, out.x, out.z);
   s.room.handle(b, { t: "car_enter", car: RV_ID });
   assert.equal(s.me(b).inCar, null);
-  const inside = lobbySpot(s.rv(), 3);
-  s.place(c, inside.x, inside.z);
-  s.room.handle(c, { t: "car_enter", car: RV_ID });
-  assert.equal(s.me(c).inCar, RV_ID);
+  s.advance(1000);
+  s.room.handle(a, { t: "car_move", x: RV_SPOT.x + 3, z: RV_SPOT.z, ry: RV_SPOT.ry, speed: 0 });
+  s.room.handle(b, { t: "car_enter", car: RV_ID });
+  assert.equal(s.me(b).inCar, RV_ID);
 });
 
 test("a Rover abandoned far from the whole crew goes home after 60 s", () => {
@@ -147,19 +243,17 @@ test("a Rover abandoned far from the whole crew goes home after 60 s", () => {
   assert.deepEqual([s.rv().x, s.rv().z], [RV_SPOT.x, RV_SPOT.z]);
 });
 
-test("door rules: walk in at the door, out from inside, drive from the front, nothing while it moves", () => {
+test("door rules: in at the side door, drive at the driver's door, nothing while it moves", () => {
   const rv = { x: 10, z: 20, ry: Math.PI / 2, speed: 0 };
   const out = besideDoor(rv);
   assert.equal(doorAction(rv, out.x, out.z), "enter");
   assert.equal(doorAction({ ...rv, speed: 3 }, out.x, out.z), null);
   assert.equal(doorAction(rv, rv.x + 30, rv.z), null);
-  const front = lobbySpot(rv, 0); // spawn_1, right inside the door
-  assert.equal(doorAction(rv, front.x, front.z), "exit");
-  const back = lobbySpot(rv, 7);
-  assert.equal(doorAction(rv, back.x, back.z), null);
-  // The cab: 2 m forward of the aisle's front spawns (forward = +x at ry = PI/2).
-  assert.equal(doorAction(rv, front.x + 1.1, front.z), "drive");
-  // A step through the side wall is pulled back into the aisle.
-  const wall = clampInside(rv, back.x, back.z + 3);
-  assert.ok(insideRv(rv, wall.x, wall.z) && Math.hypot(wall.x - back.x, wall.z - back.z) < 1.2);
+  // The driver's door is on the van's left (+x local), by the cab: forward = +x world and left = -z world at ry = PI/2.
+  assert.equal(doorAction(rv, rv.x + 2.75, rv.z - 2.1), "drive");
+  assert.equal(doorAction(rv, rv.x - 3, rv.z - 2.1), null, "the back of the van");
+  // Inside the room, only the door spot lets you out.
+  const inDoor = { x: RV_REALM.door.x, z: RV_REALM.door.z };
+  assert.ok(realmDoor(inDoor.x, inDoor.z));
+  assert.ok(!realmDoor(RV_REALM.x, RV_REALM.z - 4));
 });

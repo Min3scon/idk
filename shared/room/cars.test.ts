@@ -23,6 +23,8 @@ function setup() {
   const players = (room as unknown as { players: Map<string, { x: number; z: number; inCar: string | null }> }).players;
   const a = room.join("s1", join("Ann", "ka"))!;
   const b = room.join("s2", join("Ben", "kb"))!;
+  room.handle(b, { t: "ready", on: true });
+  room.handle(a, { t: "start" }); // cars are handed out once the run starts
   const put = (id: string, x: number, z: number) => Object.assign(players.get(id)!, { x, z });
   put(a, 0, -512);
   put(b, 10, -512);
