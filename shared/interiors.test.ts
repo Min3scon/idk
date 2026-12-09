@@ -91,7 +91,7 @@ test("each interior lives in its own slot outside the city", () => {
 });
 
 test("kinds follow the building and its place: houses, offices, shops with a clerk at the till, banks with a vault", () => {
-  const kinds = new Set(TOWN_BUILDINGS.map((_, i) => (DOORS[i] ? interiorFor(i).kind : "none")));
+  const kinds = new Set<string>(TOWN_BUILDINGS.map((_, i) => (DOORS[i] ? interiorFor(i).kind : "none")));
   for (const k of ["house", "apartment", "office", "shop", "warehouse", "diner", "bar", "bank", "police", "hospital", "mansion", "trailer"]) assert.ok(kinds.has(k), k);
   const shop = interiorFor(TOWN_BUILDINGS.findIndex((b) => PLACES.some((p) => p.kind === "convenience" && p.x === b.x && p.z === b.z)));
   assert.equal(shop.kind, "shop");

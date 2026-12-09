@@ -13,6 +13,7 @@ import type { CarsClientMsg, CarsServerMsg } from "./room/cars";
 import type { ScuffleClientMsg, ScuffleServerMsg } from "./room/scuffle";
 import type { SocialClientMsg, SocialServerMsg } from "./room/social";
 import type { NpcSnap, NpcsClientMsg, NpcsServerMsg } from "./room/npcs";
+import type { InteriorsClientMsg, InteriorsServerMsg } from "./room/interiors";
 
 export interface Look {
   /** Body colour, CSS hex like "#5ad1ff". */
@@ -290,7 +291,8 @@ export type ClientMsg =
   | CarsClientMsg
   | ScuffleClientMsg
   | SocialClientMsg
-  | NpcsClientMsg;
+  | NpcsClientMsg
+  | InteriorsClientMsg;
 
 // ---- server -> client ----
 
@@ -310,7 +312,8 @@ export type ServerMsg =
   | CarsServerMsg
   | ScuffleServerMsg
   | SocialServerMsg
-  | NpcsServerMsg;
+  | NpcsServerMsg
+  | InteriorsServerMsg;
 
 // ---- punching ----
 export const PUNCH_RANGE = 1.9;

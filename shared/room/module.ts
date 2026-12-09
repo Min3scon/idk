@@ -5,6 +5,7 @@
 
 import type { ChallengeKind, ClientMsg, Look, PlayerPublic, RoomState, ServerMsg } from "../protocol";
 import { ACCESSORIES, HATS, OUTFITS } from "../cosmetics";
+import type { Rect } from "../town";
 
 /** A player as the room sees it. Feature modules set their own fields in onJoin. */
 export interface Player extends PlayerPublic {
@@ -37,6 +38,8 @@ export interface Player extends PlayerPublic {
   // social
   lastChat: number;
   lastInteract: number;
+  /** interiors: moves are held inside this rect (an interior slot); null = the city. */
+  realm: Rect | null;
   // cars
   lastHonk: number;
 }
