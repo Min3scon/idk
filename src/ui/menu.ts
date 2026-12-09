@@ -555,13 +555,14 @@ export function openCredits(root: HTMLElement, onClose: () => void): Close {
   card.setAttribute("aria-label", "Credits");
   card.appendChild(h("div", "lm-card-title", "CREDITS"));
   const lines: [string, string][] = [
-    ["A game by", "Jack"],
+    ["House Money", "A game by Jack (Min3scon)"],
     ["Play-testers", "Lucas and Charlie"],
     ["3D models", "Made in Blender"],
     ["Multiplayer", "PeerJS (MIT License)"],
     ["Display font", "Bowlby One (SIL Open Font License)"],
     ["Body font", "Nunito (SIL Open Font License)"],
     ["3D engine", "three.js (MIT License)"],
+    ["Built with", "Vite (MIT License)"],
     ["Chickens", "Unpaid, furious"],
   ];
   const dl = h("dl", "lm-credit-list");
