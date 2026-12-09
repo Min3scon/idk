@@ -344,6 +344,7 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
     nearestCar(x, z) {
       let best: { id: string; d: number } | null = null;
       for (const [id, c] of cars) {
+        if (c.state.wreck) continue; // can't get in, so no "Drive" prompt that blocks the car behind it
         const spec = carSpec(c.model)!;
         // distance to the car's footprint edge, not its centre (long limo)
         const dx = x - c.x, dz = z - c.z, fx = Math.sin(c.ry), fz = Math.cos(c.ry);

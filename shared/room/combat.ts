@@ -233,7 +233,7 @@ export class CombatModule implements RoomModule {
   /** The one damage path for players: bullets, swings, blasts and punches (scuffle.ts). */
   damage(v: Player, amount: number, by: Player | null, weapon: WeaponId, part: HitPart = "body", dx = 0, dz = 0, blast = false) {
     const f = this.f.get(v.id);
-    if (!f || f.downedUntil || !(amount > 0)) return;
+    if (!f || f.downedUntil || v.inCar || !(amount > 0)) return; // in a car you are safe (a wreck throws you out before its blast)
     ({ hp: f.hp, armour: f.armour } = applyDamage(f.hp, f.armour, amount));
     if (f.hp <= 0) {
       f.downedUntil = this.api.now() + DOWNED_MS;

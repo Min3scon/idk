@@ -149,3 +149,11 @@ test("smashing into a locked car may set off the alarm, which is a crime and sto
   s.advance(ALARM_MS + 1000);
   assert.ok(!s.cars()[0].alarm, "alarm stops");
 });
+
+test("a carjacked driver shouts about their car (not a random line like 'Ow! My lunch!')", () => {
+  const s = setup();
+  s.promote({ occupied: true });
+  const said = s.of("npc").filter((m) => m.ev === "say").map((m) => (m as { text: string }).text);
+  assert.ok(said.length > 0);
+  assert.match(said.at(-1)!, /car|ride|wheels/i);
+});

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Room } from "../room";
 import type { ClientMsg, Look, ServerMsg } from "../protocol";
-import { COMBAT_DEBUG } from "./combat";
+import { COMBAT_DEBUG, type CombatModule } from "./combat";
 import { DOWNED_MS, REVIVE_HP, REVIVE_MS, WEAPON } from "../combat/weapons";
 import { PLACES } from "../town";
 import type { NpcsModule } from "./npcs";
@@ -146,4 +146,13 @@ test("a launcher blast hurts networked NPCs in reach", () => {
   s.room.handle(s.a, { t: "debug_give", item: "launcher" });
   s.shoot({ weapon: "launcher" });
   assert.ok(s.of("npc").some((m) => m.ev === "hit" && m.id === n.id && m.kind === "explosion"));
+});
+
+test("nobody hurts a player sitting in a car: NPC swings and other hits go through damage()", () => {
+  const s = setup();
+  const combat = (s.room as unknown as { modules: { name: string }[] }).modules.find((m) => m.name === "combat") as unknown as CombatModule;
+  const ben = s.players.get(s.b)! as unknown as Parameters<CombatModule["damage"]>[0];
+  ben.inCar = "c1";
+  combat.damage(ben, 20, null, "fists");
+  assert.equal(s.of("hurt").length, 0);
 });

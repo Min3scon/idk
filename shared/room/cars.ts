@@ -48,6 +48,8 @@ export const CAR_VIEW = 300;
 /** A world car nobody comes within KEEP_R of for KEEP_MS is cleared away. */
 export const KEEP_R = 200;
 export const KEEP_MS = 120_000;
+/** What a carjacked driver shouts once they hit the tarmac. */
+const JACKED = ["Hey! That's MY car!", "I just had that car cleaned!", "Give me back my ride!", "Not my car! Not again!"];
 /** On fire this long, then it explodes; the wreck stays WRECK_MS. */
 export const BURN_MS = 4000;
 export const WRECK_MS = 60_000;
@@ -304,7 +306,10 @@ export class CarsModule implements RoomModule {
       const spot = carExitSpot(car, spec, 0);
       const n = npcs?.spawn("ped", spot.x, spot.z, { ry: car.ry + Math.PI / 2, look: validLook(m.driverLook) ?? undefined });
       const dx = spot.x - x, dz = spot.z - z, d = Math.hypot(dx, dz) || 1;
-      if (n) npcs!.damage(n.id, 5, p.id, "punch", { x: dx / d, z: dz / d });
+      if (n) {
+        npcs!.damage(n.id, 5, p.id, "punch", { x: dx / d, z: dz / d });
+        this.api.send(null, { t: "npc", ev: "say", id: n.id, text: JACKED[Math.floor(this.api.rng() * JACKED.length)] });
+      }
     }
     this.crime(m.occupied ? "carjack" : "car_theft", x, z, p.id);
     this.on(p, { t: "car_enter", car: car.id });

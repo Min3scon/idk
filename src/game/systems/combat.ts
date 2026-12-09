@@ -215,7 +215,12 @@ function onHurt(m: Extract<ServerMsg, { t: "hurt" }>) {
     const roll = Math.random();
     if (roll < 0.12) fx.puff(p.x, y, p.z, "tooth", 1, m.dx, m.dz);
     else if (roll < 0.27) fx.puff(p.x, y, p.z, "coin", 2, m.dx, m.dz);
-    if (m.blast) a.ragdoll({ x: m.dx * 6, y: 6, z: m.dz * 6 });
+    if (m.blast) {
+      a.ragdoll({ x: m.dx * 6, y: 6, z: m.dz * 6 });
+      // Not downed: get back up. (Nothing else calls getUp, and a body left lying drifts metres off its root:
+      // the "invisible / floating next to my car" bug after an explosion.)
+      if (!m.downedUntil) setTimeout(() => { if (m.id === ctx.net.myId ? !myDownedUntil : !downed.has(m.id)) ctx.avatarOf(m.id)?.getUp(); }, 1500);
+    }
     else a.flinch(Math.atan2(-m.dx, -m.dz) - a.root.rotation.y);
     if (m.weapon !== "fists" && WEAPON[m.weapon].melee && distToMe(p.x, p.z) < 14) playSound("punch");
   }

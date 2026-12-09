@@ -140,6 +140,7 @@ export const playersSystem: System = {
       case "welcome":
         // (Re)joined: rebuild remote players from the fresh state.
         for (const id of [...remotes.keys()]) removeRemote(id);
+        ctx.myAvatar.getUp(); // a new host knows nothing of a tumble in progress
         ctx.carries.clear();
         for (const p of m.state.players) addRemote(p);
         break;
@@ -151,6 +152,7 @@ export const playersSystem: System = {
         break;
       case "player": {
         const p = m.player;
+        if (p.inCar) ctx.avatarOf(p.id)?.getUp(); // never sit in a seat as a ragdoll
         if (p.id === net.myId) {
           if (!p.inCar && wasInCar) {
             // Got out: stand where the server put us, beside the car.
