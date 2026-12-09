@@ -6,6 +6,9 @@
 //   plate  canvas-texture number plates, front + back
 //   smoke  smoke puffs (+ flames when nearly wrecked), only while damaged
 // Geometry is built once per model+quality and cloned per car; the paint colour is applied per car.
+// Blender cars (ticket A3, public/models/car/<model>.glb, assets-src/car/kit.py) replace body, glass, lamps, wheels and seats
+// once loaded; a car made before they land is upgraded in place, and stays procedural only if loading fails.
+// GLB car: body (+ doors swung by setDoor) / glass (window_* panes) / lamps / wheels / plate = 5 draw calls at rest.
 // Facing +Z, origin at ground centre. Spin a wheel with wheel.rotation.x, steer it with wheel.rotation.y (order YXZ).
 import {
   AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, CircleGeometry, Color, ConeGeometry, CylinderGeometry,
@@ -13,7 +16,9 @@ import {
   SphereGeometry, TorusGeometry, Vector3,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import type { CarModel } from "../../shared/cars";
+import type { Material } from "three";
+import { CARS, type CarModel } from "../../shared/cars";
+import { load, MODELS, peek, type ModelName } from "../assets/models";
 import { toon } from "../world/materials";
 import { createRvMesh } from "./rv-mesh";
 
@@ -48,6 +53,8 @@ export interface CarMesh {
   setSteer(angle: number): void;
   setPlate(text: string): void;
   plate: string;
+  /** Swing door 0 (left, the driver's) or 1 (right) open by angle rad about its hinge; 0 shuts it. No-op without doors. */
+  setDoor(i: number, angle: number): void;
   dispose(): void;
 }
 
@@ -633,8 +640,11 @@ function build(model: CarModel, g: Geos): Raw {
 }
 
 interface Range { start: number; count: number; cx: number; cy: number; cz: number; hx: number }
+interface Door { start: number; count: number; x: number; z: number }
 interface Baked {
   body: BufferGeometry; roles: Uint8Array; panels: Range[]; windows: Range[];
+  /** Blender cars: windows are panes of this glass geometry (procedural ones are dark body panels). */
+  glass: BufferGeometry | null; glassMat: Material | null; doors: Door[]; wheelGeo: BufferGeometry | null;
   lamps: BufferGeometry; lampCh: Uint8Array; glow: BufferGeometry; glowCh: Uint8Array;
   puffs: BufferGeometry; smoke: BufferGeometry; engine: Vector3;
   plate: BufferGeometry | null; wheels: Wheel[]; seats: Seat[];
@@ -667,16 +677,7 @@ function bake(model: CarModel, q: Quality): Baked {
   const col = body.getAttribute("color").array as Float32Array, pos = body.getAttribute("position").array as Float32Array;
   const roles = new Uint8Array(n);
   for (let i = 0; i < n; i++) if (col[i * 3] < 0) { roles[i] = -col[i * 3]; col[i * 3] = 0; }
-  const range = (i: number): Range => {
-    const start = starts[i], count = r.body[i].getAttribute("position").count;
-    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-    for (let v = start; v < start + count; v++) {
-      x0 = Math.min(x0, pos[v * 3]); x1 = Math.max(x1, pos[v * 3]);
-      y0 = Math.min(y0, pos[v * 3 + 1]); y1 = Math.max(y1, pos[v * 3 + 1]);
-      z0 = Math.min(z0, pos[v * 3 + 2]); z1 = Math.max(z1, pos[v * 3 + 2]);
-    }
-    return { start, count, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, cz: (z0 + z1) / 2, hx: (x1 - x0) / 2 };
-  };
+  const range = (i: number): Range => span(pos, starts[i], r.body[i].getAttribute("position").count);
   body.computeBoundingBox();
   const bb = body.boundingBox!;
   const [ey, ez] = r.engine ?? [bb.max.y * 0.62, bb.max.z - 0.9];
@@ -702,7 +703,79 @@ function bake(model: CarModel, q: Quality): Baked {
     lamps: mergeGeometries(r.lamps), lampCh: perVertex(r.lamps, r.lampCh),
     glow: mergeGeometries(r.glow), glowCh: perVertex(r.glow, r.glowCh),
     puffs: mergeGeometries(puffParts), smoke: mergeGeometries(flameParts), engine: new Vector3(0, ey, ez),
-    plate, wheels: r.wheels, seats: r.seats,
+    plate, wheels: r.wheels, seats: r.seats, glass: null, glassMat: null, doors: [], wheelGeo: null,
+  };
+  baked.set(key, out);
+  return out;
+}
+
+/** Bounds of a vertex range. */
+function span(pos: ArrayLike<number>, start: number, count: number): Range {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (let v = start; v < start + count; v++) {
+    x0 = Math.min(x0, pos[v * 3]); x1 = Math.max(x1, pos[v * 3]);
+    y0 = Math.min(y0, pos[v * 3 + 1]); y1 = Math.max(y1, pos[v * 3 + 1]);
+    z0 = Math.min(z0, pos[v * 3 + 2]); z1 = Math.max(z1, pos[v * 3 + 2]);
+  }
+  return { start, count, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, cz: (z0 + z1) / 2, hx: (x1 - x0) / 2 };
+}
+
+const glbName = (m: CarModel) => `car/${m}` as ModelName;
+let carsLoading: Promise<void> | null = null;
+/** Start (once) loading every car GLB; resolves when all are ready. */
+export function loadCarModels(): Promise<void> {
+  carsLoading ??= Promise.resolve().then(() => Promise.all(CARS.map((c) => glbName(c.model)).filter((n) => MODELS.includes(n)).map((n) => load(n)))).then(() => undefined); // no loader in node: reject, never throw
+  return carsLoading;
+}
+
+/** A GLB mesh node's geometry in car space with plain float attributes (the GLBs are quantized). */
+function carSpace(m: Mesh): BufferGeometry {
+  const src = m.geometry, out = new BufferGeometry();
+  for (const k of ["position", "normal", "color"]) {
+    const a = src.getAttribute(k), f = new Float32Array(a.count * 3);
+    for (let i = 0; i < a.count; i++) { f[i * 3] = a.getX(i); f[i * 3 + 1] = a.getY(i); f[i * 3 + 2] = a.getZ(i); }
+    out.setAttribute(k, new BufferAttribute(f, 3));
+  }
+  out.setIndex(Array.from(src.index!.array));
+  m.updateWorldMatrix(true, false);
+  return out.applyMatrix4(m.matrixWorld);
+}
+
+const LIGHT_CH: Record<string, number> = { light_head: HEADL, light_brake: TAILL, light_reverse: REVL, siren_r: SIRA, siren_b: SIRB };
+
+/** Bake a loaded Blender car. Glow beams, plates and the smoke spot stay ticket 05's: the GLB lamps sit on the same spots. */
+function bakeGlb(model: CarModel, q: Quality, scene: Object3D): Baked {
+  const key = `${model}:${q}:glb`;
+  const hit = baked.get(key);
+  if (hit) return hit;
+  const pro = bake(model, q), meshes: Mesh[] = [];
+  scene.traverse((o) => { if ((o as Mesh).isMesh) meshes.push(o as Mesh); });
+  const named = (re: RegExp) => meshes.filter((m) => re.test(m.name)).sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
+  const sizes = (ps: BufferGeometry[]) => ps.map((p) => p.getAttribute("position").count);
+  // body + doors in one geometry; a door is a vertex range swung about its hinge
+  const shell = named(/^body/), doorMs = named(/^door_/), parts = [...shell, ...doorMs].map(carSpace), n = sizes(parts);
+  const body = mergeGeometries(parts);
+  let at = n.slice(0, shell.length).reduce((a, b) => a + b, 0);
+  const doors = doorMs.map((m, i) => { const d = { start: at, count: n[shell.length + i], x: m.position.x, z: m.position.z }; at += d.count; return d; });
+  // tint mask: pure greyscale is paint (white = paint, darker = the shaded paint role)
+  const col = body.getAttribute("color").array as Float32Array, roles = new Uint8Array(col.length / 3);
+  for (let i = 0; i < roles.length; i++) if (col[i * 3] === col[i * 3 + 1] && col[i * 3 + 1] === col[i * 3 + 2]) roles[i] = col[i * 3] > 0.8 ? 1 : 2;
+  const winMs = named(/^window_/), panes = winMs.map(carSpace), glass = panes.length ? mergeGeometries(panes) : null;
+  let w0 = 0;
+  const windows = sizes(panes).map((c) => { const r = span(glass!.getAttribute("position").array, w0, c); w0 += c; return r; });
+  const lampMs = meshes.filter((m) => m.name in LIGHT_CH), lampParts = lampMs.map(carSpace);
+  // wheels: hubs and sizes from the nodes; one unit geometry (from wheel_fl, they are symmetric) instanced on all
+  const wheelMs = named(/^wheel_/), wheels: Wheel[] = wheelMs.map((m) => {
+    m.geometry.computeBoundingBox();
+    const b = m.geometry.boundingBox!, s = m.scale.x;
+    return { x: m.position.x, z: m.position.z, r: ((b.max.y - b.min.y) / 2) * s, w: (b.max.x - b.min.x) * s, front: model !== "tank" && /^wheel_f/.test(m.name) };
+  });
+  const fl = wheelMs[0], u = wheels[0];
+  const wheelGeo = carSpace(fl).translate(-fl.position.x, -fl.position.y, -fl.position.z).scale(1 / u.w, 1 / u.r, 1 / u.r);
+  const seats = ["seat_driver", ...pro.seats.map((_, i) => `seat_${i}`).slice(1)].map((nm) => scene.getObjectByName(nm)!.position).map(({ x, y, z }) => ({ x, y, z }));
+  const out: Baked = {
+    ...pro, body, roles, panels: [], windows, glass, glassMat: winMs.length ? (winMs[0].material as Material) : null, doors,
+    lamps: mergeGeometries(lampParts), lampCh: perVertex(lampParts, lampMs.map((m) => LIGHT_CH[m.name])), wheels, seats, wheelGeo,
   };
   baked.set(key, out);
   return out;
@@ -721,7 +794,8 @@ export function randomPlate(rand: () => number = Math.random): string {
 
 export function createCarMesh(model: CarModel, color: string, quality: Quality = "low"): CarMesh {
   if (model === "rv") return createRvMesh(); // the Lucky Rover is a Blender GLB, not a procedural body
-  const k = bake(model, quality);
+  const glb = peek(glbName(model));
+  const k = glb ? bakeGlb(model, quality, glb) : bake(model, quality);
   const root = new Group();
   root.name = `car:${model}`;
   const bodyRoll = new Group();
@@ -735,6 +809,9 @@ export function createCarMesh(model: CarModel, color: string, quality: Quality =
   bodyRoll.add(body);
   const baseCol = k.body.getAttribute("color").array as Float32Array, basePos = k.body.getAttribute("position").array as Float32Array;
   const bodyCol = bodyGeo.getAttribute("color") as BufferAttribute, bodyPos = bodyGeo.getAttribute("position") as BufferAttribute;
+  const bodyNor = bodyGeo.getAttribute("normal") as BufferAttribute, baseNor = k.body.getAttribute("normal").array as Float32Array;
+  const glassGeo = k.glass?.clone() ?? null;
+  if (glassGeo) bodyRoll.add(new Mesh(glassGeo, k.glassMat!));
   const paint = new Color(color), roleCol = [paint, paint.clone().multiplyScalar(0.6), paint.clone().lerp(new Color(0xffffff), 0.35)];
   for (const rc of roleCol) rc.convertSRGBToLinear();
   const broken = new Set<number>();
@@ -748,7 +825,7 @@ export function createCarMesh(model: CarModel, color: string, quality: Quality =
       const rc = roleCol[role - 1];
       a[i * 3] = rc.r + (SOOT.r - rc.r) * soot; a[i * 3 + 1] = rc.g + (SOOT.g - rc.g) * soot; a[i * 3 + 2] = rc.b + (SOOT.b - rc.b) * soot;
     }
-    for (const i of broken) { const w = k.windows[i]; for (let v = w.start; v < w.start + w.count; v++) HOLE_C.toArray(a, v * 3); }
+    if (!glassGeo) for (const i of broken) { const w = k.windows[i]; for (let v = w.start; v < w.start + w.count; v++) HOLE_C.toArray(a, v * 3); }
     bodyCol.needsUpdate = true;
   };
   const dent = () => {
@@ -808,7 +885,7 @@ export function createCarMesh(model: CarModel, color: string, quality: Quality =
   };
 
   // --- wheels
-  const wg = wheelGeo(quality);
+  const wg = k.wheelGeo ?? wheelGeo(quality);
   const inst = new InstancedMesh(wg, toon(0xffffff, { vertexColors: true }), k.wheels.length);
   inst.castShadow = true;
   inst.frustumCulled = false; // instance bounds don't follow the handles
@@ -859,7 +936,13 @@ export function createCarMesh(model: CarModel, color: string, quality: Quality =
     setWindowBroken(i, isBroken = true) {
       if (i < 0 || i >= k.windows.length || broken.has(i) === isBroken) return;
       if (isBroken) broken.add(i); else broken.delete(i);
-      paintBody();
+      if (!glassGeo) return paintBody();
+      // Blender glass: a broken pane collapses to its centre (gone), a fixed one comes back
+      const w = k.windows[i], a = glassGeo.getAttribute("position") as BufferAttribute, src = k.glass!.getAttribute("position").array as Float32Array;
+      for (let v = w.start; v < w.start + w.count; v++) {
+        if (isBroken) a.setXYZ(v, w.cx, w.cy, w.cz); else a.setXYZ(v, src[v * 3], src[v * 3 + 1], src[v * 3 + 2]);
+      }
+      a.needsUpdate = true;
     },
     setWheelSpin(speed, dt) {
       for (let i = 0; i < wheels.length; i++) wheels[i].rotation.x += (speed * dt) / k.wheels[i].r;
@@ -881,11 +964,34 @@ export function createCarMesh(model: CarModel, color: string, quality: Quality =
       ctx.fillText(text, 64, 21, 118);
       plateTex.needsUpdate = true;
     },
+    setDoor(i, angle) {
+      const d = k.doors[i];
+      if (!d) return;
+      const t = i === 0 ? -angle : angle, c = Math.cos(t), s = Math.sin(t), p = bodyPos.array as Float32Array, nn = bodyNor.array as Float32Array;
+      for (let v = d.start; v < d.start + d.count; v++) {
+        const x = basePos[v * 3] - d.x, z = basePos[v * 3 + 2] - d.z, nx = baseNor[v * 3], nz = baseNor[v * 3 + 2];
+        p[v * 3] = d.x + x * c + z * s; p[v * 3 + 2] = d.z - x * s + z * c;
+        nn[v * 3] = nx * c + nz * s; nn[v * 3 + 2] = -nx * s + nz * c;
+      }
+      bodyPos.needsUpdate = bodyNor.needsUpdate = true;
+    },
     dispose() {
-      bodyGeo.dispose(); lamps.geometry.dispose(); glowMesh.geometry.dispose(); inst.dispose();
+      gone = true;
+      bodyGeo.dispose(); lamps.geometry.dispose(); glowMesh.geometry.dispose(); inst.dispose(); glassGeo?.dispose();
       plateTex?.dispose(); plateMat?.dispose();
     },
   };
+  let gone = false;
   mesh.setPlate(randomPlate());
+  // Blender car not loaded yet: start loading, then swap the Blender car into this same root and object
+  if (!glb) loadCarModels().then(() => {
+    if (gone) return;
+    const up = createCarMesh(model, color, quality), setPlate = up.setPlate;
+    up.setPlate(mesh.plate); up.setLights({ ...lit }); up.setDamage(damage);
+    mesh.dispose();
+    root.clear();
+    root.add(...up.root.children);
+    Object.assign(mesh, up, { root, setPlate: (t: string) => { setPlate(t); mesh.plate = t; } });
+  }, () => {});
   return mesh;
 }

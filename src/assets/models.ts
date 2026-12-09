@@ -16,6 +16,12 @@ export const MODELS = [
   "hair/buzz", "hair/messy", "hair/quiff", "hair/bob", "hair/ponytail", "hair/afro", "hair/mohawk",
   "handheld/bat", "handheld/knife", "handheld/pistol", "handheld/smg", "handheld/shotgun",
   "handheld/rifle", "handheld/launcher", "handheld/phone", "handheld/cashbag", "handheld/potion",
+  "car/putt", "car/sedan", "car/taxi", "car/pickup", "car/sports", "car/limo", "car/monster", "car/hatchback", "car/muscle",
+  "car/van", "car/police", "car/swat", "car/ambulance", "car/bus", "car/truck", "car/armoredVan", "car/tank", "car/lowrider",
+  "car/beachBuggy",
+  "car/putt_lod", "car/sedan_lod", "car/taxi_lod", "car/pickup_lod", "car/sports_lod", "car/limo_lod", "car/monster_lod",
+  "car/hatchback_lod", "car/muscle_lod", "car/van_lod", "car/police_lod", "car/swat_lod", "car/ambulance_lod", "car/bus_lod",
+  "car/truck_lod", "car/armoredVan_lod", "car/tank_lod", "car/lowrider_lod", "car/beachBuggy_lod",
 ] as const;
 export type ModelName = (typeof MODELS)[number];
 export type MaterialKind = "toon" | "glow" | "glass";
