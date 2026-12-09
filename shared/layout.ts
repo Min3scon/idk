@@ -1,3 +1,4 @@
+import type { ChallengeKind } from "./protocol";
 // Casino floor plan, in three.js units (1 unit ≈ 1 m). X right, Z towards the camera, Y up.
 // World builder places meshes exactly here; client and server use it for seats, collisions and prompts.
 
@@ -10,7 +11,7 @@ export interface TableSpot {
   id: string;
   kind: "blackjack" | "roulette" | "machine" | "horses" | "poker";
   /** For kind "machine": which game. */
-  game?: "slots" | "coinflip" | "wheel" | "highlow" | "dice";
+  game?: "slots" | "coinflip" | "wheel" | "highlow" | "dice" | "plinko" | "crash" | "cups";
   x: number;
   z: number;
   /** Collision radius of the table. */
@@ -52,6 +53,12 @@ export const TABLES: TableSpot[] = [
   machine("highlow-2", "highlow", 28, -8, 1.1),
   machine("dice-1", "dice", 9, -6, 1.1),
   machine("dice-2", "dice", -11, -6, 1.1),
+  machine("plinko-1", "plinko", -12, -24.4, 1.1),
+  machine("plinko-2", "plinko", -16, -24.4, 1.1),
+  machine("crash-1", "crash", 11, 13, 1.1),
+  machine("crash-2", "crash", -11, 13, 1.1),
+  machine("cups-1", "cups", -28, 4, 1.1),
+  machine("cups-2", "cups", 28, 10, 1.1),
 ];
 
 /** A single-seat machine; the player stands at +Z (towards the camera). */
@@ -59,12 +66,11 @@ function machine(id: string, game: NonNullable<TableSpot["game"]>, x: number, z:
   return { id, kind: "machine", game, x, z, r, reach: r + 1.6, seats: [{ x, z: z + r + 0.7 }] };
 }
 
-/** Challenge portals on the casino floor: walk in to start. The arena itself is off the main floor. */
-export const PORTALS = [
-  { kind: "chicken" as const, x: -27, z: 17, r: 1.2 },
-  { kind: "meatball" as const, x: 27, z: 17, r: 1.2 },
-  { kind: "ducks" as const, x: 0, z: -22, r: 1.2 },
-];
+/** The job board kiosk in the lobby: press E nearby to open the jobs menu. */
+export const JOB_BOARD = { x: 0, z: 14, r: 1.0 };
+
+/** @deprecated Walk-in portals were replaced by the JOB_BOARD menu. Kept empty for old imports. */
+export const PORTALS: { kind: ChallengeKind; x: number; z: number; r: number }[] = [];
 
 /** Challenge arena: a separate walled area east of the casino. Players are teleported here. */
 export const ARENA = { minX: 40, maxX: 70, minZ: -15, maxZ: 15, spawn: { x: 42, z: 0 } };
@@ -82,4 +88,12 @@ export const OBSTACLES: { x: number; z: number; r: number }[] = [
   { x: 0, z: 8, r: 1.8 },
 ];
 
-export const CHALLENGE_NAMES = { chicken: "Outrun the Angry Chicken", meatball: "Escape the Giant Meatball", ducks: "Duck Room Cash Grab" } as const;
+export const CHALLENGE_NAMES = { vault: "Vault Run", lasers: "Laser Grid", courier: "Chip Courier", counter: "Count the Shoe" } as const satisfies Record<ChallengeKind, string>;
+
+/** Job board copy: one-line pitch and difficulty (1..3 pips). */
+export const CHALLENGE_INFO: Record<ChallengeKind, { pitch: string; difficulty: 1 | 2 | 3 }> = {
+  vault: { pitch: "Slip into the back vault and walk out with the cash bags. Stay out of the camera cones.", difficulty: 3 },
+  lasers: { pitch: "Thread a corridor of sweeping and blinking beams to reach the safe.", difficulty: 2 },
+  courier: { pitch: "Run a chip case to three drop points in order. Mind the service carts.", difficulty: 2 },
+  counter: { pitch: "Private table. Keep the Hi-Lo running count and call it when the dealer asks.", difficulty: 1 },
+};

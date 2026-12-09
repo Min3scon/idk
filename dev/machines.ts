@@ -67,12 +67,12 @@ function open(game: string, watch: boolean) {
   const l = logics.get(spot.id)!;
   l.leave("me"); l.leave("bot1");
   l.sit(watch ? "bot1" : "me");
-  if (watch) botTimer = window.setInterval(() => handle("bot1", { t: "play", table: spot.id, amount: 50, choice: { coinflip: "tails", highlow: l.state.kind === "machine" && l.state.card > 7 ? "lower" : "higher", dice: 6 }[game as "dice"] }), 900);
+  if (watch) botTimer = window.setInterval(() => handle("bot1", { t: "play", table: spot.id, amount: 50, choice: { coinflip: "tails", highlow: l.state.kind === "machine" && l.state.card > 7 ? "lower" : "higher", dice: 6, crash: 2, cups: 1 }[game as "dice"] }), 900);
   close = openMachinePanel(root, spot.id, net);
 }
 const bar = document.getElementById("bar")!;
 const btn = (label: string, f: () => void) => { const b = document.createElement("button"); b.textContent = label; b.id = "dev-" + label.replace(/\W+/g, "-").toLowerCase(); b.onclick = f; bar.appendChild(b); };
-for (const g of ["slots", "coinflip", "wheel", "highlow", "dice"]) btn(g, () => open(g, false));
+for (const g of ["slots", "coinflip", "wheel", "highlow", "dice", "plinko", "crash", "cups"]) btn(g, () => open(g, false));
 btn("watch bot", () => open(params.get("game") ?? "slots", true));
 btn("toggle phase", () => { state.phase = state.phase === "playing" ? "lobby" : "playing"; emit({ t: "state", state: { ...state } }); });
 open(params.get("game") ?? "slots", params.get("watch") === "1");

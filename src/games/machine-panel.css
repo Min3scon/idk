@@ -78,3 +78,26 @@
 .mp-toast { position: absolute; left: 50%; top: 8px; transform: translateX(-50%) rotate(-1deg); background: var(--pink); color: var(--ink); font-weight: 900; border: 3px solid var(--ink); box-shadow: 3px 3px 0 var(--ink);
   padding: 8px 14px; border-radius: 3px; opacity: 0; pointer-events: none; transition: opacity .2s; }
 .mp-toast.mp-show { opacity: 1; }
+/* Plonko */
+.mp-plinko { width: 100%; max-width: 380px; }
+.mp-pboard { position: relative; height: 92px; margin: 0 5.56%; background-image: radial-gradient(circle, var(--cream) 3px, transparent 4px); background-size: 12.5% 12.5%; }
+.mp-pchip { position: absolute; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; background: var(--pink); border: 3px solid var(--ink); box-shadow: 2px 2px 0 var(--ink); transition: left .12s, top .12s; }
+.mp-pslots { display: grid; grid-template-columns: repeat(9, 1fr); gap: 3px; margin-top: 6px; }
+.mp-pslot { background: var(--cream); color: var(--ink); border: 3px solid var(--ink); border-radius: 2px; font-family: var(--display); font-size: 12px; padding: 4px 0; }
+.mp-pslot.mp-hot { background: var(--mustard); }
+.mp-pslot.mp-cold { background: var(--ink); color: var(--cream); }
+.mp-pslot.mp-hit { outline: 4px solid var(--pink); transform: scale(1.15) rotate(-3deg); box-shadow: 3px 3px 0 var(--ink); }
+/* Rocket Cashout */
+.mp-rocket { font-family: var(--display); font-size: 48px; line-height: 1.1; color: var(--cream); background: var(--ink); padding: 2px 18px; border: 3px solid var(--ink); border-radius: 4px; box-shadow: 4px 4px 0 var(--mustard); }
+.mp-rocket.mp-boom { color: var(--ink); background: #ff7a2f; box-shadow: 4px 4px 0 var(--ink); animation: mp-pop .3s ease-out; }
+.mp-tag { display: inline-block; background: var(--cream); color: var(--ink); border: 3px solid var(--ink); padding: 0 6px; font-family: var(--display); font-size: 13px; transform: rotate(-3deg); box-shadow: 2px 2px 0 var(--ink); }
+/* Shell Shuffle */
+.mp-cups { display: flex; gap: 22px; align-items: flex-end; height: 84px; }
+.mp-cupwrap { position: relative; width: 66px; height: 80px; }
+.mp-cup { position: absolute; left: 0; bottom: 0; width: 66px; height: 62px; background: var(--cream); border: 3px solid var(--ink); border-radius: 10px 10px 4px 4px;
+  clip-path: polygon(14% 0, 86% 0, 100% 100%, 0 100%); box-shadow: inset 0 -10px 0 var(--mustard); transition: transform .3s; z-index: 1; }
+.mp-cup.mp-picked { box-shadow: inset 0 -10px 0 var(--pink); }
+.mp-cup.mp-shake { animation: mp-shake .15s infinite alternate; }
+.mp-cup.mp-lift { transform: translateY(-26px) rotate(-8deg); }
+.mp-ball { position: absolute; left: 22px; bottom: 2px; width: 20px; height: 20px; border-radius: 50%; background: #e8202f; border: 3px solid var(--ink); opacity: 0; }
+.mp-ball.mp-show { opacity: 1; }

@@ -31,8 +31,25 @@ export const MAX_SPEED = 6.5;
 export const MAX_CHALLENGES_PER_ROUND = 3;
 export const CHALLENGE_MIN_MS = 8_000;
 export const CHALLENGE_MAX_MS = 120_000;
-export const CHALLENGE_BASE: Record<ChallengeKind, number> = { chicken: 300, meatball: 400, ducks: 350 };
-const KINDS: ChallengeKind[] = ["chicken", "meatball", "ducks"];
+/**
+ * Per-job rules. base: reward for a perfect run. cooldownMs: per-player wait after a run.
+ * minPath: anti-cheat, units the server must see the player travel in the arena for a perfect
+ * score (score is capped at travelled / minPath). 0 = not a movement job (Count the Shoe), so its
+ * reward is kept low and it needs a longer minimum duration (minMs) instead.
+ */
+export const CHALLENGE_RULES: Record<ChallengeKind, { base: number; cooldownMs: number; minPath: number; minMs: number }> = {
+  vault: { base: 450, cooldownMs: 45_000, minPath: 40, minMs: CHALLENGE_MIN_MS },
+  lasers: { base: 400, cooldownMs: 40_000, minPath: 24, minMs: CHALLENGE_MIN_MS },
+  courier: { base: 400, cooldownMs: 40_000, minPath: 45, minMs: CHALLENGE_MIN_MS },
+  counter: { base: 250, cooldownMs: 50_000, minPath: 0, minMs: 20_000 },
+};
+export const CHALLENGE_BASE: Record<ChallengeKind, number> = {
+  vault: CHALLENGE_RULES.vault.base,
+  lasers: CHALLENGE_RULES.lasers.base,
+  courier: CHALLENGE_RULES.courier.base,
+  counter: CHALLENGE_RULES.counter.base,
+};
+const KINDS: ChallengeKind[] = ["vault", "lasers", "courier", "counter"];
 const SNAP_MS = 80; // ~12/s
 const CHAT_MS = 700;
 
@@ -248,7 +265,7 @@ export class Room {
       const now = this.o.now();
       p = {
         id, name, look, level, x: SPAWN.x + (this.o.rng() - 0.5) * 2, z: SPAWN.z, ry: Math.PI, anim: "idle", seat: null, connected: true,
-        key, leftAt: 0, readyAt: { chicken: now, meatball: now, ducks: now }, challenge: null, lastChat: 0, budget: 40, budgetAt: now, lastMoveAt: now, roundChallenges: 0, strikes: 0,
+        key, leftAt: 0, readyAt: { vault: now, lasers: now, courier: now, counter: now }, challenge: null, lastChat: 0, budget: 40, budgetAt: now, lastMoveAt: now, roundChallenges: 0, strikes: 0,
       };
       this.players.set(id, p);
       if (!this.hostId || !this.players.get(this.hostId)?.connected) this.hostId = id;
@@ -423,19 +440,20 @@ export class Room {
         p.x = clamp(p.x, FLOOR.minX, FLOOR.maxX) === p.x ? p.x : SPAWN.x;
         p.z = clamp(p.z, FLOOR.minZ, FLOOR.maxZ) === p.z ? p.z : SPAWN.z;
         p.lastMoveAt = now;
-        if (dt < CHALLENGE_MIN_MS || dt > CHALLENGE_MAX_MS) return err("Challenge timing invalid");
+        const rules = CHALLENGE_RULES[c.kind];
+        if (dt < rules.minMs || dt > CHALLENGE_MAX_MS) return err("Challenge timing invalid");
         if (this.phase !== "playing") return;
         // Anti-cheat: the score is simulated in the browser, so cap it by what the server actually saw.
-        // Chicken race: progress along the track (start x 42, finish x 68). Meatball/ducks: you have to
-        // move around a lot to collect coins or chips, so the score is capped by distance travelled.
+        // Movement jobs: capped by distance travelled vs. the job's minimum path. Laser Grid also needs
+        // forward progress to the safe (x 66+). Count the Shoe can't be observed: low base + min duration.
         let cap = 1;
-        if (c.kind === "chicken") cap = clamp((c.maxX - 42) / (66 - 42), 0, 1);
-        else cap = clamp(c.travelled / (c.kind === "ducks" ? 45 : 35), 0, 1);
+        if (rules.minPath > 0) cap = clamp(c.travelled / rules.minPath, 0, 1);
+        if (c.kind === "lasers") cap = Math.min(cap, clamp((c.maxX - ARENA.spawn.x) / (66 - ARENA.spawn.x), 0, 1));
         const score = Math.min(clamp(msg.score, 0, 1), cap);
         p.roundChallenges++;
         const emergency = this.brokeMode;
         const reward = Math.round(score * CHALLENGE_BASE[c.kind] * (1 + 0.5 * (this.round - 1)) * (emergency ? 3 : 1));
-        p.readyAt[c.kind] = now + CHALLENGE_COOLDOWN_MS;
+        p.readyAt[c.kind] = now + rules.cooldownMs;
         this.stats.challenges++;
         if (reward > 0) this.give(playerId, reward, `${CHALLENGE_NAMES[c.kind]}${emergency ? " (emergency x3)" : ""}`);
         else this.sendState();

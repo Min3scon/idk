@@ -69,45 +69,60 @@ export const NPC_LINES: Record<string, Line[]> = {
     "Every time someone loses at roulette, I inflate a little more.",
   ],
   "dealer:bj-1": [
-    "Twenty-one, baby. Just like my age. Every year.",
-    "Hit or stand, but please do something, my feet hurt.",
-    "I used to deal cards on a riverboat. The river was a parking lot. Long story.",
-    (c) => `${c.playerName}! Back to lose again? I mean, to win! Win. Sorry.`,
-    "Dealer stands on soft seventeen. Dealer stands on hard floor. Dealer would like a chair.",
-    "Card counting is illegal. Card feeling is encouraged.",
+    "Arr, the deck be cursed. Sit anyway, matey.",
+    "I sailed a riverboat for twenty years. It never left the dock. Still counts.",
+    (c) => `Ahoy, ${c.playerName}! Ye look like ye need ${fmt(gap(c))} and a parrot.`,
+    "Dealer stands on seventeen. Dealer has one leg. Dealer stands on it proudly.",
+    "Me parrot counts cards. Don't tell the bouncer.",
+    (c) => c.brokeMode ? "Broke? Every pirate starts with a rowboat, matey." : "Hit, stand, or walk the plank. Yer choice.",
   ],
   "dealer:bj-2": [
-    "I'm the night shift dealer. It's always the night shift here.",
-    "This deck has been shuffled so much it's dizzy.",
-    "Don't split tens. Don't split hairs. Don't split the bill with Doug.",
-    (c) => c.money < c.target ? `Need ${fmt(gap(c))}? I need a vacation. We all need things.` : "You're up! Quick, leave before the math notices.",
-    "My mother wanted me to be a surgeon. I still deal with cards. Heart cards.",
-    "Fun fact: I've never once gotten a blackjack on my own birthday.",
+    "Sit down, dear. I'll deal after this row of purls.",
+    "I've dealt since 1961. I am so tired. Take a mint.",
+    (c) => `${c.playerName}, sweetie, have you eaten? You look peaky.`,
+    "Don't split tens, dear. Your grandfather split tens. Look where it got him.",
+    (c) => c.timeLeftS < 90 ? "Hurry up, dear, Nana's nap is at the end of the round." : "No rush, dear. My hip says rush. Ignore my hip.",
+    "Back in my day the cards were bigger. And so were the mints.",
+  ],
+  "dealer:bj-3": [
+    "Behold! The Great Mysterio! Dealer! Magician! Mostly dealer!",
+    "Is THIS your card? No? It's never your card.",
+    "My rabbit left me for a hat in Vegas.",
+    (c) => `${c.playerName}! I predict... you will sit down. Please sit down.`,
+    "For my next trick, I will deal fairly. Gasp!",
+    (c) => c.money < c.target ? `I can't make ${fmt(gap(c))} appear. Believe me, I tried.` : "You're ahead! Quick, vanish before the house notices!",
   ],
   "dealer:roulette-1": [
-    "Round and round she goes. Where she stops, I make a face.",
-    "Red is lucky. Black is lucky. Green is MY lucky.",
-    "I talk to the wheel. The wheel does not talk back. Usually.",
-    "No more bets! Unless you're cute. No more bets.",
-    (c) => `Round ${c.round}, and the wheel is hungry, ${c.playerName}.`,
-    "I was a figure skater. Now I spin other things.",
-    "Place your chips like you mean it.",
+    "Every spin is a GROWTH OPPORTUNITY, people!",
+    "Red? Black? The only color that matters is SUCCESS!",
+    (c) => `${c.playerName}! You're not short ${fmt(gap(c))}. You're PRE-RICH!`,
+    "Visualize the ball landing on your number. Now BET on it.",
+    "I've given this talk to 40,000 people. Mostly this wheel.",
+    (c) => `${mins(c)} minutes of POTENTIAL left in round ${c.round}! Let's GO!`,
+  ],
+  "dealer:roulette-2": [
+    "Velcome. Place your bets. Do not place mirrors.",
+    "Black is my favorite color. And my second favorite.",
+    "I have dealt roulette for three centuries. The wheel was smaller then.",
+    (c) => `Ah, ${c.playerName}. Your blood type is... lucky? Never mind.`,
+    "Someone ordered garlic fries. I am leaving in eleven minutes.",
+    (c) => c.brokeMode ? "No money? Like a castle with no bats. Tragic. Bleh." : "The night is young. I am not. Bet.",
   ],
   "dealer:poker-1": [
-    "I've got a poker face. It's the only face I brought today.",
-    "Everyone has a tell. Yours is breathing.",
-    "Fold early, fold often. It's also good laundry advice.",
-    "I was on TV once. Background of a commercial. For poker. I folded.",
-    (c) => c.timeLeftS < 60 ? "Clock's running out. Bluff faster." : "Patience. The river always comes.",
-    "Chips stack. Hearts break. Shuffle up.",
+    "The cards are watching you. I've seen them blink.",
+    "These chips? Government discs. Ask yourself who mints them.",
+    "The cat runs this casino. I have photos. They're of a cat.",
+    (c) => `${c.playerName}. If that IS your name. Blinds are up.`,
+    "Fold early, fold often. Don't give them your data.",
+    (c) => c.timeLeftS < 60 ? "Clock's almost out. Or so THEY want you to think." : "Patience. The river is rigged, but it's patient.",
   ],
   "dealer:horses-1": [
+    "AND HERE COMES A PUNTER, LOOKING CONFIDENT, FOLKS!",
     "Number four's got a limp. Number four is also my favorite.",
-    "These horses are models. Not plastic models. Fashion models. Very fast.",
-    "I named the slowest horse after my ex. It's thriving.",
-    (c) => `${mins(c)} minutes to post. That's horse talk. I'm practically a horse.`,
-    "Bet on the one with the fancy hat. Trust me. Or don't, I'm not your dad.",
-    "The track was hand-painted by me. During a very long lunch break.",
+    "I named the slowest horse Kevin, after my ex. Both slow. Both thriving.",
+    (c) => `${mins(c)} minutes to post, and ${c.playerName} is circling the paddock!`,
+    "Bet on the one with the fancy hat! Or don't! I'm a commentator, not your dad!",
+    (c) => c.brokeMode ? "A real underdog story! Bet small and come from behind!" : "The odds are moving! Probably! I painted them on!",
   ],
 };
 
@@ -186,61 +201,82 @@ export const TREES: Record<string, DialogueTree> = {
     fast: { text: "Faster than your savings disappear. So: very.", choices: [bye("Noted.")] },
   } },
   "dealer:bj-1": { start: "a", nodes: {
-    a: { text: "Welcome to table one, where the cards are fresh and the dealer is not. What can I do for ya?", choices: [
-      go("How do I win?", "how"), go("Tell me about the riverboat.", "boat"), bye("Just looking."),
+    a: { text: "Ahoy! Cap'n Barnacle, retired pirate, current dealer. What brings ye aboard, matey?", choices: [
+      go("How do I win?", "how"), go("Tell me about the riverboat.", "boat"), bye("Just lookin'."),
     ] },
-    how: { text: "Get closer to 21 than me without going over. Stand on 17 or more. Hit on 11. Cry on 16.", effect: "hint:blackjack", choices: [
-      go("Why cry on 16?", "cry"), bye("Got it."),
+    how: { text: "Get closer to 21 than me without sinkin'. Stand on 17. Hit on 11. Weep on 16.", effect: "hint:blackjack", choices: [
+      go("Why weep on 16?", "cry"), bye("Aye aye."),
     ] },
-    cry: { text: "Because 16 is the worst hand in the game, kid. It's like a sandwich that's all crust.", choices: [bye("Beautiful.")] },
+    cry: { text: "Sixteen be the worst hand on the seven seas. Like a ship made of crackers.", choices: [bye("Beautiful.")] },
     boat: { text: "The S.S. Lucky Lady. Never left the dock. Never had water. We called it a riverboat for tax reasons.", choices: [
-      go("Tax reasons?", "tax"), bye("Classic."),
+      go("Tax reasons?", "tax"), bye("Classic pirate."),
     ] },
-    tax: { text: "Ask the accountant. Actually, don't. He still has nightmares about the boat.", choices: [bye("Will do. Won't. Bye.")] },
+    tax: { text: "Ask the accountant. Actually, don't. He still has nightmares about the boat. Arr.", choices: [bye("Will do. Won't. Bye.")] },
   } },
   "dealer:bj-2": { start: "a", nodes: {
-    a: { text: "Hey. Table two. Same game as table one, but I'm sadder about it. Sit, stand, whatever.", choices: [
-      go("Why so sad?", "sad"), go("Any advice?", "adv"), bye("Cheer up!"),
+    a: { text: "Oh, hello dear. I'm Nana Dot. Table two. Sit down before you fall down. Mint?", choices: [
+      go("How long have you dealt here?", "long"), go("Any advice?", "adv"), bye("No thanks, Nana."),
     ] },
-    sad: { text: "My mother wanted a surgeon. I can open a deck in under a second, Mom. That's basically surgery.", choices: [
-      go("That's honestly impressive.", "proud"), bye("Hang in there."),
+    long: { text: "Since 1961, sweetie. I've dealt to presidents, astronauts and one very rude goat. I am so tired.", choices: [
+      go("Why not retire?", "retire"), bye("Respect, Nana."),
     ] },
-    proud: { text: "...Thanks. Nobody's ever said that. Here, I'll shuffle extra fair for you. Fairness is all I can legally give.", effect: "mood:dealer-bj-2", choices: [bye("Thanks, doc.")] },
-    adv: { text: (c) => c.brokeMode ? "Advice? Bet tiny. Win tiny. Climb out of the hole one chip at a time." : `Always double on 11. And with ${fmt(c.money)}, don't bet it all on one hand. Please. I'll have to watch.`, effect: "hint:blackjack", choices: [bye("Okay.")] },
+    retire: { text: "I tried once. Lasted a week. Knitted a sweater for the cat. The cat hired me back.", effect: "lore:nana", choices: [bye("The cat has good taste.")] },
+    adv: { text: (c) => c.brokeMode ? "Bet tiny, dear. Pennies make pounds. And eat something." : `Always double on 11, dear. And with ${fmt(c.money)}, don't bet it all. Nana can't watch.`, effect: "hint:blackjack", choices: [bye("Thanks, Nana.")] },
+  } },
+  "dealer:bj-3": { start: "a", nodes: {
+    a: { text: "Behold! The Great Mysterio! Master of illusion! Currently dealing blackjack. Long story.", choices: [
+      go("What happened to your show?", "show"), go("Do a trick!", "trick"), bye("Maybe later."),
+    ] },
+    show: { text: "Sold out! Twice! Then the rabbit went solo. Took the doves. Took the cape. Took my wife.", choices: [
+      go("That's rough.", "rough"), go("Do a trick anyway!", "trick"),
+    ] },
+    rough: { text: "It's fine. The cards never leave me. I've glued several to my sleeves. That's not cheating. It's emotional.", choices: [bye("...I'll sit elsewhere.")] },
+    trick: { text: "Pick a card! ...The ace of spades? No? The three of... no. Was it a card at all? Please just play.", effect: "hint:blackjack", choices: [bye("Amazing. Truly.")] },
   } },
   "dealer:roulette-1": { start: "a", nodes: {
-    a: { text: "Ahh, a new spinner! I am Rosa. I spin. I glide. I once did a triple axel at the regional finals.", choices: [
-      go("What happened?", "fall"), go("What should I bet on?", "bet"), bye("Spin well."),
+    a: { text: "Hey CHAMP! I'm Chad Momentum, croupier and certified life coach. Ready to SPIN your mindset?", choices: [
+      go("What should I bet on?", "bet"), go("Certified by who?", "cert"), bye("I'm good, Chad."),
     ] },
-    fall: { text: "I landed it. Then I kept spinning. For eleven minutes. They had to carry me off the ice still turning. The casino hired me on the spot.", choices: [
-      go("Do you still spin?", "spin"), bye("Wow."),
+    bet: { text: "Red or black pays even. One number pays 35 to 1. Green pays my seminar fees. Choose GREATNESS.", effect: "hint:roulette", choices: [
+      go("What if I lose?", "lose"), bye("Red. Obviously."),
     ] },
-    spin: { text: "Only on weekends. And on the wheel. The wheel and I, we understand each other.", choices: [go("So what should I bet on?", "bet"), bye("Respect.")] },
-    bet: { text: "Red or black pays even. One number pays 35 to 1. Green pays my salary. Choose your poison.", effect: "hint:roulette", choices: [bye("Red. Obviously.")] },
+    lose: { text: "There's no losing, only LEARNING. Expensive learning. Very expensive. Anyway, bet again!", choices: [bye("Deep stuff, Chad.")] },
+    cert: { text: "By the Chad Momentum Institute of Momentum. I founded it. In a car. It was a great car.", choices: [
+      go("So what should I bet on?", "bet"), bye("Wow."),
+    ] },
+  } },
+  "dealer:roulette-2": { start: "a", nodes: {
+    a: { text: "Good evening. I am Count Vladimir Noir. I deal roulette. Please, no mirrors at my table.", choices: [
+      go("Why no mirrors?", "mirror"), go("What should I bet on?", "bet"), bye("Goodnight, Count."),
+    ] },
+    mirror: { text: "When I look in one, I see nothing. Three hundred years and I still don't know if my hair is okay.", choices: [
+      go("Your hair looks great.", "hair"), bye("That's sad."),
+    ] },
+    hair: { text: "...Truly? Nobody has said that since 1742. I shall spin extra dramatically for you.", effect: "mood:dealer-roulette-2", choices: [bye("You're welcome.")] },
+    bet: { text: "Red or black pays even, single numbers 35 to 1. I recommend black. I always recommend black.", effect: "hint:roulette", choices: [bye("Black it is.")] },
   } },
   "dealer:poker-1": { start: "a", nodes: {
-    a: { text: "...", choices: [
-      go("Hello?", "hi"), go("Are you okay?", "ok"), bye("Never mind."),
+    a: { text: "Psst. Sit down. Act natural. I'm Dale. The deck is listening.", choices: [
+      go("The deck is listening?", "deck"), go("Teach me to bluff.", "bluff"), bye("Nope."),
     ] },
-    hi: { text: "Sorry. I was holding my poker face. I've been holding it since Tuesday. I think it's stuck.", choices: [
-      go("Try smiling.", "smile"), go("Teach me to bluff.", "bluff"),
+    deck: { text: "Fifty-two cards. Fifty-two weeks. Coincidence? The cat says yes. The cat would say that.", choices: [
+      go("Wait, the cat?", "cat"), go("Teach me to bluff.", "bluff"),
     ] },
-    ok: { text: "Am I? Are you? Is anyone, truly, at the river? Anyway, blinds are up.", choices: [go("Teach me to bluff.", "bluff"), bye("I'll go.")] },
-    smile: { text: "(Their face twitches. One corner of the mouth moves a millimeter. Everyone at the table gasps.)", choices: [bye("Progress!")] },
-    bluff: { text: "Bet like you have it. Look like you don't care. Never, ever hum. You hummed just now. Everyone heard.", effect: "hint:poker", choices: [bye("I did not hum.")] },
+    cat: { text: "OWNER on the name tag. Never blinks. Knows everyone's debts. Wake up, people.", effect: "lore:owner", choices: [bye("...That's actually true.")] },
+    bluff: { text: "Bet like you have it. Look like you don't care. Never hum. You hummed. They heard. They always hear.", effect: "hint:poker", choices: [bye("I did not hum.")] },
   } },
   "dealer:horses-1": { start: "a", nodes: {
-    a: { text: "Step right up! Six horses, one race, zero refunds. I'm the bookie, the announcer, and the guy who paints the track.", choices: [
+    a: { text: "AND A NEW CHALLENGER APPROACHES THE BOOKIE! Lightning Lenny here, what'll it be?", choices: [
       go("Who should I bet on?", "who"), go("Tell me about the slow horse.", "ex"), bye("Not today."),
     ] },
-    who: { text: "Favorites pay little and win a lot. Long shots pay a lot and win... occasionally. Number four limps. I love number four.", effect: "hint:horses", choices: [
-      go("Why do you love number four?", "four"), bye("Thanks."),
+    who: { text: "Favorites pay little and win a lot! Long shots pay big and win... occasionally! Number four limps! I LOVE number four!", effect: "hint:horses", choices: [
+      go("Why number four?", "four"), bye("Thanks, Lenny."),
     ] },
-    four: { text: "Because nobody bets on her, and she runs anyway. Every race. That's courage, friend. Also she's held together with tape.", choices: [bye("Go number four!")] },
-    ex: { text: "His name is Kevin. The horse, I mean. Also my ex. Both slow. Both somehow keep getting second chances.", choices: [
+    four: { text: "Because nobody bets on her and she RUNS ANYWAY, folks! Every race! Held together with tape! What a mare!", choices: [bye("Go number four!")] },
+    ex: { text: "That's Kevin! Named after my ex! Both slow! Both somehow keep getting second chances!", choices: [
       go("Does Kevin ever win?", "kevin"), bye("Oof."),
     ] },
-    kevin: { text: "Once. The other horses stopped to watch a pigeon. Paid 40 to 1. I still don't talk about it.", choices: [bye("I won't either.")] },
+    kevin: { text: "ONCE! The others stopped to watch a pigeon! Paid 40 to 1! I still can't talk about it! I'm talking about it!", choices: [bye("I won't tell.")] },
   } },
 };
 

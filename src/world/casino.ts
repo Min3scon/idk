@@ -5,7 +5,7 @@ import {
   TorusGeometry, Vector3, CanvasTexture, InstancedMesh,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { ARENA, CHALLENGE_NAMES, FLOOR, OBSTACLES, PORTALS, SPAWN, TABLES, type TableSpot } from "../../shared/layout";
+import { ARENA, FLOOR, JOB_BOARD, OBSTACLES, SPAWN, TABLES, type TableSpot } from "../../shared/layout";
 import { RED_NUMBERS, cardRank, cardSuit, isRed } from "../../shared/protocol";
 import { PALETTE as P, canvasTex, glow, toon } from "./materials";
 
@@ -427,18 +427,18 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
 
   // ---- portals
   const portalSpin: Mesh[] = [];
-  const portalColors = { chicken: P.neonYellow, meatball: P.orange, ducks: P.neonCyan } as const;
-  for (const p of PORTALS) {
-    const col = portalColors[p.kind];
-    batch.add(G.disc, glow(col, { opacity: 0.35 }), 0xffffff, p.x, 0.03, p.z, -Math.PI / 2, 0, 0, p.r, p.r, 1);
-    batch.add(G.torus, vcGlow, col, p.x, 0.06, p.z, Math.PI / 2, 0, 0, p.r, p.r, 1.6);
-    const spin = new Mesh(new TorusGeometry(p.r * 0.75, 0.06, 6, 6), glow(col));
-    spin.position.set(p.x, 0.5, p.z); spin.rotation.x = Math.PI / 2;
-    root.add(spin); portalSpin.push(spin);
-    const sign = new Sprite(new SpriteMaterial({ map: signTex(CHALLENGE_NAMES[p.kind], "#" + col.toString(16).padStart(6, "0"), 512, 96, 30), transparent: true, toneMapped: false }));
-    sign.position.set(p.x, 3.1, p.z); sign.scale.set(2.8, 0.53, 1);
-    root.add(sign); portalSpin.push(sign as unknown as Mesh);
-    addRing(p.kind, p.x, p.z, p.r + 0.5);
+  // Job board kiosk: walk up and press E to pick a job (the old walk-in portals are gone).
+  {
+    const J = JOB_BOARD;
+    batch.add(G.box, vc, P.darkTeal, J.x, 0.6, J.z, 0, 0, 0, 2.2, 1.2, 0.5);
+    batch.add(G.box, vc, P.gold, J.x, 1.22, J.z, 0, 0, 0, 2.3, 0.06, 0.6);
+    batch.add(G.box, vc, 0x3b2414, J.x, 2.1, J.z - 0.05, 0, 0, 0, 2.4, 1.7, 0.12);
+    batch.add(G.box, vc, 0xfff1d6, J.x, 2.1, J.z + 0.02, 0, 0, 0, 2.1, 1.4, 0.04);
+    for (let i = 0; i < 4; i++) batch.add(G.box, vc, [P.pink, P.yellow, P.teal, P.red][i], J.x - 0.7 + (i % 2) * 1.2, 2.5 - Math.floor(i / 2) * 0.6, J.z + 0.06, 0, 0, (i - 1.5) * 0.06, 0.8, 0.45, 0.02);
+    const sign = new Sprite(new SpriteMaterial({ map: signTex("JOB BOARD", "#f2b632", 512, 96, 44), transparent: true, toneMapped: false }));
+    sign.position.set(J.x, 3.4, J.z); sign.scale.set(2.8, 0.53, 1);
+    root.add(sign);
+    addRing("jobs", J.x, J.z, J.r + 1.4);
   }
 
   // ---- neon signs

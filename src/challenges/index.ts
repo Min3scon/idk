@@ -1,10 +1,11 @@
-// Arena challenges: short silly mini-games played in the player's own browser. Score 0..1 goes to the server.
+// Arena jobs: short heist-style side jobs played in the player's own browser. Score 0..1 goes to the server.
 
 import type { Scene } from "three";
 import type { ChallengeKind } from "../../shared/protocol";
-import { ChickenRun } from "./chicken";
-import { DucksRun } from "./ducks";
-import { MeatballRun } from "./meatball";
+import { CounterRun } from "./counter";
+import { CourierRun } from "./courier";
+import { LasersRun } from "./lasers";
+import { VaultRun } from "./vault";
 
 export interface ChallengeCtx {
   scene: Scene;
@@ -26,16 +27,20 @@ export interface ChallengeRun {
   readonly done: boolean;
   /** 0..1, valid when done. */
   readonly score: number;
+  /** Current objective text (timer/progress), for the bottom-right tracker. */
+  readonly objective: string;
   dispose(): void;
 }
 
 export function startChallenge(kind: ChallengeKind, ctx: ChallengeCtx): ChallengeRun {
   switch (kind) {
-    case "chicken":
-      return new ChickenRun(ctx);
-    case "meatball":
-      return new MeatballRun(ctx);
-    case "ducks":
-      return new DucksRun(ctx);
+    case "vault":
+      return new VaultRun(ctx);
+    case "lasers":
+      return new LasersRun(ctx);
+    case "courier":
+      return new CourierRun(ctx);
+    case "counter":
+      return new CounterRun(ctx);
   }
 }

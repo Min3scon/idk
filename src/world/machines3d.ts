@@ -1,11 +1,12 @@
-// Quick-game machines: slots, prize wheel, coin flip, high-low, dice. Built from chunky toon primitives.
+// Quick-game machines: slots, prize wheel, coin flip, high-low, dice, plonko, rocket cashout, shell shuffle. Built from chunky toon primitives.
 import {
   BoxGeometry, BufferGeometry, CanvasTexture, Color, CircleGeometry, ConeGeometry, CylinderGeometry, Group, InstancedMesh,
   Material, Matrix4, Mesh, Object3D, PlaneGeometry, Scene, SphereGeometry, SRGBColorSpace, TorusGeometry,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { TABLES } from "../../shared/layout";
-import { WHEEL_SEGMENTS, type MachineDetail, type MachineTable } from "../../shared/protocol";
+import { CUPS_SWAPS, PLINKO_ROWS, PLINKO_SLOTS, WHEEL_SEGMENTS, type MachineDetail, type MachineTable } from "../../shared/protocol";
+import { ANIM_MS, crashFlightMs, crashShown } from "../../shared/tables/machines";
 import { glow, PALETTE, toon } from "./materials";
 
 export interface Machines3D {
@@ -14,7 +15,7 @@ export interface Machines3D {
   apply(table: MachineTable, serverNow: number): void;
 }
 
-const DUR: Record<MachineDetail["game"], number> = { slots: 1800, coinflip: 1600, wheel: 4000, highlow: 1000, dice: 1400 };
+const DUR: Record<MachineDetail["game"], number> = ANIM_MS;
 const TAU = Math.PI * 2;
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 const easeOut = (p: number) => 1 - Math.pow(1 - p, 3);
@@ -324,6 +325,168 @@ export function createMachines3D(scene: Scene, quality: "low" | "high"): Machine
           setCard(m.card);
           cardG.rotation.y = Math.sin(t * 1.3) * 0.12;
           cardG.position.y = 1.85;
+        }
+      };
+    } else if (spot.game === "plinko") {
+      // Upright peg board facing +Z. Static parts merged per material.
+      const DX = 0.22, DY = 0.22, TOP = 2.75, W = DX * 9 + 0.2;
+      const rowY = (i: number) => TOP - i * DY;
+      mesh(mergeGeometries([new BoxGeometry(W + 0.3, 0.5, 1.0).translate(0, 0.25, 0), new BoxGeometry(W + 0.3, 0.14, 0.5).translate(0, TOP + 0.35, 0)]), deep, 0, 0, 0, g);
+      mesh(mergeGeometries([
+        new BoxGeometry(0.14, TOP + 0.2, 0.36).translate(-W / 2 - 0.07, (TOP + 0.2) / 2 + 0.3, 0),
+        new BoxGeometry(0.14, TOP + 0.2, 0.36).translate(W / 2 + 0.07, (TOP + 0.2) / 2 + 0.3, 0),
+      ]), gold, 0, 0, 0, g);
+      mesh(new BoxGeometry(W, TOP - 0.1, 0.08), purple, 0, (TOP - 0.1) / 2 + 0.5, -0.14, g);
+      const pegGeos: BufferGeometry[] = [];
+      for (let i = 0; i < PLINKO_ROWS; i++) for (let j = 0; j <= i + 2; j++) {
+        const x = (j - (i + 2) / 2) * DX;
+        if (Math.abs(x) < W / 2 - 0.05) pegGeos.push(new CylinderGeometry(0.035, 0.035, 0.2, 6).rotateX(Math.PI / 2).translate(x, rowY(i) - 0.11, 0));
+      }
+      const divGeos: BufferGeometry[] = [];
+      for (let k = 0; k <= 9; k++) divGeos.push(new BoxGeometry(0.03, 0.3, 0.2).translate((k - 4.5) * DX, rowY(PLINKO_ROWS) + 0.02, 0));
+      mesh(mergeGeometries(pegGeos), white, 0, 0, 0, g);
+      mesh(mergeGeometries(divGeos), gold, 0, 0, 0, g);
+      const slotTex = tex(576, 64, (c) => {
+        PLINKO_SLOTS.forEach((v, k) => {
+          c.fillStyle = v >= 2 ? "#f2b632" : v < 1 ? "#1b0f2e" : "#fff1d6"; c.fillRect(k * 64, 0, 64, 64);
+          c.strokeStyle = "#1b0f2e"; c.lineWidth = 6; c.strokeRect(k * 64 + 3, 3, 58, 58);
+          c.font = "900 24px Arial Black, Impact, sans-serif"; c.textAlign = "center"; c.textBaseline = "middle";
+          c.fillStyle = v < 1 ? "#fff1d6" : "#1b0f2e"; c.fillText(`×${v}`, k * 64 + 32, 34);
+        });
+      });
+      mesh(new PlaneGeometry(DX * 9, DX), glow(0xffffff, { map: slotTex }), 0, rowY(PLINKO_ROWS) - 0.24, 0.12, g).castShadow = false;
+      mesh(new BoxGeometry(W + 0.3, 0.4, 0.12), labelMats("PLONKO", "#ff3fbf", "#fff35c", PALETTE.gold), 0, TOP + 0.62, 0.05, g).castShadow = false;
+      const chip = mesh(new CylinderGeometry(0.09, 0.09, 0.06, 16).rotateX(Math.PI / 2), pink, 0, rowY(0) + 0.22, 0.02, g);
+      const slotGlow = mesh(new PlaneGeometry(DX, DX), glow(0xffffff, { opacity: 0.5 }), 0, rowY(PLINKO_ROWS) - 0.24, 0.13, g);
+      slotGlow.visible = false;
+      for (let k = 0; k < 8; k++) { addBulb("plinko", g, -W / 2 - 0.07, 0.7 + k * 0.32, 0.2); addBulb("plinko", g, W / 2 + 0.07, 0.7 + k * 0.32, 0.2); }
+      const xAt = (path: number[], i: number) => (path.slice(0, i).reduce((a, b) => a + b, 0) - i / 2) * DX;
+      m.tick = (t, now) => {
+        const a = m.anim;
+        if (!a || a.detail.game !== "plinko") { chip.position.set(Math.sin(t * 1.5) * 0.05, rowY(0) + 0.22, 0.02); return; }
+        const path = a.detail.path, n = path.length;
+        const f = clamp01((now - a.at) / (DUR.plinko * 0.85)) * (n + 0.999);
+        if (f < 1) { // drop onto the first peg
+          chip.position.set(0, rowY(0) + 0.22 - f * f * 0.22, 0.02);
+        } else {
+          const i = Math.min(n, Math.floor(f) - 1), p = Math.min(1, f - 1 - i);
+          const x0 = xAt(path, i), x1 = xAt(path, Math.min(n, i + 1));
+          const y0 = rowY(i), y1 = i + 1 >= n ? rowY(n) - 0.12 : rowY(i + 1);
+          chip.position.set(x0 + (x1 - x0) * p, y0 + (y1 - y0) * p * p + Math.sin(p * Math.PI) * 0.08, 0.02);
+          chip.rotation.z = -(x1 - x0) * p * 12;
+        }
+        const done = now - a.at >= DUR.plinko * 0.85;
+        slotGlow.visible = done && Math.floor(t * 8) % 2 === 0;
+        slotGlow.position.x = (a.detail.slot - 4) * DX;
+      };
+    } else if (spot.game === "crash") {
+      // Launch pad + a hot dog strapped to a rocket, with a pilot. Big multiplier sign behind.
+      mesh(mergeGeometries([new CylinderGeometry(0.95, 1.05, 0.3, seg).translate(0, 0.15, 0), new CylinderGeometry(0.5, 0.6, 0.12, seg).translate(0, 0.36, 0)]), deep, 0, 0, 0, g);
+      mesh(mergeGeometries([new BoxGeometry(0.12, 4.4, 0.12).translate(-0.7, 2.2, -0.5), new BoxGeometry(0.12, 4.4, 0.12).translate(0.7, 2.2, -0.5), new BoxGeometry(1.6, 0.12, 0.12).translate(0, 4.4, -0.5)]), purple, 0, 0, 0, g);
+      const signCanvas = document.createElement("canvas"); signCanvas.width = 256; signCanvas.height = 96;
+      const signTex = new CanvasTexture(signCanvas); signTex.colorSpace = SRGBColorSpace;
+      let signText = "";
+      const drawSign = (txt: string, boom: boolean) => {
+        if (txt === signText) return; signText = txt;
+        const c = signCanvas.getContext("2d")!;
+        c.fillStyle = boom ? "#ff7a2f" : "#1b0f2e"; c.fillRect(0, 0, 256, 96);
+        c.strokeStyle = "#f2b632"; c.lineWidth = 8; c.strokeRect(4, 4, 248, 88);
+        c.font = "900 56px Arial Black, Impact, sans-serif"; c.textAlign = "center"; c.textBaseline = "middle";
+        c.fillStyle = boom ? "#1b0f2e" : "#fff1d6"; c.fillText(txt, 128, 52);
+        signTex.needsUpdate = true;
+      };
+      drawSign("×1.00", false);
+      mesh(new PlaneGeometry(1.3, 0.49), glow(0xffffff, { map: signTex }), 0, 4.05, -0.43, g).castShadow = false;
+      mesh(new BoxGeometry(1.9, 0.38, 0.12), labelMats("BLAST OFF", "#1fb5a8", "#fff35c", PALETTE.gold), 0, 0.6, 1.0, g).castShadow = false;
+      const rocket = new Group(); rocket.position.set(0, 0.45, 0); g.add(rocket);
+      const bun = toon(0xe0a050), dog = toon(0xc0442a), mustard = toon(PALETTE.yellow);
+      mesh(mergeGeometries([new CylinderGeometry(0.17, 0.17, 0.9, 12).translate(0.2, 0.75, 0), new CylinderGeometry(0.17, 0.17, 0.9, 12).translate(-0.2, 0.75, 0)]), bun, 0, 0, 0, rocket);
+      mesh(mergeGeometries([new CylinderGeometry(0.13, 0.13, 1.1, 12).translate(0, 0.75, 0), new SphereGeometry(0.13, 12, 8).translate(0, 1.3, 0), new SphereGeometry(0.13, 12, 8).translate(0, 0.2, 0)]), dog, 0, 0, 0, rocket);
+      mesh(new TorusGeometry(0.06, 0.025, 6, 12).rotateY(Math.PI / 2).scale(1, 4, 1).translate(0, 0.75, 0.13), mustard, 0, 0, 0, rocket);
+      mesh(mergeGeometries([0, 1, 2].map((k) => new ConeGeometry(0.12, 0.3, 4).rotateZ(Math.PI / 2).translate(0.3, 0.3, 0).rotateY(k * TAU / 3))), red, 0, 0, 0, rocket);
+      mesh(mergeGeometries([new BoxGeometry(0.5, 0.06, 0.06).translate(0, 0.55, 0.16), new BoxGeometry(0.5, 0.06, 0.06).translate(0, 1.0, 0.16)]), black, 0, 0, 0, rocket); // straps
+      // pilot riding on top
+      mesh(new SphereGeometry(0.17, 12, 10), toon(PALETTE.skin), 0, 1.58, 0, rocket);
+      mesh(new SphereGeometry(0.18, 12, 8, 0, TAU, 0, Math.PI / 2), red, 0, 1.6, 0, rocket);
+      mesh(mergeGeometries([new TorusGeometry(0.05, 0.02, 6, 10).translate(-0.06, 1.6, 0.15), new TorusGeometry(0.05, 0.02, 6, 10).translate(0.06, 1.6, 0.15)]), black, 0, 0, 0, rocket);
+      const flame = mesh(new ConeGeometry(0.14, 0.5, 10).rotateZ(Math.PI).translate(0, -0.2, 0), glow(0xff8c1a), 0, 0.1, 0, rocket);
+      flame.castShadow = false;
+      const boomMat = glow(0xffd23f).clone(); boomMat.transparent = true; boomMat.depthWrite = false;
+      const boom = mesh(new SphereGeometry(0.6, 12, 8), boomMat, 0, 0, 0, g);
+      boom.visible = false; boom.castShadow = false;
+      for (let k = 0; k < 10; k++) { const a = k * TAU / 10; addBulb("crash", g, Math.cos(a) * 1.0, 0.32, Math.sin(a) * 1.0); }
+      m.tick = (t, now) => {
+        const a = m.anim;
+        const idle = () => { rocket.visible = true; rocket.position.set(0, 0.45, 0); rocket.rotation.set(0, Math.sin(t) * 0.2, 0); flame.scale.setScalar(0.4 + Math.sin(t * 20) * 0.1); boom.visible = false; };
+        if (!a || a.detail.game !== "crash") { idle(); drawSign("×1.00", false); return; }
+        const el = now - a.at, crash = a.detail.crash, fl = crashFlightMs(crash);
+        if (el >= DUR.crash) { idle(); drawSign(`×${crash.toFixed(2)}`, true); return; }
+        const shown = crashShown(el, crash);
+        if (el < fl) {
+          rocket.visible = true; boom.visible = false;
+          const h = el < 500 ? Math.sin(el / 500 * Math.PI * 6) * 0.03 : Math.log(shown) / Math.log(10) * 3.2 + (el - 500) / 3000 * 0.4;
+          rocket.position.set(Math.sin(el / 90) * 0.04, 0.45 + Math.max(0, h), 0);
+          rocket.rotation.set(0, el / 300, Math.sin(el / 140) * 0.08);
+          flame.scale.set(1, 0.8 + Math.sin(el / 30) * 0.4 + Math.min(1.5, shown / 4), 1);
+          drawSign(`×${shown.toFixed(2)}`, false);
+        } else {
+          const p = clamp01((el - fl) / 900);
+          rocket.visible = p < 0.25; // a beat of tumbling, then gone
+          rocket.rotation.z += 0.3;
+          boom.visible = p < 1;
+          boom.position.copy(rocket.position).y += 0.75;
+          boom.scale.setScalar(0.3 + easeOut(p) * 2.2);
+          boomMat.opacity = 1 - p; boomMat.color.setHex(p < 0.3 ? 0xffd23f : 0xff8c1a);
+          drawSign(`×${crash.toFixed(2)}`, true);
+        }
+      };
+    } else if (spot.game === "cups") {
+      mesh(mergeGeometries([new CylinderGeometry(0.15, 0.3, 0.85, 10).translate(0, 0.42, 0), new CylinderGeometry(0.5, 0.6, 0.08, 12).translate(0, 0.04, 0), new TorusGeometry(0.95, 0.06, 6, seg).rotateX(Math.PI / 2).translate(0, 0.88, 0)]), wood, 0, 0, 0, g);
+      mesh(new CylinderGeometry(0.95, 0.95, 0.12, seg), felt, 0, 0.85, 0, g);
+      mesh(mergeGeometries([new BoxGeometry(0.12, 1.2, 0.12).translate(0, 1.5, -0.8)]), gold, 0, 0, 0, g);
+      mesh(new BoxGeometry(1.7, 0.38, 0.12), labelMats("SHELLS", "#2a1240", "#fff35c", PALETTE.gold), 0, 2.2, -0.8, g).castShadow = false;
+      const cupGeo = mergeGeometries([new CylinderGeometry(0.17, 0.24, 0.4, 14).translate(0, 0.2, 0), new TorusGeometry(0.235, 0.03, 6, 14).rotateX(Math.PI / 2).translate(0, 0.02, 0)]);
+      const cupMats = [red, red, red];
+      const cups = [0, 1, 2].map((i) => mesh(cupGeo, cupMats[i], 0, 0.91, 0, g));
+      const ball = mesh(new SphereGeometry(0.08, 12, 8), toon(PALETTE.neonYellow), 0, 0.99, 0, g);
+      const px = (p: number) => (p - 1) * 0.58;
+      for (let k = 0; k < 9; k++) addBulb("cups", g, -0.85 + k * 0.2125, 2.45, -0.75);
+      const rest = () => { cups.forEach((c, i) => c.position.set(px(i), 0.91, 0)); ball.visible = false; };
+      rest();
+      m.tick = (t, now) => {
+        const a = m.anim;
+        if (!a || a.detail.game !== "cups" || now >= a.at + DUR.cups + 1500) { rest(); cups.forEach((c, i) => { c.rotation.z = Math.sin(t * 2 + i) * 0.04; }); return; }
+        const d = a.detail, el = now - a.at, D = DUR.cups;
+        const at = [0, 1, 2]; // at[cup] = position; cup 0 starts at 0 etc. The ball starts under the cup at d.start.
+        const ballCup = d.start;
+        const showStart = clamp01(el / (D * 0.15)); // lift the start cup to show the ball
+        const shufStart = D * 0.15, shufEnd = D * 0.8;
+        const f = clamp01((el - shufStart) / (shufEnd - shufStart)) * d.swaps.length;
+        const done = Math.floor(f);
+        for (let s = 0; s < Math.min(done, d.swaps.length); s++) {
+          const [pa, pb] = CUPS_SWAPS[d.swaps[s]];
+          for (let c = 0; c < 3; c++) at[c] = at[c] === pa ? pb : at[c] === pb ? pa : at[c];
+        }
+        cups.forEach((c, i) => { c.position.set(px(at[i]), 0.91, 0); c.rotation.z = 0; });
+        if (done < d.swaps.length && el > shufStart) {
+          const [pa, pb] = CUPS_SWAPS[d.swaps[done]], p = f - done, q = (1 - Math.cos(p * Math.PI)) / 2;
+          for (let c = 0; c < 3; c++) {
+            if (at[c] !== pa && at[c] !== pb) continue;
+            const from = at[c], to = from === pa ? pb : pa;
+            cups[c].position.x = px(from) + (px(to) - px(from)) * q;
+            cups[c].position.z = Math.sin(p * Math.PI) * 0.3 * (from === pa ? 1 : -1);
+          }
+        }
+        ball.visible = true;
+        ball.position.set(cups[ballCup].position.x, 0.99, cups[ballCup].position.z);
+        const lift = (c: number, p: number) => { cups[c].position.y = 0.91 + Math.sin(p * Math.PI) * 0.45; cups[c].rotation.z = Math.sin(p * Math.PI) * -0.3; };
+        if (el < shufStart) lift(ballCup, showStart);
+        if (el >= shufEnd) {
+          const p = clamp01((el - shufEnd) / (D * 0.2));
+          const pickCup = at.indexOf(d.pick);
+          if (pickCup !== ballCup) cups[pickCup].position.y = 0.91 + Math.min(p * 2, 1) * 0.35;
+          cups[ballCup].position.y = 0.91 + easeOutBack(clamp01(p * 1.5)) * 0.45;
+          cups[ballCup].rotation.z = -0.3 * clamp01(p * 1.5);
         }
       };
     } else if (spot.game === "dice") {

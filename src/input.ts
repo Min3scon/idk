@@ -37,6 +37,15 @@ export class Input {
     area.addEventListener("pointerdown", (e) => {
       if (!this.enabled) return;
       const lookSide = e.pointerType === "mouse" || e.clientX > innerWidth * 0.45;
+      // Mouse: click the game to capture the cursor, then just move the mouse to look (Esc frees it).
+      if (e.pointerType === "mouse" && document.pointerLockElement !== area) {
+        try {
+          const r = area.requestPointerLock() as unknown as Promise<void> | undefined;
+          r?.catch?.(() => {});
+        } catch {
+          /* not supported: drag-to-look still works */
+        }
+      }
       if (lookSide) {
         if (this.lookPointer !== -1) return;
         this.lookPointer = e.pointerId;
@@ -103,6 +112,11 @@ export class Input {
     this.pointer = -1;
     this.jx = this.jy = 0;
     this.joy.classList.remove("on");
+  }
+
+  /** Give the cursor back (when a menu or panel opens). */
+  releaseMouse() {
+    if (document.pointerLockElement) document.exitPointerLock();
   }
 
   reset() {

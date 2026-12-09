@@ -4,6 +4,7 @@ import "./style.css";
 import { PerspectiveCamera, Scene, SRGBColorSpace, Vector3, WebGLRenderer } from "three";
 import { ARENA, FLOOR, CHALLENGE_NAMES, PORTALS, SPAWN, TABLES, type TableSpot } from "../shared/layout";
 import type { Anim, ChallengeKind, PlayerPublic, ServerMsg, Table } from "../shared/protocol";
+import { handValue } from "../shared/protocol";
 import { createAvatar, type Avatar } from "./avatar/avatar";
 import { createNameplate } from "./avatar/nameplate";
 import { startChallenge, type ChallengeRun } from "./challenges/index";
@@ -27,7 +28,9 @@ import { createHorseTrack } from "./world/horses3d";
 import { createMachines3D } from "./world/machines3d";
 import { createPokerTable3D } from "./world/poker3d";
 import { createProps } from "./world/props";
+import { createJuice } from "./fx/juice";
 import { TREES, ambientLine, openDialogue, type DialogueCtx } from "./npc/dialogue";
+import { dealerFor, dealerReact, type DealerEvent } from "./npc/dealers";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const uiRoot = $("ui");
@@ -65,6 +68,7 @@ const machines3d = createMachines3D(scene, quality);
 const horseTrack = createHorseTrack(scene, quality);
 const poker3d = createPokerTable3D(scene, quality);
 const props = createProps(scene, quality);
+const juice = createJuice({ camera, root: document.body, reduceMotion: () => matchMedia("(prefers-reduced-motion: reduce)").matches });
 
 function resize() {
   renderer.setSize(innerWidth, innerHeight);
@@ -144,6 +148,9 @@ const TABLE_NAMES: Record<string, string> = {
   wheel: "Prize Wheel",
   highlow: "High or Low",
   dice: "Dice",
+  plinko: "Plonko",
+  crash: "Rocket Cashout",
+  cups: "Shell Shuffle",
 };
 
 /** Table kinds that have a working panel in this build. */
@@ -154,19 +161,15 @@ const mySeat = () => net.state.players.find((p) => p.id === net.myId)?.seat ?? n
 // ---- casino workers: walk up and talk, and they mutter at you as you pass ----
 
 interface Talker { id: string; name: string; role: string; x: number; z: number; say(text: string): void; face?(x: number, z: number): void }
-const DEALER_NAMES: Record<string, [string, string]> = {
-  "bj-1": ["Vinnie", "Blackjack dealer"],
-  "bj-2": ["Marge", "Blackjack dealer"],
-  "roulette-1": ["Count Spinula", "Roulette croupier"],
-  "poker-1": ["Lady Luck-ish", "Poker dealer"],
-  "horses-1": ["Bookie Bob", "Bookmaker"],
-};
+/** Tables with a dealer standing behind them in the 3D casino (others have attendants without a body). */
+const DEALER_TABLES = new Set(["blackjack", "roulette", "poker", "horses"]);
 function talkers(): Talker[] {
   const list: Talker[] = props.npcs.map((n) => ({ id: n.id, name: n.name, role: n.role, x: n.x, z: n.z, say: (t) => n.say(t), face: (x, z) => n.face(x, z) }));
   for (const t of TABLES) {
-    const dn = DEALER_NAMES[t.id];
+    if (!DEALER_TABLES.has(t.kind)) continue;
+    const dn = dealerFor(t.id, t.game ?? "");
     if (!dn) continue;
-    list.push({ id: `dealer:${t.id}`, name: dn[0], role: dn[1], x: t.x, z: t.z - t.r - 0.45, say: (text) => casino.dealerSay(t.id, text) });
+    list.push({ id: `dealer:${t.id}`, name: dn.name, role: dn.role, x: t.x, z: t.z - t.r - 0.45, say: (text) => dealerSpeak(t.id, text) });
   }
   return list;
 }
@@ -264,6 +267,7 @@ function findNear() {
     label = full ? `Watch ${name}` : `Sit at ${name}`;
   }
   if (!label && !panelTable && !challenge && nearTalker && !talking) label = `Talk to ${nearTalker.name}`;
+  if (talking || modalOpen) label = "";
   if (label) {
     if (promptBtn.dataset.label !== label) {
       promptBtn.dataset.label = label;
@@ -378,11 +382,6 @@ function endChallenge(send: boolean) {
 
 // ---- server messages → 3D ----
 
-const DEALER_LINES = {
-  bet: ["Place your bets, geniuses.", "Feeling lucky? You shouldn't.", "The house is hungry.", "Bet the rent! (Fictional rent.)"],
-  win: ["Ugh. Fine. Take it.", "Beginner's luck.", "I'm telling my manager."],
-  lose: ["Thank you for your donation!", "Oof.", "The house always wins. Mostly."],
-};
 const pick = (a: string[]) => a[Math.floor(Math.random() * a.length)];
 const lastPhase = new Map<string, string>();
 const cardCounts = new Map<string, number>();
@@ -407,14 +406,92 @@ function applyTable(t: Table) {
     cardCounts.set(t.id, count);
     casino.setBlackjackCards(t.id, t.seats.map((s) => s.cards), t.dealer);
   }
-  if (t.kind !== "blackjack" && t.kind !== "roulette") return;
+  reactToTable(t);
+}
+
+// ---- dealers react to what happens at their table ----
+
+const lastMachineAt = new Map<string, number>();
+let lastSeat: string | null = null;
+let teamStreak = 0;
+let danger = false;
+let wasBroke = false;
+const winStreak = { n: 0 };
+const iAmAt = (id: string) => mySeat()?.table === id;
+
+/** Dealers with a body speak in a 3D bubble; machine attendants talk through a toast when you're playing there. */
+function dealerSpeak(tableId: string, text: string) {
+  const kind = TABLES.find((t) => t.id === tableId)?.kind;
+  if (kind === "blackjack" || kind === "roulette") casino.dealerSay(tableId, text);
+  else if (iAmAt(tableId) || panelTable === tableId) {
+    const who = dealerFor(tableId, TABLES.find((t) => t.id === tableId)?.game ?? "");
+    toast(who ? `${who.name}: “${text}”` : text);
+  }
+}
+
+function react(t: Table, ev: DealerEvent, amount?: number, payout?: number) {
+  const spot = TABLES.find((s) => s.id === t.id);
+  const line = dealerReact(t.id, spot?.game ?? "", ev, { ...dialogueCtx(), amount, payout, streak: winStreak.n });
+  if (line) dealerSpeak(t.id, line);
+}
+
+/** Win, big win or loss for one stake, keeping the team's streak. */
+function outcome(t: Table, stake: number, back: number) {
+  if (back > stake) winStreak.n++;
+  else if (back < stake) winStreak.n = 0;
+  const ev: DealerEvent = back === stake ? "push" : back <= 0 ? "lose" : back >= stake * 10 ? "jackpot" : back >= stake * 5 || winStreak.n >= 3 ? "bigwin" : back > stake ? "win" : "lose";
+  react(t, ev, stake, back);
+}
+
+function reactToTable(t: Table) {
+  if (t.kind === "machine") {
+    const last = t.last;
+    if (!last || last.at === lastMachineAt.get(t.id)) return;
+    const first = !lastMachineAt.has(t.id);
+    lastMachineAt.set(t.id, last.at);
+    if (first) return; // don't comment on results from before we arrived
+    if (last.detail.game === "crash" && last.payout === 0) react(t, "bust", last.amount, 0);
+    else outcome(t, last.amount, last.payout);
+    return;
+  }
   const prev = lastPhase.get(t.id);
-  if (prev !== t.phase) {
-    lastPhase.set(t.id, t.phase);
-    if (t.phase === "betting" && prev) casino.dealerSay(t.id, pick(DEALER_LINES.bet));
-    if (t.phase === "payout" || t.phase === "result") {
-      const won = t.kind === "blackjack" ? t.seats.some((s) => (s.payout ?? 0) > s.bet) : Object.values(t.payouts).some((v) => v > 0);
-      casino.dealerSay(t.id, pick(won ? DEALER_LINES.win : DEALER_LINES.lose));
+  if (prev === t.phase) return;
+  lastPhase.set(t.id, t.phase);
+  if (!prev) return;
+  if (t.kind === "blackjack") {
+    if (t.phase === "betting") react(t, "bet");
+    else if (t.phase === "playing") react(t, "deal");
+    else if (t.phase === "payout") {
+      const seats = t.seats.filter((s) => s.playerId && s.bet > 0);
+      if (!seats.length) return;
+      const s = seats.find((x) => x.playerId === net.myId) ?? seats[0];
+      const back = s.payout ?? 0;
+      if (s.cards.length === 2 && handValue(s.cards) === 21 && back > s.bet) react(t, "blackjack", s.bet, back);
+      else if (handValue(s.cards) > 21) react(t, "bust", s.bet, 0);
+      else outcome(t, s.bet, back);
+    }
+  } else if (t.kind === "roulette") {
+    if (t.phase === "betting") react(t, "bet");
+    else if (t.phase === "spinning") react(t, "deal");
+    else if (t.phase === "result" && t.bets.length) {
+      const stake = t.bets.reduce((n, b) => n + b.amount, 0);
+      const back = Object.values(t.payouts).reduce((n, v) => n + v, 0);
+      outcome(t, stake, back);
+    }
+  } else if (t.kind === "poker") {
+    if (t.phase === "deciding") react(t, "deal");
+    else if (t.phase === "showdown") {
+      const s = t.seats.find((x) => x.playerId === net.myId && x.ante > 0) ?? t.seats.find((x) => x.playerId && x.ante > 0);
+      if (!s) return;
+      if (s.status === "folded") react(t, "fold", s.ante, 0);
+      else outcome(t, s.ante + s.call, s.payout ?? 0);
+    }
+  } else if (t.kind === "horses") {
+    if (t.phase === "racing") react(t, "deal");
+    else if (t.phase === "result" && t.bets.length) {
+      const stake = t.bets.reduce((n, b) => n + b.amount, 0);
+      const back = Object.values(t.payouts).reduce((n, v) => n + v, 0);
+      outcome(t, stake, back);
     }
   }
 }
@@ -438,8 +515,15 @@ function onMessage(m: ServerMsg) {
             me.z = seat.z;
             me.vx = me.vz = 0;
             me.face(spot.x, spot.z);
+            const t = net.state.tables.find((x) => x.id === spot.id);
+            if (t && lastSeat !== spot.id) react(t, "sit");
+            if (lastSeat !== spot.id) seatTurn = 0.8;
           }
+        } else if (lastSeat) {
+          const t = net.state.tables.find((x) => x.id === lastSeat);
+          if (t) react(t, "leave");
         }
+        lastSeat = p.seat?.table ?? null;
         break;
       }
       const r = remotes.get(p.id);
@@ -473,6 +557,24 @@ function onMessage(m: ServerMsg) {
         effects.coinBurst(who.root.position.clone().setY(2), Math.min(60, 8 + Math.round(m.delta / 25)));
         if (m.delta >= 1000) effects.confetti(who.root.position.clone().setY(2.5));
       }
+      // Money moments: a pop for every change, a full celebration (or an OOF) for big ones.
+      const isStake = /bet|ante|stake|call/i.test(m.reason);
+      let sx: number | undefined, sy: number | undefined;
+      if (who) {
+        const v = who.root.position.clone().setY(2.2).project(camera);
+        if (v.z < 1) {
+          sx = ((v.x + 1) / 2) * innerWidth;
+          sy = ((1 - v.y) / 2) * innerHeight;
+        }
+      }
+      juice.moneyPop(m.delta, sx, sy);
+      if (m.delta >= 500) juice.bigWin(m.delta, m.reason);
+      else if (m.delta <= -500 && !isStake) juice.bigLoss(-m.delta, m.reason);
+      else if (m.delta < 0 && !isStake) juice.shake(0.25, 0.3);
+      if (m.delta > 0) {
+        teamStreak++;
+        if (teamStreak >= 2) juice.streak(teamStreak);
+      } else if (!isStake) teamStreak = 0;
       if (m.delta >= 500) crowdCheer();
       else if (m.delta <= -500) crowdGroan();
       if (m.by === net.myId && !m.reason.toLowerCase().includes("bet")) {
@@ -542,19 +644,14 @@ const moveInput = { x: 0, y: 0 };
 /** Third-person orbit camera. yaw 0 = camera south of the player looking north (into the casino). */
 const cam = { yaw: 0, pitch: 0.28, dist: 4.6, snap: true };
 const LOOK_SPEED = 0.0042;
+/** Seconds left to swing the camera round to face the table you just sat at. */
+let seatTurn = 0;
 
 function updateLook(dt: number) {
   const [dx, dy] = input.takeLook();
   cam.yaw -= dx * LOOK_SPEED;
   cam.pitch = Math.min(1.1, Math.max(-0.15, cam.pitch + dy * LOOK_SPEED));
   input.idleLook += dt;
-  // When you walk without touching the camera, it drifts back behind you.
-  if (input.idleLook > 1.2 && me.speed > 1 && !challenge) {
-    const behind = me.ry + Math.PI;
-    const d = Math.atan2(Math.sin(behind - cam.yaw), Math.cos(behind - cam.yaw));
-    // Only follow when mostly walking away from the camera, so strafing doesn't spin it.
-    if (Math.abs(d) < 2.2) cam.yaw += d * Math.min(1, dt * 1.4);
-  }
 }
 
 function placeCamera(dt: number) {
@@ -566,7 +663,10 @@ function placeCamera(dt: number) {
   if (table) {
     // Seated: over your shoulder towards the table, a bit higher so the felt is readable.
     const want = Math.atan2(me.x - table.x, me.z - table.z);
-    if (input.idleLook > 2) cam.yaw += Math.atan2(Math.sin(want - cam.yaw), Math.cos(want - cam.yaw)) * Math.min(1, dt * 3);
+    if (seatTurn > 0) {
+      seatTurn = Math.max(0, seatTurn - dt);
+      cam.yaw += Math.atan2(Math.sin(want - cam.yaw), Math.cos(want - cam.yaw)) * Math.min(1, dt * 5);
+    }
     px = me.x + (table.x - me.x) * 0.45;
     pz = me.z + (table.z - me.z) * 0.45;
     py = 1.1;
@@ -599,12 +699,14 @@ function placeCamera(dt: number) {
 let hud: ReturnType<typeof createHud> | null = null;
 
 function frame(now: number) {
-  const dt = Math.min(0.05, (now - last) / 1000);
+  const rawDt = Math.min(0.05, (now - last) / 1000);
+  const dt = rawDt * juice.timeScale;
   last = now;
   const t = now / 1000;
 
   if (net) {
     input.enabled = !panelTable && !modalOpen && !talking;
+    if (!input.enabled) input.releaseMouse();
     input.update();
     updateLook(dt);
     // Movement is relative to where the camera looks: W = away from the camera.
@@ -685,6 +787,17 @@ function frame(now: number) {
     const st = net.state;
     const late = st.phase === "playing" && st.roundEndsAt - net.serverNow() < 30_000;
     setMusicIntensity(st.phase !== "playing" ? 0 : st.brokeMode || late ? 2 : 1);
+    if (st.brokeMode && !wasBroke) {
+      // Whoever's dealing to you has opinions about your finances.
+      const t = st.tables.find((x) => x.id === mySeat()?.table) ?? st.tables.find((x) => x.kind === "blackjack");
+      if (t) react(t, "broke");
+    }
+    wasBroke = st.brokeMode;
+    const wantDanger = st.phase === "playing" && (st.brokeMode || late);
+    if (wantDanger !== danger) {
+      danger = wantDanger;
+      juice.vignette(danger ? "danger" : "none");
+    }
     // Footsteps land on the stride: twice per cycle.
     const ph = me.stepPhase;
     if (me.speed > 0.5 && me.grounded && ((lastStepPhase < 0.5 && ph >= 0.5) || ph < lastStepPhase)) footstep();
@@ -701,6 +814,7 @@ function frame(now: number) {
     machines3d.update(t, dt, net.serverNow());
     horseTrack.update(t, dt, net.serverNow());
   }
+  juice.update(rawDt);
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }

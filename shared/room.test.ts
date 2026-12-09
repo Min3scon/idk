@@ -104,13 +104,13 @@ test("broke mode and bankruptcy; bets need playing phase", () => {
 test("challenges: reward, cooldown, bad token, timing", () => {
   const s = setup();
   const a = s.room.join("s1", join("Alice", "ka"))!;
-  s.room.handle(a, { t: "challenge_start", kind: "chicken" });
+  s.room.handle(a, { t: "challenge_start", kind: "lasers" });
   assert.match(s.last("error", a)!.msg, /Start the run/);
   s.room.handle(a, { t: "start" });
-  s.room.handle(a, { t: "challenge_start", kind: "chicken" });
+  s.room.handle(a, { t: "challenge_start", kind: "lasers" });
   const go = s.last("challenge_go", a)!;
   assert.equal(go.emergency, false);
-  s.room.handle(a, { t: "challenge_end", kind: "chicken", token: "nope", score: 1 });
+  s.room.handle(a, { t: "challenge_end", kind: "lasers", token: "nope", score: 1 });
   assert.match(s.last("error", a)!.msg, /Invalid/);
   // token consumed by the failed attempt? no: wrong token leaves challenge running
   // Anti-cheat: the server must actually see the player run down the track.
@@ -119,21 +119,27 @@ test("challenges: reward, cooldown, bad token, timing", () => {
     s.room.handle(a, { t: "move", x, z: 0, ry: 0, anim: "walk" });
   }
   s.advance(4_000);
-  s.room.handle(a, { t: "challenge_end", kind: "chicken", token: go.token, score: 2 });
+  s.room.handle(a, { t: "challenge_end", kind: "lasers", token: go.token, score: 2 });
   const res = s.last("challenge_result")!;
-  assert.equal(res.reward, 300);
-  assert.equal(s.room.money, 1300);
+  assert.equal(res.reward, 400);
+  assert.equal(s.room.money, 1400);
   assert.equal(s.room.stats.challenges, 1);
-  assert.ok(s.last("challenges", a)!.challenges.find((c) => c.kind === "chicken")!.readyAt > s.now());
-  s.room.handle(a, { t: "challenge_start", kind: "chicken" });
+  assert.ok(s.last("challenges", a)!.challenges.find((c) => c.kind === "lasers")!.readyAt > s.now());
+  s.room.handle(a, { t: "challenge_start", kind: "lasers" });
   assert.match(s.last("error", a)!.msg, /Cooling/);
   // too fast
-  s.room.handle(a, { t: "challenge_start", kind: "ducks" });
+  s.room.handle(a, { t: "challenge_start", kind: "courier" });
   const go2 = s.last("challenge_go", a)!;
   s.advance(1000);
-  s.room.handle(a, { t: "challenge_end", kind: "ducks", token: go2.token, score: 1 });
+  s.room.handle(a, { t: "challenge_end", kind: "courier", token: go2.token, score: 1 });
   assert.match(s.last("error", a)!.msg, /timing/);
-  assert.equal(s.room.money, 1300);
+  assert.equal(s.room.money, 1400);
+  // Count the Shoe: not observable by movement, so it needs a longer minimum duration.
+  s.room.handle(a, { t: "challenge_start", kind: "counter" });
+  const go3 = s.last("challenge_go", a)!;
+  s.advance(12_000);
+  s.room.handle(a, { t: "challenge_end", kind: "counter", token: go3.token, score: 1 });
+  assert.match(s.last("error", a)!.msg, /timing/);
 });
 
 test("chat broadcast, rate limit, emotes", () => {
@@ -162,12 +168,22 @@ test("anti-cheat: arena is off-limits and challenge scores are capped by the obs
   s.room.handle(a, { t: "move", x: 60, z: 0, ry: 0, anim: "walk" });
   s.advance(100);
   assert.ok(s.last("snap")!.players[0].x <= FLOOR.maxX);
-  // Claiming a perfect chicken race without running: no reward.
-  s.room.handle(a, { t: "challenge_start", kind: "chicken" });
+  // Claiming a perfect laser run without running: no reward.
+  s.room.handle(a, { t: "challenge_start", kind: "lasers" });
   const go = s.last("challenge_go", a)!;
   s.advance(12_000);
-  s.room.handle(a, { t: "challenge_end", kind: "chicken", token: go.token, score: 1 });
+  s.room.handle(a, { t: "challenge_end", kind: "lasers", token: go.token, score: 1 });
   assert.equal(s.last("challenge_result")!.reward, 0);
+  // Vault: walking only half the minimum path caps the score at 50%.
+  s.room.handle(a, { t: "challenge_start", kind: "vault" });
+  const gv = s.last("challenge_go", a)!;
+  for (let i = 1; i <= 4; i++) {
+    s.advance(1000);
+    s.room.handle(a, { t: "move", x: 42 + (i % 2) * 5, z: 0, ry: 0, anim: "walk" });
+  }
+  s.advance(8_000);
+  s.room.handle(a, { t: "challenge_end", kind: "vault", token: gv.token, score: 1 });
+  assert.equal(s.last("challenge_result")!.score, 0.5);
 });
 
 test("real tables: sit needs reach, move clamps, snap sent", () => {
