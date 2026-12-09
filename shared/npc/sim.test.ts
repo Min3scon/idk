@@ -56,6 +56,16 @@ test("danger right next to a ped makes them cower, then flee", () => {
   assert.ok(n.x < -1, "then runs away from the danger");
 });
 
+test("a cowering ped who keeps getting hit stays frozen (so a mugging or a beating can finish)", () => {
+  const n = ped(0, 0), w = world();
+  scare(n, 1, 0, 0, "p1");
+  run(n, w, 0, 1);
+  scare(n, 1, 0, 1000, "p1");
+  assert.equal(n.mood, "cower");
+  run(n, w, 1000, (COWER_MS - 200) / 1000);
+  assert.equal(n.mood, "cower", "the second scare restarted the cower");
+});
+
 test("a brave ped fights back: chases the attacker and swings", () => {
   const n = ped(0, 0), w = world({ pos: (id) => (id === "p1" ? { x: 6, z: 0 } : undefined) });
   n.brave = true;

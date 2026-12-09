@@ -66,7 +66,8 @@ export function scare(n: Npc, x: number, z: number, now: number, by?: string) {
   n.fromX = x; n.fromZ = z;
   if (by && n.brave && n.mood !== "flee") { n.target = by; set(n, "fight", "aimMelee", now + FIGHT_MS); return; }
   n.target = undefined;
-  if (n.mood !== "flee" && n.mood !== "cower" && Math.hypot(n.x - x, n.z - z) < COWER_DIST) set(n, "cower", "handsUp", now + COWER_MS);
+  // Cowering people hit again keep cowering (a mugging or a beating can finish); runners keep running.
+  if (n.mood !== "flee" && Math.hypot(n.x - x, n.z - z) < COWER_DIST) set(n, "cower", "handsUp", now + COWER_MS);
   else set(n, "flee", "run", now + FLEE_MS);
 }
 
