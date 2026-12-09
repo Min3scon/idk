@@ -5,7 +5,7 @@ import type { ClientMsg, ServerMsg, Look } from "./protocol";
 import type { CreateTable } from "./tables/types";
 import type { RoomApi, RoomModule } from "./room/module";
 import { BANK, TABLES } from "./layout";
-import { SHARK_OFFICE } from "./room/economy";
+import { SHARK_OFFICE, type EconomyModule } from "./room/economy";
 import { timeOfDay } from "./room/clock";
 
 const look: Look = { color: "#5ad1ff", hat: "cap", outfit: "tee", accessory: "none" };
@@ -446,4 +446,74 @@ test("pay_debt: from cash within 4 m of the shark's office; clearing it broadcas
   assert.deepEqual(s.money(a), [5_300, 0]);
   assert.equal(s.count("debt_cleared"), 1);
   assert.equal(s.room.phase, "playing");
+});
+
+test("hooks: wasted drops 10% of cash as a pickup anyone near can grab for 60 s; busted loses 25%", () => {
+  const s = setup();
+  const a = s.room.join("s1", join("Alice", "ka"))!;
+  const b = s.room.join("s2", join("Bob", "kb"))!;
+  const economy = s.api().mod<EconomyModule>("economy");
+  s.place(a, 0, 20);
+  s.place(b, 10, 20);
+  economy.wasted(a);
+  assert.deepEqual(s.money(a), [270, 0]);
+  s.advance(100);
+  const drop = s.last("snap", b)!.pickups![0];
+  assert.deepEqual([drop.x, drop.z, drop.amount], [0, 20, 30]);
+  s.room.handle(b, { t: "pickup", id: drop.id });
+  assert.match(s.last("error", b)!.msg, /closer/);
+  s.place(b, 1, 20);
+  s.room.handle(b, { t: "pickup", id: drop.id });
+  s.room.handle(a, { t: "pickup", id: drop.id }); // already gone
+  assert.deepEqual([s.money(a), s.money(b)], [[270, 0], [330, 0]]);
+  economy.wasted(a); // 27 on the floor, nobody takes it
+  s.advance(60_001);
+  assert.deepEqual(s.last("snap", b)!.pickups ?? [], []);
+  economy.busted(b);
+  assert.deepEqual(s.money(b), [248, 0]);
+});
+
+test("saves: written by room code, restored in a new room; money comes back by player key", async () => {
+  const { readSave, writeSave } = await import("../src/net/migrate");
+  const s = setup();
+  const a = s.room.join("s1", join("Alice", "ka", "alice-browser-key"))!;
+  s.start(a);
+  s.api().give(a, 700, "test");
+  s.api().player(a)!.bank = 50;
+  s.room.handle(a, { t: "room_settings", settings: { shark: "chill" } });
+  s.advance(22 * 60_000); // day 2, 06:00: the shark collects
+  const before = s.last("state")!.state;
+  const kv = new Map<string, string>();
+  const storage = { getItem: (k: string) => kv.get(k) ?? null, setItem: (k: string, v: string) => void kv.set(k, v) };
+  writeSave(storage, s.room);
+  assert.equal(readSave(storage, "WXYZ"), null);
+
+  const s2 = setup({ at: 9_000_000 });
+  s2.room.restoreRun(readSave(storage, "ABCD")!);
+  const b = s2.room.join("s1", join("Bob", "kb", "bob-browser-key"))!;
+  const a2 = s2.room.join("s2", join("Alice", "new-session", "alice-browser-key"))!;
+  const st = s2.last("welcome", a2)!.state;
+  assert.deepEqual(s2.money(a2), s.money(a));
+  assert.deepEqual(s2.money(b), [300, 0]);
+  assert.deepEqual([st.phase, st.debt, st.sharkHeat, st.settings.shark], ["playing", before.debt, before.sharkHeat, "chill"]);
+  assert.deepEqual(timeOfDay(st.clock, s2.now()), timeOfDay(before.clock, s.now()));
+  s2.advance(1000); // this morning was already collected
+  assert.deepEqual(s2.money(a2), s.money(a));
+});
+
+test("migration: each player's money rides in the RunSnapshot to the next host (keys never broadcast)", async () => {
+  const { parseSnapshot, restoreRun, takeSnapshot } = await import("../src/net/migrate");
+  const s = setup();
+  const a = s.room.join("s1", join("Alice", "ka", "alice-browser-key"))!;
+  const b = s.room.join("s2", join("Bob", "kb", "bob-browser-key"))!;
+  s.start(a);
+  s.api().give(b, 1234, "test");
+  const seen = s.room.fullState();
+  assert.ok(!JSON.stringify(seen).includes("bob-browser-key"));
+  const snap = parseSnapshot(JSON.parse(JSON.stringify(takeSnapshot(seen, s.now(), 5000))), "ABCD", 5000)!;
+  const s2 = setup({ at: 7_000_000 });
+  restoreRun(s2.room, snap);
+  const b2 = s2.room.join("x", join("Bob", "kb", "bob-browser-key"))!;
+  assert.deepEqual(s2.money(b2), [1534, 0]);
+  assert.equal(s2.last("welcome", b2)!.state.phase, "playing");
 });

@@ -105,9 +105,15 @@ export class Room {
 
   // ---- state ----
 
-  private state(full: boolean) {
+  /** Every module's saveRun() data by name: the save game and the host-migration payload. */
+  save(): Record<string, unknown> {
     const saved: Record<string, unknown> = {};
     for (const m of this.modules) if (m.saveRun) saved[m.name] = m.saveRun();
+    return saved;
+  }
+
+  private state(full: boolean) {
+    const saved = this.save();
     return Object.assign({ code: this.code, hostId: this.hostId }, ...this.modules.map((m) => m.state?.(full)), Object.keys(saved).length ? { saved } : {});
   }
   runState(): Omit<RoomState, "players" | "tables"> {

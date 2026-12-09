@@ -6,7 +6,7 @@
 import type { ClientMsg, RoomState } from "../protocol";
 import { BANK } from "../layout";
 import { isEventActive, nextEventDelayMs, pickEvent, walletEffect, type CasinoEvent } from "../events";
-import { num, pub, type Player, type RoomApi, type RoomModule } from "./module";
+import { num, pub, quant, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
 import { timeOfDay, type ClockModule } from "./clock";
 import type { SettingsModule, SharkMode } from "./settings";
 
@@ -21,7 +21,9 @@ export type EconomyClientMsg =
   /** Legacy Piggy Bank panel (src/ui/bank-panel.ts): same as atm. */
   | { t: "bank"; action: "deposit" | "withdraw"; amount: number }
   /** From your cash, within DEBT_RANGE of the shark's office. */
-  | { t: "pay_debt"; amount: number };
+  | { t: "pay_debt"; amount: number }
+  /** Grab dropped cash (snapshot pickups) within PICKUP_RANGE. */
+  | { t: "pickup"; id: string };
 
 export type EconomyServerMsg =
   /** Your cash changed (to you only). */
@@ -49,6 +51,26 @@ export const COLLECT_MIN = 400;
 export const COLLECT_RATE = 0.04;
 export const LATE_FEE = 0.2;
 export const MAX_HEAT = 3;
+/** wasted(): share of cash dropped as a pickup; busted(): share of cash lost. */
+export const WASTED_DROP = 0.1;
+export const BUSTED_LOSS = 0.25;
+export const PICKUP_MS = 60_000;
+export const PICKUP_RANGE = 2.5;
+const PICKUP_VIEW = 120;
+
+// shortcut: a 53-bit non-crypto hash (cyrb53); good against casual copying of state.saved, not a determined attacker.
+/** Saved money is keyed by a hash of the player key: state.saved reaches every browser, raw keys must not. */
+function keyHash(s: string): string {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+}
 
 /** Whole dollars >= 1, or 0 for anything else. */
 const whole = (v: unknown) => (num(v) && v >= 1 ? Math.floor(v) : 0);
@@ -67,14 +89,83 @@ export class EconomyModule implements RoomModule {
   event: CasinoEvent | null = null;
   nextEventAt = 0;
   private lastEventKind: CasinoEvent["kind"] | undefined;
+  /** [cash, bank] by keyHash(pkey) of players not in the room (from a save, or removed). */
+  private ledger = new Map<string, [number, number]>();
+  private pickups = new Map<string, { id: string; x: number; z: number; amount: number; until: number }>();
+  private nextPickup = 1;
 
   init(api: RoomApi) {
     this.api = api;
   }
 
   onJoin(p: Player) {
-    p.cash = START_CASH;
-    p.bank = 0;
+    const k = p.pkey ? keyHash(p.pkey) : "";
+    const saved = this.ledger.get(k);
+    this.ledger.delete(k);
+    p.cash = saved ? saved[0] : START_CASH;
+    p.bank = saved ? saved[1] : 0;
+  }
+
+  onLeave(p: Player) {
+    if (p.pkey) this.ledger.set(keyHash(p.pkey), [p.cash, p.bank]);
+  }
+
+  saveRun() {
+    const money: Record<string, [number, number]> = Object.fromEntries(this.ledger);
+    for (const q of this.api.players()) if (q.pkey) money[keyHash(q.pkey)] = [q.cash, q.bank];
+    return { phase: this.phase, debt: this.debt, sharkHeat: this.sharkHeat, cleared: this.cleared, collectedDay: this.collectedDay, money };
+  }
+
+  /** Untrusted (a browser's storage or another peer): validate everything. Call before anyone joins. */
+  restoreRun(data: unknown) {
+    if (!data || typeof data !== "object") return;
+    const d = data as Record<string, unknown>;
+    const n = (v: unknown, max: number) => (num(v) ? Math.max(0, Math.min(max, Math.floor(v))) : 0);
+    if (d.phase === "lobby" || d.phase === "playing") this.phase = d.phase;
+    if (num(d.debt)) this.debt = n(d.debt, 1e12);
+    this.sharkHeat = n(d.sharkHeat, MAX_HEAT);
+    this.cleared = d.cleared === true;
+    this.collectedDay = n(d.collectedDay, 1e9);
+    if (d.money && typeof d.money === "object") {
+      for (const [k, v] of Object.entries(d.money)) if (Array.isArray(v)) this.ledger.set(k, [n(v[0], 1e12), n(v[1], 1e12)]);
+    }
+    this.event = null;
+    this.nextEventAt = this.api.now() + nextEventDelayMs(() => this.api.rng(), 1);
+  }
+
+  snapshot(me: Player, out: SnapshotBuilder) {
+    const near = [...this.pickups.values()].filter((m) => Math.hypot(m.x - me.x, m.z - me.z) <= PICKUP_VIEW);
+    if (near.length) out.pickups = near.map((m) => ({ id: m.id, x: quant(m.x), z: quant(m.z), amount: m.amount }));
+  }
+
+  // ---- hooks other modules call ----
+
+  /** Killed: drop 10% of cash where they fell; anyone can grab it (pickup) for 60 s. */
+  wasted(pid: string) {
+    const p = this.api.player(pid);
+    const n = p ? Math.floor(p.cash * WASTED_DROP) : 0;
+    if (!p || !n) return;
+    p.cash -= n;
+    const id = "m" + this.nextPickup++;
+    this.pickups.set(id, { id, x: p.x, z: p.z, amount: n, until: this.api.now() + PICKUP_MS });
+    this.changed(p, -n, "wasted");
+  }
+
+  /** Arrested: lose 25% of cash. */
+  busted(pid: string) {
+    const p = this.api.player(pid);
+    const n = p ? Math.floor(p.cash * BUSTED_LOSS) : 0;
+    if (!p || !n) return;
+    p.cash -= n;
+    this.changed(p, -n, "busted");
+  }
+
+  private pickup(p: Player, id: unknown) {
+    const m = typeof id === "string" ? this.pickups.get(id) : undefined;
+    if (!m) return;
+    if (Math.hypot(p.x - m.x, p.z - m.z) > PICKUP_RANGE) return this.api.error(p.id, "Walk closer to grab it");
+    this.pickups.delete(m.id);
+    this.give(p.id, m.amount, "picked up cash");
   }
 
   state(): Partial<RoomState> {
@@ -97,6 +188,7 @@ export class EconomyModule implements RoomModule {
       case "atm":
       case "bank": this.atm(p, msg.action, msg.amount); return true;
       case "pay_debt": this.payDebt(p, msg.amount); return true;
+      case "pickup": this.pickup(p, msg.id); return true;
     }
     return false;
   }
@@ -239,6 +331,7 @@ export class EconomyModule implements RoomModule {
   }
 
   tick(now: number) {
+    for (const m of this.pickups.values()) if (now >= m.until) this.pickups.delete(m.id);
     if (this.phase !== "playing") return;
     this.tickEvents(now);
     this.collect(now);

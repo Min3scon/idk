@@ -49,7 +49,79 @@ export function takeSnapshot(st: RoomState, serverNow: number, localNow: number)
     endReason: st.endReason,
     savings: typeof (st as { savings?: unknown }).savings === "number" ? (st as { savings: number }).savings : 0,
     savedAt: localNow,
-    ...(st.saved ? { modules: { ...st.saved } } : {}),
+    // The clock's saved game time is as old as the last state message: take it fresh from serverNow.
+    ...(st.saved ? { modules: { ...st.saved, ...(st.clock ? { clock: { elapsed: serverNow - st.clock.epoch, dayMs: st.clock.dayMs } } : {}) } } : {}),
+  };
+}
+
+// ---- save games: the host keeps the crew's progress in localStorage by room code ----
+
+export interface SaveStorage {
+  getItem(k: string): string | null;
+  setItem(k: string, v: string): void;
+}
+export const SAVE_PREFIX = "luckylobby.save.";
+export const SAVE_EVERY_MS = 30_000;
+const PLAYER_KEY = "luckylobby.player";
+
+/** localStorage in a browser; null elsewhere (Node tests) or when blocked. */
+export function localSaves(): SaveStorage | null {
+  try {
+    return typeof window === "undefined" ? null : window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** Stable per-browser player key, made once (join's pkey): matches this player to their saved money. */
+export function playerKey(storage: SaveStorage | null): string | undefined {
+  try {
+    let k = storage?.getItem(PLAYER_KEY);
+    if (storage && !k) {
+      k = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+      storage.setItem(PLAYER_KEY, k);
+    }
+    return k ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+interface Saveable {
+  code: string;
+  save(): Record<string, unknown>;
+}
+
+export function writeSave(storage: SaveStorage | null, room: Saveable): void {
+  try {
+    storage?.setItem(SAVE_PREFIX + room.code, JSON.stringify({ v: 1, code: room.code, modules: room.save() }));
+  } catch {
+    /* storage full / blocked */
+  }
+}
+
+/** Module data for Room.restoreRun, or null. Untrusted: each module validates its own part. */
+export function readSave(storage: SaveStorage | null, code: string): Record<string, unknown> | null {
+  try {
+    const o = JSON.parse(storage?.getItem(SAVE_PREFIX + code) ?? "null") as { v?: unknown; code?: unknown; modules?: unknown } | null;
+    return o && o.v === 1 && o.code === code && o.modules && typeof o.modules === "object" && !Array.isArray(o.modules) ? (o.modules as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Host: save every 30 s and when the page is hidden or closed. Returns stop(). */
+export function autosave(storage: SaveStorage | null, room: Saveable): () => void {
+  if (!storage) return () => {};
+  const save = () => writeSave(storage, room);
+  const iv = setInterval(save, SAVE_EVERY_MS);
+  (iv as unknown as { unref?(): void }).unref?.();
+  globalThis.addEventListener?.("pagehide", save);
+  globalThis.addEventListener?.("visibilitychange", save);
+  return () => {
+    clearInterval(iv);
+    globalThis.removeEventListener?.("pagehide", save);
+    globalThis.removeEventListener?.("visibilitychange", save);
   };
 }
 
