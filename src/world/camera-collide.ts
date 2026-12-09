@@ -60,3 +60,17 @@ export function camPullSmoother(inRate = 90, outRate = 4) {
     return cur;
   };
 }
+
+/** Same as cameraCollide against a fixed list of boxes `top` high (a building interior's walls). No allocation. */
+export function collideBoxes(fromTarget: V3, desiredPos: V3, out: V3, boxes: readonly { minX: number; maxX: number; minZ: number; maxZ: number }[], top: number): number {
+  const fx = fromTarget.x, fy = fromTarget.y, fz = fromTarget.z;
+  const dx = desiredPos.x - fx, dy = desiredPos.y - fy, dz = desiredPos.z - fz;
+  let t = 1;
+  for (let i = 0; i < boxes.length; i++) {
+    const c = boxes[i];
+    const h = enter(fx, fy, fz, dx, dy, dz, c.minX - PAD, c.maxX + PAD, top, c.minZ - PAD, c.maxZ + PAD);
+    if (h < t) t = h;
+  }
+  out.x = fx + dx * t; out.y = fy + dy * t; out.z = fz + dz * t;
+  return t;
+}

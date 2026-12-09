@@ -70,6 +70,8 @@ export class PlayerController {
   vy = 0;
 
   private extra: Solid[] = [];
+  /** Inside a building: its walls and furniture, and its bounds instead of the town's (null: the city). */
+  realm: { bounds: { minX: number; maxX: number; minZ: number; maxZ: number }; solids: readonly Collider[] } | null = null;
   private jumpBuffer = 0;
   private sinceGrounded = 0;
 
@@ -168,10 +170,11 @@ export class PlayerController {
     this.resolveStatic();
 
     // Casino walls are colliders now (shared/town.ts), so the only hard limit is the edge of the town.
-    const minX = TOWN_BOUNDS.minX + RADIUS;
-    const maxX = TOWN_BOUNDS.maxX - RADIUS;
-    const minZ = TOWN_BOUNDS.minZ + RADIUS;
-    const maxZ = TOWN_BOUNDS.maxZ - RADIUS;
+    const B = this.realm?.bounds ?? TOWN_BOUNDS;
+    const minX = B.minX + RADIUS;
+    const maxX = B.maxX - RADIUS;
+    const minZ = B.minZ + RADIUS;
+    const maxZ = B.maxZ - RADIUS;
     if (this.x < minX) {
       this.x = minX;
       if (this.vx < 0) this.vx = 0;
@@ -246,7 +249,7 @@ export class PlayerController {
     for (let it = 0; it < RESOLVE_ITERS; it++) {
       let hit = false;
       const near = collidersNear(this.x, this.z), town = townCollidersNear(this.x, this.z, RADIUS + 0.05);
-      const dealer = Math.abs(this.x - DEALERSHIP.x) < 30 && Math.abs(this.z - DEALERSHIP.z) < 30 ? DEALERSHIP_COLLIDERS : NONE;
+      const dealer = this.realm ? this.realm.solids : Math.abs(this.x - DEALERSHIP.x) < 30 && Math.abs(this.z - DEALERSHIP.z) < 30 ? DEALERSHIP_COLLIDERS : NONE;
       const n1 = near.length, n2 = n1 + town.length;
       for (let k = 0; k < n2 + dealer.length; k++) {
         const c = k < n1 ? near[k] : k < n2 ? town[k - n1] : dealer[k - n2];
