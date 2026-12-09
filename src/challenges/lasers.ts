@@ -34,13 +34,13 @@ export class LasersRun extends ChallengeBase {
     floor.position.set(55, 0.02, 0);
     const wallM = this.toon(0x3a3150);
     for (const z of [-HALF_W - 0.25, HALF_W + 0.25]) {
-      const w = this.mesh(this.geo(new BoxGeometry(30, 3, 0.5)), wallM);
-      w.position.set(55, 1.5, z);
+      const w = this.mesh(this.geo(new BoxGeometry(30, 1.9, 0.5)), wallM);
+      w.position.set(55, 0.95, z);
     }
     const cpM = this.toon(0x2f7d5a, 0x0a2a1a);
     for (const x of CHECKPOINTS.slice(1)) {
       const c = this.mesh(this.geo(new BoxGeometry(1.2, 0.06, HALF_W * 2)), cpM);
-      c.position.set(x, 0.07, 0);
+      c.position.set(x, 0.09, 0);
     }
     // the safe
     const safe = this.mesh(this.geo(new BoxGeometry(1.6, 2, 1.8)), this.toon(0x8a8f99));
@@ -49,7 +49,7 @@ export class LasersRun extends ChallengeBase {
     dial.rotation.z = Math.PI / 2;
     dial.position.set(SAFE_X + 0.15, 1.2, 0);
     const goal = this.mesh(this.geo(new BoxGeometry(1.4, 0.06, HALF_W * 2)), this.toon(0xf2b632, 0x2a1a00));
-    goal.position.set(SAFE_X - 0.4, 0.07, 0);
+    goal.position.set(SAFE_X - 0.4, 0.09, 0);
 
     // ---- beams ----
     const beams: Beam[] = [];

@@ -31,8 +31,8 @@ export class VaultRun extends ChallengeBase {
       [55, 12, 30, 0.4],
       [70, 0, 0.4, 24],
     ] as const) {
-      const w = this.mesh(this.geo(new BoxGeometry(sx, 3, sz)), wallM);
-      w.position.set(x, 1.5, z);
+      const w = this.mesh(this.geo(new BoxGeometry(sx, 1.6, sz)), wallM);
+      w.position.set(x, 0.8, z);
     }
     // van door at the exit
     const door = this.mesh(this.geo(new BoxGeometry(0.3, 2.4, 3)), this.toon(0xf2b632, 0x3a2a00));
@@ -88,7 +88,7 @@ export class VaultRun extends ChallengeBase {
     const half = emg ? 0.42 : 0.36;
     const coneG = this.geo(new CircleGeometry(range, 20, -half, half * 2));
     coneG.rotateX(-Math.PI / 2);
-    const coneOk = new MeshBasicMaterial({ color: 0xf2e26a, transparent: true, opacity: 0.28, side: DoubleSide, depthWrite: false });
+    const coneOk = new MeshBasicMaterial({ color: 0xf2e26a, transparent: true, opacity: 0.42, side: DoubleSide, depthWrite: false });
     const coneBad = new MeshBasicMaterial({ color: 0xff3040, transparent: true, opacity: 0.45, side: DoubleSide, depthWrite: false });
     this.track(coneOk);
     this.track(coneBad);
@@ -116,7 +116,7 @@ export class VaultRun extends ChallengeBase {
       this.mesh(camBodyG, camM, head).position.x = 0.2;
       this.mesh(ledG, ledM, head).position.set(0.56, 0.08, 0);
       const cone = this.mesh(coneG, coneOk, g);
-      cone.position.y = 0.05;
+      cone.position.y = 0.1;
       return { x, z, a0, amp, a: a0, phase: rng() * 6.28 + i, speed: (emg ? 0.75 : 0.55) + rng() * 0.2, head, cone };
     });
 

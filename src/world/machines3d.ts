@@ -1,7 +1,7 @@
 // Quick-game machines: slots, prize wheel, coin flip, high-low, dice, plonko, rocket cashout, shell shuffle. Built from chunky toon primitives.
 import {
-  BoxGeometry, BufferGeometry, CanvasTexture, Color, CircleGeometry, ConeGeometry, CylinderGeometry, Group, InstancedMesh,
-  Material, Matrix4, Mesh, Object3D, PlaneGeometry, Scene, SphereGeometry, SRGBColorSpace, TorusGeometry,
+  BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, Color, CircleGeometry, ConeGeometry, CylinderGeometry, Group, InstancedMesh,
+  Material, Matrix4, Mesh, MeshBasicMaterial, MeshToonMaterial, Object3D, PlaneGeometry, Scene, SphereGeometry, SRGBColorSpace, TorusGeometry,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { TABLES } from "../../shared/layout";
@@ -120,12 +120,113 @@ function labelMats(text: string, bg: string, fg: string, side: number): Material
   return [s, s, s, s, f, s];
 }
 
+const labelCache = new Map<string, CanvasTexture>();
 function labelTex(text: string, bg: string, fg: string, w = 512, h = 128): CanvasTexture {
+  const key = `${text}|${bg}|${fg}|${w}|${h}`;
+  let t = labelCache.get(key);
+  if (!t) { t = drawLabel(text, bg, fg, w, h); labelCache.set(key, t); }
+  return t;
+}
+function drawLabel(text: string, bg: string, fg: string, w: number, h: number): CanvasTexture {
   return tex(w, h, (g) => {
     g.fillStyle = bg; g.fillRect(0, 0, w, h);
     g.font = `900 ${h * 0.62}px Arial Black, Impact, sans-serif`; g.textAlign = "center"; g.textBaseline = "middle";
     g.lineWidth = h * 0.08; g.strokeStyle = "#2a1240"; g.strokeText(text, w / 2, h / 2 + 4); g.fillStyle = fg; g.fillText(text, w / 2, h / 2 + 4);
   });
+}
+
+// ---------- merge helpers ----------
+const _col = new Color();
+/** Clone geo (or a vertex range of it), bake a transform, keep position/normal(/uv), add a flat vertex colour. */
+function bake(src: BufferGeometry, m: Matrix4, color: Color | null, keepUv: boolean, range?: { start: number; count: number }): BufferGeometry {
+  let geo = src.index ? src.toNonIndexed() : src.clone();
+  if (range) {
+    const g2 = new BufferGeometry();
+    for (const name of ["position", "normal", "uv"]) {
+      const a = geo.getAttribute(name) as BufferAttribute | undefined;
+      if (!a) continue;
+      g2.setAttribute(name, new BufferAttribute((a.array as Float32Array).slice(range.start * a.itemSize, (range.start + range.count) * a.itemSize), a.itemSize));
+    }
+    geo = g2;
+  }
+  for (const name of Object.keys(geo.attributes)) if (name !== "position" && name !== "normal" && !(keepUv && name === "uv")) geo.deleteAttribute(name);
+  geo.clearGroups();
+  geo.applyMatrix4(m);
+  if (color) {
+    const n = geo.getAttribute("position").count, arr = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { arr[i * 3] = color.r; arr[i * 3 + 1] = color.g; arr[i * 3 + 2] = color.b; }
+    geo.setAttribute("color", new BufferAttribute(arr, 3));
+  }
+  return geo;
+}
+
+/** Sort a mesh's geometry (per material group) into merge buckets. Returns false if any part can't be merged. */
+function routeMesh(mesh: Mesh, m: Matrix4, toonParts: BufferGeometry[], glowParts: BufferGeometry[],
+  atlasParts: { geo: BufferGeometry; tex: CanvasTexture }[], toonOnly = false): boolean {
+  const geo = mesh.geometry, mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  const pieces: { mat: Material; range?: { start: number; count: number } }[] = [];
+  if (Array.isArray(mesh.material) && geo.groups.length) {
+    // ranges refer to index positions; toNonIndexed keeps that ordering so they become vertex ranges
+    for (const gr of geo.groups) pieces.push({ mat: mats[gr.materialIndex ?? 0], range: { start: gr.start, count: gr.count } });
+  } else pieces.push({ mat: mats[0] });
+  const ok = (mat: Material) => {
+    if (mat instanceof MeshToonMaterial) return !mat.map && !mat.transparent && !mat.vertexColors && mat.emissive.getHex() === 0;
+    if (toonOnly) return false;
+    if (mat instanceof MeshBasicMaterial) return mat.map ? mat.map instanceof CanvasTexture && mat.color.getHex() === 0xffffff : !mat.transparent && !mat.vertexColors;
+    return false;
+  };
+  if (!pieces.every((p) => ok(p.mat))) return false;
+  for (const p of pieces) {
+    const mat = p.mat as MeshToonMaterial | MeshBasicMaterial;
+    if (mat instanceof MeshBasicMaterial && mat.map) atlasParts.push({ geo: bake(geo, m, null, true, p.range), tex: mat.map as CanvasTexture });
+    else (mat instanceof MeshToonMaterial ? toonParts : glowParts).push(bake(geo, m, _col.copy(mat.color), false, p.range));
+  }
+  return true;
+}
+
+let atlasTexture: CanvasTexture | null = null;
+/** Pack every sign canvas into one atlas (shelf packing) and remap the parts' UVs into it. */
+function buildAtlas(parts: { geo: BufferGeometry; tex: CanvasTexture }[]): BufferGeometry {
+  const W = 1024, PAD = 4;
+  const rects = new Map<CanvasTexture, { x: number; y: number; w: number; h: number }>();
+  let x = 0, y = 0, rowH = 0;
+  for (const { tex: t } of parts) {
+    if (rects.has(t)) continue;
+    const img = t.image as HTMLCanvasElement, w = img.width, h = img.height;
+    if (x + w > W) { x = 0; y += rowH + PAD; rowH = 0; }
+    rects.set(t, { x, y, w, h });
+    x += w + PAD; rowH = Math.max(rowH, h);
+  }
+  const H = y + rowH;
+  atlasTexture = tex(W, H, (g) => { for (const [t, r] of rects) g.drawImage(t.image as HTMLCanvasElement, r.x, r.y); });
+  for (const { geo, tex: t } of parts) {
+    const r = rects.get(t)!, uv = geo.getAttribute("uv") as BufferAttribute;
+    for (let i = 0; i < uv.count; i++) {
+      uv.setXY(i, (r.x + uv.getX(i) * r.w) / W, 1 - (r.y + (1 - uv.getY(i)) * r.h) / H);
+    }
+  }
+  return mergeGeometries(parts.map((p) => p.geo));
+}
+
+const PIP_ORDER = [3, 4, 1, 6, 2, 5]; // box face order +X,-X,+Y,-Y,+Z,-Z
+let dieAtlas: CanvasTexture | null = null;
+function dieAtlasTexture(): CanvasTexture {
+  if (!dieAtlas) dieAtlas = tex(128 * 6, 128, (g) => PIP_ORDER.forEach((n, k) => g.drawImage(pipTexture(n).image as HTMLCanvasElement, k * 128, 0)));
+  return dieAtlas;
+}
+/** Die box with each face's UVs pointed at its tile of the pip atlas (single material). */
+function dieAtlasGeometry(box: BufferGeometry): BufferGeometry {
+  const geo = box.clone(), uv = geo.getAttribute("uv") as BufferAttribute, idx = geo.index!;
+  const done = new Set<number>();
+  for (const gr of geo.groups) {
+    for (let k = gr.start; k < gr.start + gr.count; k++) {
+      const v = idx.getX(k);
+      if (done.has(v)) continue; done.add(v);
+      uv.setX(v, ((gr.materialIndex ?? 0) + uv.getX(v)) / 6);
+    }
+  }
+  geo.clearGroups();
+  return geo;
 }
 
 // ---------- per-machine state ----------
@@ -137,7 +238,10 @@ interface Machine {
   anim: Anim | null;
   prev: MachineDetail | null;
   card: number;
-  tick(t: number, now: number): void;
+  /** anim.at whose final pose has been applied (so idle frames can skip instance updates) */
+  settledAt: number;
+  /** returns false when nothing moved this frame */
+  tick(t: number, now: number): boolean | void;
 }
 
 /** Rotation (Euler xyz) that puts face value v on top for a die with +Y=1, -Y=6, +Z=2, -Z=5, +X=3, -X=4. */
@@ -150,6 +254,15 @@ export function createMachines3D(scene: Scene, quality: "low" | "high"): Machine
   root.name = "machines3d";
   scene.add(root);
   const machines = new Map<string, Machine>();
+  // objects that move / change: excluded from the static merge
+  const dynamic = new Set<Object3D>();
+  // per-machine groups whose toon children get collapsed into one vertex-coloured mesh
+  const collapse: Group[] = [];
+  // instanced moving parts: proxy objects (hidden) drive the instance matrices
+  const inst = { reel: [] as Object3D[], lever: [] as Object3D[], die: [] as Object3D[], cup: [] as Object3D[] };
+  const instOwner = new Map<Object3D, Machine>();
+  let reelGeoShared: BufferGeometry | null = null, dieGeoShared: BufferGeometry | null = null, cupGeoShared: BufferGeometry | null = null;
+  let reelMatShared: Material | null = null;
   // bulbs per machine type, collected in world coords then turned into one InstancedMesh each
   const bulbSpots = new Map<string, { x: number; y: number; z: number }[]>();
   const addBulb = (type: string, g: Group, x: number, y: number, z: number) => {
@@ -168,7 +281,8 @@ export function createMachines3D(scene: Scene, quality: "low" | "high"): Machine
     g.position.set(spot.x, 0, spot.z);
     g.name = spot.id;
     root.add(g);
-    const m: Machine = { id: spot.id, game: spot.game, group: g, anim: null, prev: null, card: 7, tick: () => {} };
+    const m: Machine = { id: spot.id, game: spot.game, group: g, anim: null, prev: null, card: 7, settledAt: -1, tick: () => {} };
+    const dyn = (...o: Object3D[]) => { for (const x of o) dynamic.add(x); };
     machines.set(spot.id, m);
 
     if (spot.game === "slots") {
@@ -201,10 +315,15 @@ export function createMachines3D(scene: Scene, quality: "low" | "high"): Machine
       for (let k = 0; k < 5; k++) { addBulb("slots", g, -0.72, 0.65 + k * 0.28, 0.48); addBulb("slots", g, 0.72, 0.65 + k * 0.28, 0.48); }
       const symAngle = (s: number) => TAU * (s + 0.5) / 7;
       for (let i = 0; i < 3; i++) reels[i].rotation.x = symAngle(i * 2);
+      dyn(lever, ...reels);
+      reelGeoShared = reelGeo; reelMatShared = reelMat;
+      inst.reel.push(...reels); inst.lever.push(lever);
+      for (const o of [...reels, lever]) instOwner.set(o, m);
       m.tick = (_t, now) => {
         const a = m.anim;
-        if (!a || a.detail.game !== "slots") return;
+        if (!a || a.detail.game !== "slots") return false;
         const el = now - a.at;
+        if (el > DUR.slots + 500) { if (m.settledAt === a.at) return false; m.settledAt = a.at; }
         const prev = m.prev?.game === "slots" ? m.prev.reels : [0, 2, 4];
         for (let i = 0; i < 3; i++) {
           const stop = DUR.slots * (0.55 + 0.225 * i);
@@ -260,6 +379,7 @@ export function createMachines3D(scene: Scene, quality: "low" | "high"): Machine
       for (let k = 0; k < 20; k++) { const a = k * TAU / 20; addBulb("wheel", g, Math.cos(a) * (R + 0.3), H + Math.sin(a) * (R + 0.3), 0.1); }
       const segAngle = (s: number) => s * TAU / 12;
       wheel.rotation.z = 0;
+      dyn(wheel, pointer, face); collapse.push(wheel, pointer);
       m.tick = (t, now) => {
         const a = m.anim;
         if (!a || a.detail.game !== "wheel") { if (!a) wheel.rotation.z = Math.sin(t * 0.5) * 0.04; return; }
@@ -285,6 +405,7 @@ export function createMachines3D(scene: Scene, quality: "low" | "high"): Machine
       const coinMesh = mesh(new CylinderGeometry(0.75, 0.75, 0.14, 32).rotateX(Math.PI / 2), coinMats, 0, 0, 0, coin);
       coinMesh.rotation.z = 0;
       for (let k = 0; k < 10; k++) { const a = k * TAU / 10; addBulb("coinflip", g, Math.cos(a) * 0.85, 0.32, Math.sin(a) * 0.85); }
+      dyn(coin);
       let side = 0; // 0 heads facing +Z, PI tails
       m.tick = (t, now) => {
         const a = m.anim;
@@ -314,6 +435,7 @@ export function createMachines3D(scene: Scene, quality: "low" | "high"): Machine
       for (let k = 0; k < 9; k++) addBulb("highlow", g, -0.85 + k * 0.2125, 3.1, -0.25);
       const setCard = (c: number) => { const tx = cardTexture(c); if (frontMat.map !== tx) { frontMat.map = tx; frontMat.needsUpdate = true; } };
       void front;
+      dyn(cardG);
       m.tick = (t, now) => {
         const a = m.anim;
         if (a && a.detail.game === "highlow" && now < a.at + DUR.highlow) {
@@ -359,6 +481,7 @@ export function createMachines3D(scene: Scene, quality: "low" | "high"): Machine
       const chip = mesh(new CylinderGeometry(0.09, 0.09, 0.06, 16).rotateX(Math.PI / 2), pink, 0, rowY(0) + 0.22, 0.02, g);
       const slotGlow = mesh(new PlaneGeometry(DX, DX), glow(0xffffff, { opacity: 0.5 }), 0, rowY(PLINKO_ROWS) - 0.24, 0.13, g);
       slotGlow.visible = false;
+      dyn(chip, slotGlow);
       for (let k = 0; k < 8; k++) { addBulb("plinko", g, -W / 2 - 0.07, 0.7 + k * 0.32, 0.2); addBulb("plinko", g, W / 2 + 0.07, 0.7 + k * 0.32, 0.2); }
       const xAt = (path: number[], i: number) => (path.slice(0, i).reduce((a, b) => a + b, 0) - i / 2) * DX;
       m.tick = (t, now) => {
@@ -396,7 +519,8 @@ export function createMachines3D(scene: Scene, quality: "low" | "high"): Machine
         signTex.needsUpdate = true;
       };
       drawSign("×1.00", false);
-      mesh(new PlaneGeometry(1.3, 0.49), glow(0xffffff, { map: signTex }), 0, 4.05, -0.43, g).castShadow = false;
+      const sign = mesh(new PlaneGeometry(1.3, 0.49), glow(0xffffff, { map: signTex }), 0, 4.05, -0.43, g);
+      sign.castShadow = false;
       mesh(new BoxGeometry(1.9, 0.38, 0.12), labelMats("BLAST OFF", "#1fb5a8", "#fff35c", PALETTE.gold), 0, 0.6, 1.0, g).castShadow = false;
       const rocket = new Group(); rocket.position.set(0, 0.45, 0); g.add(rocket);
       const bun = toon(0xe0a050), dog = toon(0xc0442a), mustard = toon(PALETTE.yellow);
@@ -414,6 +538,7 @@ export function createMachines3D(scene: Scene, quality: "low" | "high"): Machine
       const boomMat = glow(0xffd23f).clone(); boomMat.transparent = true; boomMat.depthWrite = false;
       const boom = mesh(new SphereGeometry(0.6, 12, 8), boomMat, 0, 0, 0, g);
       boom.visible = false; boom.castShadow = false;
+      dyn(sign, rocket, flame, boom); collapse.push(rocket);
       for (let k = 0; k < 10; k++) { const a = k * TAU / 10; addBulb("crash", g, Math.cos(a) * 1.0, 0.32, Math.sin(a) * 1.0); }
       m.tick = (t, now) => {
         const a = m.anim;
@@ -449,6 +574,8 @@ export function createMachines3D(scene: Scene, quality: "low" | "high"): Machine
       const cupMats = [red, red, red];
       const cups = [0, 1, 2].map((i) => mesh(cupGeo, cupMats[i], 0, 0.91, 0, g));
       const ball = mesh(new SphereGeometry(0.08, 12, 8), toon(PALETTE.neonYellow), 0, 0.99, 0, g);
+      dyn(ball, ...cups); cupGeoShared = cupGeo;
+      inst.cup.push(...cups); for (const c of cups) instOwner.set(c, m);
       const px = (p: number) => (p - 1) * 0.58;
       for (let k = 0; k < 9; k++) addBulb("cups", g, -0.85 + k * 0.2125, 2.45, -0.75);
       const rest = () => { cups.forEach((c, i) => c.position.set(px(i), 0.91, 0)); ball.visible = false; };
@@ -504,9 +631,12 @@ export function createMachines3D(scene: Scene, quality: "low" | "high"): Machine
       const restPos = [[-0.32, 0.1], [0.3, -0.05]];
       const setRest = (d: Mesh, v: number, yaw: number) => { const r = DIE_ROT[v]; d.rotation.set(r[0], r[1], r[2]); d.rotation.y += yaw; };
       setRest(dice[0], 5, 0.2); setRest(dice[1], 2, -0.3);
+      dyn(...dice); dieGeoShared = dieGeo;
+      inst.die.push(...dice); for (const d of dice) instOwner.set(d, m);
       m.tick = (_t, now) => {
         const a = m.anim;
-        if (!a || a.detail.game !== "dice") return;
+        if (!a || a.detail.game !== "dice") return false;
+        if (now - a.at > DUR.dice + 500) { if (m.settledAt === a.at) return false; m.settledAt = a.at; }
         const p = clamp01((now - a.at) / DUR.dice);
         for (let i = 0; i < 2; i++) {
           const d = dice[i], r = DIE_ROT[a.detail.dice[i]];
@@ -521,36 +651,125 @@ export function createMachines3D(scene: Scene, quality: "low" | "high"): Machine
     }
   }
 
-  // bulbs: one InstancedMesh per machine type
-  const bulbGeo = new SphereGeometry(0.07, 8, 6);
-  const bulbs: { mesh: InstancedMesh; n: number; type: string }[] = [];
-  const mtx = new Matrix4();
-  for (const [type, list] of bulbSpots) {
-    const im = new InstancedMesh(bulbGeo, glow(0xffffff), list.length);
-    list.forEach((p, i) => { mtx.makeTranslation(p.x, p.y, p.z); im.setMatrixAt(i, mtx); im.setColorAt(i, new Color(0xffffff)); });
-    im.instanceMatrix.needsUpdate = true;
-    im.name = `bulbs-${type}`;
-    root.add(im);
-    bulbs.push({ mesh: im, n: list.length, type });
+  // ---------- static merge: every non-moving machine part -> one mesh per material kind ----------
+  root.updateMatrixWorld(true);
+  const rootInv = new Matrix4().copy(root.matrixWorld).invert();
+  const rel = new Matrix4();
+  const toonParts: BufferGeometry[] = [], glowParts: BufferGeometry[] = [];
+  const atlasParts: { geo: BufferGeometry; tex: CanvasTexture }[] = [];
+  const removeList: Mesh[] = [];
+  for (const m of machines.values()) {
+    for (const child of m.group.children) {
+      if (!(child instanceof Mesh) || dynamic.has(child)) continue;
+      rel.multiplyMatrices(rootInv, child.matrixWorld);
+      if (!routeMesh(child, rel, toonParts, glowParts, atlasParts)) continue;
+      removeList.push(child);
+    }
   }
+  for (const c of removeList) c.removeFromParent();
+  if (toonParts.length) {
+    const sm = new Mesh(mergeGeometries(toonParts), toon(0xffffff, { vertexColors: true }));
+    sm.name = "machines-static"; sm.castShadow = quality === "high";
+    root.add(sm);
+  }
+  if (glowParts.length) { const gm = new Mesh(mergeGeometries(glowParts), glow(0xffffff, { vertexColors: true })); gm.name = "machines-static-glow"; root.add(gm); }
+  if (atlasParts.length) {
+    const am = new Mesh(buildAtlas(atlasParts), glow(0xffffff, { map: atlasTexture! }));
+    am.name = "machines-signs"; root.add(am);
+  }
+
+  // ---------- collapse moving groups (wheel, pointer, rocket) into one vertex-coloured mesh each ----------
+  for (const grp of collapse) {
+    const parts: BufferGeometry[] = [], gl: BufferGeometry[] = [], at: { geo: BufferGeometry; tex: CanvasTexture }[] = [];
+    const used: Mesh[] = [];
+    for (const child of grp.children) {
+      if (!(child instanceof Mesh) || dynamic.has(child)) continue;
+      child.updateMatrix();
+      if (routeMesh(child, child.matrix, parts, gl, at, true)) used.push(child);
+    }
+    if (!parts.length) continue;
+    for (const c of used) c.removeFromParent();
+    const cm = new Mesh(mergeGeometries(parts), toon(0xffffff, { vertexColors: true }));
+    cm.castShadow = false;
+    grp.add(cm);
+  }
+
+  // ---------- instanced moving parts ----------
+  interface InstSet { mesh: InstancedMesh; proxies: Object3D[] }
+  const instSets: InstSet[] = [];
+  const perMachine = new Map<Machine, { set: InstSet; i: number }[]>();
+  const makeInst = (name: string, geo: BufferGeometry, mat: Material, proxies: Object3D[]) => {
+    if (!proxies.length) return;
+    const im = new InstancedMesh(geo, mat, proxies.length);
+    im.name = `machines-${name}`; im.castShadow = false; im.frustumCulled = false;
+    const set: InstSet = { mesh: im, proxies };
+    proxies.forEach((p, i) => {
+      p.visible = false; // hidden transform proxy
+      p.updateWorldMatrix(true, false);
+      im.setMatrixAt(i, rel.multiplyMatrices(rootInv, p.matrixWorld));
+      const owner = instOwner.get(p)!;
+      const list = perMachine.get(owner) ?? []; perMachine.set(owner, list); list.push({ set, i });
+    });
+    im.instanceMatrix.needsUpdate = true;
+    root.add(im); instSets.push(set);
+  };
+  if (reelGeoShared && reelMatShared) makeInst("reels", reelGeoShared, reelMatShared, inst.reel);
+  if (inst.lever.length) {
+    const parts: BufferGeometry[] = [], gl: BufferGeometry[] = [], at: { geo: BufferGeometry; tex: CanvasTexture }[] = [];
+    for (const child of inst.lever[0].children) { if (child instanceof Mesh) { child.updateMatrix(); routeMesh(child, child.matrix, parts, gl, at, true); } }
+    for (const l of inst.lever) for (const c of [...l.children]) c.removeFromParent();
+    makeInst("levers", mergeGeometries(parts), toon(0xffffff, { vertexColors: true }), inst.lever);
+  }
+  if (dieGeoShared) makeInst("dice", dieAtlasGeometry(dieGeoShared), toon(0xffffff, { map: dieAtlasTexture(), key: "dieatlas" }), inst.die);
+  if (cupGeoShared) makeInst("cups", cupGeoShared, red, inst.cup);
+
+  // bulbs: one InstancedMesh for every machine, with a contiguous range per machine type
+  const bulbGeo = new SphereGeometry(0.07, 8, 6);
+  let bulbTotal = 0;
+  for (const list of bulbSpots.values()) bulbTotal += list.length;
+  const bulbMesh = new InstancedMesh(bulbGeo, glow(0xffffff), bulbTotal);
+  bulbMesh.name = "bulbs-machines";
+  const bulbs: { start: number; n: number; type: string; busy: boolean }[] = [];
+  const mtx = new Matrix4(), white0 = new Color(0xffffff);
+  let bi = 0;
+  for (const [type, list] of bulbSpots) {
+    bulbs.push({ start: bi, n: list.length, type, busy: false });
+    for (const p of list) { mtx.makeTranslation(p.x, p.y, p.z); bulbMesh.setMatrixAt(bi, mtx); bulbMesh.setColorAt(bi, white0); bi++; }
+  }
+  bulbMesh.instanceMatrix.needsUpdate = true;
+  root.add(bulbMesh);
   const bulbOn = new Color(0xfff35c), bulbAlt = new Color(0xff3fbf), bulbOff = new Color(0x5a3a20), tmp = new Color();
+  const busyTypes = new Set<string>();
 
   return {
     root,
     update(t, _dt, serverNow) {
-      for (const m of machines.values()) m.tick(t, serverNow);
+      busyTypes.clear();
+      for (const m of machines.values()) {
+        const moved = m.tick(t, serverNow) !== false;
+        if (m.anim && serverNow < m.anim.at + DUR[m.game]) busyTypes.add(m.game);
+        if (!moved) continue;
+        const list = perMachine.get(m);
+        if (!list) continue;
+        for (const { set, i } of list) {
+          const p = set.proxies[i];
+          p.updateWorldMatrix(true, false);
+          set.mesh.setMatrixAt(i, rel.multiplyMatrices(rootInv, p.matrixWorld));
+          set.mesh.instanceMatrix.needsUpdate = true;
+        }
+      }
       for (const b of bulbs) {
-        const busy = [...machines.values()].some((m) => m.game === b.type && m.anim && serverNow < m.anim.at + DUR[m.game]);
+        const busy = busyTypes.has(b.type);
         const speed = busy ? 22 : 6;
         const step = Math.floor(t * speed);
         for (let i = 0; i < b.n; i++) {
           const on = (i + step) % 3 === 0;
           tmp.copy(on ? (busy && step % 2 ? bulbAlt : bulbOn) : bulbOff);
           if (!on && !busy) tmp.lerp(bulbOn, 0.25);
-          b.mesh.setColorAt(i, tmp);
+          bulbMesh.setColorAt(b.start + i, tmp);
         }
-        if (b.mesh.instanceColor) b.mesh.instanceColor.needsUpdate = true;
       }
+      if (bulbMesh.instanceColor) bulbMesh.instanceColor.needsUpdate = true;
     },
     apply(table, _serverNow) {
       const m = machines.get(table.id);

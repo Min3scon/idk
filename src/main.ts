@@ -2,7 +2,8 @@
 
 import "./style.css";
 import { PerspectiveCamera, Scene, SRGBColorSpace, Vector3, WebGLRenderer } from "three";
-import { ARENA, FLOOR, CHALLENGE_NAMES, PORTALS, SPAWN, TABLES, type TableSpot } from "../shared/layout";
+import { ARENA, FLOOR, CHALLENGE_NAMES, JOB_BOARD, SPAWN, TABLES, type TableSpot } from "../shared/layout";
+import { openJobBoard } from "./ui/job-board";
 import type { Anim, ChallengeKind, PlayerPublic, ServerMsg, Table } from "../shared/protocol";
 import { handValue } from "../shared/protocol";
 import { createAvatar, type Avatar } from "./avatar/avatar";
@@ -139,7 +140,8 @@ function avatarOf(id: string): Avatar | undefined {
 let net: Net;
 const input = new Input($("view"), $("joy"), $("knob"));
 let nearTable: TableSpot | null = null;
-let nearPortal: ChallengeKind | null = null;
+let nearBoard = false;
+let closeBoard: (() => void) | null = null;
 let panelClose: (() => void) | null = null;
 let panelTable: string | null = null;
 let modalOpen = false;
@@ -264,8 +266,7 @@ function findNear() {
     }
   }
   nearTable = best;
-  nearPortal = null;
-  for (const p of PORTALS) if (Math.hypot(p.x - me.x, p.z - me.z) <= p.r) nearPortal = p.kind;
+  nearBoard = Math.hypot(JOB_BOARD.x - me.x, JOB_BOARD.z - me.z) <= JOB_BOARD.r + 1.4;
   casino.highlight(panelTable ? null : nearTable?.id ?? null);
 
   let label = "";
@@ -275,8 +276,9 @@ function findNear() {
     const name = TABLE_NAMES[nearTable.game ?? nearTable.kind] ?? "Table";
     label = full ? `Watch ${name}` : `Sit at ${name}`;
   }
+  if (!label && !panelTable && !challenge && nearBoard && !closeBoard) label = "Pick a job";
   if (!label && !panelTable && !challenge && nearTalker && !talking) label = `Talk to ${nearTalker.name}`;
-  if (talking || modalOpen) label = "";
+  if (talking || modalOpen || closeBoard) label = "";
   if (label) {
     if (promptBtn.dataset.label !== label) {
       promptBtn.dataset.label = label;
@@ -288,7 +290,8 @@ function findNear() {
 }
 
 function interact() {
-  if (talking) return;
+  if (talking || closeBoard) return;
+  if (!nearTable && nearBoard && !panelTable && !modalOpen && !challenge) return openBoard();
   if (!nearTable && nearTalker && !panelTable && !modalOpen && !challenge) return talkTo(nearTalker);
   if (panelTable || modalOpen || challenge || !nearTable || net.state.phase === "gameover") return;
   const id = nearTable.id;
@@ -337,15 +340,28 @@ addEventListener("keydown", (e) => {
 
 // ---- challenges ----
 
-function enterPortal(kind: ChallengeKind) {
-  if (portalCooldown > 0 || challenge || panelTable || net.state.phase !== "playing") return;
-  portalCooldown = 2;
-  const info = net.challenges.find((c) => c.kind === kind);
-  if (info && info.readyAt > net.serverNow()) {
-    toast(`${CHALLENGE_NAMES[kind]} is recharging: ${Math.ceil((info.readyAt - net.serverNow()) / 1000)} s`);
-    return;
-  }
-  net.send({ t: "challenge_start", kind });
+function openBoard() {
+  if (closeBoard || challenge || panelTable || modalOpen) return;
+  if (net.state.phase !== "playing") return toast("Jobs open once the round starts.");
+  input.reset();
+  input.releaseMouse();
+  playSound("click");
+  const done = () => {
+    closeBoard?.();
+    closeBoard = null;
+  };
+  closeBoard = openJobBoard(uiRoot, net, {
+    onPick: (kind) => {
+      done();
+      const info = net.challenges.find((c) => c.kind === kind);
+      if (info && info.readyAt > net.serverNow()) {
+        toast(`${CHALLENGE_NAMES[kind]} is recharging: ${Math.ceil((info.readyAt - net.serverNow()) / 1000)} s`);
+        return;
+      }
+      net.send({ t: "challenge_start", kind });
+    },
+    onClose: done,
+  });
 }
 
 function beginChallenge(kind: ChallengeKind, token: string, seed: number, emergency: boolean) {
@@ -380,6 +396,7 @@ function endChallenge(send: boolean) {
   if (send) net.send({ t: "challenge_end", kind, token, score: run.score });
   run.dispose();
   challenge = null;
+  hud?.setActiveObjective(null);
   challengeCtx = null;
   challengeHud.classList.remove("on");
   challengeHud.innerHTML = "";
@@ -722,6 +739,11 @@ function placeCamera(dt: number) {
   let pitch = cam.pitch;
   let dist = cam.dist * (camera.aspect < 1 ? 1.25 : 1);
   let px = me.x, pz = me.z, py = 1.55;
+  if (challenge) {
+    // Jobs have walls and corridors: look down over them from a bit higher.
+    pitch = Math.max(pitch, 0.7);
+    dist = Math.max(dist, 6);
+  }
   if (table) {
     // Seated: over your shoulder towards the table, a bit higher so the felt is readable.
     const want = Math.atan2(me.x - table.x, me.z - table.z);
@@ -768,7 +790,7 @@ function frame(now: number) {
   const t = now / 1000;
 
   if (net) {
-    input.enabled = !panelTable && !modalOpen && !talking;
+    input.enabled = !panelTable && !modalOpen && !talking && !closeBoard;
     if (!input.enabled) input.releaseMouse();
     input.update();
     updateLook(dt);
@@ -776,24 +798,24 @@ function frame(now: number) {
     const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
     moveInput.x = input.x * cy + input.y * sy;
     moveInput.y = -input.x * sy + input.y * cy;
-    portalCooldown = Math.max(0, portalCooldown - dt);
 
     if (challenge && challengeCtx) {
       challenge.run.update(dt);
+      hud?.setActiveObjective(challenge.run.objective, challenge.kind);
       const p = challengeCtx.player;
       me.x = p.x;
       me.z = p.z;
       me.ry = p.ry;
       me.speed = p.speed;
       if (challenge.run.done) endChallenge(true);
+      promptBtn.classList.remove("on");
     } else if (!mySeat()) {
       me.sprint = input.sprint;
       if (!panelTable && !modalOpen && !talking) me.update(dt, moveInput.x, moveInput.y);
       else me.speed = 0;
       updateTalkers(dt, now);
-      me.setExtraSolids(props.npcs.map((n) => ({ x: n.x, z: n.z, r: 0.45 })));
+      me.setExtraSolids([...props.npcs.map((n) => ({ x: n.x, z: n.z, r: 0.45 })), { x: JOB_BOARD.x, z: JOB_BOARD.z, r: JOB_BOARD.r + 0.2 }]);
       findNear();
-      if (nearPortal) enterPortal(nearPortal);
     } else {
       me.speed = 0;
       findNear();

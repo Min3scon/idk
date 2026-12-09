@@ -26,7 +26,7 @@ export class CounterRun extends ChallengeBase {
     const cardsPerCheck = emg ? 7 : 6;
     const T = { x: 55, z: 0 };
     p.x = T.x;
-    p.z = T.z + 2.2;
+    p.z = T.z + 3.4;
     p.ry = Math.PI; // facing the table (-Z)
 
     // ---- private table: felt, rail, dealer ----
@@ -47,7 +47,7 @@ export class CounterRun extends ChallengeBase {
     shoe.position.set(T.x - 1.3, 1.2, T.z + 0.6);
 
     // ---- card textures (one per drawn card) ----
-    const cardG = this.geo(new PlaneGeometry(0.62, 0.88));
+    const cardG = this.geo(new PlaneGeometry(0.8, 1.12));
     cardG.rotateX(-Math.PI / 2);
     const cardMesh = (rank: string, suit: string) => {
       const c = document.createElement("canvas");
@@ -89,6 +89,9 @@ export class CounterRun extends ChallengeBase {
       return bt;
     });
     this.panel.append(q, row);
+    const hudCard = document.createElement("div");
+    hudCard.style.cssText = "position:absolute;left:50%;top:92px;transform:translateX(-50%) rotate(-3deg);width:70px;height:98px;background:#fff1d6;border:3px solid #1b0f2e;border-radius:8px;box-shadow:4px 4px 0 #1b0f2e;display:none;flex-direction:column;align-items:center;justify-content:center;font:900 30px/1 Georgia,serif;";
+    this.hudRoot.append(hudCard);
     this.hudRoot.append(this.panel);
 
     let count = 0;
@@ -113,6 +116,7 @@ export class CounterRun extends ChallengeBase {
       q.textContent = `Pit boss: "What's the running count?"`;
       btns.forEach((bt, i) => (bt.textContent = `${i + 1}:  ${options[i] > 0 ? "+" : ""}${options[i]}`));
       this.panel.style.display = "flex";
+      hudCard.style.display = "none";
     };
     const answer = (i: number) => {
       if (!asking || this.done) return;
@@ -171,10 +175,14 @@ export class CounterRun extends ChallengeBase {
           dealt++;
           const m = cardMesh(r, s);
           const k = onTable.length;
-          m.position.set(T.x - 1.5 + (k % 7) * 0.5, 1.5, T.z + 0.6 + (k % 2) * 0.05);
+          m.position.set(T.x - 1.8 + (k % 7) * 0.6, 1.5, T.z + 0.4 + (k % 2) * 0.05);
           m.rotation.y = (rng() - 0.5) * 0.25;
           this.root.add(m);
           onTable.push(m);
+          hudCard.style.display = "flex";
+          hudCard.style.color = s === "\u2665" || s === "\u2666" ? "#7a1730" : "#1b0f2e";
+          hudCard.innerHTML = `<span>${r}</span><span style="font-size:26px">${s}</span>`;
+          hudCard.style.transform = `translateX(-50%) rotate(${dealt % 2 ? -3 : 3}deg)`;
           if (dealt % cardsPerCheck === 0) ask();
         }
         return false;

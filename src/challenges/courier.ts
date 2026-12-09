@@ -45,8 +45,8 @@ export class CourierRun extends ChallengeBase {
       [55, 13, 30, 0.4],
       [70, 0, 0.4, 26],
     ] as const) {
-      const w = this.mesh(this.geo(new BoxGeometry(sx, 3, sz)), wallM);
-      w.position.set(x, 1.5, z);
+      const w = this.mesh(this.geo(new BoxGeometry(sx, 1.4, sz)), wallM);
+      w.position.set(x, 0.7, z);
     }
 
     // ---- drop points: a numbered pad + a light beacon on the active one ----
@@ -61,7 +61,7 @@ export class CourierRun extends ChallengeBase {
     });
     const beaconM = new MeshBasicMaterial({ color: 0xf2b632, transparent: true, opacity: 0.25, depthWrite: false });
     this.track(beaconM);
-    const beacon = this.mesh(this.geo(new CylinderGeometry(0.9, 1.2, 8, 20, 1, true)), beaconM);
+    const beacon = this.mesh(this.geo(new CylinderGeometry(0.35, 0.6, 8, 16, 1, true)), beaconM);
 
     // ---- the chip case the player carries ----
     const caseG = new Group();

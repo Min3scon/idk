@@ -1,0 +1,24 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Jobs dev</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #222; font-family: system-ui, sans-serif; }
+      #hud { position: fixed; inset: 0; pointer-events: none; }
+      #panel { position: fixed; left: 8px; bottom: 8px; display: flex; gap: 6px; align-items: center; color: #fff; z-index: 2; }
+      button { font-size: 15px; padding: 6px 10px; }
+    </style>
+  </head>
+  <body>
+    <div id="hud"></div>
+    <div id="panel">
+      <button data-k="vault">Vault</button>
+      <button data-k="lasers">Lasers</button>
+      <button data-k="courier">Courier</button><button data-k="counter">Counter</button><button id="board">Board</button>
+      <label><input type="checkbox" id="emg" /> emergency</label>
+      <span id="out"></span>
+    </div>
+    <script type="module" src="./jobs.ts"></script>
+  </body>
+</html>

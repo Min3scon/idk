@@ -339,3 +339,5 @@ body:has(.tp-panel, .mp-panel, .hp-panel, .pk-panel) :is(.ll-chal, .ll-chat, .ll
   .ll-banner { left: 50%; top: 330px; font-size: 18px; padding: 8px 14px; }
   .ll-stats b { font-size: 19px; }
 }
+.ll-chal li.ll-job-active { background: rgba(242, 182, 50, 0.18); margin: 0 -6px; padding: 3px 6px; border-radius: 3px; }
+.ll-job-obj { display: block; font-size: 11px; font-weight: 800; color: var(--cream); opacity: 0.9; margin-top: 1px; }
