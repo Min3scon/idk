@@ -41,7 +41,7 @@ function roomFromUrl() {
 async function join() {
   const { loading, profile } = ctx;
   loading.textContent = "Calling the crew…";
-  loading.classList.add("on");
+  loading.classList.add("on", "hm-calling");
   try {
     const me = { name: profile.name, look: profile.look, level: profile.level };
     ctx.net = solo ? await connectLocal(roomFromUrl(), me) : await openNet(roomFromUrl(), { name: profile.name, look: profile.look, level: profile.level }, {

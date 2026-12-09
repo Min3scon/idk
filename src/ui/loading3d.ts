@@ -43,8 +43,8 @@ export function openLoading3D(low: boolean): Loading3D {
   scene.background = dusk;
   scene.fog = new Fog(dusk, 30, 110);
   const camera = new PerspectiveCamera(38, 1, 0.5, 200);
-  camera.position.set(9.5, 3.2, 10.5);
-  camera.lookAt(0, 1.6, 1);
+  camera.position.set(7.2, 2.5, 8.6);
+  camera.lookAt(-0.6, 1.7, 0.4);
   scene.add(new HemisphereLight(0xffd2a1, 0x6b3b5a, 1.6));
   const sunLight = new DirectionalLight(0xffb070, 2.2);
   sunLight.position.set(-20, 12, -30);
@@ -89,10 +89,10 @@ export function openLoading3D(low: boolean): Loading3D {
   const signTex = new CanvasTexture(sc);
   signTex.colorSpace = SRGBColorSpace;
   const sign = new Mesh(new BoxGeometry(4.4, 2.2, 0.15), [toon(0x1f6b3a), toon(0x1f6b3a), toon(0x1f6b3a), toon(0x1f6b3a), new MeshBasicMaterial({ map: signTex }), toon(0x1f6b3a)]);
-  sign.position.set(5.6, 3.2, 6.5);
-  sign.rotation.y = 0.75;
+  sign.position.set(-6.5, 3.4, -5);
+  sign.lookAt(camera.position.x, 3.4, camera.position.z);
   const pole = new Mesh(new BoxGeometry(0.18, 3, 0.18), toon(0x8a96a8));
-  pole.position.set(5.6, 1.1, 6.5);
+  pole.position.set(-6.5, 1.1, -5);
   scene.add(sign, pole);
   let shown = -1, target = 0, label = "Loading the Rover";
   function paint(f: number) {

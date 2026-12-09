@@ -2,7 +2,7 @@
 // can drag, your gambler on the sofa, crew hopping in), walking in and out at the door, standing inside
 // (floor height, walls), riding along when someone takes the wheel, and the waypoint to Fortune Bay.
 import { PointLight, Vector3, type Object3D } from "three";
-import { RV_FLOOR, RV_ID, RV_SOFA, besideDoor, clampInside, doorAction, insideDoor, insideRv, toLocal, toWorld } from "../../../shared/rv";
+import { RV_FLOOR, RV_ID, besideDoor, clampInside, doorAction, insideDoor, insideRv, toLocal, toWorld } from "../../../shared/rv";
 import { RV_SPOT } from "../../../shared/town";
 import { sfxBus } from "../../ui/sounds";
 import { createRvMesh, type RvMesh } from "../../vehicles/rv-mesh";
@@ -12,6 +12,8 @@ import type { System } from "../system";
 let ctx: GameCtx;
 let menuRv: RvMesh | null = null;
 let lamp: PointLight;
+/** Walking around inside (set at the door, kept until you step out or sit down). */
+let inRv = false;
 let speed = 0, lastX = NaN, lastZ = NaN, boardAt = 0, chirpAt = 0;
 const look = { yaw: 0, pitch: 0, drag: false, x: 0, y: 0 };
 /** Crew members hopping in through the door in the lobby: id -> start (ms). */
@@ -20,6 +22,8 @@ const hops = new Map<string, number>();
 const CITY = { x: 384, z: -384 };
 let waypoint: HTMLElement | null = null;
 const _v = new Vector3(), _t = new Vector3();
+/** The back sofa (car-local), where you slump on the title screen. */
+const SOFA = { x: 0.78, z: -2.3 };
 
 type Pose = { x: number; z: number; ry: number; speed: number; obj: Object3D };
 
@@ -43,6 +47,7 @@ export function useRoverDoor(): boolean {
   const a = roverAction(), p = pose();
   if (!p || (a !== "enter" && a !== "exit") || ctx.modalOpen) return false;
   const to = a === "enter" ? insideDoor(p) : besideDoor(p);
+  inRv = a === "enter";
   ctx.me.x = to.x;
   ctx.me.z = to.z;
   ctx.me.vx = ctx.me.vz = 0;
@@ -88,6 +93,13 @@ function chirp() { for (let i = 0; i < 3; i++) blip(4400 + Math.random() * 300, 
 
 function cinematicCamera(p: Pose, t: number) {
   const cam = ctx.camera;
+  if (!ctx.net) {
+    const yaw = look.yaw + Math.sin(t * 0.13) * 0.06, pitch = look.pitch + Math.sin(t * 0.21) * 0.03;
+    const from = toWorld(p, -0.15, 0.9), to = toWorld(p, 1.05 - yaw * 3, -2.0);
+    cam.position.set(from.x, 1.95, from.z);
+    cam.lookAt(_t.set(to.x, 1.2 + pitch * 3, to.z));
+    return;
+  }
   const pos = toWorld(p, -0.2, -3.05);
   // Look past your gambler on the sofa (screen left) towards the cab; drift slowly; drag to look around.
   const yaw = look.yaw + Math.sin(t * 0.13) * 0.08, pitch = look.pitch + Math.sin(t * 0.21) * 0.03;
@@ -149,7 +161,8 @@ export const roverSystem: System = {
     const { me, myAvatar } = ctx;
     const view = inRoverView();
     const car = ctx.net ? ctx.myCarId() : null;
-    const meInside = !car && insideRv(p, me.x, me.z);
+    // Judged on last frame's state: this frame's step may already have crossed a wall.
+    const meInside = (inRv = !car && !!ctx.net && ctx.mode === "onFoot" && (inRv || insideRv(p, me.x, me.z)));
     (p.obj.userData.setInside as ((on: boolean) => void) | undefined)?.(view || meInside);
     const lampAt = toWorld(p, 0.1, 0.6);
     lamp.position.set(lampAt.x, 2.5, lampAt.z);
@@ -157,7 +170,7 @@ export const roverSystem: System = {
 
     if (!ctx.net) {
       // Title: you, slumped on the sofa.
-      const s = toWorld(p, RV_SOFA.x - 0.1, RV_SOFA.z - 0.6);
+      const s = toWorld(p, SOFA.x, SOFA.z);
       myAvatar.root.position.set(s.x, RV_FLOOR, s.z);
       myAvatar.root.rotation.y = p.ry - Math.PI / 2;
       myAvatar.setAnim("sit");
@@ -170,6 +183,14 @@ export const roverSystem: System = {
         me.x = c.x;
         me.z = c.z;
         myAvatar.root.position.set(me.x, myAvatar.root.position.y + RV_FLOOR, me.z);
+        // Keep the camera boom short so it stays in the Rover (the shell is hidden: a dollhouse cutaway).
+        if (!view) {
+          _t.set(me.x, RV_FLOOR + 1.45, me.z);
+          _v.copy(ctx.camera.position).sub(_t);
+          if (_v.length() > 2.3) ctx.camera.position.copy(_t).addScaledVector(_v.normalize(), 2.3);
+          ctx.camera.position.y = Math.max(ctx.camera.position.y, RV_FLOOR + 1.9);
+          ctx.camera.lookAt(_t);
+        }
         // Someone took the wheel: grab a seat (or a strap) so the Rover doesn't drive off without you.
         if (rvState?.driver && !view && now - boardAt > 1000) {
           boardAt = now;
@@ -180,6 +201,7 @@ export const roverSystem: System = {
         const at = r.avatar.root.position;
         if (!riding.has(id) && insideRv(p, at.x, at.z)) at.y += RV_FLOOR;
       }
+      if (view) for (const av of [myAvatar, ...[...ctx.remotes.values()].map((r) => r.avatar)]) av.root.rotation.y = p.ry + Math.PI; // face the lobby camera
       for (const id of hops.keys()) hop(id, now, p);
     }
     if (view) {

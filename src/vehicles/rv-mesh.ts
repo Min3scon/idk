@@ -22,7 +22,7 @@ export function createRvMesh(): RvMesh {
   const wheels: Object3D[] = [], frontWheels: Object3D[] = [], shell: Object3D[] = [];
   const lamps: Record<"head" | "brake" | "reverse", Object3D | null> = { head: null, brake: null, reverse: null };
   const lit: Required<Omit<CarLightState, "siren">> = { head: false, brake: false, reverse: false };
-  let interior: Object3D | null = null, inside = false, spin = 0, steer = 0;
+  let interior: Object3D | null = null, awning: Object3D | null = null, inside = false, spin = 0, steer = 0;
 
   const relight = () => { for (const k of ["head", "brake", "reverse"] as const) if (lamps[k]) lamps[k]!.visible = lit[k]; };
   const syncWheels = () => {
@@ -52,6 +52,7 @@ export function createRvMesh(): RvMesh {
       else if (name === "light_brake") lamps.brake = src;
       else if (name === "light_reverse") lamps.reverse = src;
       else shell.push(src); // rv body, door, awning
+      if (name === "awning") awning = src;
     }
     interior = inner.clone(true);
     for (const o of [...interior.children]) if (o.name.startsWith("spawn_")) interior.remove(o);
@@ -72,7 +73,11 @@ export function createRvMesh(): RvMesh {
     },
     setDamage() {}, // shortcut: no dents/smoke on the Rover yet (car damage isn't synced either)
     setWindowBroken() {},
-    setWheelSpin(speed, dt) { spin += (speed / 0.45) * dt; syncWheels(); },
+    setWheelSpin(speed, dt) {
+      spin += (speed / 0.45) * dt;
+      syncWheels();
+      if (awning) awning.visible = !inside && Math.abs(speed) < 0.5; // rolled up while driving
+    },
     setSteer(a) { steer = a; syncWheels(); },
     setPlate() {},
     setInside(on) {

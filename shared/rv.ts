@@ -54,8 +54,9 @@ export function clampInside(rv: RvPose, x: number, z: number): { x: number; z: n
 }
 
 /** Lobby: crew member `slot` stands at spawn_(slot+1). */
+const LOBBY_ORDER = [0, 3, 4, 7, 1, 2, 5, 6]; // staggered, so neighbours don't overlap
 export function lobbySpot(rv: RvPose, slot: number): { x: number; z: number } {
-  const [lx, lz] = RV_SPAWNS[((slot % RV_SPAWNS.length) + RV_SPAWNS.length) % RV_SPAWNS.length];
+  const [lx, lz] = RV_SPAWNS[LOBBY_ORDER[((slot % 8) + 8) % 8]];
   return toWorld(rv, lx, lz);
 }
 

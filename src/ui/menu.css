@@ -305,4 +305,6 @@
 .hm-note { margin: 10px 0 14px; font-size: 16px; line-height: 1.45; color: #c9b8e8; }
 .hm-lobby .hm-small { margin-left: 0; align-self: flex-start; }
 .hm-hint { margin-top: auto; padding-top: 16px; font-size: 14px; color: #a897c9; }
+/* Connecting: a small note over the Rover, not a flat full screen. */
+#loading.on.hm-calling { inset: auto auto 10vh 30vw; transform: translateX(-50%); padding: 12px 22px; border-radius: 4px; background: #1b0f2e; color: #fff1d6; font-size: 20px; }
 @media (max-width: 760px) { .hm-panel { width: 100vw; top: auto; height: 62vh; } }

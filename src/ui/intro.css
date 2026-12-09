@@ -1,10 +1,10 @@
 /* Intro (ticket R1): letterbox, wake-up fade, Big Sal's flip phone. Also the waypoint pill. */
-.hm-intro { position: fixed; inset: 0; z-index: 60; pointer-events: none; font-family: "Nunito", "Trebuchet MS", sans-serif; }
+.hm-intro { position: fixed; inset: 0; z-index: 90; pointer-events: none; font-family: "Nunito", "Trebuchet MS", sans-serif; }
 .hm-intro.hm-out { opacity: 0; transition: opacity 0.35s ease-out; }
 .hm-bar { position: absolute; left: 0; right: 0; top: 0; height: 9vh; background: #0d0718; }
 .hm-bar-b { top: auto; bottom: 0; }
 .hm-wake { position: absolute; inset: 0; background: #0d0718; animation: hm-wake 2.4s ease-out forwards; }
-@keyframes hm-wake { 0% { opacity: 1; clip-path: inset(50% 0 50% 0); } 40% { opacity: 1; clip-path: inset(30% 0 30% 0); } 55% { clip-path: inset(46% 0 46% 0); } 100% { opacity: 0; clip-path: inset(0 0 0 0); } }
+@keyframes hm-wake { 0%, 25% { opacity: 1; } 45% { opacity: 0.35; } 55% { opacity: 0.8; } 100% { opacity: 0; } } /* blink awake */
 
 .hm-phone {
   position: absolute; right: 8vw; bottom: 14vh; width: 300px; transform: translateY(120%) rotate(6deg);
