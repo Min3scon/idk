@@ -12,6 +12,7 @@ import type { ChallengesClientMsg, ChallengesServerMsg } from "./room/challenges
 import type { CarsClientMsg, CarsServerMsg } from "./room/cars";
 import type { ScuffleClientMsg, ScuffleServerMsg } from "./room/scuffle";
 import type { SocialClientMsg, SocialServerMsg } from "./room/social";
+import type { CombatClientMsg, CombatPublic, CombatServerMsg } from "./room/combat";
 
 
 export interface Look {
@@ -274,6 +275,7 @@ export interface RoomState {
   tables: Table[];
   /** Room modules' saveRun() data by module name, kept by every browser for P2P host migration. */
   saved?: Record<string, unknown>;
+  combat?: CombatPublic;
 }
 
 // ---- client -> server ----
@@ -289,7 +291,8 @@ export type ClientMsg =
   | ChallengesClientMsg
   | CarsClientMsg
   | ScuffleClientMsg
-  | SocialClientMsg;
+  | SocialClientMsg
+  | CombatClientMsg;
 
 // ---- server -> client ----
 
@@ -308,7 +311,8 @@ export type ServerMsg =
   | ChallengesServerMsg
   | CarsServerMsg
   | ScuffleServerMsg
-  | SocialServerMsg;
+  | SocialServerMsg
+  | CombatServerMsg;
 
 // ---- punching ----
 export const PUNCH_RANGE = 1.9;

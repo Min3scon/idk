@@ -17,6 +17,8 @@ import { ScuffleModule } from "./room/scuffle";
 import { CarsModule } from "./room/cars";
 import { ChallengesModule } from "./room/challenges";
 import { SocialModule } from "./room/social";
+import { CombatModule } from "./room/combat";
+import { ANIMS as ALL_ANIMS } from "./protocol";
 
 export { START_CASH, START_DEBT } from "./room/economy";
 export { CHALLENGE_COOLDOWN_MS, MAX_CHALLENGES_PER_ROUND, CHALLENGE_MIN_MS, CHALLENGE_MAX_MS, CHALLENGE_RULES, CHALLENGE_BASE } from "./room/challenges";
@@ -40,7 +42,7 @@ export const MAX_SPEED = 6.5;
 const SNAP_MS = 80; // ~12/s
 /** Interest radius: players further than this from you are left out of your snapshots. */
 export const PLAYER_VIEW = 250;
-const ANIMS: Anim[] = ["idle", "walk", "sit", "cheer", "sad"];
+const ANIMS: readonly Anim[] = ALL_ANIMS;
 
 function validLook(l: unknown): Look | null {
   if (!l || typeof l !== "object") return null;
@@ -70,6 +72,7 @@ export class Room {
       ...(o.modules ?? []),
       new TablesModule(o.createTable),
       new ScuffleModule(),
+      new CombatModule(),
       new CarsModule(),
       new ChallengesModule(),
       new SocialModule(),

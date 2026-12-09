@@ -6,6 +6,8 @@ import type { ClientMsg } from "../protocol";
 import { FLOOR, NPC_IDS, SPAWN } from "../layout";
 import { clamp, type Player, type RoomApi, type RoomModule } from "./module";
 import type { TablesModule } from "./tables";
+import type { CombatModule } from "./combat";
+import { WEAPON } from "../combat/weapons";
 
 export type ScuffleClientMsg =
   /** Punch another player standing in reach. Server checks range, cooldown and knock-out rules. */
@@ -167,6 +169,7 @@ export class ScuffleModule implements RoomModule {
           v.koUntil = now + KO_MS;
         }
         const k = d > 0.01 ? 1 / d : 0;
+        this.api.mod<CombatModule>("combat")?.damage(v, WEAPON.fists.damage, p, "fists", "body", (v.x - p.x) * k, (v.z - p.z) * k);
         this.api.send(null, { t: "punch", by: p.id, target: v.id, hp: ko ? 0 : v.hp, ko, koUntil: v.koUntil, dx: (v.x - p.x) * k, dz: (v.z - p.z) * k });
         if (ko) this.api.send(null, { t: "feed", text: `${p.name} knocked out ${v.name}!`, kind: "info" });
         return;
