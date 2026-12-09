@@ -643,7 +643,7 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
   const built = new Map<number, Built>();
   const blinks: Mesh[] = [];
   function* buildChunk(key: number): Generator<void, Built> {
-    const s = srcs.get(key), x0 = chunkX(key) * CHUNK, z0 = chunkZ(key) * CHUNK;
+    const s = srcs.get(key);
     const vbs: VB[] = [];
     for (let l = 0; l < LAYERS; l++) vbs.push(new VB(l === L_BLD || l === L_SIGNS, l === L_BLD));
     if (s) for (let l = 0; l < LAYERS; l++) {
