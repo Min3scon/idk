@@ -17,6 +17,7 @@ import { openCustomizer } from "./ui/customize";
 import { createHud } from "./ui/hud";
 import { createScreens } from "./ui/screens";
 import { announce, playSound } from "./ui/sounds";
+import { cardDeal, crowdCheer, crowdGroan, footstep, setMusicIntensity, startMusic } from "./audio/music";
 import { createCasino } from "./world/casino";
 import { createEffects } from "./world/effects";
 
@@ -249,12 +250,16 @@ const DEALER_LINES = {
 };
 const pick = (a: string[]) => a[Math.floor(Math.random() * a.length)];
 const lastPhase = new Map<string, string>();
+const cardCounts = new Map<string, number>();
 
 function applyTable(t: Table) {
   if (t.kind === "roulette") {
     casino.setRoulette(t.id, t.phase, t.result, t.deadline, net.serverNow());
     if (t.phase === "spinning" && lastPhase.get(t.id) !== "spinning") playSound("spin");
   } else {
+    const count = t.seats.reduce((n, s) => n + s.cards.length, t.dealer.length);
+    if (count > (cardCounts.get(t.id) ?? 0)) cardDeal();
+    cardCounts.set(t.id, count);
     casino.setBlackjackCards(t.id, t.seats.map((s) => s.cards), t.dealer);
   }
   const prev = lastPhase.get(t.id);
@@ -321,6 +326,8 @@ function onMessage(m: ServerMsg) {
         effects.coinBurst(who.root.position.clone().setY(2), Math.min(60, 8 + Math.round(m.delta / 25)));
         if (m.delta >= 1000) effects.confetti(who.root.position.clone().setY(2.5));
       }
+      if (m.delta >= 500) crowdCheer();
+      else if (m.delta <= -500) crowdGroan();
       if (m.by === net.myId && !m.reason.toLowerCase().includes("bet")) {
         myAnim = m.delta > 0 ? "cheer" : "sad";
         myAvatar.setAnim(myAnim);
@@ -381,6 +388,7 @@ function toast(text: string) {
 let last = performance.now();
 let moveTimer = 0;
 let lastSent = "";
+let stepTimer = 0;
 const camTarget = new Vector3(me.x, 0, me.z);
 let hud: ReturnType<typeof createHud> | null = null;
 
@@ -458,6 +466,16 @@ function frame(now: number) {
     // Roulette wheels follow the server clock.
     for (const tb of net.state.tables) if (tb.kind === "roulette") casino.setRoulette(tb.id, tb.phase, tb.result, tb.deadline, net.serverNow());
     hud?.update();
+    const st = net.state;
+    const late = st.phase === "playing" && st.roundEndsAt - net.serverNow() < 30_000;
+    setMusicIntensity(st.phase !== "playing" ? 0 : st.brokeMode || late ? 2 : 1);
+    if (me.speed > 0.5) {
+      stepTimer -= dt;
+      if (stepTimer <= 0) {
+        stepTimer = 0.32;
+        footstep();
+      }
+    }
   }
 
   // Third-person camera: behind and above, smoothed. Seated players look at the table.
@@ -548,6 +566,9 @@ function customize(first: boolean) {
     },
   });
 }
+
+// Browsers only allow audio after a click or key press.
+for (const ev of ["pointerdown", "keydown"]) addEventListener(ev, () => startMusic(), { once: true });
 
 requestAnimationFrame(frame);
 loading.classList.remove("on");

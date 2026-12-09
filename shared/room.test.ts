@@ -1,0 +1,166 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { Room } from "./room";
+import type { ClientMsg, ServerMsg, Look } from "./protocol";
+import type { CreateTable, TableLogic } from "./tables/types";
+import { TABLES } from "./layout";
+
+const look: Look = { color: "#5ad1ff", hat: "cap", outfit: "tee", accessory: "none" };
+const join = (name: string, key: string): Extract<ClientMsg, { t: "join" }> => ({ t: "join", room: "ABCD", name, look, level: 1, key });
+
+function setup(opts: { realTables?: boolean } = {}) {
+  let t = 1_000_000;
+  const sent: { to: string | null; msg: ServerMsg }[] = [];
+  let seed = 1;
+  const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  // Stub tables: a single stake-less table per spot (lets tests drive the wallet directly).
+  const stub: CreateTable = (spot) => {
+    const logic: TableLogic = {
+      state: { kind: "roulette", id: spot.id, phase: "betting", seats: [], bets: [], result: null, payouts: {}, deadline: 0 },
+      sit: () => 0, leave: () => {}, handle: () => null, tick: () => {}, reset: () => {},
+    };
+    return logic;
+  };
+  const room = new Room({ code: "ABCD", now: () => t, rng, send: (to, msg) => sent.push({ to, msg }), createTable: opts.realTables ? undefined : stub });
+  const r = room as unknown as { take(p: string, a: number, r: string): boolean; give(p: string | null, a: number, r: string): void };
+  return {
+    room, sent, advance: (ms: number) => { t += ms; room.tick(); }, now: () => t,
+    take: (p: string, a: number) => r.take(p, a, "test"), give: (a: number) => r.give(null, a, "test"),
+    last: <T extends ServerMsg["t"]>(type: T, to?: string | null) =>
+      [...sent].reverse().find((s) => s.msg.t === type && (to === undefined || s.to === to))?.msg as Extract<ServerMsg, { t: T }> | undefined,
+  };
+}
+
+test("join: first player is host, welcome sent, name sanitised, max 8", () => {
+  const s = setup();
+  const a = s.room.join("s1", join("Al\u0007ice", "ka"))!;
+  const b = s.room.join("s2", join("Bob", "kb"))!;
+  assert.equal(s.room.hostId, a);
+  assert.equal(s.last("welcome", b)!.you, b);
+  assert.equal(s.last("welcome", a)!.state.players[0].name, "Alice");
+  assert.equal(s.last("join")!.player.id, b);
+  for (let i = 0; i < 6; i++) assert.ok(s.room.join("x", join("P" + i, "k" + i)));
+  assert.equal(s.room.join("x", join("Late", "late")), null);
+  s.room.disconnect(a);
+  assert.equal(s.room.hostId, b);
+});
+
+test("reconnect with key keeps id, removed after 60 s", () => {
+  const s = setup();
+  const a = s.room.join("s1", join("Alice", "ka"))!;
+  s.room.join("s2", join("Bob", "kb"));
+  s.room.disconnect(a);
+  assert.equal(s.last("player")!.player.connected, false);
+  s.advance(5000);
+  assert.equal(s.room.join("s3", join("Alice", "ka")), a);
+  assert.equal(s.last("welcome", a)!.you, a);
+  s.room.disconnect(a);
+  s.advance(61_000);
+  assert.equal(s.last("leave")!.id, a);
+  assert.notEqual(s.room.join("s4", join("Alice", "ka")), a);
+});
+
+test("start run: money/target, round advance, missed target", () => {
+  const s = setup();
+  const a = s.room.join("s1", join("Alice", "ka"))!;
+  const b = s.room.join("s2", join("Bob", "kb"))!;
+  s.room.handle(b, { t: "start" });
+  assert.equal(s.room.phase, "lobby");
+  s.room.handle(a, { t: "start" });
+  let st = s.last("state")!.state;
+  assert.deepEqual([st.phase, st.money, st.target, st.round], ["playing", 1000, 2000, 1]);
+  s.give(1500);
+  assert.equal(s.last("wallet")!.money, 2500);
+  s.advance(180_001);
+  st = s.last("state")!.state;
+  assert.equal(st.round, 2);
+  assert.equal(st.target, 3200);
+  assert.equal(s.last("feed")!.text, "Round 2! Target 3200");
+  s.advance(180_001);
+  st = s.last("state")!.state;
+  assert.equal(st.phase, "gameover");
+  assert.equal(st.endReason, "missed_target");
+  assert.equal(st.bestRound, 2);
+  s.room.handle(a, { t: "start" });
+  assert.equal(s.last("state")!.state.money, 1000);
+});
+
+test("broke mode and bankruptcy; bets need playing phase", () => {
+  const s = setup();
+  const a = s.room.join("s1", join("Alice", "ka"))!;
+  assert.equal(s.take(a, 100), false); // lobby
+  s.room.handle(a, { t: "start" });
+  assert.equal(s.take(a, 5000), false);
+  assert.ok(s.take(a, 600));
+  assert.equal(s.room.brokeMode, true);
+  assert.equal(s.last("feed")!.kind, "danger");
+  assert.ok(s.take(a, 395));
+  s.advance(50);
+  const st = s.last("state")!.state;
+  assert.equal(st.phase, "gameover");
+  assert.equal(st.endReason, "bankrupt");
+});
+
+test("challenges: reward, cooldown, bad token, timing", () => {
+  const s = setup();
+  const a = s.room.join("s1", join("Alice", "ka"))!;
+  s.room.handle(a, { t: "challenge_start", kind: "chicken" });
+  assert.match(s.last("error", a)!.msg, /Start the run/);
+  s.room.handle(a, { t: "start" });
+  s.room.handle(a, { t: "challenge_start", kind: "chicken" });
+  const go = s.last("challenge_go", a)!;
+  assert.equal(go.emergency, false);
+  s.room.handle(a, { t: "challenge_end", kind: "chicken", token: "nope", score: 1 });
+  assert.match(s.last("error", a)!.msg, /Invalid/);
+  // token consumed by the failed attempt? no: wrong token leaves challenge running
+  s.advance(10_000);
+  s.room.handle(a, { t: "challenge_end", kind: "chicken", token: go.token, score: 2 });
+  const res = s.last("challenge_result")!;
+  assert.equal(res.reward, 300);
+  assert.equal(s.room.money, 1300);
+  assert.equal(s.room.stats.challenges, 1);
+  assert.ok(s.last("challenges", a)!.challenges.find((c) => c.kind === "chicken")!.readyAt > s.now());
+  s.room.handle(a, { t: "challenge_start", kind: "chicken" });
+  assert.match(s.last("error", a)!.msg, /Cooling/);
+  // too fast
+  s.room.handle(a, { t: "challenge_start", kind: "ducks" });
+  const go2 = s.last("challenge_go", a)!;
+  s.advance(1000);
+  s.room.handle(a, { t: "challenge_end", kind: "ducks", token: go2.token, score: 1 });
+  assert.match(s.last("error", a)!.msg, /timing/);
+  assert.equal(s.room.money, 1300);
+});
+
+test("chat broadcast, rate limit, emotes", () => {
+  const s = setup();
+  const a = s.room.join("s1", join("Alice", "ka"))!;
+  s.room.handle(a, { t: "chat", text: " hi\n there " });
+  assert.deepEqual(s.last("chat"), { t: "chat", id: a, name: "Alice", text: "hi there" });
+  const n = s.sent.length;
+  s.room.handle(a, { t: "chat", text: "spam" });
+  assert.equal(s.sent.length, n);
+  s.advance(800);
+  s.room.handle(a, { t: "chat", text: "x".repeat(141) });
+  assert.equal(s.last("chat")!.text, "hi there");
+  s.room.handle(a, { t: "emote", emoji: "💩" });
+  assert.equal(s.last("emote"), undefined);
+  s.room.handle(a, { t: "emote", emoji: "🔥" });
+  assert.equal(s.last("emote")!.emoji, "🔥");
+});
+
+test("real tables: sit needs reach, move clamps, snap sent", () => {
+  const s = setup({ realTables: true });
+  const a = s.room.join("s1", join("Alice", "ka"))!;
+  s.room.handle(a, { t: "sit", table: "bj-1" });
+  assert.match(s.last("error", a)!.msg, /closer/);
+  const spot = TABLES[0];
+  s.room.handle(a, { t: "move", x: spot.x, z: spot.z + 3, ry: 0, anim: "walk" });
+  s.room.handle(a, { t: "sit", table: "bj-1" });
+  assert.equal(s.last("player")!.player.seat?.table, "bj-1");
+  s.room.handle(a, { t: "stand" });
+  assert.equal(s.last("player")!.player.seat, null);
+  s.room.handle(a, { t: "move", x: 999, z: -999, ry: 0, anim: "walk" });
+  s.advance(100);
+  const p = s.last("snap")!.players[0];
+  assert.deepEqual([p.x, p.z], [70, -15]);
+});

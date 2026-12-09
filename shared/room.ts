@@ -1,0 +1,424 @@
+// One game room: players, the shared wallet, the run (rounds/targets), tables and challenges.
+// Pure logic (no Node/DOM APIs) so it can be unit-tested; server/index.ts wires it to sockets.
+// Money is fictional play money only.
+
+import { EMOTES } from "./protocol";
+import type { Anim, ChallengeInfo, ChallengeKind, ClientMsg, Look, PlayerPublic, RoomState, ServerMsg, Table } from "./protocol";
+import { ARENA, CHALLENGE_NAMES, FLOOR, SPAWN, TABLES } from "./layout";
+import { ACCESSORIES, HATS, OUTFITS } from "./cosmetics";
+import type { CreateTable, TableHost, TableLogic } from "./tables/types";
+import { createTable } from "./tables/index";
+
+export interface RoomOptions {
+  code: string;
+  now(): number;
+  rng(): number;
+  /** to = player id, or null for everyone. */
+  send(to: string | null, msg: ServerMsg): void;
+  /** Override table factory (tests). Defaults to shared/tables createTable. */
+  createTable?: CreateTable;
+}
+
+export const MAX_PLAYERS = 8;
+export const START_MONEY = 1000;
+export const START_TARGET = 2000;
+export const ROUND_MS = 180_000;
+export const BANKRUPT_BELOW = 10;
+export const RECONNECT_MS = 60_000;
+export const CHALLENGE_COOLDOWN_MS = 40_000;
+export const CHALLENGE_MIN_MS = 8_000;
+export const CHALLENGE_MAX_MS = 120_000;
+export const CHALLENGE_BASE: Record<ChallengeKind, number> = { chicken: 300, meatball: 400, ducks: 350 };
+const KINDS: ChallengeKind[] = ["chicken", "meatball", "ducks"];
+const SNAP_MS = 80; // ~12/s
+const CHAT_MS = 700;
+
+interface Player extends PlayerPublic {
+  key: string;
+  leftAt: number;
+  readyAt: Record<ChallengeKind, number>;
+  challenge: { kind: ChallengeKind; token: string; startedAt: number } | null;
+  lastChat: number;
+  /** Simple message budget (token bucket) against floods. */
+  budget: number;
+  budgetAt: number;
+}
+
+const strip = (s: unknown, max: number): string | null => {
+  if (typeof s !== "string") return null;
+  // eslint-disable-next-line no-control-regex
+  const t = s.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").trim();
+  return t.length >= 1 && t.length <= max ? t : null;
+};
+const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+const ANIMS: Anim[] = ["idle", "walk", "sit", "cheer", "sad"];
+
+function validLook(l: unknown): Look | null {
+  if (!l || typeof l !== "object") return null;
+  const o = l as Record<string, unknown>;
+  if (typeof o.color !== "string" || !/^#[0-9a-f]{6}$/i.test(o.color)) return null;
+  if (!HATS.some((h) => h.id === o.hat)) return null;
+  if (!OUTFITS.some((h) => h.id === o.outfit)) return null;
+  if (!ACCESSORIES.some((h) => h.id === o.accessory)) return null;
+  return { color: o.color, hat: o.hat, outfit: o.outfit, accessory: o.accessory } as Look;
+}
+
+export class Room {
+  readonly code: string;
+  private o: RoomOptions;
+  private players = new Map<string, Player>();
+  private tables: TableLogic[];
+  private nextId = 1;
+  private lastSnap = 0;
+  phase: RoomState["phase"] = "lobby";
+  money = START_MONEY;
+  target = START_TARGET;
+  round = 0;
+  roundEndsAt = 0;
+  brokeMode = false;
+  stats = { won: 0, lost: 0, peak: START_MONEY, challenges: 0 };
+  bestRound = 0;
+  endReason: RoomState["endReason"] = "";
+  hostId = "";
+
+  constructor(o: RoomOptions) {
+    this.o = o;
+    this.code = o.code;
+    const host: TableHost = {
+      now: () => o.now(),
+      rng: () => o.rng(),
+      money: () => this.money,
+      take: (pid, amount, reason) => this.take(pid, amount, reason),
+      give: (pid, amount, reason) => this.give(pid, amount, reason),
+      broadcast: (table: Table) => o.send(null, { t: "table", table }),
+      feed: (text, kind) => o.send(null, { t: "feed", text, kind }),
+      nameOf: (pid) => this.players.get(pid)?.name ?? "Someone",
+      canBet: () => this.phase === "playing",
+    };
+    this.tables = TABLES.map((spot) => (o.createTable ?? createTable)(spot, host));
+  }
+
+  /** True when nobody is connected (disconnected players may still be waiting to reconnect). */
+  get empty(): boolean {
+    for (const p of this.players.values()) if (p.connected) return false;
+    return true;
+  }
+
+  // ---- wallet ----
+
+  private take(pid: string, amount: number, reason: string): boolean {
+    if (this.phase !== "playing" || !num(amount) || amount <= 0 || amount > this.money) return false;
+    amount = Math.floor(amount);
+    this.money -= amount;
+    this.stats.lost += amount;
+    this.o.send(null, { t: "wallet", money: this.money, delta: -amount, by: pid, reason });
+    this.afterMoney();
+    return true;
+  }
+
+  private give(pid: string | null, amount: number, reason: string): void {
+    if (!num(amount) || amount <= 0) return;
+    amount = Math.floor(amount);
+    this.money += amount;
+    this.stats.won += amount;
+    this.stats.peak = Math.max(this.stats.peak, this.money);
+    this.o.send(null, { t: "wallet", money: this.money, delta: amount, by: pid, reason });
+    this.afterMoney();
+  }
+
+  private afterMoney() {
+    const broke = this.phase === "playing" && this.money < this.target * 0.25;
+    if (broke !== this.brokeMode) {
+      this.brokeMode = broke;
+      if (broke) this.o.send(null, { t: "feed", text: "BROKE MODE: emergency challenges pay triple!", kind: "danger" });
+    }
+    this.sendState();
+  }
+
+  /** No stakes on any table: safe to declare bankruptcy (pending bets might still pay out). */
+  private noStakesPending(): boolean {
+    return this.tables.every((t) => {
+      const s = t.state;
+      if (s.kind === "blackjack") return s.phase === "betting" && s.seats.every((x) => x.bet === 0);
+      return s.phase === "betting" && s.bets.length === 0;
+    });
+  }
+
+  // ---- run ----
+
+  runState(): Omit<RoomState, "players" | "tables"> {
+    return {
+      code: this.code, phase: this.phase, money: this.money, target: this.target, round: this.round,
+      roundEndsAt: this.roundEndsAt, brokeMode: this.brokeMode, stats: { ...this.stats },
+      bestRound: this.bestRound, endReason: this.endReason, hostId: this.hostId,
+    };
+  }
+  fullState(): RoomState {
+    return { ...this.runState(), players: [...this.players.values()].map(pub), tables: this.tables.map((t) => t.state) };
+  }
+  private sendState() {
+    this.o.send(null, { t: "state", state: this.runState() });
+  }
+
+  private startRun() {
+    for (const t of this.tables) t.reset();
+    this.phase = "playing";
+    this.money = START_MONEY;
+    this.target = START_TARGET;
+    this.round = 1;
+    this.roundEndsAt = this.o.now() + ROUND_MS;
+    this.brokeMode = false;
+    this.endReason = "";
+    this.stats = { won: 0, lost: 0, peak: START_MONEY, challenges: 0 };
+    this.bestRound = Math.max(this.bestRound, 1);
+    for (const p of this.players.values()) p.challenge = null;
+    this.o.send(null, { t: "feed", text: `Round 1! Target ${this.target}`, kind: "info" });
+    this.sendState();
+    for (const t of this.tables) this.o.send(null, { t: "table", table: t.state });
+  }
+
+  private gameOver(reason: "bankrupt" | "missed_target") {
+    this.phase = "gameover";
+    this.endReason = reason;
+    this.roundEndsAt = 0;
+    this.brokeMode = false;
+    for (const t of this.tables) t.reset();
+    for (const p of this.players.values()) p.challenge = null;
+    this.o.send(null, {
+      t: "feed",
+      text: reason === "bankrupt" ? "BANKRUPT! The wallet is empty. Game over." : `Missed the target of ${this.target}. Game over.`,
+      kind: "danger",
+    });
+    this.sendState();
+    for (const t of this.tables) this.o.send(null, { t: "table", table: t.state });
+  }
+
+  private endRound() {
+    if (this.money >= this.target) {
+      this.round++;
+      this.target = Math.ceil((this.target * 1.6) / 100) * 100;
+      this.roundEndsAt = this.o.now() + ROUND_MS;
+      this.bestRound = Math.max(this.bestRound, this.round);
+      this.o.send(null, { t: "feed", text: `Round ${this.round}! Target ${this.target}`, kind: "big" });
+      this.afterMoney(); // re-evaluates broke mode against the new target and sends state
+    } else this.gameOver("missed_target");
+  }
+
+  // ---- players ----
+
+  join(socketId: string, msg: Extract<ClientMsg, { t: "join" }>): string | null {
+    void socketId;
+    const key = typeof msg.key === "string" ? msg.key.slice(0, 64) : "";
+    const name = strip(msg.name, 16) ?? "Player";
+    const look = validLook(msg.look) ?? { color: "#5ad1ff", hat: "none", outfit: "tee", accessory: "none" };
+    const level = num(msg.level) ? clamp(Math.floor(msg.level), 1, 99) : 1;
+
+    let p = key ? [...this.players.values()].find((q) => q.key === key) : undefined;
+    if (p && p.connected) {
+      // Same key while still "connected" (old socket not closed yet): take over.
+      p.connected = false;
+    }
+    if (p) {
+      p.connected = true;
+      p.name = name;
+      p.look = look;
+      p.level = level;
+      if (!this.hostId || !this.players.get(this.hostId)?.connected) this.hostId = p.id;
+      this.o.send(null, { t: "player", player: pub(p) });
+    } else {
+      if ([...this.players.values()].filter((q) => q.connected).length >= MAX_PLAYERS) return null;
+      // Make room for the newcomer by dropping disconnected ghosts if over capacity.
+      if (this.players.size >= MAX_PLAYERS) for (const q of this.players.values()) if (!q.connected) { this.remove(q.id); break; }
+      const id = "p" + this.nextId++;
+      const now = this.o.now();
+      p = {
+        id, name, look, level, x: SPAWN.x + (this.o.rng() - 0.5) * 2, z: SPAWN.z, ry: Math.PI, anim: "idle", seat: null, connected: true,
+        key, leftAt: 0, readyAt: { chicken: now, meatball: now, ducks: now }, challenge: null, lastChat: 0, budget: 40, budgetAt: now,
+      };
+      this.players.set(id, p);
+      if (!this.hostId || !this.players.get(this.hostId)?.connected) this.hostId = id;
+      this.o.send(null, { t: "join", player: pub(p) });
+    }
+    this.o.send(p.id, { t: "welcome", you: p.id, state: this.fullState(), challenges: this.challengeList(p), serverTime: this.o.now() });
+    this.sendState(); // hostId may have changed
+    return p.id;
+  }
+
+  disconnect(playerId: string) {
+    const p = this.players.get(playerId);
+    if (!p || !p.connected) return;
+    this.standUp(p);
+    p.connected = false;
+    p.leftAt = this.o.now();
+    p.challenge = null;
+    this.o.send(null, { t: "player", player: pub(p) });
+    if (this.hostId === playerId) this.reassignHost();
+  }
+
+  private remove(id: string) {
+    const p = this.players.get(id);
+    if (!p) return;
+    this.standUp(p);
+    this.players.delete(id);
+    this.o.send(null, { t: "leave", id });
+    if (this.hostId === id) this.reassignHost();
+  }
+
+  private reassignHost() {
+    const next = [...this.players.values()].find((q) => q.connected) ?? [...this.players.values()][0];
+    const nid = next?.id ?? "";
+    if (nid !== this.hostId) {
+      this.hostId = nid;
+      this.sendState();
+    }
+  }
+
+  private standUp(p: Player) {
+    if (!p.seat) return;
+    this.tables.find((t) => t.state.id === p.seat!.table)?.leave(p.id);
+    p.seat = null;
+    if (p.anim === "sit") p.anim = "idle";
+    this.o.send(null, { t: "player", player: pub(p) });
+  }
+
+  private challengeList(p: Player): ChallengeInfo[] {
+    const mult = (1 + 0.5 * Math.max(0, this.round - 1)) * (this.brokeMode ? 3 : 1);
+    return KINDS.map((kind) => ({ kind, name: CHALLENGE_NAMES[kind], maxReward: Math.round(CHALLENGE_BASE[kind] * mult), readyAt: p.readyAt[kind] }));
+  }
+
+  // ---- messages ----
+
+  handle(playerId: string, msg: ClientMsg) {
+    const p = this.players.get(playerId);
+    if (!p || !p.connected || !msg || typeof msg !== "object" || typeof msg.t !== "string") return;
+    const now = this.o.now();
+    // Rate limit: refill 30 msgs/s, burst 40. "move" is cheap but counts too.
+    p.budget = Math.min(40, p.budget + ((now - p.budgetAt) / 1000) * 30);
+    p.budgetAt = now;
+    if (p.budget < 1) return;
+    p.budget--;
+    const err = (m: string) => this.o.send(playerId, { t: "error", msg: m });
+
+    switch (msg.t) {
+      case "move": {
+        if (!num(msg.x) || !num(msg.z) || !num(msg.ry)) return;
+        const b = msg.x > (FLOOR.maxX + ARENA.minX) / 2 ? ARENA : FLOOR;
+        p.x = clamp(msg.x, b.minX, b.maxX);
+        p.z = clamp(msg.z, b.minZ, b.maxZ);
+        p.ry = msg.ry;
+        if (ANIMS.includes(msg.anim)) p.anim = msg.anim;
+        return;
+      }
+      case "profile": {
+        const name = strip(msg.name, 16);
+        const look = validLook(msg.look);
+        if (!name || !look) return err("Invalid profile");
+        p.name = name;
+        p.look = look;
+        if (num(msg.level)) p.level = clamp(Math.floor(msg.level), 1, 99);
+        this.o.send(null, { t: "player", player: pub(p) });
+        return;
+      }
+      case "sit": {
+        const spot = TABLES.find((s) => s.id === msg.table);
+        const table = this.tables.find((t) => t.state.id === msg.table);
+        if (!spot || !table) return err("No such table");
+        if (p.seat?.table === spot.id) return;
+        if (Math.hypot(p.x - spot.x, p.z - spot.z) > spot.reach) return err("Walk closer to the table");
+        if (p.challenge) return err("Finish your challenge first");
+        this.standUp(p);
+        const seat = table.sit(p.id);
+        if (seat < 0) return err("Table full: you can watch");
+        p.seat = { table: spot.id, seat };
+        p.anim = "sit";
+        const s = spot.seats[seat];
+        if (s) {
+          p.x = s.x;
+          p.z = s.z;
+        }
+        this.o.send(null, { t: "player", player: pub(p) });
+        return;
+      }
+      case "stand":
+        return this.standUp(p);
+      case "start":
+        if (playerId !== this.hostId) return err("Only the host can start");
+        if (this.phase === "playing") return;
+        return this.startRun();
+      case "bj_bet":
+      case "bj_action":
+      case "rl_bet": {
+        const table = this.tables.find((t) => t.state.id === msg.table);
+        if (!table) return err("No such table");
+        if (p.seat?.table !== table.state.id) return err("Sit down first");
+        if ((msg.t === "bj_bet" || msg.t === "rl_bet") && this.phase !== "playing") return err("Start the run first");
+        const e = table.handle(playerId, msg);
+        if (e) err(e);
+        return;
+      }
+      case "challenge_start": {
+        if (!KINDS.includes(msg.kind)) return;
+        if (this.phase !== "playing") return err("Start the run first");
+        if (p.seat) return err("Stand up first");
+        if (p.challenge) return err("Already in a challenge");
+        if (now < p.readyAt[msg.kind]) return err(`Cooling down: ${Math.ceil((p.readyAt[msg.kind] - now) / 1000)} s`);
+        const token = Math.floor(this.o.rng() * 2 ** 32).toString(36) + Math.floor(this.o.rng() * 2 ** 32).toString(36);
+        p.challenge = { kind: msg.kind, token, startedAt: now };
+        this.o.send(playerId, { t: "challenge_go", kind: msg.kind, token, seed: Math.floor(this.o.rng() * 2 ** 31), emergency: this.brokeMode });
+        return;
+      }
+      case "challenge_end": {
+        // NOTE: challenge gameplay is simulated in the player's browser, so the server cannot verify
+        // the score. It only checks the token, kind and plausible timing (8–120 s), clamps the score,
+        // and enforces a per-player cooldown. Good enough for a co-op game with friends.
+        const c = p.challenge;
+        if (!c || c.token !== msg.token || c.kind !== msg.kind || !num(msg.score)) return err("Invalid challenge");
+        const dt = now - c.startedAt;
+        p.challenge = null;
+        if (dt < CHALLENGE_MIN_MS || dt > CHALLENGE_MAX_MS) return err("Challenge timing invalid");
+        if (this.phase !== "playing") return;
+        const score = clamp(msg.score, 0, 1);
+        const emergency = this.brokeMode;
+        const reward = Math.round(score * CHALLENGE_BASE[c.kind] * (1 + 0.5 * (this.round - 1)) * (emergency ? 3 : 1));
+        p.readyAt[c.kind] = now + CHALLENGE_COOLDOWN_MS;
+        this.stats.challenges++;
+        if (reward > 0) this.give(playerId, reward, `${CHALLENGE_NAMES[c.kind]}${emergency ? " (emergency x3)" : ""}`);
+        else this.sendState();
+        this.o.send(null, { t: "challenge_result", by: playerId, kind: c.kind, score, reward });
+        this.o.send(playerId, { t: "challenges", challenges: this.challengeList(p) });
+        return;
+      }
+      case "chat": {
+        const text = strip(msg.text, 140);
+        if (!text || now - p.lastChat < CHAT_MS) return;
+        p.lastChat = now;
+        this.o.send(null, { t: "chat", id: playerId, name: p.name, text });
+        return;
+      }
+      case "emote":
+        if (!(EMOTES as readonly string[]).includes(msg.emoji)) return;
+        this.o.send(null, { t: "emote", id: playerId, emoji: msg.emoji });
+        return;
+    }
+  }
+
+  tick() {
+    const now = this.o.now();
+    for (const t of this.tables) t.tick();
+    for (const p of [...this.players.values()]) if (!p.connected && now - p.leftAt > RECONNECT_MS) this.remove(p.id);
+    if (this.phase === "playing") {
+      if (this.money < BANKRUPT_BELOW && this.noStakesPending()) this.gameOver("bankrupt");
+      else if (now >= this.roundEndsAt) this.endRound();
+    }
+    if (now - this.lastSnap >= SNAP_MS && this.players.size > 0) {
+      this.lastSnap = now;
+      const players = [...this.players.values()].filter((p) => p.connected).map((p) => ({ id: p.id, x: p.x, z: p.z, ry: p.ry, anim: p.anim }));
+      this.o.send(null, { t: "snap", serverTime: now, players });
+    }
+  }
+}
+
+function pub(p: Player): PlayerPublic {
+  return { id: p.id, name: p.name, look: { ...p.look }, level: p.level, x: p.x, z: p.z, ry: p.ry, anim: p.anim, seat: p.seat ? { ...p.seat } : null, connected: p.connected };
+}
