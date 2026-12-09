@@ -43,7 +43,10 @@ let wasOutside = false;
 let compiled = false;
 
 function applyDrawDistance(s: Settings) {
-  ctx.world.town.setDrawDistance(s.drawDistance === "auto" ? (ctx.quality === "high" ? 400 : 250) : s.drawDistance);
+  const d = s.drawDistance === "auto" ? (ctx.quality === "high" ? 400 : 250) : s.drawDistance;
+  ctx.world.town.setDrawDistance(d);
+  ctx.camera.far = d + 20;
+  ctx.camera.updateProjectionMatrix();
 }
 
 export const worldSystem: System = {

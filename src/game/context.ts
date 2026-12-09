@@ -131,9 +131,9 @@ export function createGameCtx(): GameCtx {
   profile.look = sanitizeLook(profile.look, ach);
   const uiRoot = $("ui");
 
-  const renderer = new WebGLRenderer({ canvas: $<HTMLCanvasElement>("view"), antialias: !lowPower, powerPreference: "high-performance" });
+  const renderer = new WebGLRenderer({ canvas: $<HTMLCanvasElement>("view"), antialias: !lowPower && loadSettings().quality !== "low", powerPreference: "high-performance" });
   renderer.outputColorSpace = SRGBColorSpace;
-  renderer.shadowMap.enabled = !lowPower;
+  renderer.shadowMap.enabled = !lowPower && loadSettings().shadows !== "off";
   // Shadows are mostly static furniture: redraw the shadow map at ~20 Hz instead of every frame.
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
@@ -145,7 +145,7 @@ export function createGameCtx(): GameCtx {
     myId: () => ctx.net?.myId ?? "",
     serverNow: () => (ctx.net ? ctx.net.serverNow() : performance.now()),
   });
-  const juice = createJuice({ camera, root: document.body, reduceMotion: () => matchMedia("(prefers-reduced-motion: reduce)").matches });
+  const juice = createJuice({ camera, root: document.body, reduceMotion: () => settings.reduceMotion, shake: () => settings.cameraShake });
 
   const me = new PlayerController(RV_SPOT.x + (Math.random() - 0.5) * 4, RV_SPOT.z);
   const myAvatar = createAvatar(profile.look, quality);
@@ -169,7 +169,7 @@ export function createGameCtx(): GameCtx {
     promptBtn: $<HTMLButtonElement>("prompt"),
     loading: $("loading"),
     challengeHud: $("challenge-hud"),
-    cam: { yaw: 0, pitch: 0.28, dist: 4.6, snap: true },
+    cam: { yaw: 0, pitch: 0.28, dist: settings.camDistance, snap: true },
     moveInput: { x: 0, y: 0 },
     panelTable: null,
     panelClose: null,
