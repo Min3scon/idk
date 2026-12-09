@@ -2,7 +2,7 @@
 // (client-simulated, speed-checked here), passengers ride along.
 
 import type { CarState, ClientMsg, RoomState } from "../protocol";
-import { TOWN_BOUNDS, DEALERSHIP } from "../town";
+import { TOWN_BOUNDS, DEALERSHIP, nearestRoad } from "../town";
 import { CAR_ENTER_RANGE, CAR_RESALE, MAX_CAR_SPEED, MAX_CARS, carExitSpot, carSpec, type CarModel } from "../cars";
 import { clamp, num, pub, quant, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
 import type { EconomyModule } from "./economy";
@@ -17,7 +17,9 @@ export type CarsClientMsg =
   | { t: "car_exit" }
   /** Driver only: the car's new position (instead of "move" while driving). speed in m/s. */
   | { t: "car_move"; x: number; z: number; ry: number; speed: number }
-  | { t: "honk" };
+  | { t: "honk" }
+  /** Phone: pay the mechanic MECHANIC_FEE cash to bring the nearest parked crew car to the road next to you. */
+  | { t: "car_deliver" };
 
 export type CarsServerMsg =
   /** A car was bought, changed driver/passengers, or (gone: true) sold. */
@@ -26,7 +28,9 @@ export type CarsServerMsg =
 
 /** Interest radius: cars further than this from you are left out of your snapshots. */
 export const CAR_VIEW = 300;
-const MSGS = new Set<string>(["buy_car", "sell_car", "car_enter", "car_exit", "car_move", "honk"]);
+const MSGS = new Set<string>(["buy_car", "sell_car", "car_enter", "car_exit", "car_move", "honk", "car_deliver"]);
+/** Phone: what the mechanic charges (cash) to bring a parked crew car to the road next to you. */
+export const MECHANIC_FEE = 50;
 
 export function carPub(c: CarState): CarState {
   return { id: c.id, model: c.model, color: c.color, x: c.x, z: c.z, ry: c.ry, driver: c.driver, passengers: [...c.passengers] };
@@ -175,6 +179,26 @@ export class CarsModule implements RoomModule {
           const q = id ? this.api.player(id) : undefined;
           if (q) { q.x = nx; q.z = nz; q.lastMoveAt = now; }
         }
+        return;
+      }
+      case "car_deliver": {
+        // Phone: the mechanic brings the crew's nearest parked car to the near side of the road next to you.
+        if (p.inCar) return;
+        let car: (CarState & { speed: number; lastMoveAt: number }) | null = null;
+        for (const c of this.cars.values())
+          if (!c.driver && !c.passengers.length && (!car || Math.hypot(c.x - p.x, c.z - p.z) < Math.hypot(car.x - p.x, car.z - p.z))) car = c;
+        if (!car) return err("No parked crew car to bring");
+        if (!this.api.take(p.id, MECHANIC_FEE, "mechanic")) return err(`The mechanic wants $${MECHANIC_FEE} cash`);
+        const { road } = nearestRoad(p.x, p.z);
+        const horiz = road.az === road.bz;
+        const off = (road.width / 4) * ((horiz ? Math.sign(p.z - road.az) : Math.sign(p.x - road.ax)) || 1);
+        car.x = horiz ? clamp(p.x, Math.min(road.ax, road.bx), Math.max(road.ax, road.bx)) : road.ax + off;
+        car.z = horiz ? road.az + off : clamp(p.z, Math.min(road.az, road.bz), Math.max(road.az, road.bz));
+        car.ry = horiz ? Math.PI / 2 : 0;
+        car.speed = 0;
+        car.lastMoveAt = now;
+        this.api.send(null, { t: "car", car: carPub(car) });
+        this.api.sendState();
         return;
       }
       case "honk": {

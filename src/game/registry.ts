@@ -17,6 +17,7 @@ import { playersSystem } from "./systems/players";
 import { tablesSystem } from "./systems/tables";
 import { vehiclesSystem } from "./systems/vehicles";
 import { worldSystem } from "./systems/world";
+import { hudSystem } from "./systems/hud";
 
 /** Run order each frame. Movement owners (challenges, vehicles, players) before the camera; world modules after it. */
 export const SYSTEMS: System[] = [
@@ -30,6 +31,7 @@ export const SYSTEMS: System[] = [
   interactSystem,
   tablesSystem,
   menusSystem,
+  hudSystem,
   audioSystem,
   cameraSystem,
   worldSystem,
@@ -37,7 +39,7 @@ export const SYSTEMS: System[] = [
 ];
 
 /** Server messages fanned out to every system. */
-const MESSAGES: ServerMsg["t"][] = ["welcome", "join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error", "punch", "wake", "event", "grab", "release", "interact", "car", "honk", "npc", "panic", "shot", "hurt", "boom", "revived", "wasted", "held", "arsenal"];
+const MESSAGES: ServerMsg["t"][] = ["welcome", "join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error", "punch", "wake", "event", "grab", "release", "interact", "car", "honk", "npc", "panic", "shot", "hurt", "boom", "revived", "wasted", "held", "arsenal", "feed", "hand_over", "debt_cleared"];
 
 function modeOf(ctx: GameCtx): Mode {
   if (!ctx.net) return "menu";

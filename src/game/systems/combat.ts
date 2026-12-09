@@ -302,7 +302,7 @@ function updateRevive(free: boolean) {
   if (holding && reviving !== near) { reviving = near; reviveStart = performance.now(); net.send({ t: "revive", target: near! }); }
   if (!holding && reviving) { net.send({ t: "revive" }); reviving = null; }
   const name = near ? net.state.players.find((p) => p.id === near)?.name ?? "them" : "";
-  hud.prompt(near ? (reviving ? `Reviving ${name}…` : `Hold E to revive ${name}`) : null, reviving ? Math.min(1, (performance.now() - reviveStart) / REVIVE_MS) : 0);
+  hud.prompt(near ? (reviving ? `Reviving ${name}` : `Hold to revive ${name}`) : null, reviving ? Math.min(1, (performance.now() - reviveStart) / REVIVE_MS) : 0);
 }
 
 function updateWeapons(dt: number) {
