@@ -16,7 +16,7 @@ import type { SocialClientMsg, SocialServerMsg } from "./room/social";
 import type { CombatClientMsg, CombatPublic, CombatServerMsg } from "./room/combat";
 
 import type { NpcSnap, NpcsClientMsg, NpcsServerMsg } from "./room/npcs";
-import type { LobbyClientMsg } from "./room/lobby";
+import type { LobbyClientMsg, LobbyServerMsg } from "./room/lobby";
 import type { InteriorsClientMsg, InteriorsServerMsg } from "./room/interiors";
 import type { WantedClientMsg, WantedServerMsg } from "./room/wanted";
 
@@ -349,7 +349,8 @@ export type ServerMsg =
   | CombatServerMsg
   | NpcsServerMsg
   | InteriorsServerMsg
-  | WantedServerMsg;
+  | WantedServerMsg
+  | LobbyServerMsg;
 
 // ---- punching ----
 export const PUNCH_RANGE = 1.9;

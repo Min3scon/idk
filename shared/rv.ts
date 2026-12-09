@@ -1,30 +1,25 @@
-// The Lucky Rover: the crew's free RV (DECISIONS 0006/0008, ticket R1). Layout in car-local metres measured
-// from public/models/rv/rv.glb + rv_interior.glb (x = the van's left, z = forward, floor at RV_FLOOR), and the
-// door rules both the host (boarding) and clients (walk in / out / take the wheel) use.
+// The Lucky Rover: the crew's free RV (DECISIONS 0006/0008/0009, tickets R1/R2). Layout in car-local metres measured
+// from public/models/rv/rv.glb + rv_interior.glb (x = the van's left, z = forward, floor at RV_FLOOR), the door
+// rules both the host and clients use, and the Rover's room: its inside is its own realm far from town, built
+// from rv_interior scaled up RV_SCALE (bigger on the inside; the crew stays the same size).
+import type { Collider } from "./colliders";
 
 export const RV_ID = "rv";
 export const RV_COLOR = "#ffd23f";
-/** Teleport-safe: no walking in, or boarding from outside, while it moves faster than this (m/s). */
+/** Teleport-safe: no stepping in or out, or boarding, while it moves faster than this (m/s). */
 export const RV_ENTER_MAX_SPEED = 2;
 /** Passengers standing in the aisle on top of the 4 seats. */
 export const RV_STANDING = 2;
-/** An empty Rover with no crew member within RV_LOST_RANGE for this long goes home to the trailer park. */
+/** An empty Rover with no crew member within RV_LOST_RANGE (or in its room) for this long goes home. */
 export const RV_RESPAWN_MS = 60_000;
 export const RV_LOST_RANGE = 400;
-/** Interior floor height (avatars inside stand on it). */
+/** Interior floor height in the van (standing passengers stand on it). */
 export const RV_FLOOR = 0.62;
-/** rv_interior spawn_1..8, front pair first. */
-export const RV_SPAWNS: readonly (readonly [number, number])[] = [[-0.3, 1.35], [0.2, 1.35], [-0.3, 0.35], [0.2, 0.35], [-0.3, -0.65], [0.2, -0.65], [-0.3, -1.65], [0.2, -1.65]];
-/** The sofa (seat_2): where you sit on the 3D main menu. */
-export const RV_SOFA = { x: 0.8, y: 1.08, z: 1.72 };
 /** The side door is on the van's right (-x), hinged at its front edge. */
 export const RV_DOOR = { x: -1.3, z: 1.35 };
 const OUTSIDE = { x: -2.2, z: 1.35 }; // under the awning
+const DRIVER_DOOR = { x: 2.0, z: 2.75 }; // seat_driver is on the van's left
 const INSIDE = { x: -0.75, z: 1.35 };
-/** Walkable inside: the aisle from the back wall up between the front seats, plus the doorway step. */
-const AISLE = { minX: -0.6, maxX: 0.5, minZ: -3.3, maxZ: 2.6 };
-const DOORWAY = { minX: -1.2, maxX: -0.6, minZ: 1.0, maxZ: 1.7 };
-const CAB_Z = 1.9;
 
 export interface RvPose { x: number; z: number; ry: number }
 
@@ -38,43 +33,43 @@ export function toLocal(rv: RvPose, x: number, z: number): { x: number; z: numbe
   return { x: dx * c - dz * s, z: dx * s + dz * c };
 }
 
-const inBox = (b: typeof AISLE, x: number, z: number) => x >= b.minX - 1e-3 && x <= b.maxX + 1e-3 && z >= b.minZ - 1e-3 && z <= b.maxZ + 1e-3;
-
-/** Standing inside the Rover (aisle or doorway step). */
-export function insideRv(rv: RvPose, x: number, z: number): boolean {
-  const l = toLocal(rv, x, z);
-  return inBox(AISLE, l.x, l.z) || inBox(DOORWAY, l.x, l.z);
-}
-
-/** Keep someone walking inside within the aisle and the doorway step. */
-export function clampInside(rv: RvPose, x: number, z: number): { x: number; z: number } {
-  const l = toLocal(rv, x, z);
-  const b = l.z >= DOORWAY.minZ && l.z <= DOORWAY.maxZ && l.x < AISLE.minX ? { ...AISLE, minX: DOORWAY.minX } : AISLE;
-  return toWorld(rv, Math.min(b.maxX, Math.max(b.minX, l.x)), Math.min(b.maxZ, Math.max(b.minZ, l.z)));
-}
-
-/** Lobby: crew member `slot` stands at spawn_(slot+1). */
-const LOBBY_ORDER = [0, 3, 4, 7, 1, 2, 5, 6]; // staggered, so neighbours don't overlap
+/** Lobby line-up beside the Rover, door side, from the door towards the back (slot = join order). */
 export function lobbySpot(rv: RvPose, slot: number): { x: number; z: number } {
-  const [lx, lz] = RV_SPAWNS[LOBBY_ORDER[((slot % 8) + 8) % 8]];
-  return toWorld(rv, lx, lz);
+  const i = ((slot % 8) + 8) % 8;
+  return toWorld(rv, -2.7 - (i % 2) * 0.5, 0.5 - i * 0.95);
 }
 
-/** Just outside the side door, under the awning (late joiners, walking out). */
+/** Just outside the side door, under the awning (late joiners, stepping out). */
 export const besideDoor = (rv: RvPose) => toWorld(rv, OUTSIDE.x, OUTSIDE.z);
-/** Just inside the side door (walking in). */
-export const insideDoor = (rv: RvPose) => toWorld(rv, INSIDE.x, INSIDE.z);
+/** Where you stand to take the wheel. */
+export const driverDoor = (rv: RvPose) => toWorld(rv, DRIVER_DOOR.x, DRIVER_DOOR.z);
 
-/** What E does here: walk in at the door, walk out from inside it, take the wheel from the cab. Nothing while it moves. */
-export function doorAction(rv: RvPose & { speed: number }, x: number, z: number): "enter" | "exit" | "drive" | null {
+/** What E does beside the parked Rover: go inside at the side door, take the wheel at the driver's door. */
+export function doorAction(rv: RvPose & { speed: number }, x: number, z: number): "enter" | "drive" | null {
   if (Math.abs(rv.speed) > RV_ENTER_MAX_SPEED) return null;
   const l = toLocal(rv, x, z);
-  if (insideRv(rv, x, z)) {
-    if (Math.hypot(l.x - INSIDE.x, l.z - INSIDE.z) <= 0.9) return "exit";
-    return l.z >= CAB_Z ? "drive" : null;
-  }
-  return Math.hypot(l.x - OUTSIDE.x, l.z - OUTSIDE.z) <= 1.4 ? "enter" : null;
+  if (Math.hypot(l.x - OUTSIDE.x, l.z - OUTSIDE.z) <= 1.4) return "enter";
+  return Math.hypot(l.x - DRIVER_DOOR.x, l.z - DRIVER_DOOR.z) <= 1.4 ? "drive" : null;
 }
 
-/** Host rule for getting a seat: anyone already inside may; from outside only while it is (nearly) stopped. */
-export const canBoard = (rv: RvPose & { speed: number }, x: number, z: number) => insideRv(rv, x, z) || Math.abs(rv.speed) <= RV_ENTER_MAX_SPEED;
+/** Host rule for getting a seat: only while it is (nearly) stopped. */
+export const canBoard = (rv: { speed: number }) => Math.abs(rv.speed) <= RV_ENTER_MAX_SPEED;
+
+// ---- The Rover's room (a realm like ticket 15's interiors: far from town, facing +z, floor at y = 0) ----
+
+/** Bigger on the inside: rv_interior is drawn this much larger, the crew at their usual size. */
+export const RV_SCALE = 1.35;
+const S = RV_SCALE, RX = 3800, RZ = 3800;
+const at = (lx: number, lz: number) => ({ x: RX + lx * S, z: RZ + lz * S });
+/** Centre of the room (the van's origin), its inside door spot and the way you face coming in. */
+export const RV_REALM = { x: RX, z: RZ, door: at(INSIDE.x, INSIDE.z), doorRy: Math.PI / 2 };
+/** Walkable: the aisle from the back wall up between the front seats, plus the doorway step (host clamp). */
+export const RV_ROOM = { minX: RX - 1.2 * S, maxX: RX + 0.5 * S, minZ: RZ - 3.3 * S, maxZ: RZ + 2.6 * S };
+/** The counters and brew station along the door side, either side of the doorway (client collision). */
+export const RV_ROOM_SOLIDS: readonly Collider[] = [
+  { kind: "box", minX: RX - 1.3 * S, maxX: RX - 0.62 * S, minZ: RZ - 3.4 * S, maxZ: RZ + 1.0 * S },
+  { kind: "box", minX: RX - 1.3 * S, maxX: RX - 0.62 * S, minZ: RZ + 1.7 * S, maxZ: RZ + 2.7 * S },
+];
+export const inRvRoom = (x: number, z: number) => x >= RV_ROOM.minX - 0.5 && x <= RV_ROOM.maxX + 0.5 && z >= RV_ROOM.minZ - 0.5 && z <= RV_ROOM.maxZ + 0.5;
+/** Standing at the inside of the side door (E steps out). */
+export const realmDoor = (x: number, z: number) => Math.hypot(x - RV_REALM.door.x, z - RV_REALM.door.z) <= 1.2;

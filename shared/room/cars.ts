@@ -8,7 +8,7 @@ import { AMBIENT_MODELS, CAR_CAP, CAR_ENTER_RANGE, CAR_RESALE, MAX_CAR_SPEED, MA
 import { CAR_HP } from "../combat/weapons";
 import { clamp, num, pub, quant, validLook, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
 import type { EconomyModule } from "./economy";
-import { RV_COLOR, RV_ID, RV_LOST_RANGE, RV_RESPAWN_MS, RV_STANDING, canBoard } from "../rv";
+import { RV_COLOR, RV_ID, RV_LOST_RANGE, RV_RESPAWN_MS, RV_STANDING, canBoard, inRvRoom } from "../rv";
 import { RV_SPOT } from "../town";
 import type { NpcsModule } from "./npcs";
 import type { CombatModule } from "./combat";
@@ -111,7 +111,7 @@ export class CarsModule implements RoomModule {
       return;
     }
     let near = false;
-    for (const p of this.api.players()) if (p.connected && Math.hypot(p.x - rv.x, p.z - rv.z) <= RV_LOST_RANGE) near = true;
+    for (const p of this.api.players()) if (p.connected && (Math.hypot(p.x - rv.x, p.z - rv.z) <= RV_LOST_RANGE || inRvRoom(p.x, p.z))) near = true;
     if (rv.driver || rv.passengers.length || near) return void (this.rvLostAt = 0);
     if (!this.rvLostAt) this.rvLostAt = now;
     else if (now - this.rvLostAt >= RV_RESPAWN_MS && (rv.x !== RV_SPOT.x || rv.z !== RV_SPOT.z)) {
@@ -350,12 +350,14 @@ export class CarsModule implements RoomModule {
       case "car_enter": {
         const car = this.cars.get(String(msg.car));
         if (!car || p.inCar || p.seat || p.challenge || p.carrying || p.carriedBy) return;
+        // No seats in the lobby: the crew waits outside the Rover (R1 handed one out and Jack got stuck in it).
+        if (this.api.mod<EconomyModule>("economy").phase === "lobby") return;
         if (car.wreck) return err("It's a smoking wreck");
         if (car.locked) return err("It's locked");
         const spec = carSpec(car.model)!;
         // Measured to the car's footprint (long cars can be entered from the side), plus jitter slack.
         if (Math.hypot(car.x - p.x, car.z - p.z) > CAR_ENTER_RANGE + spec.length / 2 + 1) return err("Walk up to the car");
-        if (car.id === RV_ID && !canBoard(car, p.x, p.z)) return err("Wait till it stops");
+        if (car.id === RV_ID && !canBoard(car)) return err("Wait till it stops");
         if (!car.driver) car.driver = p.id;
         else if (car.passengers.length < spec.seats - 1 + (car.id === RV_ID ? RV_STANDING : 0)) car.passengers.push(p.id);
         else return err("Car's full");

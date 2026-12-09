@@ -530,7 +530,7 @@ test("new players start at the RV in the outskirts, walk away from it, and may r
   const s = setup();
   const a = s.room.join("s1", join("Alice", "ka"))!;
   const p = s.last("welcome", a)!.state.players[0];
-  assert.ok(Math.hypot(p.x - RV_SPOT.x, p.z - RV_SPOT.z) < 1.5, `spawned at ${p.x}, ${p.z}`);
+  assert.ok(Math.hypot(p.x - RV_SPOT.x, p.z - RV_SPOT.z) < 4, `spawned beside the RV at ${p.x}, ${p.z}`);
   s.advance(1000);
   s.room.handle(a, { t: "move", x: p.x + 5, z: p.z, ry: 0, anim: "run" });
   s.advance(100);
