@@ -72,6 +72,7 @@ export const playersSystem: System = {
       for (const n of ctx.world.props.npcs) if (!npcHeld(n.id)) addSolid(n.x, n.z, 0.45);
       if (!isIndoors(me.x, me.z)) for (const c of ctx.world.townLife.solids(me.x, me.z, 4)) addSolid(c.x, c.z, c.r);
       roverSolids(me.x, me.z, addSolid);
+      vehicles.solids(me.x, me.z, 3, addSolid);
       me.setExtraSolids(solids);
       if ((input.takeJump() || (input.enabled && input.pressed("jump"))) && !ctx.knockedOut()) me.jump();
     } else if (ctx.mode === "seated") me.speed = 0;

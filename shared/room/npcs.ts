@@ -5,6 +5,7 @@
 
 import type { Anim, ClientMsg, Look } from "../protocol";
 import { onRoad, townBlocked } from "../town";
+import type { CarsModule } from "./cars";
 import { hurt, makeNpc, npcName, scare, stepNpc, type DamageKind, type Npc, type NpcKind, type NpcState, type NpcWorld } from "../npc/sim";
 import type { CombatModule } from "./combat";
 import { WEAPON } from "../combat/weapons";
@@ -79,7 +80,8 @@ export class NpcsModule implements RoomModule {
 
   init(api: RoomApi) {
     this.api = api;
-    this.world = { blocked: townBlocked, road: onRoad, pos: (id) => api.player(id) ?? this.npcs.get(id), rng: () => api.rng() };
+    // walkers go round cars too (the cars module is looked up lazily: it may be registered after this one)
+    this.world = { blocked: (x, z, r) => townBlocked(x, z, r) || !!api.mod<CarsModule>("cars")?.blocks(x, z, r), road: onRoad, pos: (id) => api.player(id) ?? this.npcs.get(id), rng: () => api.rng() };
   }
 
   get(id: string): Npc | undefined { return this.npcs.get(id); }
@@ -135,6 +137,7 @@ export class NpcsModule implements RoomModule {
     this.api.send(p.id, { t: "npc", ev: "promoted", id: n.id, local: m.local });
     // A punch goes through the scuffle module's rules (range, cooldown...), then lands via damage().
     if (m.reason === "punch") this.api.mod<ScuffleModule>("scuffle").handle(p, { t: "punch", target: n.id });
+    else if (m.reason === "car") { if (!this.api.mod<CarsModule>("cars")?.runOver(p, "npc", n.id)) scare(n, p.x, p.z, this.api.now()); }
     else if (m.reason !== "talk") scare(n, p.x, p.z, this.api.now());
     return true;
   }
