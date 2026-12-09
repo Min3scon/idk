@@ -6,7 +6,9 @@ export const SPAWN = { x: 0, z: 11 };
 
 export interface TableSpot {
   id: string;
-  kind: "blackjack" | "roulette";
+  kind: "blackjack" | "roulette" | "machine";
+  /** For kind "machine": which game. */
+  game?: "slots" | "coinflip" | "wheel" | "highlow" | "dice";
   x: number;
   z: number;
   /** Collision radius of the table. */
@@ -29,7 +31,18 @@ export const TABLES: TableSpot[] = [
   { id: "bj-1", kind: "blackjack", x: -8, z: -2, r: 2, reach: 3.6, seats: arcSeats(-8, -2, 2.6, 5) },
   { id: "bj-2", kind: "blackjack", x: -8, z: -10, r: 2, reach: 3.6, seats: arcSeats(-8, -10, 2.6, 5) },
   { id: "roulette-1", kind: "roulette", x: 7, z: -4, r: 2.6, reach: 4.2, seats: arcSeats(7, -4, 3.3, 8) },
+  // Quick machine games: one player at a time, everyone else can watch.
+  ...[10, 12, 14, 16].map((x, i) => machine(`slots-${i + 1}`, "slots", x, -12.6)),
+  machine("wheel-1", "wheel", 0, -12.4, 1.4),
+  machine("coinflip-1", "coinflip", 15, 3),
+  machine("highlow-1", "highlow", -15, -5, 1.1),
+  machine("dice-1", "dice", 15, -4, 1.1),
 ];
+
+/** A single-seat machine; the player stands at +Z (towards the camera). */
+function machine(id: string, game: NonNullable<TableSpot["game"]>, x: number, z: number, r = 0.8): TableSpot {
+  return { id, kind: "machine", game, x, z, r, reach: r + 1.6, seats: [{ x, z: z + r + 0.7 }] };
+}
 
 /** Challenge portals on the casino floor: walk in to start. The arena itself is off the main floor. */
 export const PORTALS = [

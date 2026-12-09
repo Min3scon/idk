@@ -69,7 +69,35 @@ export interface RouletteTable {
   deadline: number;
 }
 
-export type Table = BlackjackTable | RouletteTable;
+export type MachineGame = "slots" | "coinflip" | "wheel" | "highlow" | "dice";
+
+/** Result of one play on a quick machine game. */
+export type MachineDetail =
+  | { game: "slots"; reels: [number, number, number] } // symbol indices 0..6: 🍒 🍋 🔔 🍀 ⭐ 💎 7
+  | { game: "coinflip"; side: "heads" | "tails"; pick: "heads" | "tails" }
+  | { game: "wheel"; segment: number; multiplier: number } // index into WHEEL_SEGMENTS
+  | { game: "highlow"; from: number; to: number; guess: "higher" | "lower" } // cards 1..13
+  | { game: "dice"; dice: [number, number]; over: number };
+
+/** Quick games one player plays at a time (others can watch). Seats: 1 (slots, coinflip, highlow, dice) or 4 (wheel: everyone bets on the same spin? no: each seat plays in turn). */
+export interface MachineTable {
+  kind: "machine";
+  id: string;
+  game: MachineGame;
+  seats: (string | null)[];
+  /** Last result, shown to everyone; `at` is server ms when the animation starts. */
+  last: { playerId: string; amount: number; payout: number; detail: MachineDetail; at: number } | null;
+  /** High-low: the current face-up card (1..13). */
+  card: number;
+  /** Server ms until which the machine is busy animating (bets are refused until then). */
+  busyUntil: number;
+}
+
+/** Prize wheel: 12 segments, payout multipliers (0 = lose). RTP is about 95%. */
+export const WHEEL_SEGMENTS = [0, 1.5, 0, 2, 0, 1.5, 0, 3, 0, 1.5, 0, 10] as const;
+export const SLOT_SYMBOLS = ["🍒", "🍋", "🔔", "🍀", "⭐", "💎", "7"] as const;
+
+export type Table = BlackjackTable | RouletteTable | MachineTable;
 
 // ---- challenges: played in the arena, simulated in the player's browser, reward paid by the server ----
 
@@ -120,6 +148,8 @@ export type ClientMsg =
   | { t: "bj_bet"; table: string; amount: number }
   | { t: "bj_action"; table: string; action: "hit" | "stand" | "double" }
   | { t: "rl_bet"; table: string; bet: RouletteBet; amount: number }
+  /** Play a machine game. choice: coinflip "heads"|"tails", highlow "higher"|"lower", dice "over" number 2..11 (as string or number); ignored by slots/wheel. */
+  | { t: "play"; table: string; amount: number; choice?: string | number }
   | { t: "challenge_start"; kind: ChallengeKind }
   | { t: "challenge_end"; kind: ChallengeKind; token: string; /** 0..1 */ score: number }
   | { t: "chat"; text: string }
