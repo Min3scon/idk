@@ -3,10 +3,16 @@ import assert from "node:assert/strict";
 import { Room } from "./room";
 import type { ClientMsg, ServerMsg, Look } from "./protocol";
 import type { CreateTable, TableLogic } from "./tables/types";
-import { BANK, FLOOR, TABLES } from "./layout";
+import { BANK, FLOOR, SPAWN, TABLES } from "./layout";
 
 const look: Look = { color: "#5ad1ff", hat: "cap", outfit: "tee", accessory: "none" };
 const join = (name: string, key: string): Extract<ClientMsg, { t: "join" }> => ({ t: "join", room: "ABCD", name, look, level: 1, key });
+
+/** New players spawn at the RV; casino tests start them at the casino entrance instead. */
+function atCasino(s: ReturnType<typeof setup>, id: string) {
+  const players = (s.room as unknown as { players: Map<string, { x: number; z: number }> }).players;
+  Object.assign(players.get(id)!, { x: SPAWN.x, z: SPAWN.z });
+}
 
 function setup(opts: { realTables?: boolean } = {}) {
   let t = 1_000_000;
@@ -189,6 +195,7 @@ test("anti-cheat: arena is off-limits and challenge scores are capped by the obs
 test("real tables: sit needs reach, move clamps, snap sent", () => {
   const s = setup({ realTables: true });
   const a = s.room.join("s1", join("Alice", "ka"))!;
+  atCasino(s, a);
   s.room.handle(a, { t: "sit", table: "bj-1" });
   assert.match(s.last("error", a)!.msg, /closer/);
   const spot = TABLES[0];
@@ -248,7 +255,8 @@ test("piggy bank: deposit at the booth, savings count toward target, withdraw fe
   s.room.handle(a, { t: "bank", action: "deposit", amount: 100 });
   assert.equal(s.room.savings, 0, "too far from the booth");
   // walk to the booth (respecting the speed check)
-  let x = s.last("welcome", a)!.state.players[0].x, z = 19;
+  atCasino(s, a);
+  let x = SPAWN.x, z = SPAWN.z;
   while (Math.hypot(x - BANK.x, z - BANK.z) > 1) {
     s.advance(250);
     const d = Math.hypot(BANK.x - x, BANK.z - z), step = Math.min(1.2, d);
@@ -355,4 +363,18 @@ test("cars: buy in showroom with team money, drive with speed check, passengers,
   s.room.handle(a, { t: "sell_car", car: car.id });
   assert.equal(s.last("car")!.gone, true);
   assert.equal(s.room.money, m + Math.floor(spec.price * CAR_RESALE));
+});
+
+test("new players start at the RV in the outskirts, walk away from it, and may run", async () => {
+  const { RV_SPOT } = await import("./town");
+  const s = setup();
+  const a = s.room.join("s1", join("Alice", "ka"))!;
+  const p = s.last("welcome", a)!.state.players[0];
+  assert.ok(Math.hypot(p.x - RV_SPOT.x, p.z - RV_SPOT.z) < 1.5, `spawned at ${p.x}, ${p.z}`);
+  s.advance(1000);
+  s.room.handle(a, { t: "move", x: p.x + 5, z: p.z, ry: 0, anim: "run" });
+  s.advance(100);
+  const q = s.last("snap")!.players[0];
+  assert.ok(Math.abs(q.x - (p.x + 5)) < 0.1, "the move was accepted");
+  assert.equal(q.anim, "run");
 });
