@@ -3,7 +3,8 @@
 // this is just buttons that send buy_car / sell_car and re-read net.state.
 import "./dealership.css";
 import type { Net } from "../net/types";
-import { CARS, CAR_RESALE, MAX_CARS, carSpec, type CarModel, type CarSpec } from "../../shared/cars";
+import { CARS as ALL_CARS, CAR_RESALE, MAX_CARS, carSpec, type CarModel, type CarSpec } from "../../shared/cars";
+const CARS = ALL_CARS.filter((c) => c.price > 0); // price 0 = not for sale (police, tank, ...)
 
 const money = (n: number) => "$" + Math.round(n).toLocaleString("en-US");
 const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];

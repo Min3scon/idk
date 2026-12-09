@@ -35,12 +35,15 @@ export interface CarSim {
   yawRate: number;
   /** Strongest wall hit this step (m/s of speed lost into the wall), 0 if none. */
   impact: number;
+  /** Wreckage 0..1 from hits (impact energy / spec.hp). Survives reset(); assign it to sync from the server. */
+  damage: number;
   /** True while the tyres are sliding (handbrake or big slip): spawn skid puffs. */
   skidding: boolean;
   readonly spec: CarSpec;
   /** Collision circles: count, radius and offsets (m) along the car's length. */
   readonly circles: { n: number; r: number; offsets: Float64Array };
-  step(dt: number, input: CarInput, collide: CollideFn): void;
+  /** Advance the sim. Returns the impact energy (kJ) taken this step, 0 if none. */
+  step(dt: number, input: CarInput, collide: CollideFn): number;
   /** Teleport (e.g. getting in a parked car, or a server correction). */
   reset(x: number, z: number, ry: number, speed?: number): void;
 }
@@ -57,6 +60,7 @@ const MAX_STEER = 0.6; // rad at walking pace
 const WALL_BOUNCE = 0.15;
 const WALL_ALIGN = 2.2; // rad/s the nose swings along a wall it is pushing into
 const WALL_SCRUB = 0.85; // keep this share of speed along the wall after a hit
+const MIN_DAMAGE_HIT = 1.5; // m/s: softer bumps and wall scrapes cost nothing
 
 export function createCarSim(spec: CarSpec, opts: { bounds?: Bounds; x?: number; z?: number; ry?: number } = {}): CarSim {
   const bounds = opts.bounds;
@@ -69,6 +73,8 @@ export function createCarSim(spec: CarSpec, opts: { bounds?: Bounds; x?: number;
   const reach = spec.length / 2 + 1;
   const top = spec.topSpeed, accel = spec.accel;
   const brakeDecel = Math.max(10, accel * 2.2);
+  const grip0 = GRIP * spec.grip;
+  const steerRate = STEER_RATE * Math.min(1.3, Math.max(0.45, Math.sqrt(1200 / spec.mass))); // heavy = lazy wheel
 
   // world velocity (kept between steps so slides carry over)
   let vx = 0, vz = 0;
@@ -76,7 +82,7 @@ export function createCarSim(spec: CarSpec, opts: { bounds?: Bounds; x?: number;
   let hitN = false, wnx = 0, wnz = 0;
 
   const sim: CarSim = {
-    x: opts.x ?? 0, z: opts.z ?? 0, ry: opts.ry ?? 0, speed: 0, slip: 0, steerAngle: 0, yawRate: 0, impact: 0, skidding: false,
+    x: opts.x ?? 0, z: opts.z ?? 0, ry: opts.ry ?? 0, speed: 0, slip: 0, steerAngle: 0, yawRate: 0, impact: 0, skidding: false, damage: 0,
     spec, circles: { n, r, offsets },
     reset(x, z, ry, speed = 0) {
       sim.x = x; sim.z = z; sim.ry = ry; sim.speed = speed; sim.slip = 0; sim.steerAngle = 0; sim.yawRate = 0;
@@ -85,11 +91,15 @@ export function createCarSim(spec: CarSpec, opts: { bounds?: Bounds; x?: number;
     step(dt, input, collide) {
       sim.impact = 0;
       sim.skidding = false;
-      if (!(dt > 0)) return;
+      if (!(dt > 0)) return 0;
       dt = Math.min(dt, 0.25);
       const steps = Math.ceil(dt / SUBSTEP);
       const h = dt / steps;
       for (let s = 0; s < steps; s++) sub(h, input, collide);
+      if (sim.impact < MIN_DAMAGE_HIT) return 0;
+      const kj = (0.5 * spec.mass * sim.impact * sim.impact) / 1000;
+      sim.damage = Math.min(1, sim.damage + kj / spec.hp);
+      return kj;
     },
   };
 
@@ -104,7 +114,7 @@ export function createCarSim(spec: CarSpec, opts: { bounds?: Bounds; x?: number;
     // --- steering: less lock at speed so fast cars don't spin out on a tap
     const maxSteer = MAX_STEER / (1 + Math.abs(vF) / 11);
     const want = steerIn * maxSteer;
-    const ds = want - sim.steerAngle, maxDs = STEER_RATE * h;
+    const ds = want - sim.steerAngle, maxDs = steerRate * h;
     sim.steerAngle += Math.max(-maxDs, Math.min(maxDs, ds));
 
     // --- longitudinal
@@ -130,7 +140,7 @@ export function createCarSim(spec: CarSpec, opts: { bounds?: Bounds; x?: number;
     }
 
     // --- lateral grip (handbrake = loose rear end)
-    const grip = input.brake ? HANDBRAKE_GRIP : GRIP;
+    const grip = input.brake ? HANDBRAKE_GRIP : grip0;
     vS *= Math.exp(-grip * h);
 
     // --- yaw (bicycle model). Handbrake adds a bit of extra rotation so skid turns feel snappy.
