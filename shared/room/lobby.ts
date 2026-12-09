@@ -66,13 +66,7 @@ export class LobbyModule implements RoomModule {
         this.api.error(p.id, `Waiting for ${waiting.map((q) => q.name).join(", ")} to get ready`);
         return true;
       }
-      this.ready.clear();
-      // Everyone starts on foot outside the Rover, at their line-up spot.
-      let i = 0;
-      for (const q of this.api.players()) {
-        const s = lobbySpot(this.rv, i++);
-        Object.assign(q, { x: s.x, z: s.z, lastMoveAt: this.api.now() });
-      }
+      this.ready.clear(); // everyone is already on foot outside the Rover at their line-up spot
     }
     return false;
   }
