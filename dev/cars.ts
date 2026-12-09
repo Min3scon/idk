@@ -8,6 +8,12 @@ import type { CarState, ClientMsg } from "../shared/protocol";
 import { toon } from "../src/world/materials";
 import { createVehicles } from "../src/vehicles/manager";
 import { readDrive } from "../src/vehicles/drive-input";
+import { ActionMap } from "../src/input";
+
+// Keys -> actions for this page (the game uses src/input.ts Input, which also needs the touch DOM).
+const keys = new ActionMap();
+addEventListener("keydown", (e) => { if (!e.repeat) keys.keyDown(e.code); });
+addEventListener("keyup", (e) => keys.keyUp(e.code));
 import { chaseCamera } from "../src/vehicles/camera";
 
 const params = new URLSearchParams(location.search);
@@ -77,7 +83,8 @@ if (view === "lineup") {
 let last = performance.now(), simT = 0;
 function frame() {
   const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now; simT += dt;
-  let input = readDrive();
+  keys.update();
+  let input = readDrive(keys);
   if (shot === "turn") input = { throttle: 1, steer: simT > 2 ? 1 : 0, brake: simT > 2.6 && simT < 3.0, honk: false };
   vehicles.update(dt, driving ? input : undefined);
   const me = vehicles.myCar();

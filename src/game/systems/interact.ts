@@ -1,0 +1,245 @@
+// Interact: what's in reach (tables, job board, bank, showroom, cars, NPCs, gags), the prompt, and the panels they open.
+
+import { CAR_ENTER_RANGE } from "../../../shared/cars";
+import { BANK, CHALLENGE_NAMES, JOB_BOARD, TABLES, type TableSpot } from "../../../shared/layout";
+import { DEALERSHIP, isIndoors } from "../../../shared/town";
+import { openHorsePanel } from "../../games/horse-panel";
+import { openMachinePanel } from "../../games/machine-panel";
+import { openPokerPanel } from "../../games/poker-panel";
+import { openTablePanel } from "../../games/table-panel";
+import { openBankPanel } from "../../ui/bank-panel";
+import { openDealership } from "../../ui/dealership";
+import { openJobBoard } from "../../ui/job-board";
+import { playSound } from "../../ui/sounds";
+import { createCarMesh } from "../../vehicles/models";
+import type { GameCtx } from "../context";
+import type { System } from "../system";
+import { nearDealer, talkTo } from "./npc";
+import type { World } from "./world";
+
+let ctx: GameCtx;
+let nearBoard = false;
+let nearBank = false;
+let inShowroom = false;
+let nearCar: { id: string; d: number } | null = null;
+let nearExtra: World["extras"]["interactables"][number] | null = null;
+let nearTownGag: World["townLife"]["interactables"][number] | null = null;
+let dealershipUi: ReturnType<typeof openDealership> | null = null;
+let bankPanel: ReturnType<typeof openBankPanel> | null = null;
+
+const TABLE_NAMES: Record<string, string> = {
+  blackjack: "Blackjack",
+  roulette: "Roulette",
+  poker: "Poker",
+  horses: "Horse Racing",
+  slots: "Slots",
+  coinflip: "Coin Flip",
+  wheel: "Prize Wheel",
+  highlow: "High or Low",
+  dice: "Dice",
+  plinko: "Plonko",
+  crash: "Rocket Cashout",
+  cups: "Shell Shuffle",
+};
+
+/** Table kinds that have a working panel in this build. */
+const PLAYABLE = new Set<string>(["blackjack", "roulette", "machine", "horses", "poker"]);
+
+function findNear() {
+  const { me, net, promptBtn, panelTable, challenge, closeBoard, talking } = ctx;
+  const { casino, vehicles, extras, townLife } = ctx.world;
+  let best: TableSpot | null = null;
+  let bestD = Infinity;
+  for (const t of TABLES) {
+    if (!PLAYABLE.has(t.kind)) continue; // panels for newer games plug in here when they land
+    const d = Math.hypot(t.x - me.x, t.z - me.z);
+    if (d <= t.reach && d < bestD) {
+      best = t;
+      bestD = d;
+    }
+  }
+  const nearTable = (ctx.nearTable = best);
+  nearBoard = Math.hypot(JOB_BOARD.x - me.x, JOB_BOARD.z - me.z) <= JOB_BOARD.r + 1.4;
+  nearBank = Math.hypot(BANK.x - me.x, BANK.z - me.z) <= BANK.reach - 0.2;
+  casino.highlight(panelTable ? null : nearTable?.id ?? null);
+
+  let label = "";
+  if (!panelTable && !challenge && nearTable) {
+    const t = net.state.tables.find((x) => x.id === nearTable.id);
+    const full = t ? (t.seats as unknown[]).every((s) => (typeof s === "object" && s ? !!(s as { playerId: string | null }).playerId : !!s)) : false;
+    const name = TABLE_NAMES[nearTable.game ?? nearTable.kind] ?? "Table";
+    label = full ? `Watch ${name}` : `Sit at ${name}`;
+  }
+  if (!label && !panelTable && !challenge && nearBoard && !closeBoard) label = "Pick a job";
+  if (!label && !panelTable && !challenge && nearBank && !closeBoard) label = "Use the Piggy Bank";
+  const S = DEALERSHIP.showroom;
+  inShowroom = me.x > S.minX && me.x < S.maxX && me.z > S.minZ && me.z < S.maxZ;
+  if (!label && !panelTable && !challenge && inShowroom && !closeBoard) label = "Browse cars";
+  nearCar = !challenge && !panelTable ? vehicles.nearestCar(me.x, me.z) : null;
+  if (nearCar && nearCar.d > CAR_ENTER_RANGE) nearCar = null;
+  if (!label && nearCar && !closeBoard) {
+    const st = vehicles.state(nearCar.id);
+    label = st && !st.driver ? "Drive" : "Hop in";
+  }
+  if (!label && !panelTable && !challenge && ctx.nearTalker && !talking) label = `Talk to ${ctx.nearTalker.name}`;
+  nearExtra = extras.interactables.find((it) => Math.hypot(it.x - me.x, it.z - me.z) <= it.r) ?? null;
+  if (!label && !panelTable && !challenge && nearExtra && !talking) label = nearExtra.label;
+  nearTownGag = isIndoors(me.x, me.z) ? null : townLife.interactables.find((it) => Math.hypot(it.x - me.x, it.z - me.z) <= it.r) ?? null;
+  if (!label && !panelTable && !challenge && nearTownGag && !talking) label = nearTownGag.label;
+  if (talking || ctx.modalOpen || closeBoard) label = "";
+  if (label) {
+    if (promptBtn.dataset.label !== label) {
+      promptBtn.dataset.label = label;
+      const chat = nearTable && nearDealer() ? ` <span class="pr-alt">chat <kbd>T</kbd></span>` : "";
+      promptBtn.innerHTML = `${label} <kbd>E</kbd>${chat}`;
+    }
+    promptBtn.classList.add("on");
+  } else promptBtn.classList.remove("on");
+}
+
+function interact() {
+  const { net, nearTable, panelTable, modalOpen, challenge } = ctx;
+  if (ctx.myCarId()) return net.send({ t: "car_exit" });
+  if (ctx.talking || ctx.closeBoard) return;
+  if (!nearTable && !nearBoard && !nearBank && inShowroom && !panelTable && !modalOpen && !challenge) return openShowroom();
+  if (!nearTable && !nearBoard && !nearBank && !nearExtra && nearTownGag && !nearCar && !panelTable && !modalOpen && !challenge) {
+    playSound("click");
+    return ctx.toast(nearTownGag.onUse());
+  }
+  if (!nearTable && !nearBoard && !nearBank && nearCar && !panelTable && !modalOpen && !challenge) return net.send({ t: "car_enter", car: nearCar.id });
+  if (!nearTable && nearBoard && !panelTable && !modalOpen && !challenge) return openBoard();
+  if (!nearTable && nearBank && !panelTable && !modalOpen && !challenge) return openBank();
+  if (!nearTable && ctx.nearTalker && !panelTable && !modalOpen && !challenge) return talkTo(ctx.nearTalker);
+  if (!nearTable && !nearBoard && !nearBank && nearExtra && !panelTable && !modalOpen && !challenge) return net.send({ t: "interact", id: nearExtra.id });
+  if (panelTable || modalOpen || challenge || !nearTable || net.state.phase === "gameover") return;
+  const id = nearTable.id;
+  net.send({ t: "sit", table: id }); // server says "Table full: you can watch" if there's no seat
+  openPanel(id);
+}
+
+/** GTA-style car key: get out of my car, or into the one beside me. */
+function enterVehicle() {
+  if (ctx.myCarId()) return ctx.net.send({ t: "car_exit" });
+  if (nearCar && !ctx.panelTable && !ctx.modalOpen && !ctx.challenge && !ctx.talking && !ctx.closeBoard && !ctx.knockedOut()) ctx.net.send({ t: "car_enter", car: nearCar.id });
+}
+
+function openPanel(id: string) {
+  const { uiRoot, net } = ctx;
+  ctx.panelTable = id;
+  ctx.input.reset();
+  playSound("click");
+  const kind = TABLES.find((t) => t.id === id)?.kind;
+  const open = kind === "machine" ? openMachinePanel : kind === "horses" ? openHorsePanel : kind === "poker" ? openPokerPanel : openTablePanel;
+  const close = open(uiRoot, id, net);
+  const finish = () => {
+    if (!ctx.panelTable) return;
+    ctx.panelTable = null;
+    ctx.panelClose = null;
+    if (ctx.mySeat()) net.send({ t: "stand" });
+    observer.disconnect();
+  };
+  ctx.panelClose = () => {
+    close();
+    finish();
+  };
+  // The panel's own close button removes it from the page: notice and clean up.
+  const observer = new MutationObserver(() => {
+    if (!uiRoot.querySelector(".tp-panel, .mp-panel, .hp-panel, .pk-panel")) finish();
+  });
+  observer.observe(uiRoot, { childList: true, subtree: true });
+}
+
+function openShowroom() {
+  const { net, input, world } = ctx;
+  if (net.state.phase !== "playing") return ctx.toast("The dealership opens when the run starts.");
+  input.reset();
+  input.releaseMouse();
+  playSound("click");
+  dealershipUi = openDealership(ctx.uiRoot, net, () => {
+    dealershipUi = null;
+    ctx.closeBoard = null;
+  }, {
+    onPreview: (model, color) => {
+      world.dealership.showcase.clear();
+      world.dealership.showcase.add(createCarMesh(model, color, ctx.quality).root);
+    },
+    onSay: (text) => world.dealership.say(text),
+  });
+  ctx.closeBoard = () => dealershipUi?.close();
+}
+
+function openBank() {
+  if (ctx.net.state.phase !== "playing") return ctx.toast("The bank opens when the run starts.");
+  ctx.input.reset();
+  ctx.input.releaseMouse();
+  playSound("click");
+  bankPanel = openBankPanel(ctx.uiRoot, ctx.net, () => {
+    bankPanel = null;
+    ctx.closeBoard = null;
+  });
+  ctx.closeBoard = () => bankPanel?.close();
+}
+
+function openBoard() {
+  const { net } = ctx;
+  if (ctx.closeBoard || ctx.challenge || ctx.panelTable || ctx.modalOpen) return;
+  if (net.state.phase !== "playing") return ctx.toast("Jobs open once the round starts.");
+  ctx.input.reset();
+  ctx.input.releaseMouse();
+  playSound("click");
+  const done = () => {
+    ctx.closeBoard?.();
+    ctx.closeBoard = null;
+  };
+  ctx.closeBoard = openJobBoard(ctx.uiRoot, net, {
+    onPick: (kind) => {
+      done();
+      const info = net.challenges.find((c) => c.kind === kind);
+      if (info && info.readyAt > net.serverNow()) {
+        ctx.toast(`${CHALLENGE_NAMES[kind]} is recharging: ${Math.ceil((info.readyAt - net.serverNow()) / 1000)} s`);
+        return;
+      }
+      net.send({ t: "challenge_start", kind });
+    },
+    onClose: done,
+  });
+}
+
+export const interactSystem: System = {
+  name: "interact",
+  init(c) {
+    ctx = c;
+    ctx.promptBtn.addEventListener("click", interact);
+  },
+  update() {
+    if (!ctx.net) return;
+    if (ctx.mode === "challenge" || (ctx.mode === "onFoot" && ctx.knockedOut())) ctx.promptBtn.classList.remove("on");
+    else findNear();
+    if (ctx.input.pressed("interact")) interact();
+    if (ctx.input.pressed("enterVehicle")) enterVehicle();
+    dealershipUi?.update();
+  },
+  onMessage(m) {
+    switch (m.t) {
+      case "car":
+        dealershipUi?.update();
+        break;
+      case "interact": {
+        const it = ctx.world.extras.interactables.find((x) => x.id === m.id);
+        if (!it) break;
+        const line = it.onUse();
+        const who = m.by === ctx.net.myId ? null : ctx.net.state.players.find((p) => p.id === m.by)?.name ?? "Someone";
+        if (!who) ctx.toast(line);
+        else if (Math.hypot(it.x - ctx.me.x, it.z - ctx.me.z) < 12) ctx.toast(`${who}: ${it.label.toLowerCase()}. ${line}`);
+        break;
+      }
+      case "state":
+        bankPanel?.update();
+        if (m.state.phase !== "playing") {
+          bankPanel?.close();
+          if (ctx.panelClose) ctx.panelClose();
+        }
+        break;
+    }
+  },
+};

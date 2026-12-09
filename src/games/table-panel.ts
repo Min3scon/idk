@@ -213,6 +213,7 @@ export function openTablePanel(root: HTMLElement, tableId: string, net: Net): ()
     const tg = e.target as HTMLElement | null;
     if (tg && (tg.tagName === "INPUT" || tg.tagName === "TEXTAREA" || tg.isContentEditable)) return;
     if (e.key === "Escape") {
+      e.preventDefault(); // handled: the game must not also open the pause menu
       close();
       return;
     }

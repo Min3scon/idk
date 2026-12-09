@@ -1,45 +1,27 @@
-// Keyboard driving: W/S or ↑/↓ throttle / brake-reverse, A/D or ←/→ steer, Space handbrake, H honk.
-// Tracks its own key state so it never fights src/input.ts (the on-foot controls); main.ts just reads
-// readDrive() while the player is driving and ignores the on-foot movement then.
+// Driving controls, read from the action map: move actions throttle / brake-reverse and steer,
+// handbrake (Space), horn (H, once per press). The vehicles system calls readDrive() only while I'm driving.
+import type { ActionMap } from "../input";
 import type { CarInput } from "./physics";
 
 export interface DriveInput extends CarInput {
-  /** True once per H press (edge), cleared by readDrive(). */
+  /** True once per horn press (edge), cleared by readDrive(). */
   honk: boolean;
 }
 
-const keys = new Set<string>();
 let honkQueued = false;
 /** Touch / gamepad hooks can write here (e.g. a phone joystick): merged with the keys. */
 const external = { throttle: 0, steer: 0, brake: false };
 
-const typing = (e: KeyboardEvent) => {
-  const t = e.target as HTMLElement | null;
-  return !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
-};
-
-if (typeof window !== "undefined") {
-  addEventListener("keydown", (e) => {
-    if (typing(e)) return;
-    if (e.code === "KeyH" && !e.repeat) honkQueued = true;
-    keys.add(e.code);
-  });
-  addEventListener("keyup", (e) => keys.delete(e.code));
-  addEventListener("blur", () => { keys.clear(); honkQueued = false; });
-}
-
-const down = (...codes: string[]) => codes.some((c) => keys.has(c));
-
 const out: DriveInput = { throttle: 0, steer: 0, brake: false, honk: false };
 
 /** Current driving input. Returns the same object every call (copy it if you keep it). */
-export function readDrive(): DriveInput {
-  const fwd = down("KeyW", "ArrowUp") ? 1 : 0, back = down("KeyS", "ArrowDown") ? 1 : 0;
-  const right = down("KeyD", "ArrowRight") ? 1 : 0, left = down("KeyA", "ArrowLeft") ? 1 : 0;
+export function readDrive(input: ActionMap): DriveInput {
+  const fwd = input.down("moveForward") ? 1 : 0, back = input.down("moveBack") ? 1 : 0;
+  const right = input.down("moveRight") ? 1 : 0, left = input.down("moveLeft") ? 1 : 0;
   out.throttle = clamp(fwd - back + external.throttle);
   out.steer = clamp(right - left + external.steer);
-  out.brake = down("Space") || external.brake;
-  out.honk = honkQueued;
+  out.brake = input.down("handbrake") || external.brake;
+  out.honk = input.pressed("horn") || honkQueued;
   honkQueued = false;
   return out;
 }
