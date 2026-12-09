@@ -3,7 +3,7 @@
 A goofy co-op open-world crime game that runs in the browser. Up to 8 friends start broke in the
 desert next to their old RV, the **Lucky Rover**, owing Big Sal the loan shark. Drive into Fortune
 Bay and make money any way you like: steal cars, rob any building, brew and sell fizzy potions in
-the Rover, and gamble at the Lucky Lobby casino. A game by Jack.
+the Rover, and gamble at The House, the casino. A game by Jack.
 
 **Play money only. No real-money gambling.** Play it at https://min3scon.github.io/idk/.
 
