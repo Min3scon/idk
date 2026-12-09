@@ -633,7 +633,7 @@ async function startHost(
 
   const room = new Room({ code, now: () => Date.now(), rng: secureRandom, send });
   // Host migration / reload: put the saved run back before anyone joins, so every "welcome" carries it.
-  if (snap) restoreRun(room, snap, Date.now());
+  if (snap) restoreRun(room, snap);
   onRoom?.(room);
   joining = LOCAL;
   let id: string | null;

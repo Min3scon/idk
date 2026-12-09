@@ -25,6 +25,8 @@ export interface RunSnapshot {
   endReason: RoomState["endReason"];
   /** Piggy Bank savings (0 if this build's Room has none). */
   savings: number;
+  /** Other room modules' saveRun() data by module name (RoomState.saved); each module validates its own. */
+  modules?: Record<string, unknown>;
   /** Local Date.now() when taken (only compared within one browser). */
   savedAt: number;
 }
@@ -47,6 +49,7 @@ export function takeSnapshot(st: RoomState, serverNow: number, localNow: number)
     endReason: st.endReason,
     savings: typeof (st as { savings?: unknown }).savings === "number" ? (st as { savings: number }).savings : 0,
     savedAt: localNow,
+    ...(st.saved ? { modules: { ...st.saved } } : {}),
   };
 }
 
@@ -76,40 +79,18 @@ export function parseSnapshot(raw: unknown, code: string, localNow: number): Run
   return {
     v: 1, code, phase: o.phase, money, target, round, remainingMs, brokeMode: o.brokeMode === true,
     stats: stats as RunSnapshot["stats"], bestRound, endReason: o.endReason, savings, savedAt,
+    ...(o.modules && typeof o.modules === "object" && !Array.isArray(o.modules) ? { modules: o.modules as Record<string, unknown> } : {}),
   };
 }
 
-/**
- * The run fields of shared/room.ts Room. They are public on Room today, so a fresh Room can be put back
- * into the saved run by assigning them (before anyone joins, so "welcome" carries them).
- */
+/** shared/room.ts Room: hands each room module its saved data (before anyone joins, so "welcome" carries it). */
 export interface RestorableRun {
-  phase: RoomState["phase"];
-  money: number;
-  target: number;
-  round: number;
-  roundEndsAt: number;
-  brokeMode: boolean;
-  stats: RoomState["stats"];
-  bestRound: number;
-  endReason: RoomState["endReason"];
-  savings?: number;
-  resumeEvents?(now: number): void;
+  restoreRun(data: Record<string, unknown>): void;
 }
 
-export function restoreRun(room: RestorableRun, s: RunSnapshot, now: number): void {
-  room.phase = s.phase;
-  room.money = s.money;
-  room.target = s.target;
-  room.round = s.round;
-  room.roundEndsAt = s.phase === "playing" ? now + s.remainingMs : 0;
-  room.brokeMode = s.phase === "playing" && s.brokeMode;
-  room.stats = { ...s.stats };
-  room.bestRound = s.bestRound;
-  room.endReason = s.endReason;
-  if (typeof room.savings === "number") room.savings = s.savings;
-  // Don't fire a casino event on the restored room's first tick.
-  room.resumeEvents?.(now);
+/** The run module's save is the snapshot's own fields; every other module's is under `modules`. */
+export function restoreRun(room: RestorableRun, s: RunSnapshot): void {
+  room.restoreRun({ ...s.modules, run: s });
 }
 
 const idNum = (id: string) => {
