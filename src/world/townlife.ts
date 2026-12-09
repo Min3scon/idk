@@ -9,7 +9,7 @@ import { glow, toon } from "./materials";
 import { buildRoadGraph, merged, rng, roadClearance, type Parts } from "./townlife-geo";
 import { createGags, type GagKind, type Interactable } from "./townlife-gags";
 import { createPeds, type Peds, type SpecialKind, type Spot } from "./townlife-peds";
-import { createTraffic } from "./townlife-traffic";
+import { createTraffic, type Traffic } from "./townlife-traffic";
 
 export type { Interactable } from "./townlife-gags";
 
@@ -19,6 +19,8 @@ export interface TownLife {
   interactables: Interactable[];
   /** Ambient pedestrians: find / hide one to promote it into a networked NPC, panic. */
   peds: Peds;
+  /** Ambient traffic and parked cars: find / hold / release one to steal it (car_promote), panic, lights. */
+  traffic: Traffic;
   /** Solid circles (traffic cars) near (x, z). The returned array and its objects are reused: don't keep them. */
   solids(x: number, z: number, r: number): { x: number; z: number; r: number }[];
 }
@@ -129,7 +131,7 @@ export function createTownLife(scene: Scene, quality: "low" | "high", seed = 7, 
   // ---- build
   const stat: Parts = [], glowP: Parts = [];
   const r = rng(seed);
-  const traffic = createTraffic(graph, Math.round((hi ? 20 : 12) * density), rng(seed * 31 + 1), hi, home);
+  const traffic = createTraffic(graph, Math.round((hi ? 20 : 12) * density), rng(seed * 31 + 1), hi, home, quality);
   const peds = createPeds({
     graph, roads: ROADS, count: Math.round((hi ? 40 : 26) * density), rand: rng(seed * 17 + 3), castShadow: hi, home,
     blocked: (x, z) => blocked(x, z, 0.4), specials, groups, stat,
@@ -150,6 +152,7 @@ export function createTownLife(scene: Scene, quality: "low" | "high", seed = 7, 
   return {
     root,
     peds,
+    traffic,
     interactables: gags.interactables,
     update(t, dt, viewer) {
       traffic.update(t, dt, viewer.x, viewer.z, peds.blockers, peds.nBlockers());

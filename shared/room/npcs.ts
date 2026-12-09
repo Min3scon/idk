@@ -75,6 +75,7 @@ export class NpcsModule implements RoomModule {
   }
 
   get(id: string): Npc | undefined { return this.npcs.get(id); }
+  all(): IterableIterator<Npc> { return this.npcs.values(); }
   count() { return this.npcs.size; }
 
   /** A new networked NPC, or null at the cap. */

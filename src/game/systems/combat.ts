@@ -17,7 +17,7 @@ import { aimElevation, kick } from "../../combat/aim";
 import { createCombatFx, type CombatFx } from "../../combat/fx";
 import { createCombatHud, type CombatHud } from "../../combat/hud";
 import { boomSound, emptySound, gunSound, hitSound, reloadSound } from "../../combat/sfx";
-import { npcTarget, punchNpc } from "./npcs";
+import { npcOnRay, npcTarget, punchNpc } from "./npcs";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
 
@@ -53,7 +53,7 @@ const TRACER: Partial<Record<WeaponId, [number, number]>> = { pistol: [0xfff1a8,
 const heldItem = (w: WeaponId): HeldItem | null => (w === "fists" ? null : w);
 
 /** Raycast result (reused: no per-shot allocation). */
-const hit = { t: 0, kind: "none" as "none" | "world" | "player" | "car", id: "", part: "body" as HitPart };
+const hit = { t: 0, kind: "none" as "none" | "world" | "player" | "car" | "npc", id: "", part: "body" as HitPart };
 
 /** First thing along a ray: town colliders, the ground, other players (beans), cars. */
 function cast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, range: number) {
@@ -77,6 +77,8 @@ function cast(ox: number, oy: number, oz: number, dx: number, dy: number, dz: nu
     if (t < 0 || t >= best || oy + dy * t > 1.8) continue;
     best = t; hit.kind = "car"; hit.id = c.id;
   }
+  const n = npcOnRay(ox, oz, dx, dz, best); // networked NPCs (ambient peds just scatter at the panic)
+  if (n && oy + dy * n.t <= PLAYER_H) { best = n.t; hit.kind = "npc"; hit.id = n.id; hit.part = oy + dy * n.t >= HEAD_Y ? "head" : "body"; }
   hit.t = best;
   return hit;
 }
@@ -153,7 +155,7 @@ function fire(aiming: boolean) {
   me.ry = Math.atan2(dir.x, dir.z);
   ctx.myAvatar.root.rotation.y = me.ry;
   const spread = w.spread * (aiming ? 1 : 2);
-  let target: string | null = null, kind: "player" | "car" = "player", part: HitPart = "body", n = 0;
+  let target: string | null = null, kind: "player" | "car" | "npc" = "player", part: HitPart = "body", n = 0;
   let sx = dir.x, sy = dir.y, sz = dir.z;
   for (let i = 0; i < w.pellets; i++) {
     let dx = dir.x + (Math.random() - 0.5) * 2 * spread, dy = dir.y + (Math.random() - 0.5) * 2 * spread, dz = dir.z + (Math.random() - 0.5) * 2 * spread;
@@ -164,7 +166,7 @@ function fire(aiming: boolean) {
     const [color, width] = TRACER[held] ?? [0xffffff, 1];
     fx.tracer(ox, oy, oz, ex, ey, ez, color, width);
     if (h.kind === "world") fx.puff(ex, ey, ez, "dust", 3);
-    if (h.kind === "player" || h.kind === "car") {
+    if (h.kind === "player" || h.kind === "car" || h.kind === "npc") {
       if (!target || target === h.id) { target = h.id; kind = h.kind; n++; if (h.part === "head") part = "head"; sx = dx; sy = dy; sz = dz; }
     }
   }

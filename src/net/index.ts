@@ -42,7 +42,11 @@ export async function openNet(
     }
   }
   try {
-    return await connectP2P(room, profile, { onMode: (mode, info) => opts.onMode?.(mode, info) });
+    return await connectP2P(room, profile, {
+      onMode: (mode, info) => opts.onMode?.(mode, info),
+      // ?debug=1: browser checks reach the host Room (window.__llRoom) to place players without walking across town.
+      onRoom: new URLSearchParams(location.search).has("debug") ? (r) => void ((window as unknown as { __llRoom: unknown }).__llRoom = r) : undefined,
+    });
   } catch (e) {
     if (/full/i.test(errText(e))) throw e;
     reasons.push(errText(e));

@@ -5,6 +5,7 @@ import type { ClientMsg, Look, ServerMsg } from "../protocol";
 import { COMBAT_DEBUG } from "./combat";
 import { DOWNED_MS, REVIVE_HP, REVIVE_MS, WEAPON } from "../combat/weapons";
 import { PLACES } from "../town";
+import type { NpcsModule } from "./npcs";
 
 const look: Look = { color: "#5ad1ff", hat: "cap", outfit: "tee", accessory: "none" };
 const join = (name: string, key: string): Extract<ClientMsg, { t: "join" }> => ({ t: "join", room: "GUNS", name, look, level: 1, key });
@@ -136,4 +137,13 @@ test("a firework launcher blast knocks over everyone nearby", () => {
   assert.equal(s.of("boom").length, 1);
   const h = s.of("hurt").find((m) => m.id === s.b)!;
   assert.ok(h && h.blast && h.hp < 100);
+});
+
+test("a launcher blast hurts networked NPCs in reach", () => {
+  const s = setup();
+  const npcs = (s.room as unknown as { modules: { name: string }[] }).modules.find((m) => m.name === "npcs") as unknown as NpcsModule;
+  const n = npcs.spawn("ped", 12, -512)!;
+  s.room.handle(s.a, { t: "debug_give", item: "launcher" });
+  s.shoot({ weapon: "launcher" });
+  assert.ok(s.of("npc").some((m) => m.ev === "hit" && m.id === n.id && m.kind === "explosion"));
 });

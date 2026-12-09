@@ -51,7 +51,7 @@ let openFn = (_app?: string) => {};
 let closeFn = () => {};
 
 type Screen = { app: "home" } | { app: "messages" } | { app: "thread"; from: string } | { app: "contacts" } | { app: "call"; who: string; col: string; ico: IconName }
-  | { app: "bank"; to?: string } | { app: "camera" } | { app: "settings" };
+  | { app: "bank"; to?: string } | { app: "camera" } | { app: "settings" } | { app: "jobs" };
 
 export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings(): void }) {
   const body = document.createElement("div");
@@ -141,6 +141,7 @@ export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings
           ["Contacts", "phone", "#ff3d7f", () => go({ app: "contacts" })],
           ["Bank", "cash", "#3f8f5a", () => go({ app: "bank" })],
           ["Camera", "camera", "#4b3a8a", () => { hudFlags.selfie = true; go({ app: "camera" }); }],
+          ["Jobs", "bag", "#7a1730", () => go({ app: "jobs" })],
           ["Settings", "sliders", "#6c6488", () => go({ app: "settings" })],
         ];
         for (const [name, ico, col, fn] of apps) {
@@ -249,6 +250,20 @@ export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings
         for (const e of BODY_EMOTES) button("hm-btn alt", e.name, grid, () => pose(e.id));
         const f = h("div", "hm-form", list);
         button("hm-btn go", "Save photo", f, snap);
+        break;
+      }
+      case "jobs": {
+        // odd jobs (the old permanent panel): what is ready now; you start them at the job board by the casino door
+        const list = bar("Jobs", "#7a1730");
+        const t = net().serverNow();
+        for (const c of net().challenges) {
+          const r = h("div", "hm-row", list);
+          const d = h("div", "", r);
+          h("b", "", d, c.name);
+          const wait = c.readyAt - t;
+          h("small", "", d, wait > 0 ? `Back in ${Math.ceil(wait / 60000)} min` : `Ready. Pays up to ${formatMoney(c.maxReward)}`);
+        }
+        h("div", "hm-empty", list, net().challenges.length ? "Start one at the job board by the casino door." : "No jobs on offer right now.");
         break;
       }
       case "settings": {

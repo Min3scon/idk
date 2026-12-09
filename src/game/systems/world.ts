@@ -15,6 +15,7 @@ import { createMachines3D } from "../../world/machines3d";
 import { createPokerTable3D } from "../../world/poker3d";
 import { createProps } from "../../world/props";
 import { createSky } from "../../world/sky";
+import { createInteriorView } from "../../world/interior";
 import { createTown } from "../../world/town";
 import { createCasinoExterior } from "../../world/town-exterior";
 import { createTownLife } from "../../world/townlife";
@@ -38,7 +39,8 @@ export function buildWorld(scene: Scene, quality: "low" | "high", vehicleOpts: V
   const sky = createSky(scene, quality, town.atmos);
   const townLife = createTownLife(scene, quality);
   const vehicles = createVehicles(scene, quality, vehicleOpts);
-  return { casino, effects, machines3d, horseTrack, poker3d, props, bank, extras, dealership, town, sky, casinoExt, townLife, vehicles };
+  const interior = createInteriorView(scene);
+  return { casino, effects, machines3d, horseTrack, poker3d, props, bank, extras, dealership, town, sky, casinoExt, townLife, vehicles, interior };
 }
 export type World = ReturnType<typeof buildWorld>;
 
@@ -87,10 +89,16 @@ export const worldSystem: System = {
     props.update(t, dt);
     extras.update(t, dt);
     dealership.update(t, dt);
-    townLife.update(t, dt, me);
-    town.update(t, dt, me, ctx.camera);
+    // Inside a building the city is hidden and stops streaming (it stays built in memory).
+    const inside = !!ctx.world.interior.active;
+    townLife.root.visible = !inside;
+    if (inside) town.root.visible = false;
+    else {
+      townLife.update(t, dt, me);
+      town.update(t, dt, me, ctx.camera);
+    }
     casinoExt.update(t, dt);
-    const outside = !ctx.challenge && !isIndoors(ctx.camera.position.x, ctx.camera.position.z);
+    const outside = !ctx.challenge && !inside && !isIndoors(ctx.camera.position.x, ctx.camera.position.z);
     if (outside !== wasOutside) {
       wasOutside = outside;
       town.setOutside(outside);
@@ -105,7 +113,7 @@ export const worldSystem: System = {
     const hour = forced === null ? roomHour(now) : (forced = (forced + ((dt * 1000) / dayMs()) * 24 * scale) % 24);
     const day = daylightAt(hour);
     town.setNight(day.lamps);
-    if (day.lamps > 0.5 !== lampsOn) { lampsOn = day.lamps > 0.5; ctx.world.vehicles.setLights(lampsOn); }
+    if (day.lamps > 0.5 !== lampsOn) { lampsOn = day.lamps > 0.5; ctx.world.vehicles.setLights(lampsOn); ctx.world.townLife.traffic.setNight(lampsOn); }
     ctx.world.sky.root.visible = outside;
     if (outside) ctx.world.sky.update(day, ctx.camera, me, t);
     if (net) bank.update(t, net.state.savings ?? 0);

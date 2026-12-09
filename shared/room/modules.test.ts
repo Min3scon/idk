@@ -58,6 +58,7 @@ test("snapshots are per player: far players and far cars are left out, positions
   const a = s.room.join("s1", join("Ann", "ka"))!;
   const b = s.room.join("s2", join("Ben", "kb"))!;
   const c = s.room.join("s3", join("Cat", "kc"))!;
+  for (const id of [b, c]) s.room.handle(id, { t: "ready", on: true });
   s.room.handle(a, { t: "start" });
   const sr = DEALERSHIP.showroom;
   Object.assign(s.players.get(b)!, { x: (sr.minX + sr.maxX) / 2, z: (sr.minZ + sr.maxZ) / 2 });

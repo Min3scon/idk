@@ -4,6 +4,7 @@ import type { CarModel } from "./cars";
 // Money is fictional play money only: no real-money deposits or withdrawals, ever.
 
 import type { AccessoryId, HatId, OutfitId } from "./cosmetics";
+import type { BodyId, BottomId, EyesId, GlassesId, HairId, LookColors, MouthId, ShoesId, TopId } from "./look";
 import type { TablesClientMsg, TablesServerMsg } from "./room/tables";
 import type { EconomyClientMsg, EconomyServerMsg } from "./room/economy";
 import type { Clock } from "./room/clock";
@@ -15,6 +16,8 @@ import type { SocialClientMsg, SocialServerMsg } from "./room/social";
 import type { CombatClientMsg, CombatPublic, CombatServerMsg } from "./room/combat";
 
 import type { NpcSnap, NpcsClientMsg, NpcsServerMsg } from "./room/npcs";
+import type { LobbyClientMsg } from "./room/lobby";
+import type { InteriorsClientMsg, InteriorsServerMsg } from "./room/interiors";
 
 export interface Look {
   /** Body colour, CSS hex like "#5ad1ff". */
@@ -22,6 +25,16 @@ export interface Look {
   hat: HatId;
   outfit: OutfitId;
   accessory: AccessoryId;
+  /** Character creator slots (shared/look.ts); missing ones are mapped from the old fields above. */
+  body?: BodyId;
+  eyes?: EyesId;
+  mouth?: MouthId;
+  hair?: HairId;
+  top?: TopId;
+  bottom?: BottomId;
+  shoes?: ShoesId;
+  glasses?: GlassesId;
+  colors?: LookColors;
 }
 
 export const ANIMS = [
@@ -71,7 +84,20 @@ export interface CarState {
   driver: string | null;
   /** Other players riding along (passenger seats). */
   passengers: string[];
+  /** crew = bought (never despawns), world = stolen from traffic or the kerb, police. Missing = crew. */
+  owner?: CarOwner;
+  /** Health (CAR_HP is full). Missing = full. 0 = on fire, about to blow. */
+  hp?: number;
+  /** Already exploded: can't be driven, despawns soon. */
+  wreck?: boolean;
+  locked?: boolean;
+  /** A window was smashed to get in. */
+  smashed?: boolean;
+  /** Car alarm wailing until this server time (ms); 0 or missing = quiet. */
+  alarm?: number;
 }
+
+export type CarOwner = "crew" | "world" | "police";
 
 export interface PlayerPublic {
   id: string;
@@ -272,6 +298,8 @@ export interface RoomState {
   /** Why the last run ended (shown on the game-over screen). */
   endReason: "" | "bankrupt" | "missed_target";
   hostId: string;
+  /** Lobby: ids of crew members who pressed Ready (the host starts once everyone else is). */
+  ready?: string[];
   players: PlayerPublic[];
   tables: Table[];
   /** Room modules' saveRun() data by module name, kept by every browser for P2P host migration. */
@@ -294,7 +322,9 @@ export type ClientMsg =
   | ScuffleClientMsg
   | SocialClientMsg
   | CombatClientMsg
-  | NpcsClientMsg;
+  | NpcsClientMsg
+  | LobbyClientMsg
+  | InteriorsClientMsg;
 
 // ---- server -> client ----
 
@@ -315,7 +345,8 @@ export type ServerMsg =
   | ScuffleServerMsg
   | SocialServerMsg
   | CombatServerMsg
-  | NpcsServerMsg;
+  | NpcsServerMsg
+  | InteriorsServerMsg;
 
 // ---- punching ----
 export const PUNCH_RANGE = 1.9;

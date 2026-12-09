@@ -34,6 +34,10 @@ export const vehiclesSystem: System = {
     const vehicles = ctx.world.vehicles;
     if (m.t === "car") vehicles.apply(m.car, m.gone);
     else if (m.t === "honk") vehicles.honk(m.car);
+    else if (m.t === "car_fx") vehicles.fx(m.car, m.fx);
+    // gunfire and explosions: nearby traffic floors it
+    else if (m.t === "shot") ctx.world.townLife.traffic.panic(m.ox, m.oz, 35);
+    else if (m.t === "boom") ctx.world.townLife.traffic.panic(m.x, m.z, 50);
     else if (m.t === "snap" && m.cars) vehicles.snap(m.serverTime, m.cars);
     else if (m.t === "welcome") for (const c of m.state.cars ?? []) vehicles.apply(c);
   },

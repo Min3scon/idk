@@ -4,7 +4,8 @@
 // its state and its tick.
 
 import type { ChallengeKind, ClientMsg, Look, PlayerPublic, RoomState, ServerMsg } from "../protocol";
-import { ACCESSORIES, HATS, OUTFITS } from "../cosmetics";
+import { normalizeLook } from "../look";
+import type { Rect } from "../town";
 
 /** A player as the room sees it. Feature modules set their own fields in onJoin. */
 export interface Player extends PlayerPublic {
@@ -37,6 +38,8 @@ export interface Player extends PlayerPublic {
   // social
   lastChat: number;
   lastInteract: number;
+  /** interiors: moves are held inside this rect (an interior slot); null = the city. */
+  realm: Rect | null;
   // cars
   lastHonk: number;
 }
@@ -85,15 +88,8 @@ export interface RoomModule {
   restoreRun?(data: unknown): void;
 }
 
-export function validLook(l: unknown): Look | null {
-  if (!l || typeof l !== "object") return null;
-  const o = l as Record<string, unknown>;
-  if (typeof o.color !== "string" || !/^#[0-9a-f]{6}$/i.test(o.color)) return null;
-  if (!HATS.some((h) => h.id === o.hat)) return null;
-  if (!OUTFITS.some((h) => h.id === o.outfit)) return null;
-  if (!ACCESSORIES.some((h) => h.id === o.accessory)) return null;
-  return { color: o.color, hat: o.hat, outfit: o.outfit, accessory: o.accessory } as Look;
-}
+/** Validates and migrates a client-sent look (old outfit ids map onto the new clothing slots). */
+export const validLook = normalizeLook;
 
 export const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 export const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
