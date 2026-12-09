@@ -1,57 +1,52 @@
-// Casino floor plan, in three.js units (1 unit ≈ 1 metre). X is right, Z is towards the camera.
-// The world builder places meshes here; the client uses the same data for collisions and "press E to play".
-
-import type { GameId } from "./protocol";
+// Casino floor plan, in three.js units (1 unit ≈ 1 m). X right, Z towards the camera, Y up.
+// World builder places meshes exactly here; client and server use it for seats, collisions and prompts.
 
 export const FLOOR = { minX: -18, maxX: 18, minZ: -14, maxZ: 14 };
-export const SPAWN = { x: 0, z: 10 };
+export const SPAWN = { x: 0, z: 11 };
 
-export interface Station {
+export interface TableSpot {
   id: string;
-  game: GameId;
+  kind: "blackjack" | "roulette";
   x: number;
   z: number;
-  /** Rotation around Y; the player stands in front of the station's +Z side after rotation. */
-  ry: number;
-  /** Collision radius of the furniture. */
+  /** Collision radius of the table. */
   r: number;
-  /** How close (from the centre) a player must be to use it. */
+  /** Max distance from the table centre to sit down. */
   reach: number;
+  /** Where each seat is (players are placed here and face the table centre). */
+  seats: { x: number; z: number }[];
 }
 
-export const STATIONS: Station[] = [
-  // Slot machines along the back wall, facing the room.
-  { id: "slots-1", game: "slots", x: -9, z: -12.5, ry: 0, r: 0.8, reach: 2.2 },
-  { id: "slots-2", game: "slots", x: -6, z: -12.5, ry: 0, r: 0.8, reach: 2.2 },
-  { id: "slots-3", game: "slots", x: 6, z: -12.5, ry: 0, r: 0.8, reach: 2.2 },
-  { id: "slots-4", game: "slots", x: 9, z: -12.5, ry: 0, r: 0.8, reach: 2.2 },
-  // Big roulette table in the middle.
-  { id: "roulette-1", game: "roulette", x: 0, z: -3, ry: 0, r: 2.4, reach: 3.6 },
-  // Crash screen on the left wall.
-  { id: "crash-1", game: "crash", x: -16.5, z: -2, ry: Math.PI / 2, r: 1.2, reach: 3 },
-  // Card tables (high or low) on the right.
-  { id: "highlow-1", game: "highlow", x: 11, z: 0, ry: -Math.PI / 2, r: 1.5, reach: 2.8 },
-  { id: "highlow-2", game: "highlow", x: 11, z: 6, ry: -Math.PI / 2, r: 1.5, reach: 2.8 },
-  // Dice tables on the left.
-  { id: "dice-1", game: "dice", x: -10, z: 4, ry: Math.PI / 2, r: 1.5, reach: 2.8 },
-  { id: "dice-2", game: "dice", x: -10, z: 9, ry: Math.PI / 2, r: 1.5, reach: 2.8 },
+/** Seats on an arc around the table's +Z side (the side facing the camera), dealer at -Z. */
+function arcSeats(cx: number, cz: number, radius: number, n: number) {
+  return Array.from({ length: n }, (_, i) => {
+    const a = Math.PI * (0.15 + (0.7 * i) / Math.max(1, n - 1));
+    return { x: cx + Math.cos(a) * radius, z: cz + Math.sin(a) * radius };
+  });
+}
+
+export const TABLES: TableSpot[] = [
+  { id: "bj-1", kind: "blackjack", x: -8, z: -2, r: 2, reach: 3.6, seats: arcSeats(-8, -2, 2.6, 5) },
+  { id: "bj-2", kind: "blackjack", x: -8, z: -10, r: 2, reach: 3.6, seats: arcSeats(-8, -10, 2.6, 5) },
+  { id: "roulette-1", kind: "roulette", x: 7, z: -4, r: 2.6, reach: 4.2, seats: arcSeats(7, -4, 3.3, 8) },
 ];
 
-/** Solid things players can't walk through, besides stations (circles). */
+/** Challenge portals on the casino floor: walk in to start. The arena itself is off the main floor. */
+export const PORTALS = [
+  { kind: "chicken" as const, x: -12, z: 8, r: 1.2 },
+  { kind: "meatball" as const, x: 0, z: 4, r: 1.2 },
+  { kind: "ducks" as const, x: 12, z: 8, r: 1.2 },
+];
+
+/** Challenge arena: a separate walled area east of the casino. Players are teleported here. */
+export const ARENA = { minX: 40, maxX: 70, minZ: -15, maxZ: 15, spawn: { x: 42, z: 0 } };
+
+/** Solid decor besides tables (circles). */
 export const OBSTACLES: { x: number; z: number; r: number }[] = [
-  { x: -4, z: 2, r: 0.6 }, // pillars
-  { x: 4, z: 2, r: 0.6 },
-  { x: -4, z: -8, r: 0.6 },
-  { x: 4, z: -8, r: 0.6 },
+  { x: -3, z: -6, r: 0.6 },
+  { x: 3, z: -11, r: 0.6 },
+  { x: -3, z: 6, r: 0.6 },
+  { x: 3, z: 0, r: 0.6 },
 ];
 
-/** Cashier / quest board near the entrance. */
-export const QUEST_BOARD = { x: 5, z: 12.5, ry: Math.PI, reach: 2.5 };
-
-export const GAME_NAMES: Record<GameId, string> = {
-  slots: "Slots",
-  roulette: "Roulette",
-  crash: "Rocket",
-  highlow: "High or Low",
-  dice: "Dice",
-};
+export const CHALLENGE_NAMES = { chicken: "Outrun the Angry Chicken", meatball: "Escape the Giant Meatball", ducks: "Duck Room Cash Grab" } as const;

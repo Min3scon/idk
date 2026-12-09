@@ -1,5 +1,5 @@
 // Messages between browser and server. Shared by client (src/) and server (server/).
-// Chips are play money: earned in game only, never bought, never cashed out.
+// Money is fictional play money only: no real-money deposits or withdrawals, ever.
 
 import type { AccessoryId, HatId, OutfitId } from "./cosmetics";
 
@@ -11,7 +11,7 @@ export interface Look {
   accessory: AccessoryId;
 }
 
-export type Anim = "idle" | "walk" | "play" | "cheer" | "sad";
+export type Anim = "idle" | "walk" | "sit" | "cheer" | "sad";
 
 export interface PlayerPublic {
   id: string;
@@ -20,97 +20,149 @@ export interface PlayerPublic {
   level: number;
   x: number;
   z: number;
-  /** Facing angle in radians around Y. */
   ry: number;
   anim: Anim;
-  /** Station id the player is using, if any. */
-  at: string | null;
+  /** Table id + seat the player sits at, or null. */
+  seat: { table: string; seat: number } | null;
+  connected: boolean;
 }
 
-export type GameId = "slots" | "roulette" | "crash" | "highlow" | "dice";
+// ---- cards: 0..51, rank = c % 13 (0 = A, 9 = 10, 10 = J, 11 = Q, 12 = K), suit = Math.floor(c / 13) (♠ ♥ ♦ ♣). -1 = face down ----
 
-export type Phase = "lobby" | "night" | "won" | "lost";
+export type BjSeatStatus = "empty" | "waiting" | "bet" | "playing" | "stood" | "bust" | "blackjack" | "done";
 
-export interface Quest {
+export interface BjSeat {
+  playerId: string | null;
+  bet: number;
+  cards: number[];
+  status: BjSeatStatus;
+  doubled: boolean;
+  /** Amount returned to the wallet after the round (0 = lost). Set in phase "payout". */
+  payout: number | null;
+}
+
+export interface BlackjackTable {
+  kind: "blackjack";
   id: string;
-  text: string;
-  goal: number;
-  progress: number;
-  /** Chips added to the shared pot on completion. */
-  rewardChips: number;
-  /** XP for the player's own level (cosmetic unlocks). */
-  rewardXp: number;
-  done: boolean;
-  scope: "player" | "team";
+  /** betting: seated players place bets until deadline (or everyone bet). playing: seats act in turn. dealer: dealer draws. payout: results shown. */
+  phase: "betting" | "playing" | "dealer" | "payout";
+  seats: BjSeat[];
+  dealer: number[];
+  /** Seat index whose turn it is, or -1. */
+  turn: number;
+  /** Server time (ms) when the current phase / turn times out. */
+  deadline: number;
 }
-
-export interface RoomState {
-  code: string;
-  phase: Phase;
-  /** Shared team pot. Every bet comes out of it, every win goes back in. */
-  pot: number;
-  /** Pot needed by the end of the night. */
-  quota: number;
-  night: number;
-  /** Server clock (ms) when the night ends; 0 outside a night. */
-  nightEndsAt: number;
-  /** Highest night this room has reached. */
-  bestNight: number;
-  hostId: string;
-  players: PlayerPublic[];
-  teamQuests: Quest[];
-}
-
-// ---- game parameters and results ----
 
 export type RouletteBet = { kind: "red" } | { kind: "black" } | { kind: "even" } | { kind: "odd" } | { kind: "low" } | { kind: "high" } | { kind: "number"; n: number };
 
-export type BetParams =
-  | { game: "slots" }
-  | { game: "roulette"; bet: RouletteBet }
-  | { game: "crash" } // starts a round; cash out with crash_cashout
-  | { game: "highlow"; guess: "higher" | "lower" }
-  | { game: "dice"; /** Win if the 2d6 total is over this number (2..11). */ over: number };
+export interface RouletteTable {
+  kind: "roulette";
+  id: string;
+  /** betting: everyone (seated) places bets until deadline. spinning: wheel spins (~5 s). result: winners shown. */
+  phase: "betting" | "spinning" | "result";
+  seats: (string | null)[];
+  bets: { playerId: string; bet: RouletteBet; amount: number }[];
+  result: number | null;
+  /** Payouts of the last spin per player id. */
+  payouts: Record<string, number>;
+  deadline: number;
+}
 
-export type ResultDetail =
-  | { game: "slots"; reels: [number, number, number]; line: string }
-  | { game: "roulette"; n: number; color: "red" | "black" | "green" }
-  | { game: "crash"; crashAt: number; cashedAt: number | null }
-  | { game: "highlow"; from: number; to: number }
-  | { game: "dice"; dice: [number, number] };
+export type Table = BlackjackTable | RouletteTable;
+
+// ---- challenges: played in the arena, simulated in the player's browser, reward paid by the server ----
+
+export type ChallengeKind = "chicken" | "meatball" | "ducks";
+
+export interface ChallengeInfo {
+  kind: ChallengeKind;
+  name: string;
+  /** Reward for a perfect run; actual reward scales with score 0..1. Emergency challenges pay triple. */
+  maxReward: number;
+  /** Server time when this player may start a challenge again. */
+  readyAt: number;
+}
+
+export type RunPhase = "lobby" | "playing" | "gameover";
+
+export interface RoomState {
+  code: string;
+  phase: RunPhase;
+  /** The ONE shared wallet. Reaches 0 → bankruptcy → game over. */
+  money: number;
+  /** Money needed by the end of this round. */
+  target: number;
+  round: number;
+  /** Server ms when the round ends (0 outside "playing"). */
+  roundEndsAt: number;
+  /** True when money is dangerously low (< 25% of target): emergency challenges pay triple. */
+  brokeMode: boolean;
+  /** Run stats for the HUD and the game-over screen. */
+  stats: { won: number; lost: number; peak: number; challenges: number };
+  bestRound: number;
+  /** Why the last run ended (shown on the game-over screen). */
+  endReason: "" | "bankrupt" | "missed_target";
+  hostId: string;
+  players: PlayerPublic[];
+  tables: Table[];
+}
 
 // ---- client -> server ----
 
 export type ClientMsg =
-  | { t: "join"; room: string; name: string; look: Look; level: number }
+  | { t: "join"; room: string; name: string; look: Look; level: number; /** Reconnect key kept in sessionStorage. */ key: string }
   | { t: "move"; x: number; z: number; ry: number; anim: Anim }
   | { t: "profile"; name: string; look: Look; level: number }
-  | { t: "sit"; station: string | null }
-  | { t: "start" } // host starts the next night from lobby / won / lost
-  | { t: "bet"; station: string; amount: number; params: BetParams }
-  | { t: "cashout"; station: string } // crash only
+  | { t: "sit"; table: string } // server picks a free seat (or says it's full: you can still spectate)
+  | { t: "stand" } // leave your seat
+  | { t: "start" } // host: start the run (lobby) or restart (gameover)
+  | { t: "bj_bet"; table: string; amount: number }
+  | { t: "bj_action"; table: string; action: "hit" | "stand" | "double" }
+  | { t: "rl_bet"; table: string; bet: RouletteBet; amount: number }
+  | { t: "challenge_start"; kind: ChallengeKind }
+  | { t: "challenge_end"; kind: ChallengeKind; token: string; /** 0..1 */ score: number }
+  | { t: "chat"; text: string }
   | { t: "emote"; emoji: string };
 
 // ---- server -> client ----
 
 export type ServerMsg =
-  | { t: "welcome"; you: string; state: RoomState; quests: Quest[]; serverTime: number }
-  | { t: "snap"; serverTime: number; players: { id: string; x: number; z: number; ry: number; anim: Anim; at: string | null }[] }
+  | { t: "welcome"; you: string; state: RoomState; challenges: ChallengeInfo[]; serverTime: number }
+  | { t: "snap"; serverTime: number; players: { id: string; x: number; z: number; ry: number; anim: Anim }[] }
   | { t: "join"; player: PlayerPublic }
   | { t: "leave"; id: string }
-  | { t: "profile"; id: string; name: string; look: Look; level: number }
-  | { t: "state"; phase: Phase; pot: number; quota: number; night: number; nightEndsAt: number; bestNight: number; hostId: string }
-  | { t: "pot"; pot: number; delta: number; by: string | null; reason: string }
-  | { t: "result"; by: string; station: string; amount: number; payout: number; detail: ResultDetail }
-  | { t: "crash_start"; by: string; station: string; startedAt: number; amount: number }
-  | { t: "highlow_card"; station: string; card: number } // the card you'll guess against (sent to the player at the station)
-  | { t: "quests"; quests: Quest[]; team: Quest[] }
-  | { t: "quest_done"; by: string; quest: Quest }
-  | { t: "feed"; text: string; kind: "win" | "big" | "loss" | "info" | "quest" }
+  | { t: "player"; player: PlayerPublic } // profile/seat/connection changed
+  | { t: "state"; state: Omit<RoomState, "players" | "tables"> } // run/wallet/round fields changed
+  | { t: "wallet"; money: number; delta: number; by: string | null; reason: string }
+  | { t: "table"; table: Table }
+  | { t: "challenges"; challenges: ChallengeInfo[] } // your challenge list / cooldowns
+  | { t: "challenge_go"; kind: ChallengeKind; token: string; seed: number; emergency: boolean }
+  | { t: "challenge_result"; by: string; kind: ChallengeKind; score: number; reward: number }
+  | { t: "chat"; id: string; name: string; text: string }
+  | { t: "feed"; text: string; kind: "win" | "big" | "loss" | "info" | "danger" }
   | { t: "emote"; id: string; emoji: string }
   | { t: "error"; msg: string };
 
-/** Crash multiplier after `ms` milliseconds: 1.00x at start, grows exponentially. Same formula on both sides. */
-export const crashMultiplier = (ms: number) => Math.floor(100 * Math.exp(0.00012 * ms)) / 100;
-
 export const EMOTES = ["👋", "😂", "😱", "🔥", "💸", "🙏", "👑", "😭"] as const;
+
+export const cardRank = (c: number) => "A23456789TJQK"[c % 13].replace("T", "10");
+export const cardSuit = (c: number) => "♠♥♦♣"[Math.floor(c / 13)];
+export const isRed = (c: number) => Math.floor(c / 13) === 1 || Math.floor(c / 13) === 2;
+/** Best blackjack total of a hand (aces count 11 when that doesn't bust). Ignores face-down cards. */
+export function handValue(cards: number[]): number {
+  let total = 0;
+  let aces = 0;
+  for (const c of cards) {
+    if (c < 0) continue;
+    const r = c % 13;
+    if (r === 0) aces++;
+    total += r === 0 ? 11 : r >= 9 ? 10 : r + 1;
+  }
+  while (total > 21 && aces > 0) {
+    total -= 10;
+    aces--;
+  }
+  return total;
+}
+export const RED_NUMBERS = [1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36];

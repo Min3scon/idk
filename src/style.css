@@ -38,3 +38,10 @@ html, body {
   font: 900 28px system-ui; color: #ffc83d; letter-spacing: 1px;
 }
 #loading.on { display: grid; }
+
+#challenge-hud { position: fixed; inset: 0; pointer-events: none; display: none; z-index: 6; }
+#challenge-hud.on { display: block; }
+.ll-offline { max-width: 520px; text-align: center; font: 600 17px/1.5 system-ui; color: #fff4e0; padding: 24px; }
+.ll-offline b { color: #ffc83d; font-size: 22px; }
+.ll-offline code { background: #2a1f48; padding: 2px 6px; border-radius: 6px; }
+.ll-offline button { margin-top: 14px; font: 800 18px system-ui; padding: 10px 22px; border-radius: 12px; border: 0; background: #ffc83d; color: #1a1030; cursor: pointer; }

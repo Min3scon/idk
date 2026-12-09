@@ -1,12 +1,13 @@
-// Ties everything together: profile → room connection → 3D casino, players, stations, HUD and panels.
+// Lead integration: profile → room → 3D casino, players, tables, challenges, HUD and screens.
 
 import "./style.css";
 import { PerspectiveCamera, Scene, SRGBColorSpace, Vector3, WebGLRenderer } from "three";
-import { GAME_NAMES, QUEST_BOARD, SPAWN, STATIONS, type Station } from "../shared/layout";
-import type { Anim, PlayerPublic, ServerMsg } from "../shared/protocol";
+import { ARENA, CHALLENGE_NAMES, PORTALS, SPAWN, TABLES, type TableSpot } from "../shared/layout";
+import type { Anim, ChallengeKind, PlayerPublic, ServerMsg, Table } from "../shared/protocol";
 import { createAvatar, type Avatar } from "./avatar/avatar";
 import { createNameplate } from "./avatar/nameplate";
-import { openGamePanel } from "./games/panel";
+import { startChallenge, type ChallengeRun } from "./challenges/index";
+import { openTablePanel } from "./games/table-panel";
 import { Input } from "./input";
 import { connect } from "./net/client";
 import type { Net } from "./net/types";
@@ -14,9 +15,8 @@ import { PlayerController } from "./player";
 import { addXp, loadProfile, saveProfile } from "./progress";
 import { openCustomizer } from "./ui/customize";
 import { createHud } from "./ui/hud";
-import { createPhaseOverlay } from "./ui/phase";
-import { openQuests } from "./ui/quests";
-import { playSound } from "./ui/sounds";
+import { createScreens } from "./ui/screens";
+import { announce, playSound } from "./ui/sounds";
 import { createCasino } from "./world/casino";
 import { createEffects } from "./world/effects";
 
@@ -24,12 +24,12 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const uiRoot = $("ui");
 const promptBtn = $<HTMLButtonElement>("prompt");
 const loading = $("loading");
+const challengeHud = $("challenge-hud");
 
-const lowPower = matchMedia("(pointer: coarse)").matches || Math.min(innerWidth, innerHeight) < 600;
+const params = new URLSearchParams(location.search);
+const lowPower = params.get("q") === "low" || (params.get("q") !== "high" && (matchMedia("(pointer: coarse)").matches || navigator.hardwareConcurrency <= 4));
 const quality = lowPower ? "low" : "high";
 const profile = loadProfile();
-
-// ---- room code from the URL, so a link invites friends into the same room ----
 
 function roomFromUrl() {
   const url = new URL(location.href);
@@ -42,22 +42,21 @@ function roomFromUrl() {
   return code;
 }
 
-// ---- 3D setup ----
+// ---- 3D ----
 
 const renderer = new WebGLRenderer({ canvas: $<HTMLCanvasElement>("view"), antialias: !lowPower, powerPreference: "high-performance" });
-renderer.setPixelRatio(Math.min(devicePixelRatio, lowPower ? 1.5 : 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, lowPower ? 1.25 : 2));
 renderer.outputColorSpace = SRGBColorSpace;
 renderer.shadowMap.enabled = !lowPower;
 const scene = new Scene();
-const camera = new PerspectiveCamera(50, 1, 0.3, 120);
+const camera = new PerspectiveCamera(50, 1, 0.3, 160);
 const casino = createCasino(scene, quality);
 const effects = createEffects(scene, quality);
 
 function resize() {
   renderer.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight;
-  // Pull back further on tall phone screens so you still see the tables around you.
-  camera.fov = camera.aspect < 1 ? 62 : 50;
+  camera.fov = camera.aspect < 1 ? 64 : 50;
   camera.updateProjectionMatrix();
 }
 addEventListener("resize", resize);
@@ -68,26 +67,26 @@ resize();
 interface Remote {
   avatar: Avatar;
   plate: ReturnType<typeof createNameplate>;
-  /** Recent snapshots for smooth interpolation: [serverTime, x, z, ry]. */
-  buf: [number, number, number, number][];
+  buf: [number, number, number, number][]; // [serverTime, x, z, ry]
   anim: Anim;
   lastX: number;
   lastZ: number;
 }
 const remotes = new Map<string, Remote>();
-const me = new PlayerController(SPAWN.x + (Math.random() - 0.5) * 3, SPAWN.z);
+const me = new PlayerController(SPAWN.x + (Math.random() - 0.5) * 4, SPAWN.z);
 const myAvatar = createAvatar(profile.look, quality);
 const myPlate = createNameplate(profile.name, profile.level);
 myAvatar.root.add(myPlate.sprite);
 myPlate.sprite.position.y = myAvatar.height + 0.35;
 scene.add(myAvatar.root);
 let myAnim: Anim = "idle";
-let animUntil = 0; // cheer/sad play for a moment, then go back
+let reactUntil = 0;
 
 function addRemote(p: PlayerPublic) {
-  if (remotes.has(p.id)) return;
+  if (remotes.has(p.id) || p.id === net.myId) return;
   const avatar = createAvatar(p.look, quality);
   const plate = createNameplate(p.name, p.level);
+  plate.setDim(!p.connected);
   avatar.root.add(plate.sprite);
   plate.sprite.position.y = avatar.height + 0.35;
   avatar.root.position.set(p.x, 0, p.z);
@@ -104,131 +103,199 @@ function removeRemote(id: string) {
   remotes.delete(id);
 }
 
-// ---- interaction: nearest usable station ----
+function avatarOf(id: string): Avatar | undefined {
+  return id === net.myId ? myAvatar : remotes.get(id)?.avatar;
+}
+
+// ---- tables, portals, prompts ----
 
 let net: Net;
-let nearStation: Station | null = null;
-let nearBoard = false;
-let closePanel: (() => void) | null = null;
-let openStation: Station | null = null;
+const input = new Input($("view"), $("joy"), $("knob"));
+let nearTable: TableSpot | null = null;
+let nearPortal: ChallengeKind | null = null;
+let panelClose: (() => void) | null = null;
+let panelTable: string | null = null;
+let modalOpen = false;
+let challenge: { kind: ChallengeKind; token: string; run: ChallengeRun; returnTo: { x: number; z: number } } | null = null;
+let portalCooldown = 0;
+let lastRunPhase = "lobby";
+
+const mySeat = () => net.state.players.find((p) => p.id === net.myId)?.seat ?? null;
 
 function findNear() {
-  let best: Station | null = null;
+  let best: TableSpot | null = null;
   let bestD = Infinity;
-  for (const s of STATIONS) {
-    const d = Math.hypot(s.x - me.x, s.z - me.z);
-    if (d <= s.reach && d < bestD) {
-      best = s;
+  for (const t of TABLES) {
+    const d = Math.hypot(t.x - me.x, t.z - me.z);
+    if (d <= t.reach && d < bestD) {
+      best = t;
       bestD = d;
     }
   }
-  if (best !== nearStation) {
-    if (nearStation) casino.setStationHighlight(nearStation.id, false);
-    if (best) casino.setStationHighlight(best.id, true);
-    nearStation = best;
+  nearTable = best;
+  nearPortal = null;
+  for (const p of PORTALS) if (Math.hypot(p.x - me.x, p.z - me.z) <= p.r) nearPortal = p.kind;
+  casino.highlight(panelTable ? null : nearTable?.id ?? null);
+
+  let label = "";
+  if (!panelTable && !challenge && nearTable) {
+    const t = net.state.tables.find((x) => x.id === nearTable!.id);
+    const full = t ? (t.kind === "blackjack" ? t.seats.every((s) => s.playerId) : t.seats.every((s) => s)) : false;
+    const name = nearTable.kind === "blackjack" ? "Blackjack" : "Roulette";
+    label = full ? `👀 Watch ${name}` : `🪑 Sit at ${name}`;
   }
-  nearBoard = !best && Math.hypot(QUEST_BOARD.x - me.x, QUEST_BOARD.z - me.z) <= QUEST_BOARD.reach;
-  const label = nearStation ? `🎰 Play ${GAME_NAMES[nearStation.game]}` : nearBoard ? "📜 Quests" : "";
-  if (openStation || !label) promptBtn.classList.remove("on");
-  else {
+  if (label) {
     if (promptBtn.dataset.label !== label) {
       promptBtn.dataset.label = label;
       promptBtn.innerHTML = `${label} <kbd>E</kbd>`;
     }
     promptBtn.classList.add("on");
-  }
+  } else promptBtn.classList.remove("on");
 }
 
 function interact() {
-  if (openStation || modalOpen) return;
-  if (nearStation) openPanel(nearStation);
-  else if (nearBoard) openModal((root) => openQuests(root, net));
+  if (panelTable || modalOpen || challenge || !nearTable || net.state.phase === "gameover") return;
+  const id = nearTable.id;
+  net.send({ t: "sit", table: id }); // server says "Table full: you can watch" if there's no seat
+  openPanel(id);
 }
 
-function openPanel(s: Station) {
-  openStation = s;
-  input.enabled = false;
+function openPanel(id: string) {
+  panelTable = id;
   input.reset();
-  me.face(s.x, s.z);
-  net.send({ t: "sit", station: s.id });
   playSound("click");
-  const close = openGamePanel(uiRoot, s, net);
-  closePanel = () => {
+  const close = openTablePanel(uiRoot, id, net);
+  const finish = () => {
+    if (!panelTable) return;
+    panelTable = null;
+    panelClose = null;
+    if (mySeat()) net.send({ t: "stand" });
+    observer.disconnect();
+  };
+  panelClose = () => {
     close();
-    closePanel = null;
-    openStation = null;
-    input.enabled = true;
-    net.send({ t: "sit", station: null });
+    finish();
   };
-  // The panel's own close button removes its element: notice and clean up.
-  const watch = new MutationObserver(() => {
-    if (closePanel && !uiRoot.querySelector(".ll-panel")) {
-      watch.disconnect();
-      closePanel();
-    }
+  // The panel's own close button removes it from the page: notice and clean up.
+  const observer = new MutationObserver(() => {
+    if (!uiRoot.querySelector(".tp-panel")) finish();
   });
-  watch.observe(uiRoot, { childList: true, subtree: true });
+  observer.observe(uiRoot, { childList: true, subtree: true });
 }
 
-let modalOpen = false;
-function openModal(open: (root: HTMLElement) => () => void) {
-  if (modalOpen) return;
-  modalOpen = true;
-  input.enabled = false;
-  input.reset();
-  const close = open(uiRoot);
-  const done = () => {
-    modalOpen = false;
-    input.enabled = !openStation;
-    removeEventListener("keydown", esc);
-  };
-  const esc = (e: KeyboardEvent) => {
-    if (e.code === "Escape") {
-      close();
-      done();
-    }
-  };
-  addEventListener("keydown", esc);
-  // Modals close themselves too: watch for that.
-  const before = uiRoot.childElementCount;
-  const watch = new MutationObserver(() => {
-    if (uiRoot.childElementCount < before) {
-      watch.disconnect();
-      done();
-    }
-  });
-  watch.observe(uiRoot, { childList: true });
-}
-
-const input = new Input($("view"), $("joy"), $("knob"));
 promptBtn.addEventListener("click", interact);
 addEventListener("keydown", (e) => {
-  if (e.code === "KeyE" && !(e.target instanceof HTMLInputElement)) interact();
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+  if (e.code === "KeyE") interact();
 });
 
-// ---- server messages that drive the 3D world ----
+// ---- challenges ----
 
-const crashes = new Map<string, number>(); // station -> startedAt (server ms)
-const tmpV = new Vector3();
+function enterPortal(kind: ChallengeKind) {
+  if (portalCooldown > 0 || challenge || panelTable || net.state.phase !== "playing") return;
+  portalCooldown = 2;
+  const info = net.challenges.find((c) => c.kind === kind);
+  if (info && info.readyAt > net.serverNow()) {
+    toast(`${CHALLENGE_NAMES[kind]} is recharging: ${Math.ceil((info.readyAt - net.serverNow()) / 1000)} s`);
+    return;
+  }
+  net.send({ t: "challenge_start", kind });
+}
 
-function stationPos(id: string) {
-  const s = STATIONS.find((x) => x.id === id);
-  return tmpV.set(s?.x ?? 0, 1.4, s?.z ?? 0);
+function beginChallenge(kind: ChallengeKind, token: string, seed: number, emergency: boolean) {
+  const returnTo = { x: me.x, z: me.z + 2.2 };
+  input.reset();
+  challengeHud.innerHTML = "";
+  challengeHud.classList.add("on");
+  const ctx = {
+    scene,
+    player: { x: ARENA.spawn.x, z: ARENA.spawn.z, ry: Math.PI / 2, speed: 0 },
+    input,
+    seed,
+    emergency,
+    hud: challengeHud,
+    onFlop: () => {
+      myAvatar.flop();
+      playSound("flop");
+    },
+  };
+  const run = startChallenge(kind, ctx);
+  challenge = { kind, token, run, returnTo };
+  challengeCtx = ctx;
+  announce(emergency ? "Emergency challenge! Don't mess this up!" : CHALLENGE_NAMES[kind]);
+}
+let challengeCtx: { player: { x: number; z: number; ry: number; speed: number } } | null = null;
+
+function endChallenge(send: boolean) {
+  if (!challenge) return;
+  const { kind, token, run, returnTo } = challenge;
+  if (send) net.send({ t: "challenge_end", kind, token, score: run.score });
+  run.dispose();
+  challenge = null;
+  challengeCtx = null;
+  challengeHud.classList.remove("on");
+  challengeHud.innerHTML = "";
+  me.x = returnTo.x;
+  me.z = returnTo.z;
+  portalCooldown = 3;
+}
+
+// ---- server messages → 3D ----
+
+const DEALER_LINES = {
+  bet: ["Place your bets, geniuses.", "Feeling lucky? You shouldn't.", "The house is hungry.", "Bet the rent! (Fictional rent.)"],
+  win: ["Ugh. Fine. Take it.", "Beginner's luck.", "I'm telling my manager."],
+  lose: ["Thank you for your donation!", "Oof.", "The house always wins. Mostly."],
+};
+const pick = (a: string[]) => a[Math.floor(Math.random() * a.length)];
+const lastPhase = new Map<string, string>();
+
+function applyTable(t: Table) {
+  if (t.kind === "roulette") {
+    casino.setRoulette(t.id, t.phase, t.result, t.deadline, net.serverNow());
+    if (t.phase === "spinning" && lastPhase.get(t.id) !== "spinning") playSound("spin");
+  } else {
+    casino.setBlackjackCards(t.id, t.seats.map((s) => s.cards), t.dealer);
+  }
+  const prev = lastPhase.get(t.id);
+  if (prev !== t.phase) {
+    lastPhase.set(t.id, t.phase);
+    if (t.phase === "betting" && prev) casino.dealerSay(t.id, pick(DEALER_LINES.bet));
+    if (t.phase === "payout" || t.phase === "result") {
+      const won = t.kind === "blackjack" ? t.seats.some((s) => (s.payout ?? 0) > s.bet) : Object.values(t.payouts).some((v) => v > 0);
+      casino.dealerSay(t.id, pick(won ? DEALER_LINES.win : DEALER_LINES.lose));
+    }
+  }
 }
 
 function onMessage(m: ServerMsg) {
   switch (m.t) {
     case "join":
-      if (m.player.id !== net.myId) addRemote(m.player);
+      addRemote(m.player);
       break;
     case "leave":
       removeRemote(m.id);
       break;
-    case "profile": {
-      const r = remotes.get(m.id);
-      if (r) {
-        r.avatar.setLook(m.look);
-        r.plate.set(m.name, m.level);
+    case "player": {
+      const p = m.player;
+      if (p.id === net.myId) {
+        if (p.seat) {
+          const spot = TABLES.find((t) => t.id === p.seat!.table);
+          const seat = spot?.seats[p.seat.seat];
+          if (spot && seat) {
+            me.x = seat.x;
+            me.z = seat.z;
+            me.face(spot.x, spot.z);
+          }
+        }
+        break;
+      }
+      const r = remotes.get(p.id);
+      if (!r) addRemote(p);
+      else {
+        r.avatar.setLook(p.look);
+        r.plate.set(p.name, p.level);
+        r.plate.setDim(!p.connected);
       }
       break;
     }
@@ -244,60 +311,56 @@ function onMessage(m: ServerMsg) {
         }
       }
       break;
-    case "result": {
-      const d = m.detail;
-      if (d.game === "slots") casino.playSlots(m.station, d.reels);
-      else if (d.game === "roulette") casino.spinRoulette(m.station, d.n);
-      else if (d.game === "dice") casino.rollDice(m.station, d.dice);
-      else if (d.game === "highlow") casino.showCard(m.station, d.to, true);
-      else if (d.game === "crash") {
-        crashes.delete(m.station);
-        casino.setCrash(m.station, d.cashedAt ?? d.crashAt, d.cashedAt ? "cashed" : "crashed");
+    case "table":
+      applyTable(m.table);
+      break;
+    case "wallet": {
+      if (m.delta === 0) break;
+      const who = m.by ? avatarOf(m.by) : undefined;
+      if (who && m.delta > 0) {
+        effects.coinBurst(who.root.position.clone().setY(2), Math.min(60, 8 + Math.round(m.delta / 25)));
+        if (m.delta >= 1000) effects.confetti(who.root.position.clone().setY(2.5));
       }
-      // Celebrate wins where everyone can see them (slower games wait for their animation).
-      const delay = d.game === "roulette" ? 4200 : d.game === "slots" ? 1700 : d.game === "dice" ? 1300 : 300;
-      const won = m.payout > m.amount;
-      const pos = stationPos(m.station).clone();
-      setTimeout(() => {
-        if (won) {
-          effects.coinBurst(pos, Math.min(60, 10 + Math.round((m.payout / m.amount) * 6)));
-          if (m.payout >= m.amount * 5) effects.confetti(pos);
-        }
-        if (m.by === net.myId) {
-          myAnim = won ? "cheer" : "sad";
-          myAvatar.setAnim(myAnim);
-          animUntil = performance.now() + 1800;
-        }
-      }, delay);
+      if (m.by === net.myId && !m.reason.toLowerCase().includes("bet")) {
+        myAnim = m.delta > 0 ? "cheer" : "sad";
+        myAvatar.setAnim(myAnim);
+        reactUntil = performance.now() + 1600;
+      }
       break;
     }
-    case "crash_start":
-      crashes.set(m.station, m.startedAt);
+    case "challenge_go":
+      beginChallenge(m.kind, m.token, m.seed, m.emergency);
       break;
-    case "highlow_card":
-      casino.showCard(m.station, m.card, false);
+    case "challenge_result":
+      if (m.reward > 0) avatarOf(m.by)?.emote("💰");
+      break;
+    case "chat":
+      avatarOf(m.id)?.say(m.text);
       break;
     case "emote":
-      if (m.id === net.myId) myAvatar.emote(m.emoji);
-      else remotes.get(m.id)?.avatar.emote(m.emoji);
+      avatarOf(m.id)?.emote(m.emoji);
       break;
-    case "quest_done": {
-      const q = m.quest;
-      if (q.scope === "team" || m.by === net.myId) {
-        const { unlocked } = addXp(profile, q.rewardXp);
+    case "state":
+      if (m.state.phase !== "playing") {
+        if (challenge) endChallenge(false);
+        if (panelClose) panelClose();
+      }
+      if (m.state.phase === "gameover" && lastRunPhase === "playing") {
+        // Permanent progression between runs: XP for rounds survived and challenges done unlocks cosmetics.
+        const { unlocked } = addXp(profile, m.state.round * 40 + m.state.stats.challenges * 15);
         myPlate.set(profile.name, profile.level);
         net.send({ t: "profile", name: profile.name, look: profile.look, level: profile.level });
-        if (unlocked.length) toast(`⭐ Level ${profile.level}! Unlocked: ${unlocked.join(", ")}`);
+        if (unlocked.length) setTimeout(() => toast(`⭐ Level ${profile.level}! Unlocked: ${unlocked.join(", ")}`), 1500);
+        if (m.state.round > profile.bestNight) {
+          profile.bestNight = m.state.round;
+          saveProfile(profile);
+        }
       }
-      effects.sparkle(tmpV.set(me.x, 2, me.z).clone());
-      break;
-    }
-    case "state":
-      if (m.phase === "won" && m.night > profile.bestNight) {
-        profile.bestNight = m.night;
-        saveProfile(profile);
+      lastRunPhase = m.state.phase;
+      if (m.state.phase === "gameover") {
+        myAvatar.flop();
+        for (const r of remotes.values()) r.avatar.flop();
       }
-      if (m.phase !== "night") crashes.clear();
       break;
     case "error":
       toast(m.msg);
@@ -319,6 +382,7 @@ let last = performance.now();
 let moveTimer = 0;
 let lastSent = "";
 const camTarget = new Vector3(me.x, 0, me.z);
+let hud: ReturnType<typeof createHud> | null = null;
 
 function frame(now: number) {
   const dt = Math.min(0.05, (now - last) / 1000);
@@ -326,12 +390,30 @@ function frame(now: number) {
   const t = now / 1000;
 
   if (net) {
-    // Local player
+    input.enabled = !panelTable && !modalOpen;
     input.update();
-    if (!openStation && !modalOpen) me.update(dt, input.x, input.y);
-    else me.speed = 0;
-    if (now > animUntil) {
-      const want: Anim = openStation ? "play" : me.speed > 0.3 ? "walk" : "idle";
+    portalCooldown = Math.max(0, portalCooldown - dt);
+
+    if (challenge && challengeCtx) {
+      challenge.run.update(dt);
+      const p = challengeCtx.player;
+      me.x = p.x;
+      me.z = p.z;
+      me.ry = p.ry;
+      me.speed = p.speed;
+      if (challenge.run.done) endChallenge(true);
+    } else if (!mySeat()) {
+      if (!panelTable && !modalOpen) me.update(dt, input.x, input.y);
+      else me.speed = 0;
+      findNear();
+      if (nearPortal) enterPortal(nearPortal);
+    } else {
+      me.speed = 0;
+      findNear();
+    }
+
+    if (now > reactUntil) {
+      const want: Anim = mySeat() ? "sit" : me.speed > 0.3 ? "walk" : "idle";
       if (want !== myAnim) {
         myAnim = want;
         myAvatar.setAnim(want);
@@ -340,12 +422,10 @@ function frame(now: number) {
     myAvatar.root.position.set(me.x, 0, me.z);
     myAvatar.root.rotation.y = me.ry;
     myAvatar.update(dt, me.speed);
-    findNear();
 
-    // Send our position ~15 times a second, only when something changed.
     moveTimer -= dt;
     if (moveTimer <= 0) {
-      moveTimer = 1 / 15;
+      moveTimer = 1 / 12;
       const key = `${me.x.toFixed(2)},${me.z.toFixed(2)},${me.ry.toFixed(2)},${myAnim}`;
       if (key !== lastSent) {
         lastSent = key;
@@ -353,24 +433,21 @@ function frame(now: number) {
       }
     }
 
-    // Other players: draw them 120 ms in the past, between two snapshots, so movement is smooth.
-    const renderTime = net.serverNow() - 120;
+    // Remote players are drawn ~130 ms in the past, between snapshots, for smooth movement.
+    const renderTime = net.serverNow() - 130;
     for (const r of remotes.values()) {
       const b = r.buf;
-      let x = b[b.length - 1][1];
-      let z = b[b.length - 1][2];
-      let ry = b[b.length - 1][3];
+      let [, x, z, ry] = b[b.length - 1];
       for (let i = b.length - 1; i > 0; i--) {
         if (b[i - 1][0] <= renderTime && renderTime <= b[i][0]) {
           const k = (renderTime - b[i - 1][0]) / Math.max(1, b[i][0] - b[i - 1][0]);
           x = b[i - 1][1] + (b[i][1] - b[i - 1][1]) * k;
           z = b[i - 1][2] + (b[i][2] - b[i - 1][2]) * k;
-          const d = Math.atan2(Math.sin(b[i][3] - b[i - 1][3]), Math.cos(b[i][3] - b[i - 1][3]));
-          ry = b[i - 1][3] + d * k;
+          ry = b[i - 1][3] + Math.atan2(Math.sin(b[i][3] - b[i - 1][3]), Math.cos(b[i][3] - b[i - 1][3])) * k;
           break;
         }
       }
-      const speed = Math.hypot(x - r.lastX, z - r.lastZ) / dt;
+      const speed = Math.hypot(x - r.lastX, z - r.lastZ) / Math.max(dt, 0.001);
       r.lastX = x;
       r.lastZ = z;
       r.avatar.root.position.set(x, 0, z);
@@ -378,20 +455,22 @@ function frame(now: number) {
       r.avatar.update(dt, speed);
     }
 
-    // Live crash screens for everyone.
-    for (const [station, startedAt] of crashes) {
-      const ms = Math.max(0, net.serverNow() - startedAt);
-      casino.setCrash(station, Math.floor(100 * Math.exp(0.00012 * ms)) / 100, "flying");
-    }
-    hud?.update(dt);
+    // Roulette wheels follow the server clock.
+    for (const tb of net.state.tables) if (tb.kind === "roulette") casino.setRoulette(tb.id, tb.phase, tb.result, tb.deadline, net.serverNow());
+    hud?.update();
   }
 
-  // Camera: behind and above the player, smoothed.
-  camTarget.x += (me.x - camTarget.x) * Math.min(1, dt * 6);
-  camTarget.z += (me.z - camTarget.z) * Math.min(1, dt * 6);
-  const back = camera.aspect < 1 ? 10 : 8.5;
+  // Third-person camera: behind and above, smoothed. Seated players look at the table.
+  const seat = net ? mySeat() : null;
+  const focus = seat ? TABLES.find((x) => x.id === seat.table) : null;
+  const fx = focus ? (focus.x + me.x) / 2 : me.x;
+  const fz = focus ? (focus.z + me.z) / 2 : me.z;
+  const k = Math.min(1, dt * 6);
+  camTarget.x += (fx - camTarget.x) * k;
+  camTarget.z += (fz - camTarget.z) * k;
+  const back = camera.aspect < 1 ? 10 : focus ? 7 : 8.5;
   camera.position.set(camTarget.x, back * 1.05, camTarget.z + back);
-  camera.lookAt(camTarget.x, 0.8, camTarget.z - 1.2);
+  camera.lookAt(camTarget.x, 0.8, camTarget.z - 1);
 
   casino.update(t, dt);
   effects.update(dt);
@@ -401,69 +480,75 @@ function frame(now: number) {
 
 // ---- start up ----
 
-let hud: ReturnType<typeof createHud> | null = null;
-
 async function join() {
-  loading.textContent = "Joining the casino…";
+  loading.textContent = "Entering the casino…";
   loading.classList.add("on");
-  const room = roomFromUrl();
-  net = await connect(room, { name: profile.name, look: profile.look, level: profile.level });
+  try {
+    net = await connect(roomFromUrl(), { name: profile.name, look: profile.look, level: profile.level });
+  } catch (err) {
+    loading.innerHTML = `<div class="ll-offline"><b>Can't reach the game server.</b><br>Start it with <code>npm run dev</code> (or <code>npm start</code> after a build), then reload.<br><small>${String((err as Error).message || err)}</small><br><button onclick="location.reload()">Retry</button></div>`;
+    return;
+  }
   loading.classList.remove("on");
 
-  for (const p of net.state.players) if (p.id !== net.myId) addRemote(p);
-  const all: ServerMsg["t"][] = ["join", "leave", "profile", "snap", "result", "crash_start", "highlow_card", "emote", "quest_done", "state", "error"];
-  for (const type of all) net.on(type, (m) => onMessage(m as ServerMsg));
+  for (const p of net.state.players) addRemote(p);
+  for (const tb of net.state.tables) applyTable(tb);
+  const types: ServerMsg["t"][] = ["join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error"];
+  for (const type of types) net.on(type, (m) => onMessage(m as ServerMsg));
+  net.on("welcome", (m) => {
+    // Reconnected: rebuild remote players from the fresh state.
+    for (const id of [...remotes.keys()]) removeRemote(id);
+    for (const p of m.state.players) addRemote(p);
+    for (const tb of m.state.tables) applyTable(tb);
+  });
 
   hud = createHud(uiRoot, net, {
-    onQuests: () => openModal((root) => openQuests(root, net)),
     onEmote: (emoji) => net.send({ t: "emote", emoji }),
     onCustomize: () => customize(false),
     onInvite: invite,
   });
-  createPhaseOverlay(uiRoot, net, { onStart: () => net.send({ t: "start" }) });
-  input.enabled = true;
-  if (net.offline) toast("Playing solo (no server found). Run `npm run dev` to play with friends.");
+  createScreens(uiRoot, net, { onStart: () => net.send({ t: "start" }) });
 }
 
 async function invite() {
   const url = location.href;
-  const text = "Come gamble (play chips only) with me in Lucky Lobby:";
-  try {
-    if (navigator.share) return await navigator.share({ title: "Lucky Lobby", text, url });
-  } catch {
-    // cancelled: fall back to copying
-  }
   try {
     await navigator.clipboard.writeText(url);
-    toast("Invite link copied: send it to your friends!");
+    toast("Invite link copied! Send it to your friends.");
   } catch {
     toast(url);
   }
 }
 
 function customize(first: boolean) {
-  openModal((root) =>
-    openCustomizer({
-      root,
-      name: profile.name,
-      look: profile.look,
-      level: profile.level,
-      title: first ? "Create your character" : "Your character",
-      doneLabel: first ? "Enter the casino" : "Save",
-      onDone: (name, look) => {
-        profile.name = name;
-        profile.look = look;
-        saveProfile(profile);
-        myAvatar.setLook(look);
-        myPlate.set(name, profile.level);
-        if (net) net.send({ t: "profile", name, look, level: profile.level });
-        else void join();
-      },
-    }),
-  );
+  if (modalOpen) return;
+  modalOpen = true;
+  const close = openCustomizer({
+    root: uiRoot,
+    name: profile.name,
+    look: profile.look,
+    level: profile.level,
+    title: first ? "Make your gambler" : "Your gambler",
+    doneLabel: first ? "Enter the casino" : "Save",
+    onDone: (name, look) => {
+      close();
+      modalOpen = false;
+      profile.name = name;
+      profile.look = look;
+      saveProfile(profile);
+      myAvatar.setLook(look);
+      myPlate.set(name, profile.level);
+      if (net) net.send({ t: "profile", name, look, level: profile.level });
+      else void join();
+    },
+    onCancel: () => {
+      close();
+      modalOpen = false;
+      if (!net && profile.name) void join();
+    },
+  });
 }
 
-loading.classList.remove("on");
 requestAnimationFrame(frame);
-if (profile.name) void join();
-else customize(true);
+loading.classList.remove("on");
+customize(!profile.name);

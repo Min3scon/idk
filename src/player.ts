@@ -1,11 +1,11 @@
-// Local player movement: camera-relative (up on screen = into the room), slides along furniture.
+// Local player movement on the casino floor: camera-relative (up on screen = into the room), slides around tables.
 
-import { FLOOR, OBSTACLES, STATIONS } from "../shared/layout";
+import { FLOOR, OBSTACLES, TABLES } from "../shared/layout";
 
 const SPEED = 4.6;
 const RADIUS = 0.45;
 
-const solids = [...STATIONS.map((s) => ({ x: s.x, z: s.z, r: s.r })), ...OBSTACLES];
+const solids = [...TABLES.map((s) => ({ x: s.x, z: s.z, r: s.r })), ...OBSTACLES];
 
 export class PlayerController {
   x: number;
