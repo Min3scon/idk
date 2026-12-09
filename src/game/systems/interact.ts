@@ -15,6 +15,7 @@ import { createCarMesh } from "../../vehicles/models";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
 import { nearDealer, talkTo } from "./npc";
+import { ambientCarLabel, stealAmbientCar } from "./carjack";
 import type { World } from "./world";
 
 let ctx: GameCtx;
@@ -81,6 +82,7 @@ function findNear() {
     const st = vehicles.state(nearCar.id);
     label = st && !st.driver ? "Drive" : "Hop in";
   }
+  if (!label && !nearCar && !panelTable && !challenge && !closeBoard) label = ambientCarLabel();
   if (!label && !panelTable && !challenge && ctx.nearTalker && !talking) label = `Talk to ${ctx.nearTalker.name}`;
   nearExtra = extras.interactables.find((it) => Math.hypot(it.x - me.x, it.z - me.z) <= it.r) ?? null;
   if (!label && !panelTable && !challenge && nearExtra && !talking) label = nearExtra.label;
@@ -107,6 +109,7 @@ function interact() {
     return ctx.toast(nearTownGag.onUse());
   }
   if (!nearTable && !nearBoard && !nearBank && nearCar && !panelTable && !modalOpen && !challenge) return net.send({ t: "car_enter", car: nearCar.id });
+  if (!nearTable && !nearBoard && !nearBank && !panelTable && !modalOpen && !challenge && stealAmbientCar()) return;
   if (!nearTable && nearBoard && !panelTable && !modalOpen && !challenge) return openBoard();
   if (!nearTable && nearBank && !panelTable && !modalOpen && !challenge) return openBank();
   if (!nearTable && ctx.nearTalker && !panelTable && !modalOpen && !challenge) return talkTo(ctx.nearTalker);
@@ -120,7 +123,9 @@ function interact() {
 /** GTA-style car key: get out of my car, or into the one beside me. */
 function enterVehicle() {
   if (ctx.myCarId()) return ctx.net.send({ t: "car_exit" });
-  if (nearCar && !ctx.panelTable && !ctx.modalOpen && !ctx.challenge && !ctx.talking && !ctx.closeBoard && !ctx.knockedOut()) ctx.net.send({ t: "car_enter", car: nearCar.id });
+  if (ctx.panelTable || ctx.modalOpen || ctx.challenge || ctx.talking || ctx.closeBoard || ctx.knockedOut()) return;
+  if (nearCar) ctx.net.send({ t: "car_enter", car: nearCar.id });
+  else stealAmbientCar();
 }
 
 function openPanel(id: string) {

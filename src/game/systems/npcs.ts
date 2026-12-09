@@ -4,6 +4,7 @@
 // makes my local crowd run. combat.ts asks npcTarget() / punchNpc() when throwing a punch.
 
 import type { Anim, Look, ServerMsg } from "../../../shared/protocol";
+import { rayCircle } from "../../../shared/combat/weapons";
 import type { NpcState } from "../../../shared/npc/sim";
 import type { PromoteReason } from "../../../shared/room/npcs";
 import { createAvatar, type Avatar } from "../../avatar/avatar";
@@ -45,6 +46,21 @@ function release(v: View) {
   ctx.scene.remove(v.av.root);
   pool.push(v.av);
   v.av = null; active--;
+}
+
+const ray = { id: "", t: 0 };
+/** First networked NPC on a shot's line (2D, body radius 0.45) closer than maxT, or null. Shared object. */
+export function npcOnRay(ox: number, oz: number, dx: number, dz: number, maxT: number): { id: string; t: number } | null {
+  let best = maxT, found = false;
+  for (const [id, v] of views) {
+    if (!v.av || v.info.mood === "dead") continue;
+    const p = v.av.root.position;
+    const t = rayCircle(ox, oz, dx, dz, p.x, p.z, 0.45);
+    if (t < 0 || t >= best) continue;
+    best = t; ray.id = id; found = true;
+  }
+  ray.t = best;
+  return found ? ray : null;
 }
 
 export interface NpcTarget { id: string | null; local: number; d: number; dx: number; dz: number }
@@ -162,7 +178,7 @@ export const npcsSystem: System = {
   onMessage(m) {
     if (m.t === "snap") onSnap(m);
     else if (m.t === "npc") onEvent(m);
-    else if (m.t === "panic") ctx.world.townLife.peds.panic(m.x, m.z, m.r);
+    else if (m.t === "panic") { ctx.world.townLife.peds.panic(m.x, m.z, m.r); ctx.world.townLife.traffic.panic(m.x, m.z, m.r); }
     else if (m.t === "welcome") { for (const v of views.values()) release(v); views.clear(); } // fresh host: start over
   },
 };
