@@ -1,20 +1,37 @@
-// The open town outside the casino (data in shared/town.ts). Night-time, neon, cheap: everything static is merged
-// into a handful of big meshes (ground, roads, markings, buildings, details, glow, signs, water), ~12 draw calls total.
+// The open town outside the casino (data in shared/town.ts). Night-time, neon, cheap. Streamed in 128 m chunks: at load
+// every static item is bucketed into its chunk as recorded draw ops (one pass); a chunk near the viewer replays its ops into
+// a few merged vertex-colour meshes (ground, roads, markings, buildings, details, glow, signs: <= 8 draw calls), a little
+// per frame within a time budget, and is freed again when far away. Props are instances in shared pools (one
+// InstancedMesh per primitive + material, ~12 draw calls for the whole town); chunks take and give back slots.
 import {
-  CanvasTexture, Color, DirectionalLight, DoubleSide, EquirectangularReflectionMapping, Fog, Group, HemisphereLight, Light,
-  Mesh, MeshBasicMaterial, MeshToonMaterial, PlaneGeometry, RepeatWrapping, Scene, SRGBColorSpace, Texture,
+  Box3, BufferGeometry, CanvasTexture, Color, DirectionalLight, DoubleSide, DynamicDrawUsage, EquirectangularReflectionMapping,
+  Euler, Fog, Frustum, Group, HemisphereLight, InstancedBufferAttribute, InstancedMesh, Light, Material, Matrix4, Mesh,
+  MeshBasicMaterial, MeshToonMaterial, PerspectiveCamera, PlaneGeometry, Quaternion, RepeatWrapping, Scene, SRGBColorSpace,
+  Texture, Vector3,
 } from "three";
 import {
   ROADS, SIDEWALK_W, TOWN_AREAS, TOWN_BOUNDS, TOWN_BUILDINGS, TOWN_PROPS, CASINO_DOOR, type TownBuilding, type AreaKind,
 } from "../../shared/town";
 import { gradientMap } from "./materials";
 import { P, VB } from "./town-geo";
+import { CHUNK, CHUNK_MARGIN, chunkDist, chunkKey, chunkOf, chunkX, chunkZ, wantedChunks } from "./chunks";
 
 export interface Town {
   root: Group;
-  update(t: number, dt: number, viewer: { x: number; z: number }): void;
+  /** Animates, and streams chunks around the viewer. Pass the camera to build what is in view first and to keep
+   *  camera.far matched to the draw distance. */
+  update(t: number, dt: number, viewer: { x: number; z: number }, camera?: PerspectiveCamera): void;
   setOutside(outside: boolean): void;
+  /** Draw distance in metres (250 / 400 / 600): chunks kept, fog far and camera far follow it. */
+  setDrawDistance(m: number): void;
+  /** 0 = day (windows and lamps off), 1 = night (today's look). */
+  setNight(v: number): void;
+  /** Live streaming numbers for dev pages. */
+  stats: { built: number; lastBuildMs: number; worstBuildMs: number; drawDistance: number };
 }
+
+/** Anything the building/prop helpers draw into: a real VB, a chunk recorder or an instance sink. */
+type Sink = Pick<VB, "add" | "boxMM" | "quad">;
 
 // layer heights (flat town; small steps + polygon offset keep the layers from fighting)
 const Y_BASE = -0.14, Y_AREA = -0.1, Y_WALK = -0.06, Y_ROAD = -0.035, Y_MARK = -0.02;
@@ -95,7 +112,7 @@ function skyTexture(): Texture {
 }
 
 // ---------------------------------------------------------------- props
-function addProp(d: VB, glow: VB, pools: VB, k: (typeof TOWN_PROPS)[number], high: boolean) {
+function addProp(d: Sink, glow: Sink, pools: Sink, heads: Sink, k: (typeof TOWN_PROPS)[number], high: boolean) {
   const { x, z, ry, s } = k;
   const leaf = high ? P.ico1 : P.ico;
   switch (k.kind) {
@@ -129,7 +146,7 @@ function addProp(d: VB, glow: VB, pools: VB, k: (typeof TOWN_PROPS)[number], hig
       }
       void ax; void az;
       d.add(P.box, 0x2a2a38, x + sx * 0.8, 5.15, z + sz * 0.8, 0, Math.atan2(sx, sz), 0, 0.08, 0.08, 1.6);
-      glow.add(P.sph, 0xffe2a0, x + sx * 1.5, 5.0, z + sz * 1.5, 0, 0, 0, 0.32, 0.18, 0.32);
+      heads.add(P.sph, 0xffe2a0, x + sx * 1.5, 5.0, z + sz * 1.5, 0, 0, 0, 0.32, 0.18, 0.32);
       pools.add(P.disc, 0xffb860, x + sx * 1.5, Y_MARK + 0.012, z + sz * 1.5, -Math.PI / 2, 0, 0, 4.2, 4.2, 1);
       break;
     }
@@ -190,7 +207,7 @@ function addProp(d: VB, glow: VB, pools: VB, k: (typeof TOWN_PROPS)[number], hig
 const BILLBOARDS = ["EAT MORE PIE", "LAWYER? PROBABLY.", "TRY OUR NEW GRAVY", "YOU LOOK LUCKY"];
 
 // ---------------------------------------------------------------- buildings
-function addBuilding(B: VB, D: VB, G: VB, b: TownBuilding, high: boolean) {
+function addBuilding(B: Sink, D: Sink, G: Sink, b: TownBuilding, high: boolean) {
   const x0 = b.x - b.w / 2, x1 = b.x + b.w / 2, z0 = b.z - b.d / 2, z1 = b.z + b.d / 2;
   const plainWalls = b.style === "warehouse" || b.style === "stadium" || b.style === "gas" || b.style === "shack";
   const h = b.h;
@@ -283,6 +300,107 @@ function addBuilding(B: VB, D: VB, G: VB, b: TownBuilding, high: boolean) {
   void high;
 }
 
+// ---------------------------------------------------------------- chunk recording
+type OpName = "add" | "boxMM" | "quad" | "rect" | "strip";
+interface Op { m: OpName; a: unknown[]; lit: number }
+const L_GROUND = 0, L_ROADS = 1, L_MARKS = 2, L_BLD = 3, L_DET = 4, L_GLOW = 5, L_BLINK = 6, L_SIGNS = 7, LAYERS = 8;
+const LAYER_NAME = ["ground", "roads", "marks", "buildings", "details", "glow", "blink", "signs"];
+interface ChunkSrc { ops: Op[][]; props: Map<Pool, number[]> }
+type SrcOf = (key: number) => ChunkSrc;
+
+/** Records VB draw calls into the chunk they belong to (by centre). Flat rects and axis-aligned strips are cut at chunk borders. */
+class Rec {
+  lit = 0;
+  constructor(private layer: number, private src: SrcOf) {}
+  private at(x: number, z: number, m: OpName, a: unknown[]) { this.src(chunkKey(chunkOf(x), chunkOf(z))).ops[this.layer].push({ m, a, lit: this.lit }); }
+  add(g: BufferGeometry, color: number, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) {
+    this.at(x, z, "add", [g, color, x, y, z, rx, ry, rz, sx, sy, sz]);
+  }
+  boxMM(color: number, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) {
+    this.at((x0 + x1) / 2, (z0 + z1) / 2, "boxMM", [color, x0, y0, z0, x1, y1, z1]);
+  }
+  quad(color: number, c: number[][], uv?: number[][]) { this.at((c[0][0] + c[2][0]) / 2, (c[0][2] + c[2][2]) / 2, "quad", [color, c, uv]); }
+  rect(color: number, x0: number, z0: number, x1: number, z1: number, y: number) {
+    for (let gx = chunkOf(x0); gx * CHUNK < x1; gx++) for (let gz = chunkOf(z0); gz * CHUNK < z1; gz++) {
+      const a = Math.max(x0, gx * CHUNK), b = Math.min(x1, (gx + 1) * CHUNK), c = Math.max(z0, gz * CHUNK), d = Math.min(z1, (gz + 1) * CHUNK);
+      if (a < b && c < d) this.src(chunkKey(gx, gz)).ops[this.layer].push({ m: "rect", a: [color, a, c, b, d, y], lit: this.lit });
+    }
+  }
+  strip(color: number, ax: number, az: number, bx: number, bz: number, w: number, y: number, ext = 0) {
+    if (az === bz) this.rect(color, Math.min(ax, bx) - ext, az - w / 2, Math.max(ax, bx) + ext, az + w / 2, y);
+    else if (ax === bx) this.rect(color, ax - w / 2, Math.min(az, bz) - ext, ax + w / 2, Math.max(az, bz) + ext, y);
+    else this.at((ax + bx) / 2, (az + bz) / 2, "strip", [color, ax, az, bx, bz, w, y, ext]);
+  }
+}
+
+const I = 19; // floats per recorded instance: matrix (16) + linear rgb (3)
+/** One InstancedMesh shared by every chunk; a built chunk takes a block of slots and gives it back when freed. */
+class Pool {
+  mesh!: InstancedMesh;
+  total = 0; // instances on the whole map
+  private top = 0; private free: number[] = []; // [start, len] pairs below top
+  constructor(readonly geo: BufferGeometry, readonly mat: Material) {}
+  init(root: Group, name: string) {
+    // shortcut: fixed capacity with 50% slack for fragmentation; alloc refuses (props missing) if it ever runs out
+    const cap = Math.ceil(this.total * 1.5) + 16;
+    const m = this.mesh = new InstancedMesh(this.geo, this.mat, cap);
+    m.instanceMatrix.setUsage(DynamicDrawUsage); (m.instanceMatrix.array as Float32Array).fill(0);
+    m.instanceColor = new InstancedBufferAttribute(new Float32Array(cap * 3), 3).setUsage(DynamicDrawUsage);
+    m.frustumCulled = false; m.matrixAutoUpdate = false; m.name = name;
+    this.sync(); root.add(m);
+  }
+  alloc(n: number): number {
+    for (let i = 0; i < this.free.length; i += 2) if (this.free[i + 1] >= n) {
+      const s = this.free[i]; this.free[i] += n; this.free[i + 1] -= n;
+      if (this.free[i + 1] === 0) this.free.splice(i, 2);
+      return s;
+    }
+    if (this.top + n > this.mesh.instanceMatrix.count) { console.warn("town prop pool full", this.mesh.name); return -1; }
+    const s = this.top; this.top += n; this.sync(); return s;
+  }
+  write(at: number, data: number[]) {
+    const M = this.mesh.instanceMatrix, C = this.mesh.instanceColor!, ma = M.array as Float32Array, ca = C.array as Float32Array, n = data.length / I;
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < 16; j++) ma[(at + i) * 16 + j] = data[i * I + j];
+      for (let j = 0; j < 3; j++) ca[(at + i) * 3 + j] = data[i * I + 16 + j];
+    }
+    M.addUpdateRange(at * 16, n * 16); M.needsUpdate = true; C.addUpdateRange(at * 3, n * 3); C.needsUpdate = true;
+  }
+  release(at: number, n: number) {
+    const M = this.mesh.instanceMatrix;
+    (M.array as Float32Array).fill(0, at * 16, (at + n) * 16); M.addUpdateRange(at * 16, n * 16); M.needsUpdate = true;
+    this.free.push(at, n);
+    for (let i = 0; i < this.free.length;) { // hand blocks at the top back so the draw count shrinks
+      if (this.free[i] + this.free[i + 1] === this.top) { this.top = this.free[i]; this.free.splice(i, 2); i = 0; } else i += 2;
+    }
+    this.sync();
+  }
+  private sync() { this.mesh.count = this.top; this.mesh.visible = this.top > 0; }
+}
+
+const _m = new Matrix4(), _q = new Quaternion(), _e = new Euler(), _p = new Vector3(), _s = new Vector3(), _c = new Color();
+/** Records prop parts as instances of (primitive, material) pools, bucketed by chunk. */
+class PropSink {
+  constructor(private mat: Material, private pools: Map<string, Pool>, private src: SrcOf) {}
+  add(g: BufferGeometry, color: number, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) {
+    const id = `${this.mat.id}:${g.id}`;
+    let pool = this.pools.get(id);
+    if (!pool) this.pools.set(id, pool = new Pool(g, this.mat));
+    pool.total++;
+    const props = this.src(chunkKey(chunkOf(x), chunkOf(z))).props;
+    let arr = props.get(pool);
+    if (!arr) props.set(pool, arr = []);
+    _m.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz)), _s.set(sx, sy, sz));
+    _c.setHex(color).convertSRGBToLinear(); // same (double-converted) colours the merged VBs use
+    arr.push(..._m.elements, _c.r, _c.g, _c.b);
+  }
+  boxMM() { throw new Error("props are primitives only"); }
+  quad() { throw new Error("props are primitives only"); }
+}
+
+interface Built { meshes: Mesh[]; slots: { pool: Pool; at: number; n: number }[]; seen: number }
+const BUDGET_MS = 3, LRU_SPARE = 12, E = 700; // E: the old single ground rect was -700..700
+
 // ---------------------------------------------------------------- main
 export function createTown(scene: Scene, quality: "low" | "high"): Town {
   const high = quality === "high";
@@ -295,15 +413,18 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
     return m;
   };
   const vcGlow = new MeshBasicMaterial({ vertexColors: true, toneMapped: false });
-  const mesh = (vb: VB, mat: MeshToonMaterial | MeshBasicMaterial, name: string) => {
-    if (vb.empty) return null;
-    const m = new Mesh(vb.build(), mat); m.name = name; m.matrixAutoUpdate = false; m.updateMatrix(); root.add(m); return m;
-  };
 
-  // ---- ground: base, areas and sidewalks in one mesh; roads and markings on top with polygon offset
-  const ground = new VB(), roads = new VB(), marks = new VB();
-  const E = 700;
-  ground.rect(0x34402a, -E, -E, E, E, Y_BASE);
+  // ---- one pass over the data: every static item recorded into its chunk
+  const srcs = new Map<number, ChunkSrc>();
+  const src: SrcOf = (k) => {
+    let s = srcs.get(k);
+    if (!s) srcs.set(k, s = { ops: Array.from({ length: LAYERS }, () => []), props: new Map() });
+    return s;
+  };
+  const rec = (layer: number) => new Rec(layer, src);
+
+  // ---- ground: areas and sidewalks in one layer; roads and markings on top with polygon offset (base rect added per chunk)
+  const ground = rec(L_GROUND), roads = rec(L_ROADS), marks = rec(L_MARKS);
   for (const a of TOWN_AREAS) {
     if (a.kind === "pond") { ground.add(P.disc, AREA_COL.pond, (a.minX + a.maxX) / 2, Y_AREA + 0.01, (a.minZ + a.maxZ) / 2, -Math.PI / 2, 0, 0, (a.maxX - a.minX) / 2, (a.maxZ - a.minZ) / 2, 1); continue; }
     const y = a.kind === "carpet" ? Y_WALK + 0.012 : a.kind === "plaza" || a.kind === "boardwalk" ? Y_WALK + 0.005 : a.kind === "path" ? Y_AREA + 0.01 : Y_AREA;
@@ -314,7 +435,6 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
   for (const r of ROADS) ground.strip(0x9a94a4, r.ax, r.az, r.bx, r.bz, r.width + SIDEWALK_W * 2, Y_WALK, SIDEWALK_W);
   for (const r of ROADS) {
     roads.strip(0x3a3842, r.ax, r.az, r.bx, r.bz, r.width, Y_ROAD, r.width / 2);
-    // curbs
     const len = Math.hypot(r.bx - r.ax, r.bz - r.az), ux = (r.bx - r.ax) / len, uz = (r.bz - r.az) / len, nx = -uz, nz = ux;
     // crossings with other roads (for skipping dashes + crosswalks)
     const cross: { t: number; hw: number }[] = [];
@@ -341,9 +461,6 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
       }
     }
   }
-  mesh(ground, vcToon(), "town-ground");
-  mesh(roads, vcToon({ polygonOffset: 1 }), "town-roads");
-  mesh(marks, vcToon({ polygonOffset: 2 }), "town-marks");
 
   // ---- sign atlas (every unique sign + billboards + casino bits)
   const signTexts: { text: string; color: string; neon: boolean }[] = [];
@@ -353,7 +470,7 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
   want("VALET", "#fff35c", true);
   for (const b of TOWN_BUILDINGS) if (b.sign) want(b.sign, b.signColor ?? "#ffffff", b.neon ?? true);
   const atlas = signAtlas(signTexts);
-  const signs = new VB(true);
+  const signs = rec(L_SIGNS);
   const signQuad = (text: string, cx: number, cy: number, cz: number, ry: number, w: number, h: number) => {
     const i = atlas.slots.get(text); if (i === undefined) return;
     const { u0, u1, v0, v1 } = atlas.uv(i), c = Math.cos(ry), s = Math.sin(ry), hw = w / 2, hh = h / 2;
@@ -361,10 +478,17 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
     signs.quad(0xffffff, [P0(-hw, -hh), P0(hw, -hh), P0(hw, hh), P0(-hw, hh)], [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]);
   };
 
-  // ---- buildings + details + glow
+  // ---- buildings + details + glow; props into instance pools
   const { map, lit } = windowTextures();
-  const bld = new VB(true), det = new VB(), glw = new VB(), blink = new VB(), pools = new VB();
+  const bld = rec(L_BLD), det = rec(L_DET), glw = rec(L_GLOW), blink = rec(L_BLINK);
+  const pools = new Map<string, Pool>();
+  const propToon = new MeshToonMaterial({ color: 0xffffff, gradientMap: gradientMap() });
+  const propGlow = new MeshBasicMaterial({ toneMapped: false });
+  const headMat = new MeshBasicMaterial({ toneMapped: false }); // lamp heads: dimmed by setNight
+  const poolMat = new MeshBasicMaterial({ transparent: true, opacity: 0.18, depthWrite: false, toneMapped: false });
+  poolMat.polygonOffset = true; poolMat.polygonOffsetFactor = -3; poolMat.polygonOffsetUnits = -6;
   for (const b of TOWN_BUILDINGS) {
+    bld.lit = ((b.seed * 2654435761) >>> 0) / 4294967296; // per-building random share of windows lit at night
     addBuilding(bld, det, glw, b, high);
     if (!b.sign) continue;
     const ry = [0, Math.PI / 2, Math.PI, -Math.PI / 2][b.front], fx = [0, 1, 0, -1][b.front], fz = [1, 0, -1, 0][b.front];
@@ -377,7 +501,9 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
   // billboard faces
   let bi = 0;
   for (const p of TOWN_PROPS) if (p.kind === "billboard") { const t = BILLBOARDS[bi++ % BILLBOARDS.length]; signQuad(t, p.x + Math.sin(p.ry) * 0.17, 7.2, p.z + Math.cos(p.ry) * 0.17, p.ry, 10, 4); signQuad(t, p.x - Math.sin(p.ry) * 0.17, 7.2, p.z - Math.cos(p.ry) * 0.17, p.ry + Math.PI, 10, 4); }
-  for (const p of TOWN_PROPS) addProp(det, glw, pools, p, high);
+  const sink = (m: Material) => new PropSink(m, pools, src);
+  const pDet = sink(propToon), pGlow = sink(propGlow), pPools = sink(poolMat), pHeads = sink(headMat);
+  for (const p of TOWN_PROPS) addProp(pDet, pGlow, pPools, pHeads, p, high);
   // boardwalk railing and a pier out to sea (beyond the walkable edge)
   {
     const z = TOWN_BOUNDS.maxZ;
@@ -389,16 +515,23 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
     for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; blink.add(P.sph, i % 2 ? 0xfff35c : 0x3ff6ff, 25 + Math.cos(a) * 7, 9 + Math.sin(a) * 7, z + 64, 0, 0, 0, 0.35); }
     det.boxMM(0x5a3a1a, 24.6, 0, z + 63.8, 25.4, 9, z + 64.2);
   }
+  let pi = 0;
+  for (const p of pools.values()) p.init(root, `town-props-${pi++}`);
+
+  // ---- materials per chunk layer (shared by every chunk). Windows: lit share per building, all scaled by uNight.
+  const night = { value: 1 };
   const bMat = vcToon({ map, emissiveMap: lit });
-  mesh(bld, bMat, "town-buildings");
-  mesh(det, vcToon(), "town-details");
-  mesh(glw, vcGlow, "town-glow");
-  const blinkMesh = mesh(blink, vcGlow, "town-blink");
-  const poolMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.18, depthWrite: false, toneMapped: false });
-  poolMat.polygonOffset = true; poolMat.polygonOffsetFactor = -3; poolMat.polygonOffsetUnits = -6;
-  mesh(pools, poolMat, "town-lamp-pools");
+  bMat.onBeforeCompile = (s) => {
+    s.uniforms.uNight = night;
+    s.vertexShader = "attribute float aLit;\nvarying float vLit;\n" + s.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvLit = aLit;");
+    s.fragmentShader = "uniform float uNight;\nvarying float vLit;\n" + s.fragmentShader.replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+      { vec2 cell = floor(vEmissiveMapUv * 4.0);
+        float h = fract(sin(dot(cell, vec2(12.9898, 78.233)) + vLit * 91.7) * 43758.5453);
+        totalEmissiveRadiance *= uNight * step(h, 0.7 + 0.3 * vLit); }`);
+  };
   const signMat = new MeshBasicMaterial({ map: atlas.tex, toneMapped: false, side: DoubleSide });
-  mesh(signs, signMat, "town-signs");
+  const plain = vcToon();
+  const layerMat: Material[] = [plain, vcToon({ polygonOffset: 1 }), vcToon({ polygonOffset: 2 }), bMat, plain, vcGlow, vcGlow, signMat];
 
   // ---- the sea
   const water = new Mesh(new PlaneGeometry(1600, 500), new MeshBasicMaterial({ color: 0x0c1f3e }));
@@ -407,7 +540,8 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
   // moon glitter on the water: a few flat glow streaks
   const glitter = new VB();
   for (let i = 0; i < 40; i++) glitter.strip(0xfff3c4, 40 + Math.sin(i * 2.3) * 8, TOWN_BOUNDS.maxZ + 20 + i * 6, 46 + Math.sin(i * 2.3) * 8, TOWN_BOUNDS.maxZ + 20 + i * 6, 0.3, -0.38);
-  const glitterMesh = mesh(glitter, new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.5, toneMapped: false }), "town-glitter");
+  const glitterMesh = new Mesh(glitter.build(), new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.5, toneMapped: false }));
+  glitterMesh.name = "town-glitter"; root.add(glitterMesh);
 
   // ---- outdoor lights (only on while outside)
   const hemi = new HemisphereLight(0x9aa4ff, 0x4a3a5a, 2.6);
@@ -446,17 +580,116 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
   }
   setOutside(false);
 
-  let blinkT = 0;
+  // ---------------------------------------------------------------- streaming
+  const built = new Map<number, Built>();
+  const blinks: Mesh[] = [];
+  function* buildChunk(key: number): Generator<void, Built> {
+    const s = srcs.get(key), x0 = chunkX(key) * CHUNK, z0 = chunkZ(key) * CHUNK;
+    const vbs: VB[] = [];
+    for (let l = 0; l < LAYERS; l++) vbs.push(new VB(l === L_BLD || l === L_SIGNS, l === L_BLD));
+    const a = Math.max(x0, -E), b = Math.min(x0 + CHUNK, E), c = Math.max(z0, -E), d = Math.min(z0 + CHUNK, E);
+    if (a < b && c < d) vbs[L_GROUND].rect(0x34402a, a, c, b, d, Y_BASE);
+    if (s) for (let l = 0; l < LAYERS; l++) {
+      const ops = s.ops[l], vb = vbs[l];
+      for (let i = 0; i < ops.length; i++) {
+        const o = ops[i];
+        vb.lit = o.lit;
+        (vb[o.m] as unknown as (...a: unknown[]) => void).apply(vb, o.a);
+        if ((i & 31) === 31) yield;
+      }
+    }
+    const out: Built = { meshes: [], slots: [], seen: 0 };
+    for (let l = 0; l < LAYERS; l++) {
+      if (vbs[l].empty) continue;
+      const m = new Mesh(vbs[l].build(), layerMat[l]); // build() sets the bounding box: chunks are frustum culled
+      m.name = `town-${LAYER_NAME[l]}`; m.matrixAutoUpdate = false; root.add(m); out.meshes.push(m);
+      if (l === L_BLINK) blinks.push(m);
+      yield;
+    }
+    if (s) for (const [pool, data] of s.props) {
+      const n = data.length / I, at = pool.alloc(n);
+      if (at >= 0) { pool.write(at, data); out.slots.push({ pool, at, n }); }
+    }
+    return out;
+  }
+  function free(key: number, b: Built) {
+    for (const m of b.meshes) {
+      root.remove(m); m.geometry.dispose();
+      const i = blinks.indexOf(m); if (i >= 0) blinks.splice(i, 1);
+    }
+    for (const s of b.slots) s.pool.release(s.at, s.n);
+    built.delete(key);
+  }
+
+  let drawDist = high ? 400 : 250, cam: PerspectiveCamera | undefined;
+  const wanted: number[] = [];
+  let wx = Infinity, wz = Infinity, wd = 0, frameNo = 0, warm = true;
+  let job: Generator<void, Built> | null = null, jobKey = 0, jobMs = 0;
+  const frustum = new Frustum(), pv = new Matrix4(), box = new Box3();
+  const stats = { built: 0, lastBuildMs: 0, worstBuildMs: 0, drawDistance: drawDist };
+  const dropFar = (b: Built, k: number) => { if (chunkDist(k, wx, wz) > drawDist + CHUNK_MARGIN) free(k, b); };
+  /** Nearest unbuilt wanted chunk, preferring ones in view. */
+  function nextChunk(): number {
+    if (cam) { pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); frustum.setFromProjectionMatrix(pv); }
+    let first = -1;
+    for (let i = 0; i < wanted.length; i++) {
+      const k = wanted[i];
+      if (built.has(k)) continue;
+      if (!cam) return k;
+      if (first < 0) first = k;
+      box.min.set(chunkX(k) * CHUNK, -4, chunkZ(k) * CHUNK); box.max.set(box.min.x + CHUNK, 60, box.min.z + CHUNK);
+      if (frustum.intersectsBox(box)) return k;
+    }
+    return first;
+  }
+  function stream(vx: number, vz: number) {
+    frameNo++;
+    if (Math.abs(vx - wx) > 4 || Math.abs(vz - wz) > 4 || wd !== drawDist) {
+      wx = vx; wz = vz; wd = drawDist;
+      wantedChunks(vx, vz, drawDist, wanted);
+      built.forEach(dropFar);
+    }
+    for (let i = 0; i < wanted.length; i++) { const b = built.get(wanted[i]); if (b) b.seen = frameNo; }
+    if (built.size > wanted.length + LRU_SPARE) { // LRU: free the chunk wanted least recently
+      let ok = -1, old = frameNo;
+      for (const [k, b] of built) if (b.seen < old) { old = b.seen; ok = k; }
+      if (ok >= 0) free(ok, built.get(ok)!);
+    }
+    // build: the first call builds everything in range (load); after that at most ~3 ms per frame
+    const t0 = performance.now(), budget = warm ? Infinity : BUDGET_MS;
+    while (performance.now() - t0 < budget) {
+      if (!job) { const k = nextChunk(); if (k < 0) break; jobKey = k; jobMs = 0; job = buildChunk(k); }
+      const t1 = performance.now(), r = job.next();
+      jobMs += performance.now() - t1;
+      if (!r.done) continue;
+      r.value.seen = frameNo; built.set(jobKey, r.value); job = null;
+      stats.lastBuildMs = jobMs; if (!warm) stats.worstBuildMs = Math.max(stats.worstBuildMs, jobMs);
+    }
+    warm = false;
+    stats.built = built.size;
+  }
+  function setDrawDistance(m: number) {
+    drawDist = stats.drawDistance = m;
+    fogOut.near = Math.min(FOG_OUT.near, m * 0.25); fogOut.far = m - 10;
+    if (cam) { cam.far = m + 20; cam.updateProjectionMatrix(); }
+  }
+  setDrawDistance(drawDist);
+
   return {
     root,
     setOutside,
-    update(t, dt, viewer) {
-      // from deep inside the casino nothing of the town can be seen: skip it all
+    setDrawDistance,
+    setNight(v) { night.value = v; headMat.color.setScalar(0.3 + 0.7 * v); poolMat.opacity = 0.18 * v; },
+    stats,
+    update(t, dt, viewer, camera) {
+      if (camera && camera !== cam) { cam = camera; setDrawDistance(drawDist); }
+      stream(viewer.x, viewer.z);
+      // from deep inside the casino nothing of the town can be seen: skip drawing it all
       root.visible = !!outside || viewer.z > CASINO_DOOR.z - 14;
-      blinkT += dt;
-      if (blinkMesh) blinkMesh.visible = Math.floor(t * 2.5) % 2 === 0;
-      if (glitterMesh) glitterMesh.position.x = Math.sin(t * 0.7) * 1.5;
-      void blinkT;
+      const on = Math.floor(t * 2.5) % 2 === 0;
+      for (let i = 0; i < blinks.length; i++) blinks[i].visible = on;
+      glitterMesh.position.x = Math.sin(t * 0.7) * 1.5;
+      void dt;
     },
   };
 }

@@ -48,6 +48,32 @@ export interface GEdge { a: number; b: number; len: number; dx: number; dz: numb
 export interface RoadGraph { nodes: GNode[]; edges: GEdge[]; totalLen: number }
 
 /** Split road centre lines at every crossing / T-junction and weld nearby endpoints into shared nodes. */
+/** Spatial lookup of graph edges on a 64 m grid: `near(x, z, r)` gives the edges whose bounding box comes within about
+ *  r of (x, z) (a superset; callers still test the exact distance). Returns a SHARED array, no allocation per call. */
+export function edgeLookup(g: RoadGraph, cell = 64): (x: number, z: number, r: number) => number[] {
+  const cells = new Map<number, number[]>(), key = (gx: number, gz: number) => (gx + 4096) * 8192 + gz + 4096;
+  g.edges.forEach((E, e) => {
+    const A = g.nodes[E.a], B = g.nodes[E.b];
+    for (let gx = Math.floor(Math.min(A.x, B.x) / cell); gx <= Math.floor(Math.max(A.x, B.x) / cell); gx++)
+      for (let gz = Math.floor(Math.min(A.z, B.z) / cell); gz <= Math.floor(Math.max(A.z, B.z) / cell); gz++) {
+        const k = key(gx, gz); let l = cells.get(k); if (!l) cells.set(k, l = []); l.push(e);
+      }
+  });
+  const out: number[] = [], stamp = new Uint32Array(g.edges.length);
+  let gen = 0;
+  return (x, z, r) => {
+    out.length = 0;
+    if (r === Infinity) { for (let e = 0; e < g.edges.length; e++) out.push(e); return out; }
+    gen = (gen + 1) >>> 0; if (gen === 0) { stamp.fill(0); gen = 1; }
+    for (let gx = Math.floor((x - r) / cell); gx <= Math.floor((x + r) / cell); gx++)
+      for (let gz = Math.floor((z - r) / cell); gz <= Math.floor((z + r) / cell); gz++) {
+        const l = cells.get(key(gx, gz)); if (!l) continue;
+        for (let i = 0; i < l.length; i++) if (stamp[l[i]] !== gen) { stamp[l[i]] = gen; out.push(l[i]); }
+      }
+    return out;
+  };
+}
+
 export function buildRoadGraph(roads: readonly Road[]): RoadGraph {
   const nodes: GNode[] = [], edges: GEdge[] = [];
   const nodeAt = (x: number, z: number) => {
