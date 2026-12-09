@@ -34,6 +34,7 @@ import { createMachines3D } from "./world/machines3d";
 import { createPokerTable3D } from "./world/poker3d";
 import { createProps } from "./world/props";
 import { createBank } from "./world/bank";
+import { createExtras } from "./world/extras";
 import { openBankPanel } from "./ui/bank-panel";
 import { createJuice } from "./fx/juice";
 import { loadSettings, onSettingsChange } from "./ui/settings";
@@ -93,6 +94,8 @@ const horseTrack = createHorseTrack(scene, quality);
 const poker3d = createPokerTable3D(scene, quality);
 const props = createProps(scene, quality);
 const bank = createBank(scene, quality);
+const extras = createExtras(scene, quality);
+let nearExtra: (typeof extras.interactables)[number] | null = null;
 let bankPanel: ReturnType<typeof openBankPanel> | null = null;
 let nearBank = false;
 const juice = createJuice({ camera, root: document.body, reduceMotion: () => matchMedia("(prefers-reduced-motion: reduce)").matches });
@@ -302,6 +305,8 @@ function findNear() {
   if (!label && !panelTable && !challenge && nearBoard && !closeBoard) label = "Pick a job";
   if (!label && !panelTable && !challenge && nearBank && !closeBoard) label = "Use the Piggy Bank";
   if (!label && !panelTable && !challenge && nearTalker && !talking) label = `Talk to ${nearTalker.name}`;
+  nearExtra = extras.interactables.find((it) => Math.hypot(it.x - me.x, it.z - me.z) <= it.r) ?? null;
+  if (!label && !panelTable && !challenge && nearExtra && !talking) label = nearExtra.label;
   if (talking || modalOpen || closeBoard) label = "";
   if (label) {
     if (promptBtn.dataset.label !== label) {
@@ -318,6 +323,7 @@ function interact() {
   if (!nearTable && nearBoard && !panelTable && !modalOpen && !challenge) return openBoard();
   if (!nearTable && nearBank && !panelTable && !modalOpen && !challenge) return openBank();
   if (!nearTable && nearTalker && !panelTable && !modalOpen && !challenge) return talkTo(nearTalker);
+  if (!nearTable && !nearBoard && !nearBank && nearExtra && !panelTable && !modalOpen && !challenge) return toast(nearExtra.onUse());
   if (panelTable || modalOpen || challenge || !nearTable || net.state.phase === "gameover") return;
   const id = nearTable.id;
   net.send({ t: "sit", table: id }); // server says "Table full: you can watch" if there's no seat
@@ -837,7 +843,7 @@ fpsEl.style.cssText = "position:fixed;left:8px;bottom:56px;z-index:30;font:700 1
 document.body.append(fpsEl);
 const debug = params.has("debug");
 // Test hook for automated browser checks (?debug=1 only).
-if (debug) (window as unknown as { __ll: unknown }).__ll = { me, remotes, get cam() { return cam; }, get net() { return net; }, get ko() { return myKoUntil; } };
+if (debug) (window as unknown as { __ll: unknown }).__ll = { me, remotes, extras, get cam() { return cam; }, get net() { return net; }, get ko() { return myKoUntil; } };
 function applySettings() {
   fpsEl.style.display = settings.showFps || debug ? "block" : "none";
   LOOK_SCALE.v = settings.lookSensitivity * (settings.invertY ? -1 : 1);
@@ -1071,6 +1077,7 @@ function frame(now: number) {
   casino.update(t, dt);
   effects.update(dt);
   props.update(t, dt);
+  extras.update(t, dt);
   if (net) bank.update(t, net.state.savings ?? 0);
   poker3d.update(t, dt);
   if (net) {
