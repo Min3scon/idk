@@ -10,6 +10,8 @@ export interface JuiceOptions {
   camera: PerspectiveCamera;
   root: HTMLElement;
   reduceMotion?: () => boolean;
+  /** False turns camera shake off. */
+  shake?: () => boolean;
   /** Play tick/bigwin/flop sounds from the overlays (default true). */
   sounds?: boolean;
 }
@@ -85,7 +87,7 @@ export function createJuice(opts: JuiceOptions): Juice {
       const env = k < 0.15 ? k / 0.15 : Math.pow(1 - (k - 0.15) / 0.85, 2) * Math.cos((k - 0.15) * 9) * 1;
       fov += punchAmt * env;
     }
-    const s = rm() ? 0 : trauma * trauma;
+    const s = rm() || opts.shake?.() === false ? 0 : trauma * trauma;
     if (s > 0) {
       const f = 22;
       const yaw = 0.06 * s * noise1(t * f, 1), pitch = 0.06 * s * noise1(t * f, 2), roll = 0.09 * s * noise1(t * f, 3);

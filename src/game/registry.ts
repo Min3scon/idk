@@ -63,6 +63,8 @@ export function startGame(ctx: GameCtx): void {
   let last = performance.now();
   let shadowFrame = 0;
   const frame = (now: number) => {
+    const cap = ctx.settings.maxFps;
+    if (cap && now - last < 1000 / cap - 2) return void requestAnimationFrame(frame); // 2 ms slack for rAF jitter
     const rawDt = Math.min(0.05, (now - last) / 1000);
     const dt = rawDt * ctx.juice.timeScale;
     last = now;
@@ -70,7 +72,7 @@ export function startGame(ctx: GameCtx): void {
     ctx.mode = modeOf(ctx);
     for (const s of SYSTEMS) s.update?.(dt, now);
     ctx.juice.update(rawDt);
-    if (++shadowFrame % 3 === 0) ctx.renderer.shadowMap.needsUpdate = true;
+    if (++shadowFrame % (ctx.settings.shadows === "low" ? 6 : 3) === 0) ctx.renderer.shadowMap.needsUpdate = true;
     ctx.renderer.render(ctx.scene, ctx.camera);
     requestAnimationFrame(frame);
   };

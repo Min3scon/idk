@@ -30,7 +30,7 @@ function resize() {
   const { renderer, camera } = ctx;
   renderer.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight;
-  camera.fov = camera.aspect < 1 ? 72 : 62;
+  camera.fov = ctx.settings.fov + (camera.aspect < 1 ? 10 : 0);
   camera.updateProjectionMatrix();
 }
 
@@ -103,6 +103,7 @@ export const cameraSystem: System = {
   init(c) {
     ctx = c;
     addEventListener("resize", resize);
+    ctx.bus.on("settings", () => { ctx.cam.dist = ctx.settings.camDistance; resize(); });
     resize();
     camTarget = new Vector3(ctx.me.x, 1.5, ctx.me.z);
     ctx.bus.on("sat", () => {

@@ -3,6 +3,7 @@
 import type { Action } from "../../input";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
+import { setTime, setTimeScale } from "./world";
 
 let ctx: GameCtx;
 let debug = false;
@@ -12,12 +13,23 @@ const perfState = { frames: 0, since: performance.now(), slow: 0, fast: 0 };
 let fpsEl: HTMLDivElement;
 
 /** Highest pixel ratio this device/quality allows; dynamic resolution works below it. */
-const maxRatio = () => Math.min(devicePixelRatio, ctx.settings.quality === "low" || ctx.lowPower ? 1 : 1.5);
+const maxRatio = () => Math.min(devicePixelRatio, ctx.settings.quality === "low" || ctx.lowPower ? 1 : 1.5) * ctx.settings.renderScale;
 
+let shadowsOn: boolean | null = null;
 function applySettings() {
-  fpsEl.style.display = ctx.settings.showFps || debug ? "block" : "none";
-  pixelRatio = Math.min(pixelRatio, maxRatio());
+  const s = ctx.settings;
+  fpsEl.style.display = s.showFps || s.showDrawCalls || debug ? "block" : "none";
+  pixelRatio = maxRatio(); // the slider is the ceiling; dynamic resolution works below it
   ctx.renderer.setPixelRatio(pixelRatio);
+  const on = s.shadows !== "off" && !ctx.lowPower;
+  if (on !== shadowsOn) {
+    shadowsOn = on;
+    ctx.renderer.shadowMap.enabled = on;
+    ctx.scene.traverse((o) => {
+      const m = (o as { material?: { needsUpdate: boolean } | { needsUpdate: boolean }[] }).material;
+      for (const x of Array.isArray(m) ? m : m ? [m] : []) x.needsUpdate = true;
+    });
+  }
 }
 
 function perf(now: number) {
@@ -48,7 +60,8 @@ function perf(now: number) {
   }
   if (fpsEl.style.display !== "none") {
     const i = renderer.info.render;
-    fpsEl.textContent = `${fps.toFixed(0)} fps · ${i.calls} draws · ${(i.triangles / 1000).toFixed(0)}k tris · res ${pixelRatio.toFixed(2)}`;
+    const calls = ctx.settings.showDrawCalls || debug;
+    fpsEl.textContent = `${fps.toFixed(0)} fps` + (calls ? ` · ${i.calls} draws · ${(i.triangles / 1000).toFixed(0)}k tris · res ${pixelRatio.toFixed(2)}` : "");
   }
 }
 
@@ -85,6 +98,8 @@ function installTestHook() {
       input.keyUp(code);
     },
     stats,
+    setTime,
+    timeScale: setTimeScale,
     // Names older browser checks used.
     me: ctx.me,
     remotes: ctx.remotes,
