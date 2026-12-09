@@ -6,12 +6,20 @@ import { ARENA, FLOOR, TABLES } from "../../../shared/layout";
 import { isIndoors } from "../../../shared/town";
 import { chaseCamera, resetChaseCamera } from "../../vehicles/camera";
 import { applyAimCamera } from "../../combat/aim";
+import { camPullSmoother, cameraCollide } from "../../world/camera-collide";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
 
 let ctx: GameCtx;
 let camTarget: Vector3;
 const camPos = new Vector3();
+const pulled = new Vector3();
+/** Outdoors the camera boom is pulled in front of buildings: fast in, slow back out. */
+const smoothPull = camPullSmoother();
+
+function collide(head: Vector3, pos: Vector3, dt: number) {
+  pos.lerpVectors(head, pos, smoothPull(cameraCollide(head, pos, pulled), dt));
+}
 /** Seconds left to swing the camera round to face the table you just sat at. */
 let seatTurn = 0;
 const ROOM = { ...FLOOR, top: 5.6 };
@@ -34,6 +42,7 @@ function placeCamera(dt: number) {
     const st = vehicles.state(mine.id);
     chaseCamera(camera, mine, dt, 0, st ? carSpec(st.model)?.length : undefined);
     camTarget.set(mine.x, 1.55, mine.z);
+    collide(camTarget, camera.position, dt);
     cam.yaw = mine.ry + Math.PI;
     return;
   }
@@ -83,6 +92,7 @@ function placeCamera(dt: number) {
   if (oy > 0) d = Math.min(d, (b.top - camTarget.y) / oy);
   d = Math.max(0.8, d);
   camPos.set(camTarget.x + ox * d, Math.max(0.35, camTarget.y + oy * d), camTarget.z + oz * d);
+  if (outdoors) collide(camTarget, camPos, dt);
   camera.position.copy(camPos);
   camera.lookAt(camTarget.x, camTarget.y + 0.15, camTarget.z);
   applyAimCamera(camera, me.x, me.z, cam.yaw, cam.pitch, ctx.combat.aim, dt);

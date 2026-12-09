@@ -5,10 +5,10 @@ import { carSpec, type CarModel } from "../../shared/cars";
 import type { ClientMsg, CarState } from "../../shared/protocol";
 import { TOWN_BOUNDS, townCollidersNear } from "../../shared/town";
 import { toon } from "../world/materials";
-import { createCarMesh, type CarMesh, type Quality } from "./models";
+import { createCarMesh, type CarLightState, type CarMesh, type Quality } from "./models";
 import { createCarSim, type Bounds, type CarSim, type CollideFn } from "./physics";
 import type { DriveInput } from "./drive-input";
-import { playBonk, playHonk, startEngine, type Engine } from "./sound";
+import { playBonk, playHonk, startEngine, startSiren, type Engine } from "./sound";
 
 const INTERP_DELAY = 130; // ms behind the server clock, like players
 const SEND_EVERY = 1 / 12;
@@ -54,10 +54,13 @@ interface Car {
   // snapshot ring buffer (remote-driven)
   bt: Float64Array; bx: Float64Array; bz: Float64Array; bry: Float64Array; bs: Float64Array; bn: number; bi: number;
   // visuals
-  spin: number; steer: number; roll: number; pitch: number; prevRy: number; prevSpeed: number; puffT: number;
+  spin: number; steer: number; roll: number; pitch: number; prevRy: number; prevSpeed: number; puffT: number; damage: number;
 }
 
 const PUFFS = 64;
+/** Emergency models: siren lights while someone drives them (and the wail for the driver). */
+const SIRENS = new Set<CarModel>(["police", "swat", "ambulance"]);
+const lit: CarLightState = {};
 
 export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpts): Vehicles {
   const cars = new Map<string, Car>();
@@ -66,6 +69,7 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
   let sim: CarSim | null = null, simId: string | null = null;
   let sendT = 0, lastSent = { x: Infinity, z: 0, ry: 0, speed: 0 };
   let engine: Engine | null = null, engineTried = false;
+  let siren: ReturnType<typeof startSiren> = null;
   let impactAcc = 0, bonkCooldown = 0, lastLocalHonk = 0, lights = false;
   const idle: DriveInput = { throttle: 0, steer: 0, brake: false, honk: false };
 
@@ -106,7 +110,7 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
     const c: Car = {
       state: st, mesh, model: st.model, color: st.color, x: st.x, z: st.z, ry: st.ry, speed: 0,
       bt: new Float64Array(BUF), bx: new Float64Array(BUF), bz: new Float64Array(BUF), bry: new Float64Array(BUF), bs: new Float64Array(BUF), bn: 0, bi: 0,
-      spin: 0, steer: 0, roll: 0, pitch: 0, prevRy: st.ry, prevSpeed: 0, puffT: 0,
+      spin: 0, steer: 0, roll: 0, pitch: 0, prevRy: st.ry, prevSpeed: 0, puffT: 0, damage: 0,
     };
     return c;
   }
@@ -128,6 +132,7 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
   function dropSim() {
     sim = null; simId = null;
     engine?.stop(); engine = null; engineTried = false;
+    siren?.stop(); siren = null;
   }
 
   const listenerPos = () => opts.listener?.() ?? (sim ? { x: sim.x, z: sim.z } : null);
@@ -190,12 +195,19 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
     c.spin += (sp / m.wheelRadius) * dt;
     const wantSteer = mine && sim ? -sim.steerAngle : Math.abs(sp) > 0.5 ? Math.max(-0.6, Math.min(0.6, Math.atan((yawRate * spec.length * 0.6) / sp))) : c.steer;
     c.steer += (wantSteer - c.steer) * k;
-    for (const w of m.wheels) w.rotation.x = c.spin;
-    for (const w of m.frontWheels) w.rotation.y = c.steer;
-    m.syncWheels();
+    m.setWheelSpin(mine && sim ? sim.wheelSpeed : sp, dt);
+    m.setSteer(-c.steer);
     // body roll (lean out of the turn) and pitch (squat on accel, dive on brake)
     const lat = yawRate * sp;
     const accel = dt > 0 ? (sp - c.prevSpeed) / dt : 0;
+    // lights: heads from the clock (setLights), brake/reverse from the sim (remote cars: braking = slowing hard)
+    lit.head = lights;
+    lit.brake = mine && sim ? sim.braking : Math.abs(sp) > 1 && accel * Math.sign(sp) < -4;
+    lit.reverse = mine && sim ? sim.reversing : false;
+    lit.siren = SIRENS.has(c.model) && !!c.state.driver;
+    m.setLights(lit);
+    const dmg = mine && sim ? sim.damage : c.damage;
+    if (dmg !== c.damage) m.setDamage(c.damage = dmg);
     c.prevSpeed = sp;
     const wantRoll = Math.max(-0.14, Math.min(0.14, lat * 0.012));
     const wantPitch = Math.max(-0.08, Math.min(0.08, -accel * 0.006));
@@ -279,7 +291,10 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
           if (inp.honk) { lastLocalHonk = performance.now(); playHonk(c.model, 1); opts.send({ t: "honk" }); }
           sendT -= dt;
           if (sendT <= 0) { sendT += SEND_EVERY; if (sendT < 0) sendT = SEND_EVERY; sendMove(false); }
-          if (!engine && !engineTried) { engine = startEngine(c.model); engineTried = !!engine; }
+          if (!engine && !engineTried) {
+            engine = startEngine(c.model); engineTried = !!engine;
+            if (SIRENS.has(c.model)) siren = startSiren(c.model);
+          }
           engine?.set(sim.speed, sim.spec.topSpeed, Math.abs(inp.throttle));
           visuals(c, dt, true);
         } else {

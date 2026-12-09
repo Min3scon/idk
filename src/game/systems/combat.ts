@@ -17,6 +17,7 @@ import { aimElevation, kick } from "../../combat/aim";
 import { createCombatFx, type CombatFx } from "../../combat/fx";
 import { createCombatHud, type CombatHud } from "../../combat/hud";
 import { boomSound, emptySound, gunSound, hitSound, reloadSound } from "../../combat/sfx";
+import { npcTarget, punchNpc } from "./npcs";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
 
@@ -401,6 +402,12 @@ function throwPunch() {
   }
   const npc = nearNpc(PUNCH_RANGE + 0.3, true);
   if (npc && (!best || npc.d < best.d)) best = npc;
+  const town = npcTarget(me.x, me.z, fx, fz, PUNCH_RANGE + 0.3); // networked NPCs and ambient pedestrians
+  if (town && (!best || town.d < best.d)) {
+    ctx.myAvatar.punch();
+    me.ry = Math.atan2(town.dx, town.dz);
+    return punchNpc(town);
+  }
   ctx.myAvatar.punch();
   if (!best) return playSound("whoosh");
   me.ry = Math.atan2(best.dx, best.dz);
@@ -546,7 +553,7 @@ function onWake(m: Extract<ServerMsg, { t: "wake" }>) {
     me.z = m.z;
     me.vx = me.vz = 0;
     koOverlay.style.display = "none";
-    ctx.toast("You wake up at the entrance with a headache.");
+    ctx.toast("You come round with a headache.");
     return;
   }
   const r = ctx.remotes.get(m.id);
@@ -560,7 +567,7 @@ function updateKO() {
   if (!ctx.knockedOut()) return;
   const left = Math.max(0, Math.ceil((ctx.myKoUntil - ctx.net.serverNow()) / 1000));
   koOverlay.style.display = "grid";
-  koOverlay.innerHTML = `<div>KNOCKED OUT<div style="font:800 18px Nunito,system-ui,sans-serif;margin-top:8px;text-shadow:2px 2px 0 #1b0f2e">Waking up at the entrance in ${left}…</div></div>`;
+  koOverlay.innerHTML = `<div>KNOCKED OUT<div style="font:800 18px Nunito,system-ui,sans-serif;margin-top:8px;text-shadow:2px 2px 0 #1b0f2e">Coming round in ${left}…</div></div>`;
 }
 
 export const combatSystem: System = {

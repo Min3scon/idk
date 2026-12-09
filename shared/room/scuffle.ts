@@ -3,11 +3,13 @@
 
 import { CARRY_MAX_MS, GRAB_IMMUNE_MS, GRAB_RANGE, KO_IMMUNE_MS, KO_MS, PUNCH_COOLDOWN_MS, PUNCH_HP, PUNCH_RANGE, PUNCH_REGEN_MS, STRUGGLE_GAP_MS, STRUGGLES_TO_ESCAPE, THROW_DIST } from "../protocol";
 import type { ClientMsg } from "../protocol";
-import { FLOOR, NPC_IDS, SPAWN } from "../layout";
+import { FLOOR, NPC_IDS } from "../layout";
+import { TOWN_BOUNDS, isIndoors, townBlocked } from "../town";
 import { clamp, type Player, type RoomApi, type RoomModule } from "./module";
 import type { TablesModule } from "./tables";
 import type { CombatModule } from "./combat";
 import { WEAPON } from "../combat/weapons";
+import { NPC_PUNCH, type NpcsModule } from "./npcs";
 
 export type ScuffleClientMsg =
   /** Punch another player standing in reach. Server checks range, cooldown and knock-out rules. */
@@ -78,8 +80,11 @@ export class ScuffleModule implements RoomModule {
     const now = this.api.now();
     const from = c ?? v;
     const d = thrown ? THROW_DIST : 0.9;
-    v.x = clamp(from.x + Math.sin(from.ry) * d, FLOOR.minX, FLOOR.maxX);
-    v.z = clamp(from.z + Math.cos(from.ry) * d, FLOOR.minZ, FLOOR.maxZ);
+    // Indoors you land on the casino floor; outdoors anywhere in town that isn't inside a wall.
+    const indoors = isIndoors(from.x, from.z), b = indoors ? FLOOR : TOWN_BOUNDS;
+    v.x = clamp(from.x + Math.sin(from.ry) * d, b.minX, b.maxX);
+    v.z = clamp(from.z + Math.cos(from.ry) * d, b.minZ, b.maxZ);
+    if (!indoors && townBlocked(v.x, v.z, 0.4)) { v.x = from.x; v.z = from.z; }
     v.carriedBy = null;
     v.lastMoveAt = now;
     v.grabImmuneUntil = now + GRAB_IMMUNE_MS;
@@ -135,6 +140,15 @@ export class ScuffleModule implements RoomModule {
       }
       case "punch": {
         // Anti-cheat: the server decides every hit (range, cooldown, nobody in a job, no knock-out loops).
+        if (typeof msg.target === "string" && msg.target.startsWith("n:")) {
+          // Networked NPCs (shared/room/npcs.ts): positions lag a little on the puncher's screen, hence the slack.
+          const npcs = this.api.mod<NpcsModule>("npcs"), n = npcs.get(msg.target);
+          if (!n || p.seat || p.challenge || p.carrying || p.carriedBy || p.inCar || now - p.lastPunchAt < PUNCH_COOLDOWN_MS) return;
+          if (Math.hypot(n.x - p.x, n.z - p.z) > PUNCH_RANGE + 1.5) return;
+          p.lastPunchAt = now;
+          npcs.damage(n.id, NPC_PUNCH, p.id, "punch", { x: n.x - p.x, z: n.z - p.z });
+          return;
+        }
         if (typeof msg.target === "string" && msg.target.startsWith("npc:")) {
           const n = this.npcs.get(msg.target.slice(4));
           if (!n || n.heldBy || n.koUntil > now) return;
@@ -190,14 +204,12 @@ export class ScuffleModule implements RoomModule {
         this.api.send(null, { t: "wake", id: `npc:${id}`, x: 0, z: 0 });
       }
     }
-    // Knocked-out players wake up back at the entrance, still in the same room.
+    // Knocked-out players get up where they lie.
     for (const p of this.api.players()) {
       if (!p.koUntil || now < p.koUntil) continue;
       if (p.carriedBy) this.release(p, false);
       p.koUntil = 0;
       p.immuneUntil = now + KO_IMMUNE_MS;
-      p.x = clamp(SPAWN.x + (this.api.rng() - 0.5) * 4, FLOOR.minX, FLOOR.maxX);
-      p.z = SPAWN.z;
       p.lastMoveAt = now;
       p.anim = "idle";
       this.api.send(null, { t: "wake", id: p.id, x: p.x, z: p.z });

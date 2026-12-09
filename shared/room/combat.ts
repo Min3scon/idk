@@ -15,6 +15,7 @@ import type { SettingsModule } from "./settings";
 import type { EconomyModule } from "./economy";
 import type { TablesModule } from "./tables";
 import type { CarsModule } from "./cars";
+import type { NpcsModule } from "./npcs";
 
 export type HitPart = "head" | "body";
 
@@ -126,7 +127,10 @@ export class CombatModule implements RoomModule {
         return;
       }
       case "shoot":
-        return this.shoot(p, f, msg, now);
+        this.shoot(p, f, msg, now);
+        // Always resync the shooter's ammo, accepted or not (their prediction may have spent rounds).
+        if (isWeapon(msg.weapon) && f.guns[msg.weapon]) this.sendArsenal(p);
+        return;
     }
   }
 
@@ -157,7 +161,6 @@ export class CombatModule implements RoomModule {
     const dx = m.dx / len, dy = m.dy / len, dz = m.dz / len;
     this.hold(p, f, m.weapon);
     const fired = tryFire(g, wp, now);
-    this.sendArsenal(p);
     if (fired !== "ok") return;
 
     // How far the round can fly: its range, the first building, the ground.
@@ -187,10 +190,9 @@ export class CombatModule implements RoomModule {
         if (!wp.blast && hit.kind === "player" && ff) this.damage(this.api.player(hit.id)!, dmg, p, m.weapon, part, dx / h, dz / h);
         if (!wp.blast && hit.kind === "car") this.damageCar(hit.id, dmg, p, m.weapon, dx / h, dz / h);
       }
-      if (hit.kind === "npc" && hit.id.startsWith("n:")) {
-        // Ticket 10's networked NPCs check their own positions.
-        const npcs = this.api.mod<RoomModule & { damage?(id: string, amount: number, by: string, kind: string, dir: number): void }>("npcs");
-        if (!wp.blast) npcs?.damage?.(hit.id, shotDamage(wp, hit.part === "head" ? "head" : "body", num(hit.n) ? hit.n : 1, end), p.id, wp.melee ? "melee" : "gun", Math.atan2(dx, dz));
+      if (hit.kind === "npc" && !wp.blast) {
+        // Networked NPCs (npcs.ts) check their own positions and state.
+        this.api.mod<NpcsModule>("npcs")?.damage(hit.id, shotDamage(wp, hit.part === "head" ? "head" : "body", num(hit.n) ? hit.n : 1, end), p.id, wp.melee ? "punch" : "bullet", { x: dx / h, z: dz / h });
       }
     }
     // A wall hit stops just short of the wall, so a blast there reaches the people in front of it.
@@ -225,7 +227,7 @@ export class CombatModule implements RoomModule {
       f.downedUntil = this.api.now() + DOWNED_MS;
       f.reviving = null;
       this.api.mod<TablesModule>("tables")?.standUp(v);
-      this.api.send(null, { t: "feed", text: by && by !== v ? `${by.name} flattened ${v.name}!` : `${v.name} flattened themselves!`, kind: "danger" });
+      this.api.send(null, { t: "feed", text: by === v ? `${v.name} flattened themselves!` : by ? `${by.name} flattened ${v.name}!` : `${v.name} got flattened!`, kind: "danger" });
     }
     this.api.send(null, { t: "hurt", kind: "player", id: v.id, by: by?.id ?? "", weapon, hp: Math.ceil(f.hp), armour: Math.ceil(f.armour), part, dx, dz, downedUntil: f.downedUntil, ...(blast ? { blast: true } : {}) });
   }

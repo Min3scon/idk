@@ -10,7 +10,7 @@ import {
   Texture, Vector3,
 } from "three";
 import {
-  ROADS, SIDEWALK_W, TOWN_AREAS, TOWN_BOUNDS, TOWN_BUILDINGS, TOWN_PROPS, CASINO_DOOR, type TownBuilding, type AreaKind,
+  ROADS, SEA_Z, SIDEWALK_W, TOWN_AREAS, TOWN_BUILDINGS, TOWN_PROPS, CASINO_DOOR, type TownBuilding, type AreaKind,
 } from "../../shared/town";
 import { gradientMap } from "./materials";
 import { P, VB } from "./town-geo";
@@ -71,12 +71,12 @@ function windowTextures(): { map: Texture; lit: Texture } {
   return { map, lit };
 }
 
-/** One shared sign atlas: 4 x 16 slots of 256x64. */
+/** One shared sign atlas: 4 slots of 256x64 per row, as many rows as needed. */
 function signAtlas(texts: { text: string; color: string; neon: boolean }[]) {
-  const c = canvas(1024, 1024), g = c.getContext("2d")!;
-  g.fillStyle = "#000"; g.fillRect(0, 0, 1024, 1024);
+  const rows = Math.max(1, Math.ceil(texts.length / 4)), c = canvas(1024, rows * 64), g = c.getContext("2d")!;
+  g.fillStyle = "#000"; g.fillRect(0, 0, 1024, rows * 64);
   const slots = new Map<string, number>();
-  texts.slice(0, 64).forEach(({ text, color, neon }, i) => {
+  texts.forEach(({ text, color, neon }, i) => {
     const x = (i % 4) * 256, y = Math.floor(i / 4) * 64;
     g.save(); g.translate(x, y);
     g.fillStyle = neon ? "#140a1c" : "#f0e8d6"; g.fillRect(2, 2, 252, 60);
@@ -90,7 +90,7 @@ function signAtlas(texts: { text: string; color: string; neon: boolean }[]) {
     slots.set(text, i);
   });
   const t = tex(c);
-  const uv = (i: number) => { const u0 = (i % 4) / 4, v1 = 1 - Math.floor(i / 4) / 16; return { u0: u0 + 0.002, u1: u0 + 0.25 - 0.002, v0: v1 - 1 / 16 + 0.002, v1: v1 - 0.002 }; };
+  const uv = (i: number) => { const u0 = (i % 4) / 4, v1 = 1 - Math.floor(i / 4) / rows, e = 0.125 / rows; return { u0: u0 + 0.002, u1: u0 + 0.25 - 0.002, v0: v1 - 1 / rows + e, v1: v1 - e }; };
   return { tex: t, slots, uv };
 }
 
@@ -200,6 +200,26 @@ function addProp(d: Sink, glow: Sink, pools: Sink, heads: Sink, k: (typeof TOWN_
       d.add(P.box, 0xd7263d, x, 0.6, z, 0, 0, 0, 0.9, 1.2, 0.7);
       d.add(P.box, 0xf2c230, x, 1.25, z, 0, 0, 0, 1.0, 0.1, 0.8);
       break;
+    case "crane": { // dock gantry: four legs (the colliders), boom out over the water (+z)
+      for (const a of [-4, 4]) for (const b of [-5, 5]) d.add(P.box, 0xf2a01a, x + a, 9, z + b, 0, 0, 0, 0.8, 18, 0.8);
+      for (const a of [-4, 4]) d.add(P.box, 0xf2a01a, x + a, 18, z, 0, 0, 0, 0.9, 0.9, 11);
+      d.add(P.box, 0xf2a01a, x, 19.2, z + 8, 0, 0, 0, 9, 1.2, 30);
+      d.add(P.box, 0x2a2a38, x, 17, z + 3, 0, 0, 0, 2.4, 2, 2.4);
+      d.add(P.cyl6, 0x2a2a38, x, 12, z + 18, 0, 0, 0, 0.05, 14, 0.05);
+      glow.add(P.sph, 0xff2040, x, 20, z + 22.5, 0, 0, 0, 0.35);
+      break;
+    }
+    case "watertower": // the outskirts landmark: a tank on stilts (collider r 5 * s)
+      for (const [a, b] of [[-3, -3], [3, -3], [3, 3], [-3, 3]]) d.add(P.cyl6, 0x8a8f96, x + a * s, 7 * s, z + b * s, 0, 0, 0, 0.3 * s, 14 * s, 0.3 * s);
+      d.add(P.cyl10, 0xb8c4cc, x, 17 * s, z, 0, 0, 0, 5 * s, 6 * s, 5 * s);
+      d.add(P.cone6, 0x8a949c, x, 21 * s, z, 0, 0, 0, 5.3 * s, 2 * s, 5.3 * s);
+      d.add(P.box, 0xff4fa3, x, 17 * s, z, 0, ry, 0, 10.2 * s, 1 * s, 2 * s);
+      break;
+    case "atm":
+      d.add(P.box, 0x2a2a38, x, 0.8, z, 0, ry, 0, 0.8, 1.6, 0.6);
+      glow.add(P.box, 0x3ff6ff, x + Math.sin(ry) * 0.31, 1.25, z + Math.cos(ry) * 0.31, 0, ry, 0, 0.5, 0.35, 0.02);
+      glow.add(P.box, 0x7dff5c, x + Math.sin(ry) * 0.31, 1.75, z + Math.cos(ry) * 0.31, 0, ry, 0, 0.7, 0.2, 0.02);
+      break;
     case "lifeguard": d.add(P.box, 0xffffff, x, 2, z, 0, 0, 0, 2.2, 0.2, 2.2); break;
   }
 }
@@ -209,7 +229,7 @@ const BILLBOARDS = ["EAT MORE PIE", "LAWYER? PROBABLY.", "TRY OUR NEW GRAVY", "Y
 // ---------------------------------------------------------------- buildings
 function addBuilding(B: Sink, D: Sink, G: Sink, b: TownBuilding, high: boolean) {
   const x0 = b.x - b.w / 2, x1 = b.x + b.w / 2, z0 = b.z - b.d / 2, z1 = b.z + b.d / 2;
-  const plainWalls = b.style === "warehouse" || b.style === "stadium" || b.style === "gas" || b.style === "shack";
+  const plainWalls = b.style === "warehouse" || b.style === "stadium" || b.style === "gas" || b.style === "shack" || b.style === "trailer";
   const h = b.h;
   // windows: 3 m wide, one floor = 3.2 m; texture tile = 4 x 4 windows; random tile offset per building
   const ou = (b.seed % 4) / 4, ov = ((b.seed >> 2) % 4) / 4;
@@ -232,7 +252,7 @@ function addBuilding(B: Sink, D: Sink, G: Sink, b: TownBuilding, high: boolean) 
   if (b.style !== "stadium") D.add(P.box, 0x2a1a14, door.x, 1.2, door.z, 0, ry, 0, Math.min(2.4, width * 0.3), 2.4, 0.08);
 
   switch (b.style) {
-    case "house": {
+    case "house": case "mansion": {
       // gable roof: a stretched 4-sided cone reads as a hip roof and costs nothing
       const span = Math.max(b.w, b.d);
       D.add(P.cone4, b.trim, b.x, h + 1.3, b.z, 0, Math.PI / 4, 0, (b.w / 2 + 0.6) * Math.SQRT2, 2.6, (b.d / 2 + 0.6) * Math.SQRT2);
@@ -240,6 +260,18 @@ function addBuilding(B: Sink, D: Sink, G: Sink, b: TownBuilding, high: boolean) 
       D.add(P.box, 0x8a3a2a, b.x + b.w * 0.25, h + 1.8, b.z, 0, 0, 0, 0.6, 1.6, 0.6);
       // lit window either side of the door
       for (const u of [-width * 0.3, width * 0.3]) { const p = at(u, 0.05); G.add(P.box, (b.seed + u) % 3 ? 0xffd27a : 0x2a3050, p.x, 1.6, p.z, 0, ry, 0, 1.2, 1.0, 0.05); }
+      if (b.style === "mansion") { // a columned porch
+        const p = at(0, 1.4);
+        D.add(P.box, b.trim, p.x, Math.min(h, 6), p.z, 0, ry, 0, width * 0.6, 0.35, 3);
+        for (const u of [-0.27, -0.09, 0.09, 0.27]) { const q = at(u * width, 2.4); D.add(P.cyl10, 0xf5f0e6, q.x, Math.min(h, 6) / 2, q.z, 0, 0, 0, 0.3, Math.min(h, 6), 0.3); }
+      }
+      break;
+    }
+    case "trailer": {
+      D.boxMM(0xd8d8d8, x0 - 0.15, h, z0 - 0.15, x1 + 0.15, h + 0.2, z1 + 0.15); // tin roof
+      D.boxMM(0x5a5048, x0 + 0.05, 0, z0 + 0.05, x1 - 0.05, 0.4, z1 - 0.05); // skirting
+      for (const u of [-width * 0.3, width * 0.3]) { const p = at(u, 0.05); G.add(P.box, (b.seed + u) % 3 ? 0xffd27a : 0x2a3050, p.x, 1.9, p.z, 0, ry, 0, 1.0, 0.7, 0.05); }
+      const st = at(0, 0.5); D.add(P.box, 0x8a6a4a, st.x, 0.15, st.z, 0, ry, 0, 1.4, 0.3, 1.0);
       break;
     }
     case "warehouse": {
@@ -250,7 +282,7 @@ function addBuilding(B: Sink, D: Sink, G: Sink, b: TownBuilding, high: boolean) 
       for (let u = -width / 2 + 3; u < width / 2 - 2; u += 6) { const q = at(u, 0.05); G.add(P.box, 0xfff0b0, q.x, h - 1.4, q.z, 0, ry, 0, 2.4, 0.8, 0.04); }
       break;
     }
-    case "tower": case "office": case "hotel": case "apartment": case "shop": case "pawn": case "diner": case "motel": {
+    case "tower": case "office": case "hotel": case "apartment": case "shop": case "pawn": case "diner": case "motel": case "bank": case "police": case "hospital": {
       // roof clutter
       D.boxMM(new Color(b.color).multiplyScalar(0.8).getHex(), x0 - 0.2, h, z0 - 0.2, x1 + 0.2, h + 0.5, z1 + 0.2);
       if (b.h > 14) {
@@ -264,6 +296,24 @@ function addBuilding(B: Sink, D: Sink, G: Sink, b: TownBuilding, high: boolean) 
         D.add(P.box, (b.seed & 1) ? 0xd7263d : 0x1fb5a8, p.x, 3.1, p.z, 0.35, ry, 0, width * 0.85, 0.12, 1.7);
       }
       if (b.style === "motel") for (let u = -width / 2 + 2.5; u < width / 2 - 1; u += 4) { const q = at(u, 0.05); D.add(P.box, b.trim, q.x, 1.1, q.z, 0, ry, 0, 1.1, 2.2, 0.06); G.add(P.box, (b.seed + u * 7) % 3 ? 0xffd27a : 0x303040, at(u + 1.4, 0.06).x, 1.6, at(u + 1.4, 0.06).z, 0, ry, 0, 1.0, 0.8, 0.04); }
+      if (b.style === "bank") { // marble columns and a pediment
+        const p = at(0, 1.2);
+        D.add(P.box, 0xf0ead8, p.x, 5.4, p.z, 0, ry, 0, width * 0.8, 0.7, 2.6);
+        D.add(P.box, 0xd8d0bc, p.x, 0.12, p.z, 0, ry, 0, width * 0.8, 0.24, 2.6);
+        for (let i = 0; i < 4; i++) { const q = at((i / 3 - 0.5) * width * 0.65, 1.2); D.add(P.cyl10, 0xf0ead8, q.x, 2.6, q.z, 0, 0, 0, 0.35, 5.2, 0.35); }
+      }
+      if (b.style === "police") { // blue band and a light bar on the roof
+        const p = at(0, 0.06);
+        D.add(P.box, 0x1f3f8a, p.x, 3.4, p.z, 0, ry, 0, width, 0.5, 0.06);
+        G.add(P.box, 0xff2040, b.x - 1, h + 0.75, b.z, 0, ry, 0, 1.6, 0.4, 0.6);
+        G.add(P.box, 0x2060ff, b.x + 1, h + 0.75, b.z, 0, ry, 0, 1.6, 0.4, 0.6);
+      }
+      if (b.style === "hospital") { // a lit red cross on the front
+        const p = at(width * 0.3, 0.08), q = at(width * 0.3, 0.12), y = Math.max(3, h - 2.5);
+        G.add(P.box, 0xffffff, p.x, y, p.z, 0, ry, 0, 3, 3, 0.04);
+        G.add(P.box, 0xe0203a, q.x, y, q.z, 0, ry, 0, 2.2, 0.7, 0.04);
+        G.add(P.box, 0xe0203a, q.x, y, q.z, 0, ry, 0, 0.7, 2.2, 0.04);
+      }
       // neon outline on strip buildings
       if (b.neon && (b.district === "strip" || b.style === "hotel" || b.district === "plaza")) {
         const col = new Color(b.signColor ?? "#ff3fbf").getHex();
@@ -399,7 +449,7 @@ class PropSink {
 }
 
 interface Built { meshes: Mesh[]; slots: { pool: Pool; at: number; n: number }[]; seen: number }
-const BUDGET_MS = 3, LRU_SPARE = 12, E = 700; // E: the old single ground rect was -700..700
+const BUDGET_MS = 3, LRU_SPARE = 12;
 
 // ---------------------------------------------------------------- main
 export function createTown(scene: Scene, quality: "low" | "high"): Town {
@@ -506,14 +556,21 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
   for (const p of TOWN_PROPS) addProp(pDet, pGlow, pPools, pHeads, p, high);
   // boardwalk railing and a pier out to sea (beyond the walkable edge)
   {
-    const z = TOWN_BOUNDS.maxZ;
-    det.boxMM(0xf5f0e6, TOWN_BOUNDS.minX, 0.9, z - 0.1, TOWN_BOUNDS.maxX, 1.0, z + 0.05);
-    for (let x = TOWN_BOUNDS.minX; x <= TOWN_BOUNDS.maxX; x += 3) det.boxMM(0xf5f0e6, x - 0.06, Y_WALK, z - 0.1, x + 0.06, 0.95, z + 0.02);
-    det.boxMM(0x9a6a3a, 20, -0.1, z, 30, 0.1, z + 70);
-    for (let zz = z + 4; zz < z + 70; zz += 6) for (const x of [20.3, 29.7]) det.boxMM(0x5a3a1a, x - 0.25, -3, zz - 0.25, x + 0.25, 0.05, zz + 0.25);
-    det.add(P.torus, 0xff4fa3, 25, 9, z + 64, 0, 0, 0, 7, 7, 3); // a ferris-wheel-ish ring at the pier end
-    for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; blink.add(P.sph, i % 2 ? 0xfff35c : 0x3ff6ff, 25 + Math.cos(a) * 7, 9 + Math.sin(a) * 7, z + 64, 0, 0, 0, 0.35); }
-    det.boxMM(0x5a3a1a, 24.6, 0, z + 63.8, 25.4, 9, z + 64.2);
+    const z = SEA_Z, sand = TOWN_AREAS.find((a) => a.kind === "sand" && a.maxZ === SEA_Z);
+    const pier = TOWN_AREAS.find((a) => a.kind === "boardwalk" && a.maxZ > SEA_Z);
+    const PW = pier ? pier.maxX : 7, PEND = pier ? pier.maxZ : SEA_Z + 72;
+    // in 3 m pieces so each lands in its own chunk
+    if (sand) for (let x = sand.minX; x < sand.maxX; x += 3) {
+      const x1 = Math.min(x + 3, sand.maxX);
+      if (x1 > -PW && x < PW) continue;
+      det.boxMM(0xf5f0e6, x, 0.9, z - 0.1, x1, 1.0, z + 0.05);
+      det.boxMM(0xf5f0e6, x - 0.06, Y_WALK, z - 0.1, x + 0.06, 0.95, z + 0.02);
+    }
+    for (let zz = z + 4; zz < PEND; zz += 6) for (const x of [-PW + 0.3, PW - 0.3]) det.boxMM(0x5a3a1a, x - 0.25, -3, zz - 0.25, x + 0.25, Y_WALK, zz + 0.25);
+    const fz = PEND + 6;
+    det.add(P.torus, 0xff4fa3, 0, 9, fz, 0, 0, 0, 7, 7, 3); // a ferris-wheel-ish ring past the pier end
+    for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; blink.add(P.sph, i % 2 ? 0xfff35c : 0x3ff6ff, Math.cos(a) * 7, 9 + Math.sin(a) * 7, fz, 0, 0, 0, 0.35); }
+    det.boxMM(0x5a3a1a, -0.4, -1, fz - 0.2, 0.4, 9, fz + 0.2);
   }
   let pi = 0;
   for (const p of pools.values()) p.init(root, `town-props-${pi++}`);
@@ -534,12 +591,14 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
   const layerMat: Material[] = [plain, vcToon({ polygonOffset: 1 }), vcToon({ polygonOffset: 2 }), bMat, plain, vcGlow, vcGlow, signMat];
 
   // ---- the sea
-  const water = new Mesh(new PlaneGeometry(1600, 500), new MeshBasicMaterial({ color: 0x0c1f3e }));
-  water.rotation.x = -Math.PI / 2; water.position.set(0, -0.4, TOWN_BOUNDS.maxZ + 250); water.name = "town-sea";
-  root.add(water);
+  const water = new Mesh(new PlaneGeometry(8000, 3000), new MeshBasicMaterial({ color: 0x0c1f3e }));
+  water.rotation.x = -Math.PI / 2; water.position.set(0, -0.4, SEA_Z + 1500); water.name = "town-sea";
+  const land = new Mesh(new PlaneGeometry(8000, SEA_Z + 4000), new MeshToonMaterial({ color: 0x34402a, gradientMap: gradientMap() }));
+  land.rotation.x = -Math.PI / 2; land.position.set(0, Y_BASE, (SEA_Z - 4000) / 2); land.name = "town-land";
+  root.add(water, land);
   // moon glitter on the water: a few flat glow streaks
   const glitter = new VB();
-  for (let i = 0; i < 40; i++) glitter.strip(0xfff3c4, 40 + Math.sin(i * 2.3) * 8, TOWN_BOUNDS.maxZ + 20 + i * 6, 46 + Math.sin(i * 2.3) * 8, TOWN_BOUNDS.maxZ + 20 + i * 6, 0.3, -0.38);
+  for (let i = 0; i < 40; i++) glitter.strip(0xfff3c4, 40 + Math.sin(i * 2.3) * 8, SEA_Z + 20 + i * 6, 46 + Math.sin(i * 2.3) * 8, SEA_Z + 20 + i * 6, 0.3, -0.38);
   const glitterMesh = new Mesh(glitter.build(), new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.5, toneMapped: false }));
   glitterMesh.name = "town-glitter"; root.add(glitterMesh);
 
@@ -570,12 +629,12 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
       if (scene.background !== sky) casinoBg = scene.background;
       scene.fog = fogOut; scene.background = sky;
       for (const { l, i } of findCasinoLights()) l.intensity = i * 0.2;
-      hemi.visible = moon.visible = true;
+      hemi.intensity = 2.6; moon.intensity = 1.6;
     } else {
       scene.fog = casinoFog ?? new Fog(0x1a1024, 30, 95);
       scene.background = casinoBg ?? new Color(0x140c1e);
       for (const { l, i } of findCasinoLights()) l.intensity = i;
-      hemi.visible = moon.visible = false;
+      hemi.intensity = moon.intensity = 0; // not hidden: a light count change recompiles every shader
     }
   }
   setOutside(false);
@@ -584,11 +643,9 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
   const built = new Map<number, Built>();
   const blinks: Mesh[] = [];
   function* buildChunk(key: number): Generator<void, Built> {
-    const s = srcs.get(key), x0 = chunkX(key) * CHUNK, z0 = chunkZ(key) * CHUNK;
+    const s = srcs.get(key);
     const vbs: VB[] = [];
     for (let l = 0; l < LAYERS; l++) vbs.push(new VB(l === L_BLD || l === L_SIGNS, l === L_BLD));
-    const a = Math.max(x0, -E), b = Math.min(x0 + CHUNK, E), c = Math.max(z0, -E), d = Math.min(z0 + CHUNK, E);
-    if (a < b && c < d) vbs[L_GROUND].rect(0x34402a, a, c, b, d, Y_BASE);
     if (s) for (let l = 0; l < LAYERS; l++) {
       const ops = s.ops[l], vb = vbs[l];
       for (let i = 0; i < ops.length; i++) {

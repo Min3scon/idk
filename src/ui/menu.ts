@@ -248,15 +248,14 @@ export function openSettings(root: HTMLElement, opts: { onClose(): void }): Clos
     });
     return b;
   };
-  const segmented = () => {
+  const segmented = <K extends "quality" | "drawDistance">(k: K, opts2: [Settings[K], string][]) => {
     const g = h("span", "lm-seg");
-    const opts2: [Settings["quality"], string][] = [["auto", "AUTO"], ["low", "LOW"], ["high", "HIGH"]];
     for (const [v, label] of opts2) {
       const b = h("button", "lm-seg-btn lm-nav", label);
       b.type = "button";
-      b.setAttribute("aria-pressed", String(s.quality === v));
+      b.setAttribute("aria-pressed", String(s[k] === v));
       b.addEventListener("click", () => {
-        set("quality", v);
+        set(k, v);
         g.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
       });
       g.appendChild(b);
@@ -270,7 +269,8 @@ export function openSettings(root: HTMLElement, opts: { onClose(): void }): Clos
     tabs.querySelectorAll("button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === t)));
     if (t === "video") {
       body.append(
-        row("Quality", segmented(), "Low helps older phones"),
+        row("Quality", segmented("quality", [["auto", "AUTO"], ["low", "LOW"], ["high", "HIGH"]]), "Low helps older phones"),
+        row("Draw distance", segmented("drawDistance", [["auto", "AUTO"], [250, "250 M"], [400, "400 M"], [600, "600 M"]]), "Shorter helps older PCs"),
         row("Show FPS", toggle("showFps")),
         row("Big win screens", toggle("winScreens")),
         row("Reduce motion", toggle("reduceMotion"), "Fewer wobbles and screen shakes"),

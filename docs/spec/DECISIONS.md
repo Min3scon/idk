@@ -3,6 +3,17 @@
 Newest first. Each: what, why, what else was considered. Made overnight on 2026-12-09 while Jack
 slept; he was asked these in chat with these defaults.
 
+## 0008 "House Money": nothing fake, every building enterable, start next to the Lucky Rover (21:30)
+- The game is called **House Money** (gambling phrase + you rob every house; runners-up Snake Eyes, Bad
+  Odds). The crew's RV is the **Lucky Rover** (Jack's name for the van). The casino keeps the name Lucky Lobby.
+- You start standing next to the Rover (free, yours) at the trailer park outside Fortune Bay and drive
+  into the city, like Schedule 1. The Rover is drivable and you can walk inside it.
+- Nothing is fake: every building can be entered and robbed (procedural interiors generated from the
+  building's kind and seed, entered through its door), every NPC can be talked to and interacted with and
+  can act for itself (including pulling a weapon when provoked, never for no reason), and every car can
+  be stolen, including one someone is driving (pull them out).
+- The design mixes Schedule 1, GTA and Gamble With Your Friends; research in docs/research/.
+
 ## 0007 Art direction "Toybox Neon" and the rest of the grilling (20:40, all approved)
 - Style name **Toybox Neon**: chunky toy shapes, fat bevels, flat toon colours, warm golden-hour days,
   purple/teal neon nights, slightly squashed and bouncy. Every asset is remade in Blender to it, modelled

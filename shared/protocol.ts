@@ -14,6 +14,7 @@ import type { ScuffleClientMsg, ScuffleServerMsg } from "./room/scuffle";
 import type { SocialClientMsg, SocialServerMsg } from "./room/social";
 import type { CombatClientMsg, CombatPublic, CombatServerMsg } from "./room/combat";
 
+import type { NpcSnap, NpcsClientMsg, NpcsServerMsg } from "./room/npcs";
 
 export interface Look {
   /** Body colour, CSS hex like "#5ad1ff". */
@@ -292,14 +293,15 @@ export type ClientMsg =
   | CarsClientMsg
   | ScuffleClientMsg
   | SocialClientMsg
-  | CombatClientMsg;
+  | CombatClientMsg
+  | NpcsClientMsg;
 
 // ---- server -> client ----
 
 export type ServerMsg =
   | { t: "welcome"; you: string; state: RoomState; challenges: ChallengeInfo[]; serverTime: number }
   /** Per player: only players / cars near you (interest radius), positions to 0.01 m, angles to 0.01 rad. */
-  | { t: "snap"; serverTime: number; players: { id: string; x: number; z: number; ry: number; anim: Anim }[]; cars?: { id: string; x: number; z: number; ry: number; speed: number }[]; /** Dropped cash near you. */ pickups?: { id: string; x: number; z: number; amount: number }[] }
+  | { t: "snap"; serverTime: number; players: { id: string; x: number; z: number; ry: number; anim: Anim }[]; cars?: { id: string; x: number; z: number; ry: number; speed: number }[]; /** Dropped cash near you. */ pickups?: { id: string; x: number; z: number; amount: number }[]; npcs?: NpcSnap[] }
   | { t: "join"; player: PlayerPublic }
   | { t: "leave"; id: string }
   | { t: "player"; player: PlayerPublic } // profile/seat/connection changed
@@ -312,7 +314,8 @@ export type ServerMsg =
   | CarsServerMsg
   | ScuffleServerMsg
   | SocialServerMsg
-  | CombatServerMsg;
+  | CombatServerMsg
+  | NpcsServerMsg;
 
 // ---- punching ----
 export const PUNCH_RANGE = 1.9;

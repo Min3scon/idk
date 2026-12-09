@@ -1,7 +1,8 @@
 // GameCtx: everything the systems share (what used to be main.ts globals). Built once at boot by createGameCtx().
 
 import { PerspectiveCamera, Scene, SRGBColorSpace, WebGLRenderer } from "three";
-import { SPAWN, type TableSpot } from "../../shared/layout";
+import type { TableSpot } from "../../shared/layout";
+import { RV_SPOT } from "../../shared/town";
 import type { Anim, ChallengeKind } from "../../shared/protocol";
 import { createAvatar, type Avatar } from "../avatar/avatar";
 import { createNameplate } from "../avatar/nameplate";
@@ -146,7 +147,7 @@ export function createGameCtx(): GameCtx {
   });
   const juice = createJuice({ camera, root: document.body, reduceMotion: () => matchMedia("(prefers-reduced-motion: reduce)").matches });
 
-  const me = new PlayerController(SPAWN.x + (Math.random() - 0.5) * 4, SPAWN.z);
+  const me = new PlayerController(RV_SPOT.x + (Math.random() - 0.5) * 4, RV_SPOT.z);
   const myAvatar = createAvatar(profile.look, quality);
   const myPlate = createNameplate(profile.name, profile.level);
   myAvatar.root.add(myPlate.sprite);

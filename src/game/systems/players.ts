@@ -9,6 +9,7 @@ import type { Solid } from "../../player";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
 import { npcHeld } from "./combat";
+import { chooseAnim } from "../anim";
 
 let ctx: GameCtx;
 let moveTimer = 0;
@@ -74,7 +75,9 @@ export const playersSystem: System = {
     } else if (ctx.mode === "seated") me.speed = 0;
 
     if (now > ctx.reactUntil) {
-      const want: Anim = ctx.mySeat() || ctx.myCarId() ? "sit" : ctx.combat.anim ?? (me.speed > 0.3 ? "walk" : "idle");
+      const car = ctx.myCarId();
+      // Combat overrides on foot (aim poses, downed crawl).
+      const want: Anim = (!ctx.mySeat() && !car && ctx.combat.anim) || chooseAnim({ speed: me.speed, seat: ctx.mySeat() ? "table" : car ? (vehicles.state(car)?.driver === net.myId ? "driver" : "passenger") : null });
       if (want !== ctx.myAnim) {
         ctx.myAnim = want;
         myAvatar.setAnim(want);
@@ -121,7 +124,8 @@ export const playersSystem: System = {
       const rs = rp?.inCar ? vehicles.seatPosition(rp.inCar, rp.id) : null;
       if (rs) {
         x = rs.x; z = rs.z; ry = rs.ry;
-        if (r.anim !== "sit") { r.anim = "sit"; r.avatar.setAnim("sit"); }
+        const a = chooseAnim({ speed: 0, seat: vehicles.state(rp!.inCar!)?.driver === rid ? "driver" : "passenger" });
+        if (r.anim !== a) { r.anim = a; r.avatar.setAnim(a); }
       }
       r.avatar.root.position.set(x, rs ? rs.y : 0, z);
       r.avatar.root.rotation.y = ry;

@@ -10,3 +10,5 @@ CLAUDE.local.md
 node_modules/
 dist/
 .scratch/
+assets-src/previews/_*
+assets-src/__pycache__/

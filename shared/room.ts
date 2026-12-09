@@ -3,12 +3,11 @@
 // Pure logic (no Node/DOM APIs) so it can be unit-tested; server/index.ts wires it to sockets.
 // Money is fictional play money only.
 
-import type { Anim, ClientMsg, Look, RoomState, ServerMsg } from "./protocol";
-import { TOWN_BOUNDS } from "./town";
-import { ARENA, SPAWN } from "./layout";
-import { ACCESSORIES, HATS, OUTFITS } from "./cosmetics";
+import { ANIMS, type ClientMsg, type RoomState, type ServerMsg } from "./protocol";
+import { RV_SPOT, TOWN_BOUNDS } from "./town";
+import { ARENA } from "./layout";
 import type { CreateTable } from "./tables/types";
-import { clamp, num, pub, quant, strip, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./room/module";
+import { clamp, num, pub, quant, strip, validLook, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./room/module";
 import { EconomyModule } from "./room/economy";
 import { ClockModule } from "./room/clock";
 import { SettingsModule } from "./room/settings";
@@ -18,7 +17,7 @@ import { CarsModule } from "./room/cars";
 import { ChallengesModule } from "./room/challenges";
 import { SocialModule } from "./room/social";
 import { CombatModule } from "./room/combat";
-import { ANIMS as ALL_ANIMS } from "./protocol";
+import { NpcsModule } from "./room/npcs";
 
 export { START_CASH, START_DEBT } from "./room/economy";
 export { CHALLENGE_COOLDOWN_MS, MAX_CHALLENGES_PER_ROUND, CHALLENGE_MIN_MS, CHALLENGE_MAX_MS, CHALLENGE_RULES, CHALLENGE_BASE } from "./room/challenges";
@@ -42,17 +41,6 @@ export const MAX_SPEED = 6.5;
 const SNAP_MS = 80; // ~12/s
 /** Interest radius: players further than this from you are left out of your snapshots. */
 export const PLAYER_VIEW = 250;
-const ANIMS: readonly Anim[] = ALL_ANIMS;
-
-function validLook(l: unknown): Look | null {
-  if (!l || typeof l !== "object") return null;
-  const o = l as Record<string, unknown>;
-  if (typeof o.color !== "string" || !/^#[0-9a-f]{6}$/i.test(o.color)) return null;
-  if (!HATS.some((h) => h.id === o.hat)) return null;
-  if (!OUTFITS.some((h) => h.id === o.outfit)) return null;
-  if (!ACCESSORIES.some((h) => h.id === o.accessory)) return null;
-  return { color: o.color, hat: o.hat, outfit: o.outfit, accessory: o.accessory } as Look;
-}
 
 export class Room {
   readonly code: string;
@@ -78,6 +66,7 @@ export class Room {
       new SocialModule(),
       new ClockModule(),
       new SettingsModule(),
+      new NpcsModule(),
       this.economy,
     ];
     const api: RoomApi = {
@@ -164,7 +153,7 @@ export class Room {
       const now = this.o.now();
       // Modules fill in their own fields (onJoin).
       p = {
-        id, name, look, level, x: SPAWN.x + (this.o.rng() - 0.5) * 2, z: SPAWN.z, ry: Math.PI, anim: "idle", seat: null, connected: true,
+        id, name, look, level, x: RV_SPOT.x + (this.o.rng() - 0.5) * 2, z: RV_SPOT.z, ry: RV_SPOT.ry, anim: "idle", seat: null, connected: true,
         key, pkey, leftAt: 0, budget: 40, budgetAt: now, lastMoveAt: now, strikes: 0, koUntil: 0, carriedBy: null, inCar: null,
       } as Partial<Player> as Player;
       for (const m of this.modules) m.onJoin?.(p);
@@ -273,7 +262,7 @@ export class Room {
       held.lastMoveAt = now;
     }
     if (Number.isFinite(msg.ry)) p.ry = msg.ry % (Math.PI * 2);
-    if (ANIMS.includes(msg.anim)) p.anim = msg.anim;
+    if ((ANIMS as readonly string[]).includes(msg.anim)) p.anim = msg.anim;
   }
 
   tick() {

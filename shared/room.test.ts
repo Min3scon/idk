@@ -2,14 +2,20 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Room } from "./room";
 import type { ClientMsg, ServerMsg, Look } from "./protocol";
-import type { CreateTable } from "./tables/types";
+import type { CreateTable, TableLogic } from "./tables/types";
 import type { RoomApi, RoomModule } from "./room/module";
-import { BANK, TABLES } from "./layout";
+import { BANK, FLOOR, SPAWN, TABLES } from "./layout";
 import { SHARK_OFFICE, type EconomyModule } from "./room/economy";
 import { timeOfDay } from "./room/clock";
 
 const look: Look = { color: "#5ad1ff", hat: "cap", outfit: "tee", accessory: "none" };
 const join = (name: string, key: string, pkey?: string): Extract<ClientMsg, { t: "join" }> => ({ t: "join", room: "ABCD", name, look, level: 1, key, ...(pkey ? { pkey } : {}) });
+
+/** New players spawn at the RV; casino tests start them at the casino entrance instead. */
+function atCasino(s: ReturnType<typeof setup>, id: string) {
+  const players = (s.room as unknown as { players: Map<string, { x: number; z: number }> }).players;
+  Object.assign(players.get(id)!, { x: SPAWN.x, z: SPAWN.z });
+}
 
 function setup(opts: { realTables?: boolean; at?: number } = {}) {
   let t = opts.at ?? 1_000_000;
@@ -226,6 +232,7 @@ test("anti-cheat: arena is off-limits and challenge scores are capped by the obs
 test("real tables: sit needs reach, move clamps, snap sent", () => {
   const s = setup({ realTables: true });
   const a = s.room.join("s1", join("Alice", "ka"))!;
+  atCasino(s, a);
   s.room.handle(a, { t: "sit", table: "bj-1" });
   assert.match(s.last("error", a)!.msg, /closer/);
   const spot = TABLES[0];
@@ -516,4 +523,18 @@ test("migration: each player's money rides in the RunSnapshot to the next host (
   const b2 = s2.room.join("x", join("Bob", "kb", "bob-browser-key"))!;
   assert.deepEqual(s2.money(b2), [1534, 0]);
   assert.equal(s2.last("welcome", b2)!.state.phase, "playing");
+});
+
+test("new players start at the RV in the outskirts, walk away from it, and may run", async () => {
+  const { RV_SPOT } = await import("./town");
+  const s = setup();
+  const a = s.room.join("s1", join("Alice", "ka"))!;
+  const p = s.last("welcome", a)!.state.players[0];
+  assert.ok(Math.hypot(p.x - RV_SPOT.x, p.z - RV_SPOT.z) < 1.5, `spawned at ${p.x}, ${p.z}`);
+  s.advance(1000);
+  s.room.handle(a, { t: "move", x: p.x + 5, z: p.z, ry: 0, anim: "run" });
+  s.advance(100);
+  const q = s.last("snap")!.players[0];
+  assert.ok(Math.abs(q.x - (p.x + 5)) < 0.1, "the move was accepted");
+  assert.equal(q.anim, "run");
 });
