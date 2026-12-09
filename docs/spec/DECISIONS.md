@@ -3,6 +3,25 @@
 Newest first. Each: what, why, what else was considered. Made overnight on 2026-12-09 while Jack
 slept; he was asked these in chat with these defaults.
 
+## 0007 Art direction "Toybox Neon" and the rest of the grilling (20:40, all approved)
+- Style name **Toybox Neon**: chunky toy shapes, fat bevels, flat toon colours, warm golden-hour days,
+  purple/teal neon nights, slightly squashed and bouncy. Every asset is remade in Blender to it, modelled
+  properly (edit-mode modelling, subdivision, booleans, remesh/sculpt), never raw intersecting boxes; the
+  old procedural cars/people/buildings are replaced, not kept beside them.
+- Characters: egg-bean body, head about half the height, stubby limbs; eyes/brows/mouth inset in the face so
+  nothing pokes through hats or hair; hats on a fitted head socket; squashy blinking eyes; swappable mouths;
+  body colour + 3 shapes + 6 eyes + 6 mouths + 8 hairstyles, then clothes.
+- Clothes slots hat/top/bottoms/shoes/accessory; stripping goes down to patterned boxers and a vest, never less.
+- No blood: cartoon puffs (stars, dust, a tooth or a coin), goofy ragdolls that poof away. Guns are chunky and
+  cartoonish with bright accents.
+- City name **Fortune Bay**; game and casino stay Lucky Lobby.
+- Opening: wake up in the RV, the shark calls on a flip phone, ~40 s, skippable.
+- If time runs short, protect in this order: looks and polish; GTA core (cars, guns, cops, robbing); RV start +
+  3D menu + loading screen; casino; potions; houses.
+- Low preset keeps the same models and drops extras (shadows, distance, crowd size).
+- Police: forgiving at 1-2 stars, dangerous from 4, silly army with a tank at 6. Busted/wasted cost pocket cash.
+- If a school network blocks P2P the game falls back to solo; a hosted server is a NEEDS-JACK note.
+
 ## 0006 Jack's answers (19:45): Schedule 1 money, RV start, potions, clothes memory
 Supersedes 0003's shared crew bank. Each player has their own cash and bank and can give money to
 friends (in person or by phone transfer), like Schedule 1's co-op. The crew still shares one loan-shark
