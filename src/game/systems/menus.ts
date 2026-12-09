@@ -26,6 +26,7 @@ let lobby: LobbyView | null = null;
 let started = false;
 /** Solo from the title: no server, no P2P, just this browser. */
 let solo = false;
+let sawLobby = false;
 
 function roomFromUrl() {
   const url = new URL(location.href);
@@ -196,6 +197,9 @@ function enterPhase() {
   const net = ctx.net;
   if (!net) return;
   if (net.state.phase === "lobby") {
+    sawLobby = true;
+    // Solo skips the crew lobby: start the run straight away.
+    if (solo) return void net.send({ t: "start" });
     if (!lobby) {
       ctx.modalOpen = true;
       ctx.input.releaseMouse();
@@ -218,7 +222,8 @@ function enterPhase() {
   }
   if (started) return;
   started = true;
-  if (introSeen() && !ctx.params.has("intro")) return void showWaypoint();
+  // The intro plays for everyone who was there when the run started; late joiners and reconnects skip it.
+  if (!sawLobby && !ctx.params.has("intro")) return void showWaypoint();
   ctx.modalOpen = true;
   playIntro(ctx.uiRoot, net.state.debt, () => {
     ctx.modalOpen = false;

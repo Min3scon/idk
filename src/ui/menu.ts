@@ -519,7 +519,10 @@ export function openCredits(root: HTMLElement, onClose: () => void): Close {
   card.setAttribute("aria-label", "Credits");
   card.appendChild(h("div", "lm-card-title", "CREDITS"));
   const lines: [string, string][] = [
-    ["Made by", "The Lucky Lobby team"],
+    ["A game by", "Jack"],
+    ["Play-testers", "Lucas and Charlie"],
+    ["3D models", "Made in Blender"],
+    ["Multiplayer", "PeerJS (MIT License)"],
     ["Display font", "Bowlby One (SIL Open Font License)"],
     ["Body font", "Nunito (SIL Open Font License)"],
     ["3D engine", "three.js (MIT License)"],

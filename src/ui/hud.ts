@@ -68,6 +68,7 @@ export function createHud(
 
   // ---- top-left ----
   const tl = el("div", "ll-tl", undefined, hud);
+  tl.hidden = true; // room code + crew live in the pause menu (Jack: not on the HUD)
   const roomP = el("div", "ll-panel ll-room", undefined, tl);
   const roomCode = el("b", "", "", roomP);
   btn("", "Invite", "Copy invite link", () => opts.onInvite(), roomP);
