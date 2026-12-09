@@ -15,6 +15,7 @@ import { createProps } from "../../world/props";
 import { createTown } from "../../world/town";
 import { createCasinoExterior } from "../../world/town-exterior";
 import { createTownLife } from "../../world/townlife";
+import { onSettingsChange, type Settings } from "../../ui/settings";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
 
@@ -39,11 +40,18 @@ export type World = ReturnType<typeof buildWorld>;
 
 let ctx: GameCtx;
 let wasOutside = false;
+let compiled = false;
+
+function applyDrawDistance(s: Settings) {
+  ctx.world.town.setDrawDistance(s.drawDistance === "auto" ? (ctx.quality === "high" ? 400 : 250) : s.drawDistance);
+}
 
 export const worldSystem: System = {
   name: "world",
   init(c) {
     ctx = c;
+    applyDrawDistance(ctx.settings);
+    onSettingsChange(applyDrawDistance);
   },
   update(dt, now) {
     const t = now / 1000;
@@ -55,12 +63,17 @@ export const worldSystem: System = {
     extras.update(t, dt);
     dealership.update(t, dt);
     townLife.update(t, dt, me);
-    town.update(t, dt, me);
+    town.update(t, dt, me, ctx.camera);
     casinoExt.update(t, dt);
-    const outside = !!net && !ctx.challenge && !isIndoors(ctx.camera.position.x, ctx.camera.position.z);
+    const outside = !ctx.challenge && !isIndoors(ctx.camera.position.x, ctx.camera.position.z);
     if (outside !== wasOutside) {
       wasOutside = outside;
       town.setOutside(outside);
+    }
+    // Compile every town shader once, up front, so the first look down a new street doesn't stall.
+    if (outside && !compiled) {
+      compiled = true;
+      ctx.renderer.compile(ctx.scene, ctx.camera);
     }
     if (net) bank.update(t, net.state.savings ?? 0);
     poker3d.update(t, dt);

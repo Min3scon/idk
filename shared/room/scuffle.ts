@@ -4,6 +4,7 @@
 import { CARRY_MAX_MS, GRAB_IMMUNE_MS, GRAB_RANGE, KO_IMMUNE_MS, KO_MS, PUNCH_COOLDOWN_MS, PUNCH_HP, PUNCH_RANGE, PUNCH_REGEN_MS, STRUGGLE_GAP_MS, STRUGGLES_TO_ESCAPE, THROW_DIST } from "../protocol";
 import type { ClientMsg } from "../protocol";
 import { FLOOR, NPC_IDS, SPAWN } from "../layout";
+import { TOWN_BOUNDS, isIndoors, townBlocked } from "../town";
 import { clamp, type Player, type RoomApi, type RoomModule } from "./module";
 import type { TablesModule } from "./tables";
 import { NPC_PUNCH, type NpcsModule } from "./npcs";
@@ -77,8 +78,11 @@ export class ScuffleModule implements RoomModule {
     const now = this.api.now();
     const from = c ?? v;
     const d = thrown ? THROW_DIST : 0.9;
-    v.x = clamp(from.x + Math.sin(from.ry) * d, FLOOR.minX, FLOOR.maxX);
-    v.z = clamp(from.z + Math.cos(from.ry) * d, FLOOR.minZ, FLOOR.maxZ);
+    // Indoors you land on the casino floor; outdoors anywhere in town that isn't inside a wall.
+    const indoors = isIndoors(from.x, from.z), b = indoors ? FLOOR : TOWN_BOUNDS;
+    v.x = clamp(from.x + Math.sin(from.ry) * d, b.minX, b.maxX);
+    v.z = clamp(from.z + Math.cos(from.ry) * d, b.minZ, b.maxZ);
+    if (!indoors && townBlocked(v.x, v.z, 0.4)) { v.x = from.x; v.z = from.z; }
     v.carriedBy = null;
     v.lastMoveAt = now;
     v.grabImmuneUntil = now + GRAB_IMMUNE_MS;

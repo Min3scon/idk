@@ -752,6 +752,11 @@ export const TOWN_AREAS = TOWN.areas;
 export const TOWN_PLACES = TOWN.places;
 export const TOWN_COLLIDERS: Collider[] = TOWN.colliders;
 export const ROADS: RoadSeg[] = TOWN.roads;
+/** Where the crew's RV is parked and new runs start: the middle of the Shady Acres dirt lot, facing the city (east). */
+export const RV_SPOT: { x: number; z: number; ry: number } = (() => {
+  const tp = TOWN_PLACES.find((p) => p.name === "Shady Acres Trailer Park")!;
+  return { x: tp.x, z: tp.z, ry: Math.PI / 2 };
+})();
 /** Every place you can use: shops, ATMs, gas, hospitals, police, houses for sale, the casino and the dealership. */
 export const PLACES: Place[] = TOWN.placeList;
 

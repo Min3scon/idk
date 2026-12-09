@@ -129,3 +129,13 @@ test("chunks list every building and prop once, by position, and every area wher
   assert.ok(seenB.every((n) => n === 1) && seenP.every((n) => n === 1));
   TOWN.areas.forEach((a, i) => assert.ok(TOWN_CHUNKS[chunkIndex((a.minX + a.maxX) / 2, (a.minZ + a.maxZ) / 2)].areas.includes(i)));
 });
+
+test("RV_SPOT: new runs start on clear ground at the trailer park in the outskirts", async () => {
+  const { RV_SPOT, districtOf, isIndoors } = await import("./town");
+  assert.ok(RV_SPOT.x < -768 && RV_SPOT.x > -1000, `x ${RV_SPOT.x}`);
+  assert.equal(districtOf(RV_SPOT.x, RV_SPOT.z), "outskirts");
+  assert.ok(Math.hypot(RV_SPOT.x - -885, RV_SPOT.z - 502) < 40, "near Shady Acres");
+  assert.equal(townBlocked(RV_SPOT.x, RV_SPOT.z, 4), false, "room for the RV and the crew");
+  assert.equal(isIndoors(RV_SPOT.x, RV_SPOT.z), false);
+  assert.ok(Number.isFinite(RV_SPOT.ry));
+});

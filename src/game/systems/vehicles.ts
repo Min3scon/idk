@@ -10,6 +10,8 @@ export const vehiclesSystem: System = {
   name: "vehicles",
   init(c) {
     ctx = c;
+    // No day clock yet (ticket 07): headlights stay off unless ?night=1 forces night.
+    ctx.world.vehicles.setLights(ctx.params.get("night") === "1");
   },
   update(dt) {
     if (!ctx.net) return;

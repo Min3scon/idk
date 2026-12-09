@@ -3,9 +3,9 @@
 // Pure logic (no Node/DOM APIs) so it can be unit-tested; server/index.ts wires it to sockets.
 // Money is fictional play money only.
 
-import type { Anim, ClientMsg, RoomState, ServerMsg } from "./protocol";
-import { TOWN_BOUNDS } from "./town";
-import { ARENA, SPAWN } from "./layout";
+import { ANIMS, type ClientMsg, type RoomState, type ServerMsg } from "./protocol";
+import { RV_SPOT, TOWN_BOUNDS } from "./town";
+import { ARENA } from "./layout";
 import type { CreateTable } from "./tables/types";
 import { clamp, num, pub, quant, strip, validLook, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./room/module";
 import { EconomyModule } from "./room/economy";
@@ -40,7 +40,6 @@ export const MAX_SPEED = 6.5;
 const SNAP_MS = 80; // ~12/s
 /** Interest radius: players further than this from you are left out of your snapshots. */
 export const PLAYER_VIEW = 250;
-const ANIMS: Anim[] = ["idle", "walk", "sit", "cheer", "sad"];
 
 export class Room {
   readonly code: string;
@@ -152,7 +151,7 @@ export class Room {
       const now = this.o.now();
       // Modules fill in their own fields (onJoin).
       p = {
-        id, name, look, level, x: SPAWN.x + (this.o.rng() - 0.5) * 2, z: SPAWN.z, ry: Math.PI, anim: "idle", seat: null, connected: true,
+        id, name, look, level, x: RV_SPOT.x + (this.o.rng() - 0.5) * 2, z: RV_SPOT.z, ry: RV_SPOT.ry, anim: "idle", seat: null, connected: true,
         key, pkey, leftAt: 0, budget: 40, budgetAt: now, lastMoveAt: now, strikes: 0, koUntil: 0, carriedBy: null, inCar: null,
       } as Partial<Player> as Player;
       for (const m of this.modules) m.onJoin?.(p);
@@ -261,7 +260,7 @@ export class Room {
       held.lastMoveAt = now;
     }
     if (Number.isFinite(msg.ry)) p.ry = msg.ry % (Math.PI * 2);
-    if (ANIMS.includes(msg.anim)) p.anim = msg.anim;
+    if ((ANIMS as readonly string[]).includes(msg.anim)) p.anim = msg.anim;
   }
 
   tick() {

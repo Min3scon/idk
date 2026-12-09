@@ -11,6 +11,8 @@ export interface Settings {
   /** Show the full-screen BIG WIN / big loss celebrations. */
   winScreens: boolean;
   reduceMotion: boolean;
+  /** How far the city is drawn (m); "auto" = 400 on high quality, 250 on low. */
+  drawDistance: "auto" | 250 | 400 | 600;
   /** Action -> key codes (defaults in src/input.ts). */
   bindings: Bindings;
 }
@@ -30,6 +32,7 @@ export const DEFAULT_SETTINGS: Settings = {
   winScreens: true,
   reduceMotion: typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches,
   bindings: DEFAULT_BINDINGS,
+  drawDistance: "auto",
 };
 
 const clamp = (v: unknown, lo: number, hi: number, d: number) =>
@@ -69,6 +72,7 @@ export function loadSettings(): Settings {
     showFps: bool(raw.showFps, d.showFps),
     winScreens: bool(raw.winScreens, d.winScreens),
     reduceMotion: bool(raw.reduceMotion, d.reduceMotion),
+    drawDistance: raw.drawDistance === 250 || raw.drawDistance === 400 || raw.drawDistance === 600 ? raw.drawDistance : "auto",
     bindings: bindings(raw.bindings),
   };
   return { ...current };
