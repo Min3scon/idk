@@ -1,0 +1,78 @@
+/* Page shell only. HUD and panels: src/ui/ui.css. Character creator: src/ui/customize.css. */
+/* Fonts: Bowlby One (display) + Nunito (body), both SIL OFL 1.1. Files + licences in public/fonts/. */
+@font-face { font-family: "Bowlby One"; src: url("/fonts/bowlby-one-latin.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Nunito"; src: url("/fonts/nunito-latin-var.woff2") format("woff2"); font-weight: 200 1000; font-style: normal; font-display: swap; }
+
+:root {
+  --ink: #1b0f2e; --cream: #fff1d6; --mustard: #f2b632; --burgundy: #7a1730; --burgundy-dk: #4d0c1d;
+  --felt: #1f6b3a; --felt-dk: #134726; --teal: #2bb3a3; --pink: #ff3d7f; --paper: #f6e3bd;
+  --display: "Bowlby One", "Arial Black", Impact, sans-serif;
+  --body: "Nunito", "Trebuchet MS", "Segoe UI", sans-serif;
+  --line: 3px solid var(--ink); --drop: 4px 4px 0 var(--ink);
+  font-family: var(--body); font-weight: 700; color: var(--cream);
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden; background: var(--ink);
+  overscroll-behavior: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+}
+#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+#ui { position: fixed; inset: 0; pointer-events: none; }
+#ui > * { pointer-events: auto; }
+
+#joy {
+  position: fixed; left: 0; top: 0; width: 112px; height: 112px; border-radius: 50%;
+  border: 3px dashed rgba(255, 241, 214, 0.55); background: rgba(27, 15, 46, 0.25); pointer-events: none; display: none; z-index: 5;
+}
+#joy.on { display: block; }
+#knob { position: absolute; left: 28px; top: 28px; width: 50px; height: 50px; border-radius: 50%; background: var(--mustard); border: var(--line); box-shadow: 3px 3px 0 var(--ink); }
+
+#prompt {
+  position: fixed; left: 50%; bottom: calc(110px + env(safe-area-inset-bottom)); transform: translate(-50%, 20px) rotate(-1.5deg);
+  opacity: 0; pointer-events: none; z-index: 4; min-height: 48px;
+  font: 400 19px var(--display); letter-spacing: 0.5px; color: var(--ink); background: var(--mustard); border: var(--line); border-radius: 6px 14px 6px 14px;
+  padding: 12px 22px; box-shadow: var(--drop); cursor: pointer; transition: transform 0.15s, opacity 0.15s;
+}
+#prompt.on { opacity: 1; pointer-events: auto; transform: translate(-50%, 0) rotate(-1.5deg); }
+#prompt:active { transform: translate(-50%, 0) translate(3px, 3px) rotate(-1.5deg); box-shadow: 1px 1px 0 var(--ink); }
+#prompt kbd { font: 900 13px var(--body); background: var(--cream); border: 2px solid var(--ink); border-radius: 4px; padding: 1px 7px; margin-left: 8px; vertical-align: 2px; }
+@media (pointer: coarse) { #prompt kbd { display: none; } }
+
+#toasts { position: fixed; left: 50%; top: calc(150px + env(safe-area-inset-top)); transform: translateX(-50%); display: grid; gap: 8px; z-index: 30; pointer-events: none; justify-items: center; }
+.toast {
+  background: var(--cream); color: var(--ink); border: var(--line); border-radius: 4px; padding: 8px 14px; font-weight: 800;
+  max-width: 90vw; box-shadow: var(--drop); animation: toast-in 0.25s ease-out;
+}
+.toast:nth-child(odd) { transform: rotate(-1deg); }
+.toast:nth-child(even) { transform: rotate(0.8deg); }
+@keyframes toast-in { from { opacity: 0; translate: 0 -10px; } }
+
+#loading {
+  position: fixed; inset: 0; display: none; place-items: center; z-index: 50; background: var(--burgundy);
+  font: 400 30px var(--display); color: var(--mustard); letter-spacing: 1px; text-shadow: 3px 3px 0 var(--ink);
+}
+#loading.on { display: grid; }
+
+#challenge-hud { position: fixed; inset: 0; pointer-events: none; display: none; z-index: 6; }
+#challenge-hud.on { display: block; }
+.ll-offline { max-width: 520px; font: 700 17px/1.5 var(--body); color: var(--ink); background: var(--cream); padding: 22px 26px; border: var(--line); border-radius: 6px; box-shadow: 6px 6px 0 var(--ink); }
+.ll-offline b { font: 400 24px var(--display); color: var(--burgundy); }
+.ll-offline code { background: var(--paper); border: 2px solid var(--ink); padding: 0 6px; border-radius: 3px; }
+.ll-offline button { margin-top: 14px; min-height: 48px; font: 400 18px var(--display); padding: 10px 22px; border-radius: 6px; border: var(--line); background: var(--mustard); color: var(--ink); cursor: pointer; box-shadow: var(--drop); }
+
+/* Challenge text: inline-styled in src/challenges/common.ts, so we override here. Bar sits under the wallet sign. */
+#challenge-hud > div { font-family: var(--body) !important; text-shadow: 2px 2px 0 var(--ink), -1px -1px 0 var(--ink), 1px -1px 0 var(--ink), -1px 1px 0 var(--ink) !important; }
+#challenge-hud > div > div:first-child {
+  top: calc(152px + env(safe-area-inset-top)) !important; left: 50% !important; right: auto !important; transform: translateX(-50%) rotate(-1deg);
+  width: max-content; max-width: calc(100vw - 20px); padding: 5px 16px; font-size: 18px !important; font-weight: 900 !important;
+  color: var(--ink); text-shadow: none !important; background: var(--mustard); border: var(--line); border-radius: 3px; box-shadow: var(--drop);
+}
+#challenge-hud > div > div:first-child:empty { display: none; }
+#challenge-hud > div > div:nth-child(2) { font-family: var(--display) !important; font-weight: 400 !important; color: var(--mustard); text-shadow: 4px 4px 0 var(--ink) !important; }
+
+/* Secondary hint inside the interaction prompt: "chat T" */
+#prompt .pr-alt {
+  display: inline-block; margin-left: 12px; padding-left: 12px; border-left: 3px solid var(--ink);
+  font: 800 13px var(--body); letter-spacing: 0; text-transform: lowercase; opacity: 0.8; vertical-align: 2px;
+}
+#prompt .pr-alt kbd { margin-left: 4px; }

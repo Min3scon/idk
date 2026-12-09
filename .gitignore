@@ -5,3 +5,7 @@ CLAUDE.local.md
 # Secrets
 .env
 .env.*
+
+# Build output and dependencies
+node_modules/
+dist/

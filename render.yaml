@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: lucky-lobby
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npx tsx server/index.ts
+    envVars:
+      - key: NODE_VERSION
+        value: "22"

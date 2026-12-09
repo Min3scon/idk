@@ -1,0 +1,74 @@
+/* Shared tokens + fonts (also in src/style.css): repeated so this file works standalone on dev pages. Keep in sync. */
+@font-face { font-family: "Bowlby One"; src: url("/fonts/bowlby-one-latin.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Nunito"; src: url("/fonts/nunito-latin-var.woff2") format("woff2"); font-weight: 200 1000; font-style: normal; font-display: swap; }
+
+:root {
+  --ink: #1b0f2e; --cream: #fff1d6; --mustard: #f2b632; --burgundy: #7a1730; --burgundy-dk: #4d0c1d;
+  --felt: #1f6b3a; --felt-dk: #134726; --teal: #2bb3a3; --pink: #ff3d7f; --paper: #f6e3bd;
+  --display: "Bowlby One", "Arial Black", Impact, sans-serif;
+  --body: "Nunito", "Trebuchet MS", "Segoe UI", sans-serif;
+  --line: 3px solid var(--ink); --drop: 4px 4px 0 var(--ink);
+}
+.cz-overlay {
+  position: fixed; inset: 0; z-index: 1000;
+  display: flex; align-items: center; justify-content: center;
+  background: repeating-linear-gradient(45deg, rgba(27, 15, 46, 0.18) 0 2px, transparent 2px 26px), repeating-linear-gradient(-45deg, rgba(27, 15, 46, 0.18) 0 2px, transparent 2px 26px), #621228;
+  font-family: var(--body, sans-serif); font-weight: 700; color: var(--ink, #1b0f2e);
+}
+.cz-panel {
+  display: flex; gap: 20px; width: min(1000px, 96vw); height: min(640px, 92vh);
+  background: var(--cream); border: 3px solid var(--ink); border-radius: 4px; padding: 18px;
+  box-shadow: 8px 8px 0 var(--ink);
+}
+.cz-preview {
+  position: relative; flex: 1 1 45%; min-height: 0; border-radius: 3px; border: 3px solid var(--ink);
+  background: radial-gradient(ellipse at 50% 85%, #2a7d48 0 30%, transparent 31%), var(--burgundy);
+}
+.cz-canvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+.cz-canvas:active { cursor: grabbing; }
+.cz-hint { position: absolute; bottom: 10px; width: 100%; text-align: center; color: var(--cream); opacity: 0.7; font-size: 13px; pointer-events: none; }
+.cz-side { flex: 1 1 55%; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.cz-title { margin: 0; font-family: var(--display); font-weight: 400; font-size: 30px; color: var(--burgundy); letter-spacing: 0.5px; transform: rotate(-1.5deg); transform-origin: left; }
+.cz-name-label { display: flex; flex-direction: column; gap: 4px; font-weight: 700; font-size: 14px; opacity: 0.95; }
+.cz-name {
+  font: 800 20px var(--body); padding: 10px 14px; border-radius: 3px; min-height: 48px;
+  border: 3px solid var(--ink); background: #fff; color: var(--ink); outline: none; box-shadow: 3px 3px 0 var(--ink);
+}
+.cz-name:focus { background: #fffbe8; box-shadow: 3px 3px 0 var(--mustard); }
+.cz-name.cz-bad { border-color: var(--pink); box-shadow: 3px 3px 0 var(--pink); }
+.cz-tabs { display: flex; gap: 6px; }
+.cz-tabs button {
+  flex: 1; font: 400 15px var(--display); padding: 10px 6px; min-height: 44px; border-radius: 4px 4px 0 0; cursor: pointer;
+  border: 3px solid var(--ink); background: var(--paper); color: var(--ink);
+}
+.cz-tabs button.cz-on { background: var(--mustard); color: var(--ink); transform: translateY(-3px); }
+.cz-grid {
+  flex: 1; min-height: 0; overflow-y: auto; display: grid; gap: 10px; align-content: start;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); padding: 4px;
+}
+.cz-colors { grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); }
+.cz-tile {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  min-height: 96px; border-radius: 4px; cursor: pointer; color: var(--ink);
+  border: 3px solid var(--ink); background: #fff; box-shadow: 3px 3px 0 var(--ink);
+  font: 800 13px var(--body); transition: transform 0.08s;
+}
+.cz-tile:hover:not(:disabled) { transform: rotate(-2deg); }
+.cz-tile.cz-sel { background: var(--mustard); box-shadow: 0 0 0 3px var(--cream), 0 0 0 6px var(--ink), 3px 3px 0 6px var(--ink); }
+.cz-swatch { min-height: 64px; }
+.cz-ico { font-size: 34px; line-height: 1; }
+.cz-locked { opacity: 0.45; cursor: not-allowed; filter: grayscale(0.7); }
+.cz-lock { position: absolute; top: 4px; right: 4px; font-size: 11px; background: var(--ink); color: var(--cream); padding: 1px 6px; border-radius: 2px; transform: rotate(4deg); }
+.cz-actions { display: flex; gap: 10px; }
+.cz-actions button {
+  font: 400 18px var(--display); padding: 14px 18px; min-height: 52px; border-radius: 5px; cursor: pointer;
+  border: 3px solid var(--ink); box-shadow: 4px 4px 0 var(--ink); color: var(--ink); background: var(--paper);
+}
+.cz-actions .cz-done { flex: 1; background: var(--teal); font-size: 22px; }
+.cz-actions .cz-done:disabled { filter: grayscale(1); opacity: 0.5; cursor: not-allowed; }
+.cz-actions button:active:not(:disabled) { transform: translate(3px, 3px); box-shadow: 1px 1px 0 var(--ink); }
+@media (max-width: 720px), (orientation: portrait) {
+  .cz-panel { flex-direction: column; height: 96vh; padding: 12px; gap: 10px; }
+  .cz-preview { flex: 0 0 34%; }
+  .cz-title { font-size: 22px; }
+}

@@ -1,0 +1,60 @@
+/* Shared tokens + fonts (also in src/style.css): repeated so this file works standalone on dev pages. Keep in sync. */
+@font-face { font-family: "Bowlby One"; src: url("/fonts/bowlby-one-latin.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Nunito"; src: url("/fonts/nunito-latin-var.woff2") format("woff2"); font-weight: 200 1000; font-style: normal; font-display: swap; }
+
+:root {
+  --ink: #1b0f2e; --cream: #fff1d6; --mustard: #f2b632; --burgundy: #7a1730; --burgundy-dk: #4d0c1d;
+  --felt: #1f6b3a; --felt-dk: #134726; --teal: #2bb3a3; --pink: #ff3d7f; --paper: #f6e3bd;
+  --display: "Bowlby One", "Arial Black", Impact, sans-serif;
+  --body: "Nunito", "Trebuchet MS", "Segoe UI", sans-serif;
+  --line: 3px solid var(--ink); --drop: 4px 4px 0 var(--ink);
+}
+.hp-panel {
+  position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 50;
+  width: min(940px, calc(100vw - 16px)); max-height: 62vh; overflow: auto; box-sizing: border-box;
+  background: var(--burgundy, #7a1730); color: var(--cream, #fff1d6);
+  border: 3px solid var(--ink, #1b0f2e); border-radius: 6px 6px 18px 6px; box-shadow: 7px 7px 0 var(--ink, #1b0f2e);
+  font-family: var(--body, sans-serif); font-weight: 700; padding: 10px 14px 14px;
+}
+.hp-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.hp-title { font-family: var(--display); font-size: 24px; color: var(--mustard); text-shadow: 3px 3px 0 var(--ink); letter-spacing: 1px; transform: rotate(-2deg); }
+.hp-status { flex: 1; font-weight: 800; font-style: italic; color: var(--cream); }
+.hp-timer { font-family: var(--display); font-size: 26px; min-width: 64px; text-align: center; background: var(--ink); color: var(--mustard); border-radius: 3px; padding: 2px 10px; border: 3px solid var(--ink); }
+.hp-timer.hp-hurry { background: var(--pink); color: var(--ink); animation: hp-pulse .5s infinite alternate; }
+@keyframes hp-pulse { to { transform: scale(1.08); } }
+.hp-btn, .hp-chip, .hp-horse { min-height: 44px; min-width: 44px; border-radius: 5px; font: inherit; font-weight: 800; cursor: pointer; border: 3px solid var(--ink); }
+.hp-btn:disabled, .hp-chip:disabled, .hp-horse:disabled { cursor: default; }
+.hp-close { background: var(--cream); color: var(--ink); font-size: 15px; font-weight: 900; box-shadow: 3px 3px 0 var(--ink); }
+.hp-body { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 12px; }
+@media (max-width: 680px) { .hp-body { grid-template-columns: 1fr; } }
+.hp-card { display: flex; flex-direction: column; gap: 6px; }
+.hp-horse { display: grid; grid-template-columns: 40px 1fr auto; grid-template-rows: auto auto; align-items: center; column-gap: 8px; text-align: left; background: var(--cream); color: var(--ink); padding: 4px 10px; box-shadow: 3px 3px 0 var(--ink); }
+.hp-horse:disabled { opacity: 1; filter: saturate(.85); }
+.hp-horse.hp-sel { background: var(--mustard); box-shadow: 5px 5px 0 var(--ink); transform: translate(-2px, -2px) rotate(-.5deg); }
+.hp-horse.hp-win { background: var(--teal); animation: hp-pulse .4s infinite alternate; }
+.hp-num { grid-row: span 2; width: 36px; height: 36px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 900; color: var(--ink); border: 3px solid var(--ink); }
+.hp-name { font-size: 16px; }
+.hp-odds { grid-row: span 2; font-family: var(--display); font-size: 22px; color: var(--burgundy); }
+.hp-tot { font-size: 12px; opacity: .85; }
+.hp-side { display: flex; flex-direction: column; gap: 10px; }
+.hp-strip { position: relative; background: repeating-linear-gradient(90deg, #1f6b3a 0 30px, #1a5e33 30px 60px); border: 3px solid var(--ink); border-radius: 3px; box-shadow: 3px 3px 0 var(--ink); padding: 4px 6px; }
+.hp-lane { position: relative; height: 26px; border-bottom: 2px dashed #ffffff55; }
+.hp-lane:last-child { border-bottom: 0; }
+.hp-runner { position: absolute; top: 1px; width: 24px; height: 22px; border-radius: 10px 14px 8px 8px; font-size: 13px; font-weight: 900; color: var(--ink); text-align: center; line-height: 22px; border: 2px solid var(--ink); }
+.hp-finish { position: absolute; top: 0; bottom: 0; width: 8px; margin-left: 24px; background: repeating-linear-gradient(0deg, #fff 0 6px, #111 6px 12px); }
+.hp-controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.hp-controls.hp-hidden { display: none; }
+.hp-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.hp-chip { width: 52px; height: 52px; border-radius: 50%; background: #2a2233; color: #fff; border: 3px solid var(--ink); box-shadow: inset 0 0 0 4px rgba(0,0,0,0), inset 0 0 0 5px #fff, 3px 3px 0 var(--ink); }
+.hp-chip.hp-sel { background: var(--mustard); color: var(--ink); transform: translateY(-3px); }
+.hp-chip:disabled { opacity: .4; }
+.hp-bet { flex: 1; font-family: var(--display); font-weight: 400; font-size: 18px; background: var(--mustard); color: var(--ink); box-shadow: 4px 4px 0 var(--ink); padding: 6px 14px; }
+.hp-bet:disabled { opacity: .5; box-shadow: none; }
+.hp-mine { font-weight: 700; font-size: 18px; }
+.hp-result { font-size: 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.hp-result .hp-num { grid-row: auto; }
+.hp-pay { width: 100%; font-family: var(--display); font-size: 28px; color: var(--mustard); text-shadow: 3px 3px 0 var(--ink); }
+.hp-lost { width: 100%; color: var(--cream); font-style: italic; }
+.hp-toast { position: absolute; left: 50%; top: 8px; transform: translateX(-50%) scale(.8); opacity: 0; pointer-events: none; background: var(--pink); color: var(--ink); padding: 8px 16px; border-radius: 3px; font-weight: 900; transition: .2s; border: 3px solid var(--ink); box-shadow: 3px 3px 0 var(--ink); }
+.hp-toast.hp-show { opacity: 1; transform: translateX(-50%) scale(1); }
+.hp-empty { padding: 20px; }
