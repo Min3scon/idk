@@ -1,4 +1,4 @@
-/* Lucky Lobby UI: rundown cartoon Vegas. Flat colour, ink outlines, hard offset shadows. All classes prefixed ll-. */
+/* House Money UI: rundown cartoon Vegas. Flat colour, ink outlines, hard offset shadows. All classes prefixed ll-. */
 /* Shared tokens + fonts (also in src/style.css): repeated so this file works standalone on dev pages. Keep in sync. */
 @font-face { font-family: "Bowlby One"; src: url("/fonts/bowlby-one-latin.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
 @font-face { font-family: "Nunito"; src: url("/fonts/nunito-latin-var.woff2") format("woff2"); font-weight: 200 1000; font-style: normal; font-display: swap; }

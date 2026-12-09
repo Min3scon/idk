@@ -1,10 +1,11 @@
-# Lucky Lobby
+# House Money
 
-A goofy 3D multiplayer casino that runs in the browser. 2–8 friends share **one wallet of
-fictional money** and try to hit each round's target. If the wallet hits zero, you're
-bankrupt and the game is over. Play blackjack, roulette, and 3 silly challenges.
+A goofy co-op open-world crime game that runs in the browser. Up to 8 friends start broke in the
+desert next to their old RV, the **Lucky Rover**, owing Big Sal the loan shark. Drive into Fortune
+Bay and make money any way you like: steal cars, rob any building, brew and sell fizzy potions in
+the Rover, and gamble at the Lucky Lobby casino. A game by Jack.
 
-**Fictional money only. No real-money gambling.**
+**Play money only. No real-money gambling.** Play it at https://min3scon.github.io/idk/.
 
 ## Run locally
 
@@ -23,12 +24,18 @@ Deploy the game (see below) and send everyone the URL, optionally with `?room=CO
 
 ## Controls
 
-| Key        | Action          |
-| ---------- | --------------- |
-| WASD / ←↑↓→ | Move           |
-| E          | Sit / use       |
-| Enter      | Chat            |
-| Esc        | Close           |
+Default keys (rebind them in Settings).
+
+| Key | Action |
+| --- | --- |
+| WASD | Move / drive |
+| Mouse | Look, aim (right button), shoot or punch (left button) |
+| E | Use, enter, talk |
+| F | Get in or out of a car |
+| Tab (hold) | Weapon wheel |
+| P | Phone |
+| M | Map |
+| Esc | Pause (crew, invite code, settings) |
 
 ## Deploy
 

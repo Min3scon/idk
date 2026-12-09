@@ -17,7 +17,7 @@ import { currentHour, setTime } from "./world";
 
 let ctx: GameCtx;
 let menuRv: RvMesh | null = null;
-let lamp: PointLight, fire: PointLight, flame: Mesh, room: Group, backdrop: Mesh;
+let lamp: PointLight, fire: PointLight, flame: Mesh, room: Group, backdrop: Mesh, camp: Group;
 let speed = 0, lastX = NaN, lastZ = NaN, paintedAt = -1, doorOpen = 0, doorUntil = 0, roomD = 3;
 let lastCar: string | null = null, lastPhase = "", blendT = 1, blendDur = 0.5;
 const look = { yaw: 0, pitch: 0, drag: false, x: 0, y: 0 };
@@ -249,7 +249,7 @@ export const roverSystem: System = {
     // Both lights exist before the first compile (adding lights later recompiles every material).
     lamp = new PointLight(0xffb36b, 0, 9, 1.6);
     fire = new PointLight(0xff8a3a, 0, 9, 1.8);
-    ctx.scene.add(lamp, fire, buildCamp(), (room = buildRoom()));
+    ctx.scene.add(lamp, fire, (camp = buildCamp()), (room = buildRoom()));
     menuRv = createRvMesh();
     menuRv.root.position.set(RV_SPOT.x, 0, RV_SPOT.z);
     menuRv.root.rotation.y = RV_SPOT.ry;
@@ -285,7 +285,9 @@ export const roverSystem: System = {
 
     // Camp: the fire flickers; the room's lamp is on while you're in it.
     const flick = 0.85 + Math.sin(t * 11) * 0.08 + Math.sin(t * 23.7) * 0.06;
-    fire.intensity = inside ? 0 : 3.2 * flick;
+    // The camp only stands while the Rover is parked at home (it packs up when you drive off).
+    camp.visible = Math.hypot(p.x - RV_SPOT.x, p.z - RV_SPOT.z) < 4;
+    fire.intensity = inside || !camp.visible ? 0 : 3.2 * flick;
     flame.scale.set(1, flick * 1.1, 1);
     room.visible = inside;
     lamp.intensity = inside ? 4 : 0;

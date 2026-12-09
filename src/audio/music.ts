@@ -1,4 +1,4 @@
-// Lucky Lobby audio: WebAudio-synthesized lounge music + sound effects.
+// House Money audio: WebAudio-synthesized lounge music + sound effects.
 // No audio files, no dependencies. AudioContext is created lazily.
 
 type Intensity = 0 | 1 | 2;
