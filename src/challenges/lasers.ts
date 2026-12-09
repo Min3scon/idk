@@ -3,12 +3,12 @@
 
 import { BoxGeometry, CylinderGeometry, Mesh, MeshBasicMaterial } from "three";
 import { CHALLENGE_NAMES } from "../../shared/layout";
-import { ChallengeBase, pct, type Bounds, type Game } from "./common";
+import { ChallengeBase, pct, START_X, type Bounds, type Game } from "./common";
 import type { ChallengeCtx } from "./index";
 
 const HALF_W = 4; // corridor half width (z)
 const SAFE_X = 66;
-const CHECKPOINTS = [42, 50.5, 58.5];
+const CHECKPOINTS = [START_X, 52, 59];
 const PR = 0.35; // player radius
 
 type Beam =
@@ -24,7 +24,7 @@ export class LasersRun extends ChallengeBase {
     const rng = this.rng;
     const p = ctx.player;
     const emg = ctx.emergency;
-    const b: Bounds = { minX: 41, maxX: 68, minZ: -HALF_W + 0.4, maxZ: HALF_W - 0.4 };
+    const b: Bounds = { minX: START_X - 1, maxX: 68, minZ: -HALF_W + 0.4, maxZ: HALF_W - 0.4 };
     const limit = emg ? 40 : 45;
     const par = 14;
     const sp = emg ? 1.3 : 1;
@@ -53,14 +53,21 @@ export class LasersRun extends ChallengeBase {
 
     // ---- beams ----
     const beams: Beam[] = [];
-    let x = 45;
+    // Beams are spaced along the corridor; each keeps clear of the checkpoints (where a tripped runner
+    // respawns; a sweep beam counts its full swing) and of the finish line, so no beam sits on the goal.
+    let x = START_X + 2.5;
     const order: Beam["kind"][] = ["blink", "sweep", "gap", "blink", "gap", "sweep", "blink", "gap", "sweep"];
     for (const kind of order) {
+      const cx = kind === "sweep" ? x + 0.8 : x;
+      const reach = kind === "sweep" ? 1.3 + 0.7 : 0.8;
+      if (CHECKPOINTS.some((c) => Math.abs(c - cx) < reach)) {
+        x = Math.max(...CHECKPOINTS.filter((c) => Math.abs(c - cx) < reach)) + reach + 0.1 - (kind === "sweep" ? 0.8 : 0);
+      }
+      if ((kind === "sweep" ? x + 0.8 + 1.3 : x) > SAFE_X - 1.6) break;
       if (kind === "blink") beams.push({ kind, x, period: (2.2 + rng() * 0.6) / sp, on: 0.55, off0: rng() });
       else if (kind === "sweep") beams.push({ kind, x: x + 0.8, amp: 1.3, speed: (1.4 + rng() * 0.4) * sp, ph: rng() * 6 });
       else beams.push({ kind, x, gap: emg ? 2.0 : 2.4, speed: (0.9 + rng() * 0.3) * sp, ph: rng() * 6 });
-      x += kind === "sweep" ? 3.2 : 2.6;
-      if (CHECKPOINTS.some((c) => Math.abs(c - x) < 0.8)) x += 1;
+      x += kind === "sweep" ? 3.0 : 2.0;
     }
     const beamOn = new MeshBasicMaterial({ color: 0xff2a3a, toneMapped: false });
     const beamOff = new MeshBasicMaterial({ color: 0x5a1a22, transparent: true, opacity: 0.35, toneMapped: false });
@@ -102,7 +109,7 @@ export class LasersRun extends ChallengeBase {
     let resets = 0;
     let finished = false;
     let elapsed = 0;
-    let best = 42;
+    let best: number = START_X;
 
     this.game = {
       animate: (_dt, t) => {
@@ -145,7 +152,7 @@ export class LasersRun extends ChallengeBase {
         if (p.x >= SAFE_X - 0.6) finished = true;
         return finished || t >= limit;
       },
-      score: () => (finished ? 1 - 0.6 * Math.min(1, Math.max(0, elapsed - par) / (limit - par)) : 0.5 * Math.max(0, (best - 42) / (SAFE_X - 42))),
+      score: () => (finished ? 1 - 0.6 * Math.min(1, Math.max(0, elapsed - par) / (limit - par)) : 0.5 * Math.max(0, (best - START_X) / (SAFE_X - START_X))),
       status: (t) => `Reach the safe · checkpoint ${cp}/${CHECKPOINTS.length - 1} · trips ${resets} · ${Math.max(0, Math.ceil(limit - t))} s`,
       resultText: (s) => (finished ? `Safe cracked in ${elapsed.toFixed(1)} s · ${pct(s)}` : `Out of time · ${pct(s)}`),
     };

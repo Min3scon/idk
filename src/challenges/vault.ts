@@ -1,13 +1,15 @@
 // "Vault Run": sneak through the back-of-house vault, carry cash bags out to the van door while
 // rotating security cameras sweep vision cones. Getting seen sounds the alarm: you drop a bag and lose time.
 
-import { BoxGeometry, CircleGeometry, CylinderGeometry, DoubleSide, Group, MeshBasicMaterial, SphereGeometry } from "three";
+import { BoxGeometry, BufferGeometry, CircleGeometry, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, MeshBasicMaterial, SphereGeometry } from "three";
 import { ARENA, CHALLENGE_NAMES } from "../../shared/layout";
 import { ChallengeBase, pct, type Bounds, type Game } from "./common";
 import type { ChallengeCtx } from "./index";
 
 const CARRY_MAX = 2;
 const PENALTY = 4; // seconds lost when seen
+const SHELF_H = 1.1;
+const HEAD_Y = 2.6; // camera head height
 
 export class VaultRun extends ChallengeBase {
   protected game: Game;
@@ -23,6 +25,7 @@ export class VaultRun extends ChallengeBase {
     const exit = { x: 42, z: 0 };
 
     // ---- room: dark tiled floor, vault walls, shelving rows (solid boxes) ----
+    // Shelves are waist-high so the job camera (behind and above the runner) always sees over them.
     const floor = this.mesh(this.geo(new BoxGeometry(30, 0.1, 24)), this.toon(0x2b2440));
     floor.position.set(55, 0.02, 0);
     const wallM = this.toon(0x5a4a6e);
@@ -51,12 +54,12 @@ export class VaultRun extends ChallengeBase {
       [63, 6, 0.6, 3.5],
     ] as const) {
       shelves.push({ x, z, hx, hz });
-      const s = this.mesh(this.geo(new BoxGeometry(hx * 2, 2.2, hz * 2)), shelfM);
-      s.position.set(x, 1.1, z);
+      const s = this.mesh(this.geo(new BoxGeometry(hx * 2, SHELF_H, hz * 2)), shelfM);
+      s.position.set(x, SHELF_H / 2, z);
       // gold bars on the shelf
       for (let i = 0; i < 3; i++) {
         const g = this.mesh(this.geo(new BoxGeometry(0.5, 0.25, 0.9)), goldM);
-        g.position.set(x, 2.35, z - hz + 0.8 + i * ((hz * 2 - 1.6) / 2));
+        g.position.set(x, SHELF_H + 0.13, z - hz + 0.8 + i * ((hz * 2 - 1.6) / 2));
       }
     }
     const blocked = (x: number, z: number, r: number) => shelves.some((s) => Math.abs(x - s.x) < s.hx + r && Math.abs(z - s.z) < s.hz + r);
@@ -86,10 +89,28 @@ export class VaultRun extends ChallengeBase {
     // ---- security cameras with sweeping vision cones ----
     const range = emg ? 9 : 8;
     const half = emg ? 0.42 : 0.36;
-    const coneG = this.geo(new CircleGeometry(range, 20, -half, half * 2));
+    // Floor footprint of the cone (exactly the detection area) plus a see-through "light" volume from
+    // the lens down to it. Unlit, unfogged, not tone-mapped, drawn after the room so it's always readable.
+    const coneG = this.geo(new CircleGeometry(range, 24, -half, half * 2));
     coneG.rotateX(-Math.PI / 2);
-    const coneOk = new MeshBasicMaterial({ color: 0xf2e26a, transparent: true, opacity: 0.42, side: DoubleSide, depthWrite: false });
-    const coneBad = new MeshBasicMaterial({ color: 0xff3040, transparent: true, opacity: 0.45, side: DoubleSide, depthWrite: false });
+    const beamG = this.geo(new BufferGeometry());
+    {
+      const v: number[] = [];
+      const n = 16;
+      for (let i = 0; i < n; i++) {
+        const a0 = -half + (half * 2 * i) / n, a1 = -half + (half * 2 * (i + 1)) / n;
+        v.push(0, HEAD_Y, 0, Math.cos(a0) * range, 0, -Math.sin(a0) * range, Math.cos(a1) * range, 0, -Math.sin(a1) * range);
+      }
+      // the two flat side walls of the wedge
+      for (const a of [-half, half]) v.push(0, HEAD_Y, 0, 0, 0, 0, Math.cos(a) * range, 0, -Math.sin(a) * range);
+      beamG.setAttribute("position", new Float32BufferAttribute(v, 3));
+    }
+    const coneMat = (color: number, opacity: number) =>
+      new MeshBasicMaterial({ color, transparent: true, opacity, side: DoubleSide, depthWrite: false, toneMapped: false, fog: false });
+    const coneOk = coneMat(0xffe94a, 0.5);
+    const coneBad = coneMat(0xff2a3a, 0.6);
+    const beamOk = this.track(coneMat(0xffe94a, 0.13));
+    const beamBad = this.track(coneMat(0xff2a3a, 0.2));
     this.track(coneOk);
     this.track(coneBad);
     const camBodyG = this.geo(new BoxGeometry(0.7, 0.35, 0.35));
@@ -111,13 +132,22 @@ export class VaultRun extends ChallengeBase {
       this.root.add(g);
       this.mesh(postG, camM, g).position.y = 1.3;
       const head = new Group();
-      head.position.y = 2.6;
+      head.position.y = HEAD_Y;
       g.add(head);
       this.mesh(camBodyG, camM, head).position.x = 0.2;
       this.mesh(ledG, ledM, head).position.set(0.56, 0.08, 0);
-      const cone = this.mesh(coneG, coneOk, g);
-      cone.position.y = 0.1;
-      return { x, z, a0, amp, a: a0, phase: rng() * 6.28 + i, speed: (emg ? 0.75 : 0.55) + rng() * 0.2, head, cone };
+      // cone/beam hang off a pivot that turns with the head; scale 1, not culled (the wedge's bounds
+      // are cheap and it is often partly off-screen), rendered after opaque geometry.
+      const pivot = new Group();
+      g.add(pivot);
+      const cone = this.mesh(coneG, coneOk, pivot);
+      cone.position.y = 0.11;
+      const beam = this.mesh(beamG, beamOk, pivot);
+      for (const m of [cone, beam]) {
+        m.frustumCulled = false;
+        m.renderOrder = 5;
+      }
+      return { x, z, a0, amp, a: a0, phase: rng() * 6.28 + i, speed: (emg ? 0.75 : 0.55) + rng() * 0.2, head, pivot, cone, beam, sees: false };
     });
 
     let carried = 0;
@@ -125,24 +155,28 @@ export class VaultRun extends ChallengeBase {
     let timeLeft = duration;
     let alarm = 0;
     let seenCount = 0;
-    const seenBy = (x: number, z: number) =>
-      cams.some((c) => {
-        const dx = x - c.x;
-        const dz = z - c.z;
-        const d = Math.hypot(dx, dz);
-        if (d > range || d < 0.3) return false;
-        let da = Math.atan2(-dz, dx) - c.a;
-        da = Math.atan2(Math.sin(da), Math.cos(da));
-        return Math.abs(da) < half;
-      });
+    const inView = (c: (typeof cams)[number], x: number, z: number) => {
+      const dx = x - c.x;
+      const dz = z - c.z;
+      const d = Math.hypot(dx, dz);
+      if (d > range || d < 0.3) return false;
+      let da = Math.atan2(-dz, dx) - c.a;
+      da = Math.atan2(Math.sin(da), Math.cos(da));
+      return Math.abs(da) < half;
+    };
+    const seenBy = (x: number, z: number) => cams.some((c) => inView(c, x, z));
 
     this.game = {
       animate: (dt, t) => {
         for (const c of cams) {
           c.a = c.a0 + Math.sin(t * c.speed + c.phase) * c.amp;
-          c.cone.rotation.y = c.a;
+          c.pivot.rotation.y = c.a;
+          c.sees = inView(c, p.x, p.z);
           c.head.rotation.y = c.a;
-          c.cone.material = alarm > 0 ? coneBad : coneOk;
+          // red while you're being spotted (alarm), or the moment you step into this camera's view
+          const hot = alarm > 0 || c.sees;
+          c.cone.material = hot ? coneBad : coneOk;
+          c.beam.material = hot ? beamBad : beamOk;
         }
         for (const bg of bags) {
           if (bg.state === "floor") bg.g.rotation.y += dt * 0.8;
