@@ -60,6 +60,7 @@ function button(label: string, cls: string, onClick: () => void, onHover?: () =>
 export interface TitleOpts {
   onPlay(room: string | null): void;
   onCustomize(): void;
+  onAchievements(): void;
   onSettings(): void;
   onCredits?(): void;
   onHover?(): void;
@@ -127,6 +128,7 @@ export function openTitleScreen(root: HTMLElement, opts: TitleOpts): Close {
     joinBtn,
     join,
     button("CHARACTER", "", () => opts.onCustomize(), opts.onHover),
+    button("ACHIEVEMENTS", "", () => opts.onAchievements(), opts.onHover),
     button("SETTINGS", "", () => opts.onSettings(), opts.onHover),
     button("CREDITS", "", () => (opts.onCredits ? opts.onCredits() : openCredits(root, () => undefined)), opts.onHover),
   );
@@ -348,6 +350,7 @@ export function openSettings(root: HTMLElement, opts: { onClose(): void }): Clos
 export interface PauseOpts {
   onResume(): void;
   onSettings(): void;
+  onAchievements(): void;
   onInvite(): void;
   onLeave(): void;
   onHover?(): void;
@@ -377,6 +380,7 @@ export function openPauseMenu(root: HTMLElement, opts: PauseOpts): Close {
     button("RESUME", "lm-primary", () => opts.onResume(), opts.onHover),
     button("INVITE FRIENDS", "", () => opts.onInvite(), opts.onHover),
     button("SETTINGS", "", () => opts.onSettings(), opts.onHover),
+    button("ACHIEVEMENTS", "", () => opts.onAchievements(), opts.onHover),
     leave,
   );
   card.append(title, joke, code, list);

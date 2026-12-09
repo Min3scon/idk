@@ -19,6 +19,9 @@ import type { Net } from "./net/types";
 import { PlayerController } from "./player";
 import { addXp, loadProfile, saveProfile } from "./progress";
 import { openCustomizer } from "./ui/customize";
+import { createAchievements, type Achievement, type GameEvent } from "./progress/achievements";
+import { sanitizeLook } from "./progress/unlocks";
+import { openAchievements, toastAll } from "./ui/achievements";
 import { createHud } from "./ui/hud";
 import { createScreens } from "./ui/screens";
 import { announce, playSound, setSfxVolume } from "./ui/sounds";
@@ -47,6 +50,14 @@ const params = new URLSearchParams(location.search);
 const lowPower = params.get("q") === "low" || (params.get("q") !== "high" && (matchMedia("(pointer: coarse)").matches || navigator.hardwareConcurrency <= 4));
 const quality = lowPower ? "low" : "high";
 const profile = loadProfile();
+// Achievements + lucky chips + owned cosmetics (permanent, between runs). Drop any look item this browser doesn't own.
+const ach = createAchievements();
+profile.look = sanitizeLook(profile.look, ach);
+/** Record something that happened to me; toast any achievements it unlocks. */
+const achieve = (e: GameEvent) => {
+  const got: Achievement[] = ach.record(e);
+  if (got.length) toastAll(got, uiRoot);
+};
 
 function roomFromUrl() {
   const url = new URL(location.href);
@@ -157,6 +168,8 @@ let modalOpen = false;
 let challenge: { kind: ChallengeKind; token: string; run: ChallengeRun; returnTo: { x: number; z: number } } | null = null;
 let portalCooldown = 0;
 let lastRunPhase = "lobby";
+let lastRound = 0; // for "round cleared" achievements
+let jobEmergency = false; // whether my current job started in broke mode
 
 const TABLE_NAMES: Record<string, string> = {
   blackjack: "Blackjack",
@@ -398,6 +411,8 @@ function throwPunch() {
 }
 
 function onPunch(m: Extract<ServerMsg, { t: "punch" }>) {
+  if (m.by === net.myId) achieve({ type: "punched", ko: m.ko });
+  if (m.target === net.myId) achieve({ type: "got_punched", ko: m.ko });
   avatarOf(m.by)?.punch();
   const victim = avatarOf(m.target);
   victim?.hit();
@@ -570,6 +585,14 @@ function react(t: Table, ev: DealerEvent, amount?: number, payout?: number) {
   if (line) dealerSpeak(t.id, line);
 }
 
+/** Achievements for one of MY bets settling: played + win/loss/push (amounts are net). */
+function myResult(game: string, stake: number, back: number) {
+  achieve({ type: "played", game });
+  if (back > stake) achieve({ type: "win", game, amount: back - stake });
+  else if (back < stake) achieve({ type: "loss", game, amount: stake - back });
+  else achieve({ type: "push", game });
+}
+
 /** Win, big win or loss for one stake, keeping the team's streak. */
 function outcome(t: Table, stake: number, back: number) {
   if (back > stake) winStreak.n++;
@@ -585,6 +608,7 @@ function reactToTable(t: Table) {
     const first = !lastMachineAt.has(t.id);
     lastMachineAt.set(t.id, last.at);
     if (first) return; // don't comment on results from before we arrived
+    if (last.playerId === net.myId) myResult(last.detail.game, last.amount, last.payout);
     if (last.detail.game === "crash" && last.payout === 0) react(t, "bust", last.amount, 0);
     else outcome(t, last.amount, last.payout);
     return;
@@ -601,6 +625,10 @@ function reactToTable(t: Table) {
       if (!seats.length) return;
       const s = seats.find((x) => x.playerId === net.myId) ?? seats[0];
       const back = s.payout ?? 0;
+      if (s.playerId === net.myId) {
+        if (s.cards.length === 2 && handValue(s.cards) === 21) achieve({ type: "blackjack" });
+        myResult("blackjack", s.bet, back);
+      }
       if (s.cards.length === 2 && handValue(s.cards) === 21 && back > s.bet) react(t, "blackjack", s.bet, back);
       else if (handValue(s.cards) > 21) react(t, "bust", s.bet, 0);
       else outcome(t, s.bet, back);
@@ -611,6 +639,7 @@ function reactToTable(t: Table) {
     else if (t.phase === "result" && t.bets.length) {
       const stake = t.bets.reduce((n, b) => n + b.amount, 0);
       const back = Object.values(t.payouts).reduce((n, v) => n + v, 0);
+      mySettle(t.kind, t.bets, t.payouts);
       outcome(t, stake, back);
     }
   } else if (t.kind === "poker") {
@@ -618,6 +647,7 @@ function reactToTable(t: Table) {
     else if (t.phase === "showdown") {
       const s = t.seats.find((x) => x.playerId === net.myId && x.ante > 0) ?? t.seats.find((x) => x.playerId && x.ante > 0);
       if (!s) return;
+      if (s.playerId === net.myId) myResult("poker", s.ante + s.call, s.status === "folded" ? 0 : (s.payout ?? 0));
       if (s.status === "folded") react(t, "fold", s.ante, 0);
       else outcome(t, s.ante + s.call, s.payout ?? 0);
     }
@@ -626,9 +656,16 @@ function reactToTable(t: Table) {
     else if (t.phase === "result" && t.bets.length) {
       const stake = t.bets.reduce((n, b) => n + b.amount, 0);
       const back = Object.values(t.payouts).reduce((n, v) => n + v, 0);
+      mySettle(t.kind, t.bets, t.payouts);
       outcome(t, stake, back);
     }
   }
+}
+
+/** Roulette / horses: my total stake vs my payout this spin or race. */
+function mySettle(game: string, bets: { playerId: string; amount: number }[], payouts: Record<string, number>) {
+  const stake = bets.filter((b) => b.playerId === net.myId).reduce((n, b) => n + b.amount, 0);
+  if (stake > 0) myResult(game, stake, payouts[net.myId] ?? 0);
 }
 
 function onMessage(m: ServerMsg) {
@@ -687,6 +724,7 @@ function onMessage(m: ServerMsg) {
       break;
     case "wallet": {
       if (m.delta === 0) break;
+      achieve({ type: "wallet", money: m.money });
       const who = m.by ? avatarOf(m.by) : undefined;
       if (who && m.delta > 0) {
         effects.coinBurst(who.root.position.clone().setY(2), Math.min(60, 8 + Math.round(m.delta / 25)));
@@ -721,10 +759,12 @@ function onMessage(m: ServerMsg) {
       break;
     }
     case "challenge_go":
+      jobEmergency = m.emergency;
       beginChallenge(m.kind, m.token, m.seed, m.emergency);
       break;
     case "challenge_result":
       if (m.reward > 0) avatarOf(m.by)?.emote("💰");
+      if (m.by === net.myId) achieve({ type: "job_done", kind: m.kind, reward: m.reward, emergency: jobEmergency, score: m.score });
       break;
     case "chat":
       avatarOf(m.id)?.say(m.text);
@@ -740,12 +780,16 @@ function onMessage(m: ServerMsg) {
       break;
     case "event":
       if (m.event) {
+        achieve({ type: "casino_event", kind: m.event.kind });
         toast(`${m.event.name}: ${m.event.blurb}`);
         playSound("spin");
       }
       break;
     case "state":
       bankPanel?.update();
+      if (m.state.savings > 0) achieve({ type: "savings", amount: m.state.savings });
+      if (m.state.phase === "playing" && lastRound > 0 && m.state.round > lastRound) achieve({ type: "round_cleared", round: m.state.round - 1 });
+      lastRound = m.state.phase === "playing" ? m.state.round : 0;
       if (m.state.phase !== "playing") bankPanel?.close();
       if (m.state.phase !== "playing") {
         if (challenge) endChallenge(false);
@@ -753,10 +797,12 @@ function onMessage(m: ServerMsg) {
       }
       if (m.state.phase === "gameover" && lastRunPhase === "playing") {
         // Permanent progression between runs: XP for rounds survived and challenges done unlocks cosmetics.
-        const { unlocked } = addXp(profile, m.state.round * 40 + m.state.stats.challenges * 15);
+        achieve({ type: "run_over", reason: m.state.endReason, round: m.state.round });
+        // Levels only show on nameplates now; cosmetics unlock via achievements / lucky chips.
+        const { levels } = addXp(profile, m.state.round * 40 + m.state.stats.challenges * 15);
         myPlate.set(profile.name, profile.level);
         net.send({ t: "profile", name: profile.name, look: profile.look, level: profile.level });
-        if (unlocked.length) setTimeout(() => toast(`⭐ Level ${profile.level}! Unlocked: ${unlocked.join(", ")}`), 1500);
+        if (levels) setTimeout(() => toast(`⭐ Level ${profile.level}!`), 1500);
         if (m.state.round > profile.bestNight) {
           profile.bestNight = m.state.round;
           saveProfile(profile);
@@ -1102,7 +1148,7 @@ function customize(first: boolean) {
     root: uiRoot,
     name: profile.name,
     look: profile.look,
-    level: profile.level,
+    ach,
     title: first ? "Make your gambler" : "Your gambler",
     doneLabel: first ? "Enter the casino" : "Save",
     onDone: (name, look) => {
@@ -1160,6 +1206,10 @@ function togglePause() {
     roomCode: net.state.code,
     onResume: resume,
     onSettings: showSettings,
+    onAchievements: () => {
+      const back = document.activeElement as HTMLElement | null;
+      openAchievements(uiRoot, ach, () => back?.focus());
+    },
     onInvite: () => void invite(),
     onLeave: () => {
       const url = new URL(location.href);
@@ -1197,6 +1247,10 @@ if (params.has("room")) {
       closeTitle();
       modalOpen = false;
       customize(true);
+    },
+    onAchievements: () => {
+      const back = document.activeElement as HTMLElement | null;
+      openAchievements(uiRoot, ach, () => back?.focus());
     },
     onSettings: showSettings,
     onCredits: () => {

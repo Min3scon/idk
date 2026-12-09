@@ -7,6 +7,7 @@ import {
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { ARENA, FLOOR, JOB_BOARD, OBSTACLES, SPAWN, TABLES, type TableSpot } from "../../shared/layout";
 import { RED_NUMBERS, cardRank, cardSuit, isRed } from "../../shared/protocol";
+import { RL_SPIN_MS } from "../../shared/tables/roulette";
 import { PALETTE as P, canvasTex, glow, toon } from "./materials";
 
 export interface Casino {
@@ -218,6 +219,42 @@ function setCardUV(g: BufferGeometry, card: number) {
 const WHEEL = [0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8, 23, 10, 5, 24, 16, 33, 1, 20, 14, 31, 9, 22, 18, 29, 7, 28, 12, 35, 3, 26];
 const pocketAngle = (n: number) => ((WHEEL.indexOf(n) + 0.5) / 37) * Math.PI * 2;
 
+// Roulette motion. Everything is a pure function of the time left in the spin, so a late joiner
+// or a re-sent table state lands on exactly the same frame as everyone else.
+const RL_SPIN_S = RL_SPIN_MS / 1000;
+const RL_IDLE = 0.35;          // wheel rad/s while betting / showing the result
+const RL_PEAK = 3.2;           // wheel rad/s right after the croupier's flick
+const RL_RIM = 1.0, RL_POCKET = 0.8, RL_BALL_Y = 0.09; // ball track radius, pocket radius, resting height (wheel-local)
+const RL_DROP = 2.4, RL_SETTLE = 1.3;                    // seconds left when the ball leaves the rim / hits the pockets
+const RL_BALL_K = 1.4;         // ball travel vs. the wheel: K * rem^2 rad (starts ~17 rad/s against it, eases to 0)
+
+/** Wheel speed (rad/s) with `rem` seconds of spin left: a quick flick up, then a long ease-out to idle. */
+function rouletteWheelSpeed(rem: number): number {
+  const k = Math.min(1, rem / RL_SPIN_S), up = Math.min(1, (RL_SPIN_S - rem) / 0.35);
+  return RL_IDLE + (RL_PEAK - RL_IDLE) * k * k * up;
+}
+
+/** Ball pose relative to the wheel with `rem` seconds of spin left; lands exactly on `pa` (the pocket) at rem = 0. */
+function rouletteBall(pa: number, rem: number): { a: number; r: number; y: number } {
+  rem = Math.max(0, Math.min(RL_SPIN_S, rem));
+  // Relative angle eases into the pocket with zero speed (K*rem^2): fast against the wheel, then caught by it.
+  let a = pa + RL_BALL_K * rem * rem;
+  let r = RL_RIM, y = RL_BALL_Y;
+  if (rem > RL_DROP) {
+    y += Math.abs(Math.sin(rem * 23)) * 0.008;                       // rattling along the track
+  } else if (rem > RL_SETTLE) {
+    const k = (RL_DROP - rem) / (RL_DROP - RL_SETTLE), e = k * k * (3 - 2 * k);
+    r = RL_RIM - (RL_RIM - RL_POCKET) * e;                              // spirals down the cone
+  } else {
+    const v = rem / RL_SETTLE;                                          // 1 -> 0 while settling
+    const hop = Math.abs(Math.sin(v * v * Math.PI * 3)) * 0.07 * v;     // three shrinking bounces off the frets
+    r = RL_POCKET + hop * 0.9;
+    y += hop;
+    a += Math.sin(v * Math.PI * 4) * 0.09 * v * v;                      // a little sideways skitter, gone by the end
+  }
+  return { a, r, y };
+}
+
 function wheelTex() {
   return canvasTex(512, 512, (g) => {
     const c = 256;
@@ -263,7 +300,7 @@ interface Dealer {
 }
 interface Roulette {
   wheel: Group; ball: Mesh; label: Sprite; labelTex: CanvasTexture; phase: "betting" | "spinning" | "result";
-  result: number | null; localDeadline: number; wheelSpeed: number; ballRel: number; ballR: number; shownLabel: string;
+  result: number | null; deadline: number; shownLabel: string;
 }
 
 export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
@@ -406,7 +443,7 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
       batch.add(G.cyl, vc, P.darkWood, t.x, TABLE_H + 0.06, t.z, 0, 0, 0, 1.25, 0.14, 1.25);
       batch.add(G.torus, vc, P.gold, t.x, TABLE_H + 0.14, t.z, Math.PI / 2, 0, 0, 1.25, 1.25, 1.2);
       const disc = new Mesh(new CircleGeometry(1.1, 48), toon(0xffffff, { map: wheelTex(), key: "wheel" }));
-      disc.rotation.x = -Math.PI / 2; disc.position.y = 0.01;
+      disc.rotation.x = -Math.PI / 2; disc.position.y = 0.03; // clear of the bowl's top face (TABLE_H + 0.13), no z-fighting
       const spindle = new Mesh(new ConeGeometry(0.12, 0.35, 8), toon(P.gold));
       spindle.position.y = 0.17;
       const ball = new Mesh(new SphereGeometry(0.06, 10, 8), toon(P.white));
@@ -416,7 +453,7 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
       const label = new Sprite(new SpriteMaterial({ map: labelTex, transparent: true, toneMapped: false }));
       label.position.set(t.x, 3.2, t.z); label.scale.set(3, 0.75, 1);
       root.add(label);
-      roulettes.set(t.id, { wheel, ball, label, labelTex, phase: "betting", result: null, localDeadline: 0, wheelSpeed: 0.4, ballRel: 0, ballR: 0.98, shownLabel: "PLACE BETS" });
+      roulettes.set(t.id, { wheel, ball, label, labelTex, phase: "betting", result: null, deadline: 0, shownLabel: "PLACE BETS" });
     } else {
       // card shoe
       batch.add(G.box, vc, P.red, t.x + 0.9, TABLE_H + 0.1, t.z - 1.1, 0, 0.3, 0, 0.35, 0.2, 0.5);
@@ -900,6 +937,9 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
   const cardMat = toon(0xffffff, { map: getCardAtlas(), key: "cards" });
   const tableCards = new Map<string, CardSprite[]>();
   let now = 0;
+  // server ms = local seconds * 1000 + clockOffset. Smoothed so per-frame jitter between the
+  // caller's serverNow() and our frame time can't make the ball stutter; big jumps (resync) snap.
+  let clockOffset: number | null = null;
 
   function cardSpot(t: TableSpot, seat: number, j: number, n: number): Vector3 {
     let ox: number, oz: number, ax: number, az: number;
@@ -946,28 +986,17 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
         if (d.bubble.visible) d.bubble.position.y = 3.7 + Math.sin(t * 6) * 0.04;
       }
       if (highlighted) highlighted.scale.setScalar(highlighted.userData.r * (1 + Math.sin(t * 6) * 0.04));
+      const srv = t * 1000 + (clockOffset ?? 0);
       for (const r of roulettes.values()) {
         let label = "PLACE BETS";
-        if (r.phase === "betting") {
-          r.wheelSpeed += (0.4 - r.wheelSpeed) * Math.min(1, dt);
-          r.ballRel = pocketAngle(0) - 0.0; r.ballR = 0.98;
-          r.ball.visible = false;
-        } else if (r.phase === "spinning") {
-          r.ball.visible = true;
-          const rem = Math.max(0, r.localDeadline - t);
-          r.wheelSpeed += (3 - r.wheelSpeed) * Math.min(1, dt * 2);
-          const pa = pocketAngle(r.result ?? 0);
-          r.ballRel = pa - (6 * rem + 1.2 * rem * rem);
-          r.ballR = 0.82 + Math.min(1, rem / 1.5) * 0.2;
-          label = rem > 0 ? "NO MORE BETS!" : String(r.result ?? "?");
-        } else {
-          r.ball.visible = r.result !== null;
-          r.wheelSpeed += (0.5 - r.wheelSpeed) * Math.min(1, dt * 0.8);
-          r.ballRel = pocketAngle(r.result ?? 0); r.ballR = 0.82;
-          label = r.result === null ? "???" : `${r.result} ${r.result === 0 ? "GREEN" : RED_NUMBERS.includes(r.result) ? "RED" : "BLACK"}!`;
-        }
-        r.wheel.rotation.y += r.wheelSpeed * dt;
-        r.ball.position.set(Math.cos(r.ballRel) * r.ballR, 0.08 + (r.ballR > 0.85 ? Math.abs(Math.sin(t * 20)) * 0.03 : 0), -Math.sin(r.ballRel) * r.ballR);
+        const rem = r.phase === "spinning" ? Math.max(0, Math.min(RL_SPIN_S, (r.deadline - srv) / 1000)) : 0;
+        const pose = r.result === null ? null : r.phase === "spinning" ? rouletteBall(pocketAngle(r.result), rem) : { a: pocketAngle(r.result), r: RL_POCKET, y: RL_BALL_Y };
+        if (r.phase === "spinning") label = rem > 0 ? "NO MORE BETS!" : String(r.result ?? "?");
+        else if (r.phase === "result") label = r.result === null ? "???" : `${r.result} ${r.result === 0 ? "GREEN" : RED_NUMBERS.includes(r.result) ? "RED" : "BLACK"}!`;
+        // During betting the ball keeps resting in the last winning pocket until the next spin.
+        r.ball.visible = pose !== null;
+        if (pose) r.ball.position.set(Math.cos(pose.a) * pose.r, pose.y, -Math.sin(pose.a) * pose.r);
+        r.wheel.rotation.y = (r.wheel.rotation.y + (r.phase === "spinning" ? rouletteWheelSpeed(rem) : RL_IDLE) * dt) % (Math.PI * 2);
         if (label !== r.shownLabel) {
           r.shownLabel = label;
           const fresh = signTex(label, r.phase === "result" ? "#7dff5c" : "#fff35c", 512, 128, 56);
@@ -997,8 +1026,11 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
     setRoulette(tableId, phase, result, deadline, serverNow) {
       const r = roulettes.get(tableId);
       if (!r) return;
-      r.phase = phase; r.result = result;
-      r.localDeadline = now + Math.max(0, deadline - serverNow) / 1000;
+      // Idempotent: just records the server state; update() derives every pose from it.
+      r.phase = phase; r.result = result; r.deadline = deadline;
+      const off = serverNow - now * 1000;
+      if (clockOffset === null || Math.abs(off - clockOffset) > 250) clockOffset = off;
+      else clockOffset += (off - clockOffset) * 0.05;
     },
     setBlackjackCards(tableId, seats, dealer) {
       const t = TABLES.find((x) => x.id === tableId);

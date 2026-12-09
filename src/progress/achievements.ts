@@ -29,7 +29,11 @@ export type GameEvent =
   /** Someone punched you. ko = you got knocked out. */
   | { type: "got_punched"; ko: boolean }
   /** The shared wallet's balance changed (for "peak wallet" achievements). */
-  | { type: "wallet"; money: number };
+  | { type: "wallet"; money: number }
+  /** The team's Piggy Bank savings balance changed. */
+  | { type: "savings"; amount: number }
+  /** A random casino event started (kind from shared/events.ts, e.g. "tax_man"). */
+  | { type: "casino_event"; kind: string };
 
 export interface Stats {
   wins: number;
@@ -51,6 +55,8 @@ export interface Stats {
   kos: number;
   timesKoed: number;
   peakWallet: number;
+  peakSavings: number;
+  taxed: number;
   /** Table kinds played: blackjack, roulette, poker, horses, machine. */
   kinds: string[];
   /** Machine games played. */
@@ -105,6 +111,8 @@ const DEFS: Def[] = [
   { id: "slap_happy", name: "Slap Happy", description: "Land 25 punches.", chips: 10, goal: 25, value: (s) => s.hits },
   { id: "pugilist", name: "Friendly Fire", description: "Knock out a friend.", chips: 10, value: (s) => s.kos },
   { id: "glass_jaw", name: "Glass Jaw", description: "Get knocked out by a friend.", chips: 5, value: (s) => s.timesKoed },
+  { id: "piggy", name: "Rainy Day Fund", description: "Stash $1,000 in the Piggy Bank.", chips: 10, value: (s) => (s.peakSavings >= 1000 ? 1 : 0) },
+  { id: "taxed", name: "Death and Taxes", description: "Get a visit from the Tax Man.", chips: 5, value: (s) => s.taxed },
   { id: "deep_pockets", name: "Deep Pockets", description: "Get the shared wallet to $10,000.", chips: 25, value: (s) => (s.peakWallet >= 10_000 ? 1 : 0) },
 ];
 
@@ -135,7 +143,7 @@ interface Saved {
 const freshStats = (): Stats => ({
   wins: 0, losses: 0, winStreak: 0, lossStreak: 0, bestWinStreak: 0, bestLossStreak: 0, biggestWin: 0, plays: 0,
   blackjacks: 0, bestRoundCleared: 0, bankruptcies: 0, missedTargets: 0, jobs: 0, emergencyWins: 0, perfectJobs: 0,
-  hits: 0, kos: 0, timesKoed: 0, peakWallet: 0, kinds: [], machines: [],
+  hits: 0, kos: 0, timesKoed: 0, peakWallet: 0, peakSavings: 0, taxed: 0, kinds: [], machines: [],
 });
 
 const fresh = (): Saved => ({ v: 1, chips: 0, unlocked: {}, items: [], stats: freshStats() });
@@ -252,6 +260,12 @@ export function createAchievements(storageKey = DEFAULT_KEY, storage: StorageLik
         break;
       case "wallet":
         s.peakWallet = Math.max(s.peakWallet, e.money);
+        break;
+      case "savings":
+        s.peakSavings = Math.max(s.peakSavings, e.amount);
+        break;
+      case "casino_event":
+        if (e.kind === "tax_man") s.taxed++;
         break;
     }
   }

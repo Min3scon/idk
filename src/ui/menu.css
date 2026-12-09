@@ -75,6 +75,7 @@
 .lm-title.lm-revealed .lm-menu > :nth-child(4) { animation-delay: 0.08s; }
 .lm-title.lm-revealed .lm-menu > :nth-child(5) { animation-delay: 0.12s; }
 .lm-title.lm-revealed .lm-menu > :nth-child(6) { animation-delay: 0.16s; }
+.lm-title.lm-revealed .lm-menu > :nth-child(7) { animation-delay: 0.2s; }
 .lm-press {
   grid-column: 2; justify-self: center; align-self: center;
   font-family: var(--display); font-size: 24px; color: var(--cream); background: none; border: 0; cursor: pointer;
