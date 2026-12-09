@@ -55,7 +55,7 @@
 
 /* ---- prompt: one style for every "press a key" moment (also the old #prompt button) ---- */
 .hm-prompt, body #prompt {
-  position: fixed; left: 50%; bottom: 24%; transform: translateX(-50%); z-index: 14; display: none; align-items: center; gap: 10px;
+  position: fixed; left: 50%; bottom: 15%; transform: translateX(-50%); z-index: 14; display: none; align-items: center; gap: 10px;
   padding: 7px 14px 7px 7px; border-radius: 10px; border: 0; background: var(--plate); color: var(--cream); box-shadow: none;
   font: 800 var(--t-s)/1.2 var(--body, "Nunito", sans-serif); letter-spacing: 0; min-height: 0; white-space: nowrap; opacity: 1;
 }
@@ -188,3 +188,9 @@ body #prompt.on, body #prompt:active { transform: translateX(-50%); }
 .ll-hud .ll-chat { left: auto; right: 22px; bottom: 100px; align-items: flex-end; }
 .ll-hud .ll-chal { top: 150px; bottom: auto; right: 22px; }
 body:has(.hm.off) .ll-hud { display: none !important; }
+/* menus and table panels own the screen: no world HUD under them */
+body:has(.ll-screen, .tp-panel, .mp-panel, .hp-panel, .pk-panel) .hm-world { display: none; }
+.hm-home-top { padding: 22px 22px 0; }
+.hm-home-top b { display: block; font: 400 44px/1 var(--display, "Bowlby One", sans-serif); }
+.hm-home-top span { display: block; margin-top: 4px; font-weight: 900; }
+.hm-home-top small { display: block; margin-top: 10px; font-size: var(--t-xs); font-weight: 800; color: #c41d58; line-height: 1.4; }

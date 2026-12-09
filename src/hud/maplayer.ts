@@ -3,7 +3,7 @@
 
 import { ROADS, SEA_Z, TOWN, TOWN_BOUNDS as B, type District } from "../../shared/town";
 
-export const MAP_COL = { ground: "#2b2046", block: "#33265a", building: "#4a3a78", road: "#b9a9e0", highway: "#e0d2ff", sea: "#17466b", park: "#2c5a4b", sand: "#8c7653", water: "#1d5d84" };
+export const MAP_COL = { ground: "#2b2046", block: "#33265a", building: "#4a3a78", road: "#b9a9e0", highway: "#e0d2ff", sea: "#17466b", park: "#2c5a4b", lawn: "#2f3a5c", sand: "#8c7653", water: "#1d5d84" };
 
 let layer: HTMLCanvasElement | null = null;
 export function cityLayer(): HTMLCanvasElement {
@@ -20,7 +20,7 @@ export function cityLayer(): HTMLCanvasElement {
   g.fillStyle = MAP_COL.block;
   for (const b of TOWN.blocks) g.fillRect(b.minX, b.minZ, b.maxX - b.minX, b.maxZ - b.minZ);
   for (const a of TOWN.areas) {
-    const col = a.kind === "park" || a.kind === "lawn" ? MAP_COL.park : a.kind === "sand" ? MAP_COL.sand : a.kind === "pond" ? MAP_COL.water : null;
+    const col = a.kind === "park" ? MAP_COL.park : a.kind === "lawn" ? MAP_COL.lawn : a.kind === "sand" ? MAP_COL.sand : a.kind === "pond" ? MAP_COL.water : null;
     if (!col) continue;
     g.fillStyle = col;
     g.fillRect(a.minX, a.minZ, a.maxX - a.minX, a.maxZ - a.minZ);
@@ -55,5 +55,6 @@ export function districtLabels() {
     const w = (b.maxX - b.minX) * (b.maxZ - b.minZ);
     acc.set(b.district, [a[0] + ((b.minX + b.maxX) / 2) * w, a[1] + ((b.minZ + b.maxZ) / 2) * w, a[2] + w]);
   }
-  return (labels = [...acc].map(([d, [x, z, w]]) => ({ name: districtName(d), x: x / w, z: z / w })));
+  return (labels = [...acc].filter(([d]) => d !== "casino" && NAMES[d]) // the casino blip names itself; its label sat on The Strip's
+    .map(([d, [x, z, w]]) => ({ name: districtName(d), x: x / w, z: z / w })));
 }

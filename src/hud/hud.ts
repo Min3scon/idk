@@ -274,7 +274,7 @@ function build(ctx: GameCtx) {
   let ribbonFor: Route | null = null;
   function buildRibbon(r: Route) {
     const pos: number[] = [];
-    const w = 0.35, y = 0.09;
+    const w = 0.22, y = 0.09;
     for (let i = 1; i < r.points.length; i++) {
       const [ax, az] = r.points[i - 1], [bx, bz] = r.points[i];
       const len = Math.hypot(bx - ax, bz - az) || 1;

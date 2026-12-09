@@ -56,7 +56,7 @@ type Screen = { app: "home" } | { app: "messages" } | { app: "thread"; from: str
 export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings(): void }) {
   const body = document.createElement("div");
   body.className = "hm hm-phone-layer";
-  body.style.zIndex = "20";
+  body.style.zIndex = "36"; // above the screen-edge vignettes
   const frame = document.createElement("div");
   frame.className = "hm-phone";
   body.append(frame);
@@ -78,7 +78,7 @@ export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings
   hudHooks({
     phoneOpen: () => open,
     shark: (debt) => phone.messages.push({
-      from: "The Shark", kind: "shark",
+      from: "Sal", kind: "shark",
       text: `Collection at 0${COLLECT_HOUR}:00. I take ${Math.round(COLLECT_RATE * 100)}% of the ${formatMoney(debt)} you owe, at least ${formatMoney(COLLECT_MIN)}, out of the bank. Don't make me send the boys.`,
     }),
   });
@@ -129,6 +129,11 @@ export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings
 
     switch (at.app) {
       case "home": {
+        const top = h("div", "hm-home-top", screen);
+        const now = ctx.net ? timeOfDay(ctx.net.state.clock, ctx.net.serverNow()) : null;
+        h("b", "", top, now ? formatClock(now.hour, now.minute) : "");
+        h("span", "", top, now ? `Day ${now.day}` : "");
+        if (net()?.state.debt) h("small", "", top, `Sal collects at 0${COLLECT_HOUR}:00. The crew owes ${formatMoney(net().state.debt)}.`);
         const grid = h("div", "hm-apps", screen);
         const apps: [string, IconName, string, () => void][] = [
           ["Messages", "bubble", "#2bb3a3", () => go({ app: "messages" })],
@@ -188,7 +193,7 @@ export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings
           h("small", "", d, sub);
         };
         row("Dent Doctor", `Mechanic. Brings a crew car to you, ${formatMoney(MECHANIC_FEE)}`, "car", "#2bb3a3", () => call("Dent Doctor", "#2bb3a3", "car"));
-        row("The Shark", net()?.state.debt ? `You owe ${formatMoney(net().state.debt)}` : "Paid off", "fin", KIND_COL.shark, () => call("The Shark", KIND_COL.shark, "fin"));
+        row("Sal", net()?.state.debt ? `Loan shark. You owe ${formatMoney(net().state.debt)}` : "Loan shark. Paid off", "fin", KIND_COL.shark, () => call("Sal", KIND_COL.shark, "fin"));
         if (crew.length) h("div", "hm-sec", list, "Crew");
         for (const p of crew) row(p.name, p.connected ? "Tap to send money" : "Offline", "person", p.look.color, () => go({ app: "bank", to: p.id }));
         break;
@@ -275,10 +280,10 @@ export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings
     const here = at;
     setTimeout(() => {
       if (at !== here) return;
-      if (who === "The Shark") {
+      if (who === "Sal") {
         const debt = net()?.state.debt ?? 0;
         note = "On the line";
-        subtitle("The Shark", debt > 0 ? `${formatMoney(debt)}. That's the number. I collect at 0${COLLECT_HOUR}:00 every morning, so keep the bank topped up.` : "We're square. Come back when you need another loan.", 5000);
+        subtitle("Sal", debt > 0 ? `${formatMoney(debt)}. That's the number. I collect at 0${COLLECT_HOUR}:00 every morning, so keep the bank topped up.` : "We're square. Come back when you need another loan.", 5000);
       } else {
         const car = net()?.state.cars.find((c) => !c.driver);
         if (!car) {
@@ -346,7 +351,11 @@ export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings
     update() {
       if (!open) return;
       const c = clockText();
-      if (c !== lastMinute) { lastMinute = c; const s = screen.querySelector(".hm-status span"); if (s) s.textContent = c; }
+      if (c !== lastMinute) {
+        lastMinute = c;
+        if (at.app === "home") render();
+        else { const s = screen.querySelector(".hm-status span"); if (s) s.textContent = c; }
+      }
       if (hudFlags.selfie) {
         // selfie: swing the camera round in front of me
         ctx.cam.yaw = ctx.me.ry;
