@@ -15,6 +15,10 @@ export function mulberry32(seed: number): () => number {
   };
 }
 
+/** Where every job starts. A few metres in from the arena's 3 m west wall, so the job camera
+ * (about 4.6 m behind and 5.4 m up, see placeCamera in main.ts) sits inside the arena and sees the runner. */
+export const START_X = ARENA.spawn.x + 2.5;
+
 export interface Bounds {
   minX: number;
   maxX: number;
@@ -62,7 +66,7 @@ export abstract class ChallengeBase implements ChallengeRun {
   constructor(protected readonly ctx: ChallengeCtx, title: string) {
     this.rng = mulberry32(ctx.seed);
     ctx.scene.add(this.root);
-    ctx.player.x = ARENA.spawn.x;
+    ctx.player.x = START_X;
     ctx.player.z = ARENA.spawn.z;
     ctx.player.ry = Math.PI / 2;
     ctx.player.speed = 0;

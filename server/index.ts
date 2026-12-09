@@ -64,7 +64,7 @@ function genCode(): string {
 }
 function normCode(raw: unknown): string {
   const c = typeof raw === "string" ? raw.toUpperCase().replace(/[^A-Z0-9]/g, "") : "";
-  return /^[A-Z0-9]{4,6}$/.test(c) ? c : genCode();
+  return /^[A-Z0-9]{4,8}$/.test(c) ? c : genCode();
 }
 
 function getRoom(code: string): RoomEntry {
