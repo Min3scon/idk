@@ -66,10 +66,10 @@ export function createScreens(root: HTMLElement, net: Net, opts: { onStart(): vo
     else el("div", "ll-wait", "Waiting on the host. Stretch your fingers.", card);
     const how = el("div", "ll-howto", undefined, card);
     how.innerHTML =
-      "<kbd>WASD</kbd> move · <kbd>Shift</kbd> sprint · <kbd>Space</kbd> jump · drag mouse to look around<br>" +
+      "<kbd>WASD</kbd> move · <kbd>Shift</kbd> sprint · <kbd>Space</kbd> jump · <kbd>F</kbd> punch · drag mouse to look around<br>" +
       "<kbd>E</kbd> sit / use / talk · <kbd>T</kbd> chat with the dealer · <kbd>Enter</kbd> chat<br>" +
       "On phones: left thumb moves, right thumb drags to look.<br>" +
-      "Win at the tables. Walk into glowing portals for odd jobs.<br>Hit the target before the 3-minute clock runs out.";
+      "Win at the tables. Pick odd jobs at the job board by the entrance.<br>Hit the target before the 3-minute clock runs out.";
     el("div", "ll-foot", "Pretend money only. No real gambling here.", card);
     return scr;
   }

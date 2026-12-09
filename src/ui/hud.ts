@@ -75,6 +75,8 @@ export function createHud(
   const bar = el("div", "ll-bar", undefined, wallet);
   const fill = el("div", "ll-bar-fill", undefined, bar);
   const barLabel = el("div", "ll-bar-label", "", bar);
+  const savingsEl = el("div", "ll-savings", "", wallet);
+  const eventEl = el("div", "ll-event", "", wallet);
   const brokeEl = el("div", "ll-broke", "WE ARE SO BROKE · emergency jobs pay ×3", wallet);
   let shown = net.state.money;
 
@@ -231,10 +233,17 @@ export function createHud(
       playSound("tick");
     }
 
-    const pct = s.target > 0 ? Math.min(1, s.money / s.target) : 0;
+    const savings = s.savings ?? 0;
+    const total = s.money + savings;
+    const pct = s.target > 0 ? Math.min(1, total / s.target) : 0;
     fill.style.width = `${(pct * 100).toFixed(1)}%`;
     fill.classList.toggle("ll-done", pct >= 1);
-    setText(barLabel, pct >= 1 ? `TARGET ${money(s.target)} · WE DID IT` : `${money(s.money)} of ${money(s.target)}`);
+    setText(barLabel, pct >= 1 ? `TARGET ${money(s.target)} · WE DID IT` : `${money(total)} of ${money(s.target)}`);
+    savingsEl.style.display = savings > 0 ? "" : "none";
+    setText(savingsEl, `+ ${money(savings)} safe in the Piggy Bank`);
+    const ev = s.event && net.serverNow() < s.event.endsAt ? s.event : null;
+    eventEl.style.display = ev ? "" : "none";
+    if (ev) setText(eventEl, `${ev.name.toUpperCase()} · ${Math.max(0, Math.ceil((ev.endsAt - net.serverNow()) / 1000))}s`);
 
     brokeEl.style.display = s.brokeMode ? "" : "none";
     if (s.brokeMode && !lastBroke && s.phase === "playing") {

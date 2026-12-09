@@ -2,10 +2,10 @@
 
 import "./style.css";
 import { PerspectiveCamera, Scene, SRGBColorSpace, Vector3, WebGLRenderer } from "three";
-import { ARENA, FLOOR, CHALLENGE_NAMES, JOB_BOARD, SPAWN, TABLES, type TableSpot } from "../shared/layout";
+import { ARENA, FLOOR, CHALLENGE_NAMES, JOB_BOARD, SPAWN, TABLES, type TableSpot, BANK } from "../shared/layout";
 import { openJobBoard } from "./ui/job-board";
 import type { Anim, ChallengeKind, PlayerPublic, ServerMsg, Table } from "../shared/protocol";
-import { handValue } from "../shared/protocol";
+import { handValue, PUNCH_COOLDOWN_MS, PUNCH_RANGE } from "../shared/protocol";
 import { createAvatar, type Avatar } from "./avatar/avatar";
 import { createNameplate } from "./avatar/nameplate";
 import { startChallenge, type ChallengeRun } from "./challenges/index";
@@ -30,6 +30,8 @@ import { createHorseTrack } from "./world/horses3d";
 import { createMachines3D } from "./world/machines3d";
 import { createPokerTable3D } from "./world/poker3d";
 import { createProps } from "./world/props";
+import { createBank } from "./world/bank";
+import { openBankPanel } from "./ui/bank-panel";
 import { createJuice } from "./fx/juice";
 import { loadSettings, onSettingsChange } from "./ui/settings";
 import { TREES, ambientLine, openDialogue, type DialogueCtx } from "./npc/dialogue";
@@ -79,6 +81,9 @@ const machines3d = createMachines3D(scene, quality);
 const horseTrack = createHorseTrack(scene, quality);
 const poker3d = createPokerTable3D(scene, quality);
 const props = createProps(scene, quality);
+const bank = createBank(scene, quality);
+let bankPanel: ReturnType<typeof openBankPanel> | null = null;
+let nearBank = false;
 const juice = createJuice({ camera, root: document.body, reduceMotion: () => matchMedia("(prefers-reduced-motion: reduce)").matches });
 
 function resize() {
@@ -99,6 +104,7 @@ interface Remote {
   anim: Anim;
   lastX: number;
   lastZ: number;
+  koUntil: number;
 }
 const remotes = new Map<string, Remote>();
 const me = new PlayerController(SPAWN.x + (Math.random() - 0.5) * 4, SPAWN.z);
@@ -120,7 +126,8 @@ function addRemote(p: PlayerPublic) {
   plate.sprite.position.y = avatar.height + 0.35;
   avatar.root.position.set(p.x, 0, p.z);
   scene.add(avatar.root);
-  remotes.set(p.id, { avatar, plate, buf: [[0, p.x, p.z, p.ry]], anim: p.anim, lastX: p.x, lastZ: p.z });
+  remotes.set(p.id, { avatar, plate, buf: [[0, p.x, p.z, p.ry]], anim: p.anim, lastX: p.x, lastZ: p.z, koUntil: p.koUntil ?? 0 });
+  if ((p.koUntil ?? 0) > 0) avatar.setKO(true);
 }
 
 function removeRemote(id: string) {
@@ -269,6 +276,7 @@ function findNear() {
   }
   nearTable = best;
   nearBoard = Math.hypot(JOB_BOARD.x - me.x, JOB_BOARD.z - me.z) <= JOB_BOARD.r + 1.4;
+  nearBank = Math.hypot(BANK.x - me.x, BANK.z - me.z) <= BANK.reach - 0.2;
   casino.highlight(panelTable ? null : nearTable?.id ?? null);
 
   let label = "";
@@ -279,6 +287,7 @@ function findNear() {
     label = full ? `Watch ${name}` : `Sit at ${name}`;
   }
   if (!label && !panelTable && !challenge && nearBoard && !closeBoard) label = "Pick a job";
+  if (!label && !panelTable && !challenge && nearBank && !closeBoard) label = "Use the Piggy Bank";
   if (!label && !panelTable && !challenge && nearTalker && !talking) label = `Talk to ${nearTalker.name}`;
   if (talking || modalOpen || closeBoard) label = "";
   if (label) {
@@ -294,6 +303,7 @@ function findNear() {
 function interact() {
   if (talking || closeBoard) return;
   if (!nearTable && nearBoard && !panelTable && !modalOpen && !challenge) return openBoard();
+  if (!nearTable && nearBank && !panelTable && !modalOpen && !challenge) return openBank();
   if (!nearTable && nearTalker && !panelTable && !modalOpen && !challenge) return talkTo(nearTalker);
   if (panelTable || modalOpen || challenge || !nearTable || net.state.phase === "gameover") return;
   const id = nearTable.id;
@@ -334,11 +344,108 @@ addEventListener("keydown", (e) => {
     e.preventDefault();
     me.jump();
   }
+  if (e.code === "KeyF" && !e.repeat) throwPunch();
   if (e.code === "KeyT" && !talking && !panelTable) {
     const d = nearDealer();
     if (d) talkTo(d);
   }
 });
+
+// ---- piggy bank ----
+
+function openBank() {
+  if (net.state.phase !== "playing") return toast("The bank opens when the run starts.");
+  input.reset();
+  input.releaseMouse();
+  playSound("click");
+  bankPanel = openBankPanel(uiRoot, net, () => {
+    bankPanel = null;
+    closeBoard = null;
+  });
+  closeBoard = () => bankPanel?.close();
+}
+
+// ---- punching ----
+
+let myKoUntil = 0;
+let lastPunch = 0;
+const koOverlay = document.createElement("div");
+koOverlay.className = "ll-ko";
+koOverlay.style.cssText = "position:fixed;inset:0;display:none;place-items:center;z-index:15;pointer-events:none;background:radial-gradient(ellipse at center, rgba(27,15,46,0.15) 30%, rgba(27,15,46,0.75));font:900 44px 'Bowlby One',system-ui,sans-serif;color:#fff1d6;text-shadow:4px 4px 0 #1b0f2e;text-align:center;letter-spacing:1px";
+document.body.append(koOverlay);
+const knockedOut = () => myKoUntil > 0;
+
+function throwPunch() {
+  if (!net || knockedOut() || challenge || mySeat() || panelTable || modalOpen || talking || closeBoard) return;
+  const now = performance.now();
+  if (now - lastPunch < PUNCH_COOLDOWN_MS) return;
+  lastPunch = now;
+  // Pick the closest awake player in front of you (generous cone), and turn to face them.
+  const fx = Math.sin(me.ry), fz = Math.cos(me.ry);
+  let best: { id: string; d: number; dx: number; dz: number } | null = null;
+  for (const [id, r] of remotes) {
+    if (r.koUntil > 0) continue;
+    const dx = r.avatar.root.position.x - me.x, dz = r.avatar.root.position.z - me.z;
+    const d = Math.hypot(dx, dz);
+    if (d > PUNCH_RANGE + 0.2 || d < 0.01) continue;
+    if ((dx * fx + dz * fz) / d < 0.2 && d > 0.9) continue;
+    if (!best || d < best.d) best = { id, d, dx, dz };
+  }
+  myAvatar.punch();
+  if (!best) return playSound("whoosh");
+  me.ry = Math.atan2(best.dx, best.dz);
+  net.send({ t: "punch", target: best.id });
+}
+
+function onPunch(m: Extract<ServerMsg, { t: "punch" }>) {
+  avatarOf(m.by)?.punch();
+  const victim = avatarOf(m.target);
+  victim?.hit();
+  const nearMe = m.by === net.myId || m.target === net.myId || (victim && Math.hypot(victim.root.position.x - me.x, victim.root.position.z - me.z) < 14);
+  if (nearMe) playSound(m.ko ? "ko" : "punch");
+  if (m.target === net.myId) {
+    me.vx += m.dx * 7;
+    me.vz += m.dz * 7;
+    juice.shake(m.ko ? 0.6 : 0.3, m.ko ? 0.5 : 0.25);
+    if (m.ko) {
+      myKoUntil = m.koUntil;
+      myAvatar.setKO(true);
+      if (panelClose) panelClose();
+      if (talking) talking.close();
+    }
+  } else {
+    const r = remotes.get(m.target);
+    if (r && m.ko) {
+      r.koUntil = m.koUntil;
+      r.avatar.setKO(true);
+    }
+  }
+}
+
+function onWake(m: Extract<ServerMsg, { t: "wake" }>) {
+  if (m.id === net.myId) {
+    myKoUntil = 0;
+    myAvatar.setKO(false);
+    me.x = m.x;
+    me.z = m.z;
+    me.vx = me.vz = 0;
+    koOverlay.style.display = "none";
+    toast("You wake up at the entrance with a headache.");
+    return;
+  }
+  const r = remotes.get(m.id);
+  if (!r) return;
+  r.koUntil = 0;
+  r.avatar.setKO(false);
+  r.buf = [[net.serverNow(), m.x, m.z, Math.PI]];
+}
+
+function updateKO() {
+  if (!knockedOut()) return;
+  const left = Math.max(0, Math.ceil((myKoUntil - net.serverNow()) / 1000));
+  koOverlay.style.display = "grid";
+  koOverlay.innerHTML = `<div>KNOCKED OUT<div style="font:800 18px Nunito,system-ui,sans-serif;margin-top:8px;text-shadow:2px 2px 0 #1b0f2e">Waking up at the entrance in ${left}…</div></div>`;
+}
 
 // ---- challenges ----
 
@@ -586,7 +693,8 @@ function onMessage(m: ServerMsg) {
         if (m.delta >= 1000) effects.confetti(who.root.position.clone().setY(2.5));
       }
       // Money moments: a pop for every change, a full celebration (or an OOF) for big ones.
-      const isStake = /bet|ante|stake|call/i.test(m.reason);
+      const isStake = /bet|ante|stake|call|bank/i.test(m.reason);
+      if (/bank/i.test(m.reason)) { bank.poke(); playSound("coin"); }
       let sx: number | undefined, sy: number | undefined;
       if (who) {
         const v = who.root.position.clone().setY(2.2).project(camera);
@@ -624,7 +732,21 @@ function onMessage(m: ServerMsg) {
     case "emote":
       avatarOf(m.id)?.emote(m.emoji);
       break;
+    case "punch":
+      onPunch(m);
+      break;
+    case "wake":
+      onWake(m);
+      break;
+    case "event":
+      if (m.event) {
+        toast(`${m.event.name}: ${m.event.blurb}`);
+        playSound("spin");
+      }
+      break;
     case "state":
+      bankPanel?.update();
+      if (m.state.phase !== "playing") bankPanel?.close();
       if (m.state.phase !== "playing") {
         if (challenge) endChallenge(false);
         if (panelClose) panelClose();
@@ -668,6 +790,8 @@ const fpsEl = document.createElement("div");
 fpsEl.style.cssText = "position:fixed;left:8px;bottom:56px;z-index:30;font:700 12px ui-monospace,monospace;color:#fff1d6;background:#1b0f2ecc;padding:3px 6px;pointer-events:none;display:none";
 document.body.append(fpsEl);
 const debug = params.has("debug");
+// Test hook for automated browser checks (?debug=1 only).
+if (debug) (window as unknown as { __ll: unknown }).__ll = { me, remotes, get cam() { return cam; }, get net() { return net; }, get ko() { return myKoUntil; } };
 function applySettings() {
   fpsEl.style.display = settings.showFps || debug ? "block" : "none";
   LOOK_SCALE.v = settings.lookSensitivity * (settings.invertY ? -1 : 1);
@@ -814,12 +938,15 @@ function frame(now: number) {
       promptBtn.classList.remove("on");
     } else if (!mySeat()) {
       me.sprint = input.sprint;
-      if (!panelTable && !modalOpen && !talking) me.update(dt, moveInput.x, moveInput.y);
+      updateKO();
+      if (knockedOut()) me.update(dt, 0, 0);
+      else if (!panelTable && !modalOpen && !talking) me.update(dt, moveInput.x, moveInput.y);
       else me.speed = 0;
       updateTalkers(dt, now);
       me.setExtraSolids(props.npcs.map((n) => ({ x: n.x, z: n.z, r: 0.45 })));
-      if (input.takeJump()) me.jump();
-      findNear();
+      if (input.takeJump() && !knockedOut()) me.jump();
+      if (!knockedOut()) findNear();
+      else promptBtn.classList.remove("on");
     } else {
       me.speed = 0;
       findNear();
@@ -842,7 +969,7 @@ function frame(now: number) {
     if (moveTimer <= 0) {
       moveTimer = 1 / 12;
       const key = `${me.x.toFixed(2)},${me.z.toFixed(2)},${me.ry.toFixed(2)},${myAnim}`;
-      if (key !== lastSent) {
+      if (key !== lastSent && !knockedOut()) {
         lastSent = key;
         net.send({ t: "move", x: me.x, z: me.z, ry: me.ry, anim: myAnim });
       }
@@ -898,6 +1025,7 @@ function frame(now: number) {
   casino.update(t, dt);
   effects.update(dt);
   props.update(t, dt);
+  if (net) bank.update(t, net.state.savings ?? 0);
   poker3d.update(t, dt);
   if (net) {
     machines3d.update(t, dt, net.serverNow());
@@ -940,7 +1068,7 @@ async function join() {
 
   for (const p of net.state.players) addRemote(p);
   for (const tb of net.state.tables) applyTable(tb);
-  const types: ServerMsg["t"][] = ["join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error"];
+  const types: ServerMsg["t"][] = ["join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error", "punch", "wake", "event"];
   for (const type of types) net.on(type, (m) => onMessage(m as ServerMsg));
   net.on("welcome", (m) => {
     // Reconnected: rebuild remote players from the fresh state.

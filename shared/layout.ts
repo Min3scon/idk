@@ -68,6 +68,11 @@ function machine(id: string, game: NonNullable<TableSpot["game"]>, x: number, z:
 
 /** The job board kiosk in the lobby: press E nearby to open the jobs menu. */
 export const JOB_BOARD = { x: 0, z: 14, r: 1.0 };
+/** The Piggy Bank & Trust booth: store team money safely (can't be bet, small fee to take out). */
+export const BANK = { x: -12, z: 20, r: 1.3, reach: 2.8 };
+/** Withdrawal fee (the raccoon's cut) and interest paid on savings each cleared round. */
+export const BANK_FEE = 0.1;
+export const BANK_INTEREST = 0.08;
 
 /** @deprecated Walk-in portals were replaced by the JOB_BOARD menu. Kept empty for old imports. */
 export const PORTALS: { kind: ChallengeKind; x: number; z: number; r: number }[] = [];

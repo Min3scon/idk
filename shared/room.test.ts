@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { Room } from "./room";
 import type { ClientMsg, ServerMsg, Look } from "./protocol";
 import type { CreateTable, TableLogic } from "./tables/types";
-import { FLOOR, TABLES } from "./layout";
+import { BANK, FLOOR, TABLES } from "./layout";
 
 const look: Look = { color: "#5ad1ff", hat: "cap", outfit: "tee", accessory: "none" };
 const join = (name: string, key: string): Extract<ClientMsg, { t: "join" }> => ({ t: "join", room: "ABCD", name, look, level: 1, key });
@@ -204,4 +204,67 @@ test("real tables: sit needs reach, move clamps, snap sent", () => {
   s.advance(100);
   const p = s.last("snap")!.players[0];
   assert.deepEqual([p.x, p.z], [before.x, before.z]);
+});
+
+test("punching: range, cooldown, 3 hits knock out, wake at entrance, immunity", () => {
+  const s = setup();
+  const a = s.room.join("s1", join("Alice", "ka"))!;
+  const b = s.room.join("s2", join("Bob", "kb"))!;
+  const pa = s.last("welcome", b)!.state.players.find((p) => p.id === a)!;
+  const punches = () => s.sent.filter((x) => x.msg.t === "punch").length;
+  s.advance(1000);
+  s.room.handle(b, { t: "move", x: pa.x + 1, z: pa.z, ry: 0, anim: "idle" });
+  const hit = () => s.room.handle(a, { t: "punch", target: b });
+  hit();
+  assert.equal(s.last("punch")!.hp, 2);
+  hit(); // cooldown: ignored
+  assert.equal(punches(), 1);
+  s.advance(700); hit();
+  s.advance(700); hit();
+  assert.equal(s.last("punch")!.ko, true);
+  // knocked out: can't be punched again
+  s.advance(700); hit();
+  assert.equal(punches(), 3);
+  // wakes at the entrance after the knock-out, then is briefly immune
+  s.advance(6000);
+  const w = s.last("wake")!;
+  assert.equal(w.id, b);
+  s.room.handle(a, { t: "move", x: w.x + 1, z: w.z, ry: 0, anim: "idle" });
+  s.advance(700); hit();
+  assert.equal(punches(), 3);
+  // after immunity: out of range does nothing, unknown target does nothing
+  s.advance(6000);
+  s.room.handle(b, { t: "move", x: w.x + 1 + 6, z: w.z, ry: 0, anim: "idle" });
+  hit();
+  s.room.handle(a, { t: "punch", target: "nobody" });
+  assert.equal(punches(), 3);
+});
+
+test("piggy bank: deposit at the booth, savings count toward target, withdraw fee", () => {
+  const s = setup();
+  const a = s.room.join("s1", join("Alice", "ka"))!;
+  s.room.handle(a, { t: "start" });
+  const start = s.room.money;
+  s.room.handle(a, { t: "bank", action: "deposit", amount: 100 });
+  assert.equal(s.room.savings, 0, "too far from the booth");
+  // walk to the booth (respecting the speed check)
+  let x = s.last("welcome", a)!.state.players[0].x, z = 19;
+  while (Math.hypot(x - BANK.x, z - BANK.z) > 1) {
+    s.advance(250);
+    const d = Math.hypot(BANK.x - x, BANK.z - z), step = Math.min(1.2, d);
+    x += ((BANK.x - x) / d) * step; z += ((BANK.z - z) / d) * step;
+    s.room.handle(a, { t: "move", x, z, ry: 0, anim: "walk" });
+  }
+  s.room.handle(a, { t: "bank", action: "deposit", amount: start + 1 });
+  assert.equal(s.room.savings, 0, "can't deposit more than the wallet");
+  s.room.handle(a, { t: "bank", action: "deposit", amount: 200 });
+  assert.equal(s.room.savings, 200);
+  assert.equal(s.room.money, start - 200);
+  s.room.handle(a, { t: "bank", action: "withdraw", amount: 100 });
+  assert.equal(s.room.savings, 100);
+  assert.equal(s.room.money, start - 200 + 90);
+  // emptying the wallet isn't bankruptcy while savings remain
+  s.take(a, s.room.money);
+  s.advance(100);
+  assert.equal(s.room.phase, "playing");
 });

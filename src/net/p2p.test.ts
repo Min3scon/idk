@@ -1,7 +1,8 @@
 // P2P host/client logic over an in-memory transport (no WebRTC): two Nets must share one Room.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { connectP2P, type P2PConn, type P2PTransport } from "./p2p";
+import { connectP2P, PEER_PREFIX, type KV, type P2PConn, type P2PTransport } from "./p2p";
+import type { Room } from "../../shared/room";
 import type { Look } from "../../shared/protocol";
 import type { Net } from "./types";
 
@@ -18,6 +19,9 @@ async function until(f: () => boolean, ms = 2000) {
 /** A fake signalling "server": ids -> listeners. Channels deliver JSON copies asynchronously, in order. */
 function fakeNetwork() {
   const listeners = new Map<string, (c: P2PConn) => void>();
+  const held = new Set<string>();
+  /** Every successful claim of an id, in order (to check there was never more than one room). */
+  const claims: string[] = [];
   const pair = (): [P2PConn, P2PConn] => {
     const mk = () => ({ data: [] as ((d: unknown) => void)[], close: [] as (() => void)[], closed: false });
     const a = mk();
@@ -40,17 +44,23 @@ function fakeNetwork() {
     });
     return [end(a, b), end(b, a)];
   };
-  const transport = (): P2PTransport & { kill(): void } => {
+  /** One browser tab. kill() = the tab closes; holdMs = PeerJS keeps its id reserved that long afterwards. */
+  const transport = (): P2PTransport & { kill(holdMs?: number): void } => {
     const mine: string[] = [];
     const open: P2PConn[] = [];
+    let dead = false;
+    const gone = () => new Error("tab closed");
     return {
       async listen(id, onConn) {
-        if (listeners.has(id)) return "taken";
+        if (dead) throw gone();
+        if (listeners.has(id) || held.has(id)) return "taken";
         listeners.set(id, (c) => (open.push(c), onConn(c)));
         mine.push(id);
+        claims.push(id);
         return "ok";
       },
       async connect(id) {
+        if (dead) throw gone();
         const l = listeners.get(id);
         if (!l) throw new Error("The host isn't there");
         const [x, y] = pair();
@@ -59,13 +69,20 @@ function fakeNetwork() {
         return x;
       },
       destroy() {},
-      kill() {
-        for (const id of mine) listeners.delete(id);
+      kill(holdMs = 0) {
+        dead = true;
+        for (const id of mine) {
+          listeners.delete(id);
+          if (holdMs > 0) {
+            held.add(id);
+            setTimeout(() => held.delete(id), holdMs);
+          }
+        }
         for (const c of open) c.close();
       },
     };
   };
-  return { transport };
+  return { transport, claims, hosting: (id: string) => listeners.has(id) };
 }
 
 const profile = (name: string) => ({ name, look, level: 1 });
@@ -108,7 +125,7 @@ test("two browsers with the same code share one room; host leaving is reported",
   const c = await connectP2P("ABCD", profile("Cat"), { transport: tC });
   await until(() => a.state.players.length === 3 && b.state.players.length === 3);
   tC.kill();
-  await until(() => a.state.players.find((p) => p.id === c.myId)?.connected === false);
+  await until(() => [a, b].every((n) => n.state.players.find((p) => p.id === c.myId)?.connected === false));
 
   // Host leaves: client goes "reconnecting" and gets a notice.
   const errors: string[] = [];
@@ -116,9 +133,13 @@ test("two browsers with the same code share one room; host leaving is reported",
   const statuses: string[] = [];
   b.onStatus((s) => statuses.push(s));
   tA.kill();
-  await until(() => b.status === "reconnecting");
-  assert.deepEqual(statuses, ["reconnecting"]);
+  await until(() => statuses.includes("reconnecting"));
   assert.ok(errors.includes("The host left the casino"));
+  // ...and, being the only one left, takes over hosting the same room (same run).
+  await until(() => b.status === "online" && b.state.hostId === b.myId);
+  assert.deepEqual(statuses, ["reconnecting", "online"]);
+  assert.equal(b.state.phase, "playing");
+  assert.equal(b.state.code, "ABCD");
 });
 
 test("room full: the ninth browser is refused with the server's message", async () => {
@@ -127,4 +148,191 @@ test("room full: the ninth browser is refused with the server's message", async 
   for (let i = 0; i < 8; i++) nets.push(await connectP2P("FULL", profile("P" + i), { transport: world.transport() }));
   await until(() => nets.every((n) => n.state.players.length === 8));
   await assert.rejects(connectP2P("FULL", profile("Late"), { transport: world.transport() }), /full/i);
+});
+
+// ---- reloads and host migration ----
+
+/** Fast timings so migration tests run in well under a second each. */
+const fast = { retryMs: 30, probeMs: 300, staggerMs: 400, connectTimeoutMs: 500, saveMs: 20, startupGiveUpMs: 5000 };
+/** A tab's sessionStorage: survives a reload of that tab (reuse the same object), not shared between tabs. */
+const tabStorage = (): KV => {
+  const m = new Map<string, string>();
+  return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v) };
+};
+
+/** A tab: its own transport (= one page load) and its own sessionStorage. */
+function tab(world: ReturnType<typeof fakeNetwork>, code: string, name: string, storage = tabStorage(), timing: Partial<typeof fast> = {}) {
+  const t = world.transport();
+  const modes: string[] = [];
+  let room: Room | null = null;
+  const open = () =>
+    connectP2P(code, profile(name), {
+      transport: t,
+      storage,
+      timing: { ...fast, ...timing },
+      tickMs: 20,
+      onMode: (m) => modes.push(m),
+      onRoom: (r) => {
+        room = r;
+        // Keep random casino events (which move the wallet) out of these tests. Needed because a restored
+        // Room can't have its private event timer set yet (see restoreRun in migrate.ts).
+        Reflect.set(r, "nextEventAt", Number.MAX_SAFE_INTEGER);
+      },
+    });
+  return { t, storage, modes, open, room: () => room };
+}
+
+/** Everybody sees the same, fully connected room of `count` players. */
+async function oneRoom(nets: Net[], count: number, ms = 4000) {
+  await until(
+    () =>
+      nets.every((n) => n.status === "online" && n.state.players.filter((p) => p.connected).length === count) &&
+      nets.every((n) => n.state.hostId === nets[0].state.hostId) &&
+      new Set(nets.map((n) => n.myId)).size === nets.length &&
+      nets.every((n) => nets.every((m) => n.state.players.some((p) => p.id === m.myId && p.connected))),
+    ms,
+  );
+}
+
+/** Start a run and put a recognisable amount in the wallet (so we can see it survive). */
+async function startRunWithMoney(hostTab: ReturnType<typeof tab>, host: Net, others: Net[], money: number, world: ReturnType<typeof fakeNetwork>, code: string) {
+  host.send({ t: "start" });
+  await until(() => [host, ...others].every((n) => n.state.phase === "playing"));
+  hostTab.room()!.money = money;
+  // Room only broadcasts the wallet when it changes through play; a join broadcasts state, so use one.
+  const extra = tab(world, code, "Extra");
+  await extra.open();
+  await until(() => [host, ...others].every((n) => n.state.money === money));
+  extra.t.kill();
+}
+
+test("host reloads the page: lands back in the same room with the same people and wallet", async () => {
+  const world = fakeNetwork();
+  const A = tab(world, "RLD1", "Alice");
+  const B = tab(world, "RLD1", "Bob");
+  const C = tab(world, "RLD1", "Cat");
+  const a = await A.open();
+  const b = await B.open();
+  const c = await C.open();
+  await oneRoom([a, b, c], 3);
+  await startRunWithMoney(A, a, [b, c], 4321, world, "RLD1");
+  const endsIn = a.state.roundEndsAt - a.serverNow();
+  await wait(60); // let the snapshot be saved
+
+  // Reload = the old page's peer dies (PeerJS keeps its id a little while), a new page opens with the same sessionStorage.
+  A.t.kill(250);
+  const A2 = tab(world, "RLD1", "Alice", A.storage);
+  const a2 = await A2.open();
+  await oneRoom([a2, b, c], 3);
+  for (const n of [a2, b, c]) {
+    assert.equal(n.state.phase, "playing");
+    assert.equal(n.state.round, 1);
+    assert.equal(n.state.money, 4321);
+    assert.ok(Math.abs(n.state.roundEndsAt - n.serverNow() - endsIn) < 3000, "round timer carried over");
+  }
+  assert.ok(a2.state.players.some((p) => p.name === "Alice" && p.connected));
+  // Exactly one browser holds the room id, and nobody ever ran a second room next to it.
+  assert.ok(world.hosting(PEER_PREFIX + "RLD1"));
+  assert.equal(world.claims.filter((id) => id === PEER_PREFIX + "RLD1").length, 2); // Alice, then one successor
+});
+
+test("host leaves for good: the earliest joiner takes over and everyone follows", async () => {
+  const world = fakeNetwork();
+  const tabs = ["Ann", "Ben", "Cy", "Dee"].map((nm) => tab(world, "MIG1", nm));
+  const nets: Net[] = [];
+  for (const t of tabs) nets.push(await t.open());
+  const [a, b, c, d] = nets;
+  await oneRoom(nets, 4);
+  await startRunWithMoney(tabs[0], a, [b, c, d], 777, world, "MIG1");
+  await wait(60);
+
+  tabs[0].t.kill(200); // PeerJS holds the id for a bit: the successor must retry, not give up or fork
+  await until(() => b.status === "reconnecting" || tabs[1].modes.includes("p2p-host"));
+  await oneRoom([b, c, d], 3);
+  assert.deepEqual(tabs[1].modes, ["p2p-client", "p2p-host"]); // Ben joined second, so he hosts now
+  assert.deepEqual(tabs[2].modes, ["p2p-client"]);
+  assert.deepEqual(tabs[3].modes, ["p2p-client"]);
+  assert.equal(b.state.hostId, b.myId);
+  for (const n of [b, c, d]) {
+    assert.equal(n.state.money, 777);
+    assert.equal(n.state.phase, "playing");
+  }
+  // The new host's room works: a message from a client still reaches everyone.
+  const seen: string[] = [];
+  b.on("chat", (m) => seen.push(m.text));
+  d.on("chat", (m) => seen.push(m.text));
+  c.send({ t: "chat", text: "still here" });
+  await until(() => seen.length === 2);
+});
+
+test("no split brain: if the favourite successor is gone too, the next one hosts and there is one room", async () => {
+  const world = fakeNetwork();
+  const tabs = ["Ann", "Ben", "Cy", "Dee"].map((nm) => tab(world, "SPL1", nm));
+  const nets: Net[] = [];
+  for (const t of tabs) nets.push(await t.open());
+  await oneRoom(nets, 4);
+  await startRunWithMoney(tabs[0], nets[0], nets.slice(1), 555, world, "SPL1");
+  await wait(60);
+
+  // Host and the favourite successor vanish together.
+  tabs[0].t.kill(100);
+  tabs[1].t.kill();
+  const [, , c, d] = nets;
+  await oneRoom([c, d], 2);
+  assert.deepEqual(tabs[2].modes, ["p2p-client", "p2p-host"]);
+  assert.deepEqual(tabs[3].modes, ["p2p-client"]);
+  assert.equal(c.state.money, 555);
+  assert.equal(world.claims.filter((id) => id === PEER_PREFIX + "SPL1").length, 2);
+});
+
+test("no split brain: everyone racing to claim at once still ends up in one room", async () => {
+  const world = fakeNetwork();
+  const tabs = ["Ann", "Ben", "Cy", "Dee", "Eve"].map((nm) => tab(world, "SPL2", nm, tabStorage(), { staggerMs: 0 }));
+  const nets: Net[] = [];
+  for (const t of tabs) nets.push(await t.open());
+  await oneRoom(nets, 5);
+  await wait(60);
+  // staggerMs 0: every client tries to claim at once (as if their views of the room disagreed).
+  tabs[0].t.kill(150);
+  const rest = nets.slice(1);
+  await oneRoom(rest, 4);
+  const hosts = tabs.slice(1).filter((t) => t.modes.includes("p2p-host"));
+  assert.equal(hosts.length, 1);
+  assert.equal(world.claims.filter((id) => id === PEER_PREFIX + "SPL2").length, 2);
+  // A newcomer with the code joins that same room rather than starting one.
+  const late = await tab(world, "SPL2", "Late").open();
+  await oneRoom([...rest, late], 5);
+});
+
+test("a fresh tab with a code nobody holds hosts right away (no reload probe delay)", async () => {
+  const world = fakeNetwork();
+  const t0 = Date.now();
+  const A = tab(world, "NEW1", "Solo");
+  const a = await A.open();
+  assert.deepEqual(A.modes, ["p2p-host"]);
+  assert.equal(a.state.phase, "lobby");
+  assert.ok(Date.now() - t0 < fast.probeMs);
+});
+
+test("a host alone reloads: its own saved run comes back; a client reload rejoins the same room", async () => {
+  const world = fakeNetwork();
+  const A = tab(world, "SOLO", "Alice");
+  const a = await A.open();
+  a.send({ t: "start" });
+  await until(() => a.state.phase === "playing");
+  await wait(60);
+  A.t.kill(100);
+  const A2 = tab(world, "SOLO", "Alice", A.storage);
+  const a2 = await A2.open();
+  assert.deepEqual(A2.modes, ["p2p-host"]);
+  assert.equal(a2.state.phase, "playing");
+  assert.equal(a2.state.round, 1);
+
+  const B = tab(world, "SOLO", "Bob");
+  const b = await B.open();
+  await oneRoom([a2, b], 2);
+  B.t.kill();
+  const b2 = await tab(world, "SOLO", "Bob", B.storage).open();
+  await oneRoom([a2, b2], 2);
+  assert.equal(b2.state.phase, "playing");
 });

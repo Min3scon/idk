@@ -2,9 +2,10 @@
 // Pure logic (no Node/DOM APIs) so it can be unit-tested; server/index.ts wires it to sockets.
 // Money is fictional play money only.
 
-import { EMOTES } from "./protocol";
+import { EMOTES, KO_IMMUNE_MS, KO_MS, PUNCH_COOLDOWN_MS, PUNCH_HP, PUNCH_RANGE, PUNCH_REGEN_MS } from "./protocol";
 import type { Anim, ChallengeInfo, ChallengeKind, ClientMsg, Look, PlayerPublic, RoomState, ServerMsg, Table } from "./protocol";
-import { ARENA, CHALLENGE_NAMES, FLOOR, SPAWN, TABLES } from "./layout";
+import { ARENA, BANK, BANK_FEE, BANK_INTEREST, CHALLENGE_NAMES, FLOOR, SPAWN, TABLES } from "./layout";
+import { challengeRewardMultiplier, isEventActive, nextEventDelayMs, payoutMultiplier, pickEvent, walletEffect, type CasinoEvent } from "./events";
 import { ACCESSORIES, HATS, OUTFITS } from "./cosmetics";
 import type { CreateTable, TableHost, TableLogic } from "./tables/types";
 import { createTable } from "./tables/index";
@@ -68,6 +69,11 @@ interface Player extends PlayerPublic {
   /** Simple message budget (token bucket) against floods. */
   budget: number;
   budgetAt: number;
+  /** Punching: hits left before a knock-out, when last hit / last punched, immunity after waking. */
+  hp: number;
+  lastHitAt: number;
+  lastPunchAt: number;
+  immuneUntil: number;
 }
 
 const strip = (s: unknown, max: number): string | null => {
@@ -103,6 +109,9 @@ export class Room {
   round = 0;
   roundEndsAt = 0;
   brokeMode = false;
+  savings = 0;
+  event: CasinoEvent | null = null;
+  private nextEventAt = 0;
   stats = { won: 0, lost: 0, peak: START_MONEY, challenges: 0 };
   bestRound = 0;
   endReason: RoomState["endReason"] = "";
@@ -111,18 +120,24 @@ export class Room {
   constructor(o: RoomOptions) {
     this.o = o;
     this.code = o.code;
-    const host: TableHost = {
+    const hostFor = (spot: (typeof TABLES)[number]): TableHost => ({
       now: () => o.now(),
       rng: () => o.rng(),
       money: () => this.money,
       take: (pid, amount, reason) => this.take(pid, amount, reason),
-      give: (pid, amount, reason) => this.give(pid, amount, reason),
+      // Casino events (Happy Hour, Hot Table, Cold Deck…) scale real payouts, never refunds.
+      give: (pid, amount, reason) => {
+        const ev = this.event && isEventActive(this.event, o.now()) ? this.event : null;
+        const refund = /refund|returned/i.test(reason);
+        const m = ev && !refund ? payoutMultiplier(ev, spot.kind, (spot as { game?: string }).game, spot.id) : 1;
+        this.give(pid, amount * m, m !== 1 ? `${reason} (${ev!.name})` : reason);
+      },
       broadcast: (table: Table) => o.send(null, { t: "table", table }),
       feed: (text, kind) => o.send(null, { t: "feed", text, kind }),
       nameOf: (pid) => this.players.get(pid)?.name ?? "Someone",
       canBet: () => this.phase === "playing",
-    };
-    this.tables = TABLES.map((spot) => (o.createTable ?? createTable)(spot, host));
+    });
+    this.tables = TABLES.map((spot) => (o.createTable ?? createTable)(spot, hostFor(spot)));
   }
 
   /** True when nobody is connected (disconnected players may still be waiting to reconnect). */
@@ -154,7 +169,7 @@ export class Room {
   }
 
   private afterMoney() {
-    const broke = this.phase === "playing" && this.money < this.target * 0.25;
+    const broke = this.phase === "playing" && this.money + this.savings < this.target * 0.25;
     if (broke !== this.brokeMode) {
       this.brokeMode = broke;
       if (broke) this.o.send(null, { t: "feed", text: "BROKE MODE: emergency challenges pay triple!", kind: "danger" });
@@ -180,6 +195,7 @@ export class Room {
     return {
       code: this.code, phase: this.phase, money: this.money, target: this.target, round: this.round,
       roundEndsAt: this.roundEndsAt, brokeMode: this.brokeMode, stats: { ...this.stats },
+      savings: this.savings, event: this.event,
       bestRound: this.bestRound, endReason: this.endReason, hostId: this.hostId,
     };
   }
@@ -194,6 +210,9 @@ export class Room {
     for (const t of this.tables) t.reset();
     this.phase = "playing";
     this.money = START_MONEY;
+    this.savings = 0;
+    this.event = null;
+    this.nextEventAt = this.o.now() + nextEventDelayMs(() => this.o.rng(), 1);
     this.target = START_TARGET;
     this.round = 1;
     for (const q of this.players.values()) q.roundChallenges = 0;
@@ -212,6 +231,7 @@ export class Room {
     this.phase = "gameover";
     this.endReason = reason;
     this.roundEndsAt = 0;
+    this.event = null;
     this.brokeMode = false;
     for (const t of this.tables) t.reset();
     for (const p of this.players.values()) p.challenge = null;
@@ -225,7 +245,12 @@ export class Room {
   }
 
   private endRound() {
-    if (this.money >= this.target) {
+    if (this.money + this.savings >= this.target) {
+      if (this.savings > 0) {
+        const interest = Math.floor(this.savings * BANK_INTEREST);
+        this.savings += interest;
+        if (interest > 0) this.o.send(null, { t: "feed", text: `The Piggy Bank paid ${interest} interest. The raccoon looks annoyed.`, kind: "win" });
+      }
       this.round++;
       for (const q of this.players.values()) q.roundChallenges = 0;
       this.target = Math.ceil((this.target * 1.6) / 100) * 100;
@@ -235,6 +260,40 @@ export class Room {
       this.afterMoney(); // re-evaluates broke mode against the new target and sends state
     } else this.gameOver("missed_target");
   }
+
+  // ---- casino events ----
+
+  /** After restoring a run (P2P host migration): no event running, next one after a normal delay. */
+  resumeEvents(now: number) {
+    this.event = null;
+    this.nextEventAt = now + nextEventDelayMs(() => this.o.rng(), Math.max(1, this.round));
+  }
+
+  private tickEvents(now: number) {
+    if (this.event && !isEventActive(this.event, now)) {
+      this.event = null;
+      this.o.send(null, { t: "event", event: null });
+      this.sendState();
+    }
+    if (this.event || now < this.nextEventAt) return;
+    const rng = () => this.o.rng();
+    const ev = pickEvent(rng, now, { round: this.round, money: this.money, target: this.target, brokeMode: this.brokeMode, last: this.lastEventKind });
+    this.lastEventKind = ev.kind;
+    this.event = ev;
+    this.nextEventAt = ev.endsAt + nextEventDelayMs(rng, this.round);
+    this.o.send(null, { t: "event", event: ev });
+    this.o.send(null, { t: "feed", text: `${ev.name}: ${ev.blurb}`, kind: "info" });
+    const d = walletEffect(ev, this.money);
+    if (d > 0) this.give(null, d, ev.name);
+    else if (d < 0) {
+      // The Tax Man only touches the wallet, never the Piggy Bank.
+      const amt = Math.min(this.money, Math.floor(-d));
+      this.money -= amt;
+      this.o.send(null, { t: "wallet", money: this.money, delta: -amt, by: null, reason: ev.name });
+      this.afterMoney();
+    } else this.sendState();
+  }
+  private lastEventKind: CasinoEvent["kind"] | undefined;
 
   // ---- players ----
 
@@ -266,6 +325,7 @@ export class Room {
       p = {
         id, name, look, level, x: SPAWN.x + (this.o.rng() - 0.5) * 2, z: SPAWN.z, ry: Math.PI, anim: "idle", seat: null, connected: true,
         key, leftAt: 0, readyAt: { vault: now, lasers: now, courier: now, counter: now }, challenge: null, lastChat: 0, budget: 40, budgetAt: now, lastMoveAt: now, roundChallenges: 0, strikes: 0,
+        hp: PUNCH_HP, lastHitAt: 0, lastPunchAt: 0, immuneUntil: 0, koUntil: 0,
       };
       this.players.set(id, p);
       if (!this.hostId || !this.players.get(this.hostId)?.connected) this.hostId = id;
@@ -330,6 +390,8 @@ export class Room {
     if (p.budget < 1) return;
     p.budget--;
     const err = (m: string) => this.o.send(playerId, { t: "error", msg: m });
+    // Knocked out: you can only lie there (and chat about it).
+    if (p.koUntil > now && msg.t !== "chat" && msg.t !== "profile") return;
 
     switch (msg.t) {
       case "move": {
@@ -452,7 +514,7 @@ export class Room {
         const score = Math.min(clamp(msg.score, 0, 1), cap);
         p.roundChallenges++;
         const emergency = this.brokeMode;
-        const reward = Math.round(score * CHALLENGE_BASE[c.kind] * (1 + 0.5 * (this.round - 1)) * (emergency ? 3 : 1));
+        const reward = Math.round(score * CHALLENGE_BASE[c.kind] * (1 + 0.5 * (this.round - 1)) * (emergency ? 3 : 1) * challengeRewardMultiplier(this.event && isEventActive(this.event, now) ? this.event : null));
         p.readyAt[c.kind] = now + rules.cooldownMs;
         this.stats.challenges++;
         if (reward > 0) this.give(playerId, reward, `${CHALLENGE_NAMES[c.kind]}${emergency ? " (emergency x3)" : ""}`);
@@ -468,6 +530,51 @@ export class Room {
         this.o.send(null, { t: "chat", id: playerId, name: p.name, text });
         return;
       }
+      case "bank": {
+        if (this.phase !== "playing") return err("The bank opens when the run starts");
+        if (Math.hypot(p.x - BANK.x, p.z - BANK.z) > BANK.reach) return err("Walk up to the Piggy Bank");
+        if (!num(msg.amount) || msg.amount < 1) return;
+        const amount = Math.floor(msg.amount);
+        if (msg.action === "deposit") {
+          if (amount > this.money) return err("Not enough in the wallet");
+          this.money -= amount;
+          this.savings += amount;
+          this.o.send(null, { t: "wallet", money: this.money, delta: -amount, by: playerId, reason: "bank deposit" });
+          this.o.send(null, { t: "feed", text: `${p.name} stashed ${amount} in the Piggy Bank`, kind: "info" });
+        } else if (msg.action === "withdraw") {
+          if (amount > this.savings) return err("Not that much in savings");
+          const fee = Math.ceil(amount * BANK_FEE);
+          this.savings -= amount;
+          this.money += amount - fee;
+          this.o.send(null, { t: "wallet", money: this.money, delta: amount - fee, by: playerId, reason: "bank withdrawal" });
+          this.o.send(null, { t: "feed", text: `${p.name} took ${amount} out of the Piggy Bank (raccoon fee ${fee})`, kind: "info" });
+        } else return;
+        this.afterMoney();
+        return;
+      }
+      case "punch": {
+        // Anti-cheat: the server decides every hit (range, cooldown, nobody in a job, no knock-out loops).
+        const v = typeof msg.target === "string" ? this.players.get(msg.target) : undefined;
+        if (!v || v === p || !v.connected) return;
+        if (p.seat || p.challenge || now - p.lastPunchAt < PUNCH_COOLDOWN_MS) return;
+        if (v.challenge || v.koUntil > now || v.immuneUntil > now) return;
+        const d = Math.hypot(v.x - p.x, v.z - p.z);
+        if (d > PUNCH_RANGE) return;
+        p.lastPunchAt = now;
+        if (now - v.lastHitAt > PUNCH_REGEN_MS) v.hp = PUNCH_HP;
+        v.lastHitAt = now;
+        v.hp--;
+        const ko = v.hp <= 0;
+        if (ko) {
+          this.standUp(v);
+          v.hp = PUNCH_HP;
+          v.koUntil = now + KO_MS;
+        }
+        const k = d > 0.01 ? 1 / d : 0;
+        this.o.send(null, { t: "punch", by: p.id, target: v.id, hp: ko ? 0 : v.hp, ko, koUntil: v.koUntil, dx: (v.x - p.x) * k, dz: (v.z - p.z) * k });
+        if (ko) this.o.send(null, { t: "feed", text: `${p.name} knocked out ${v.name}!`, kind: "info" });
+        return;
+      }
       case "emote":
         if (!(EMOTES as readonly string[]).includes(msg.emoji)) return;
         this.o.send(null, { t: "emote", id: playerId, emoji: msg.emoji });
@@ -479,8 +586,20 @@ export class Room {
     const now = this.o.now();
     for (const t of this.tables) t.tick();
     for (const p of [...this.players.values()]) if (!p.connected && now - p.leftAt > RECONNECT_MS) this.remove(p.id);
+    // Knocked-out players wake up back at the entrance, still in the same room.
+    for (const p of this.players.values()) {
+      if (!p.koUntil || now < p.koUntil) continue;
+      p.koUntil = 0;
+      p.immuneUntil = now + KO_IMMUNE_MS;
+      p.x = clamp(SPAWN.x + (this.o.rng() - 0.5) * 4, FLOOR.minX, FLOOR.maxX);
+      p.z = SPAWN.z;
+      p.lastMoveAt = now;
+      p.anim = "idle";
+      this.o.send(null, { t: "wake", id: p.id, x: p.x, z: p.z });
+    }
     if (this.phase === "playing") {
-      if (this.money < BANKRUPT_BELOW && this.noStakesPending()) this.gameOver("bankrupt");
+      this.tickEvents(now);
+      if (this.money + this.savings < BANKRUPT_BELOW && this.noStakesPending()) this.gameOver("bankrupt");
       else if (now >= this.roundEndsAt) this.endRound();
     }
     if (now - this.lastSnap >= SNAP_MS && this.players.size > 0) {
@@ -492,5 +611,5 @@ export class Room {
 }
 
 function pub(p: Player): PlayerPublic {
-  return { id: p.id, name: p.name, look: { ...p.look }, level: p.level, x: p.x, z: p.z, ry: p.ry, anim: p.anim, seat: p.seat ? { ...p.seat } : null, connected: p.connected };
+  return { id: p.id, name: p.name, look: { ...p.look }, level: p.level, x: p.x, z: p.z, ry: p.ry, anim: p.anim, seat: p.seat ? { ...p.seat } : null, connected: p.connected, koUntil: p.koUntil };
 }

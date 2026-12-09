@@ -36,6 +36,12 @@ export interface Avatar {
   emote(emoji: string): void;
   say(text: string): void;
   flop(): void;
+  /** Throw a quick right jab (one-shot). */
+  punch(): void;
+  /** Flinch from a hit (one-shot). */
+  hit(): void;
+  /** Knocked out: lie flat with stars, eyes shut. */
+  setKO(on: boolean): void;
   dispose(): void;
   /** Optional: tilt the body into a turn. Positive leans toward the avatar's left (+X). Smoothed, clamped to ±0.5. */
   setLean?(rad: number): void;
@@ -768,6 +774,11 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
   let lastBodyY = 0;
   let flopT = -1;
   const FLOP = 1.5;
+  let punchT = -1;
+  let hitT = -1;
+  let ko = false;
+  let koW = 0; // 0 standing .. 1 flat out
+  let koStarT = 0;
   let animT = 0; // seconds since setAnim changed target
   // blink + look-around
   let blinkIn = 1 + Math.random() * 3;
@@ -867,7 +878,8 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
       lid = Math.max(0.08, Math.abs(1 - blinkT / 0.07));
       if (blinkT >= 0.14) { blinkT = -1; lid = 1; }
     }
-    if (flopT >= 0) lid = 1.25; // wide-eyed panic
+    if (flopT >= 0 || hitT >= 0) lid = 1.25; // wide-eyed panic
+    if (koW > 0.5) lid = 0.08; // out cold
     const ws0 = weights[4];
     lid *= 1 - ws0 * 0.3; // droopy when sad
     eyes.scale.set(lid > 1 ? lid : 1, lid, 1);
@@ -884,7 +896,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
 
     // mouth shape per mood
     const cheerAnt = target === "cheer" && animT < 0.35;
-    if (flopT >= 0 || cheerAnt) setMouth("o");
+    if (flopT >= 0 || cheerAnt || hitT >= 0 || koW > 0.5) setMouth("o");
     else if (ws > 0.5) setMouth("frown");
     else setMouth("grin");
     let ms = 0.75 + wc * 0.5 + weights[1] * Math.min(speed, 6) * 0.04;
@@ -923,6 +935,48 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
           armR.rotation.z = 1.4 + k2 * 0.3;
         }
       }
+    }
+
+    // punch: right arm jabs forward, body twists into it
+    if (punchT >= 0) {
+      punchT += dt;
+      const u = punchT / 0.32;
+      if (u >= 1) punchT = -1;
+      else {
+        const e = Math.sin(Math.min(1, u * 1.6) * Math.PI);
+        armR.rotation.x = -1.65 * e;
+        armR.rotation.z = 0.15;
+        body.rotation.y += 0.35 * e;
+      }
+    }
+    // hit flinch: head snaps back, body wobbles
+    if (hitT >= 0) {
+      hitT += dt;
+      const u = hitT / 0.35;
+      if (u >= 1) hitT = -1;
+      else {
+        const e = Math.sin(u * Math.PI) * (1 - u * 0.5);
+        headG.rotation.x -= 0.5 * e;
+        body.rotation.x -= 0.25 * e;
+        body.rotation.z += Math.sin(hitT * 40) * 0.12 * (1 - u);
+      }
+    }
+    // knocked out: timber backwards onto the floor, twitch, dizzy stars
+    koW += ((ko ? 1 : 0) - koW) * Math.min(1, dt * (ko ? 7 : 3));
+    if (koW > 0.001 && flopT < 0) {
+      flopper.rotation.x = -koW * (Math.PI / 2);
+      flopper.position.y = koW * 0.3;
+      if (koW > 0.9) {
+        const tw = Math.pow(Math.max(0, Math.sin(t * 1.7)), 30);
+        legL.rotation.x = tw * 0.5;
+        armL.rotation.z = -1.3 - tw * 0.4;
+        armR.rotation.z = 1.3;
+        koStarT -= dt;
+        if (koStarT <= 0) { koStarT = 2.4; emote("💫"); }
+      }
+    } else if (flopT < 0 && koW <= 0.001) {
+      flopper.rotation.x = 0;
+      flopper.position.y = 0;
     }
 
     if (emoT > 0) {
@@ -1003,6 +1057,9 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     emote,
     say,
     flop() { flopT = 0; },
+    punch() { punchT = 0; },
+    hit() { hitT = 0; sqVel -= 2; },
+    setKO(on: boolean) { if (on !== ko) { ko = on; koStarT = 0; } },
     dispose() {
       // geometries and materials are shared caches; only free per-avatar textures
       emo.tex.dispose();

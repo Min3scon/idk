@@ -1,7 +1,7 @@
 // All sounds are synthesised with WebAudio: no files to load.
 // The AudioContext is created on the first user gesture (browsers block audio before that).
 
-export type SoundName = "click" | "chip" | "card" | "win" | "bigwin" | "lose" | "tick" | "alarm" | "spin" | "gameover" | "coin" | "flop";
+export type SoundName = "click" | "chip" | "card" | "win" | "bigwin" | "lose" | "tick" | "alarm" | "spin" | "gameover" | "coin" | "flop" | "whoosh" | "punch" | "ko";
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
@@ -119,6 +119,18 @@ export function playSound(name: SoundName): void {
       [392, 370, 349, 330].forEach((f, i) => tone(f, t + i * 0.32, 0.3, "sawtooth", 0.08));
       tone(262, t + 1.3, 1.1, "sawtooth", 0.1, 196);
       noise(t + 1.3, 0.8, 0.15, 1200, 80);
+      break;
+    case "whoosh":
+      noise(t, 0.12, 0.08, 2400, 600);
+      break;
+    case "punch":
+      tone(140, t, 0.12, "square", 0.18, 60);
+      noise(t, 0.09, 0.22, 1800, 200);
+      break;
+    case "ko":
+      tone(160, t, 0.14, "square", 0.2, 50);
+      noise(t, 0.15, 0.25, 2000, 150);
+      [1568, 1319, 1568, 1319].forEach((f, i) => tone(f, t + 0.2 + i * 0.12, 0.1, "triangle", 0.07));
       break;
     case "flop":
       tone(300, t, 0.35, "triangle", 0.2, 90);
