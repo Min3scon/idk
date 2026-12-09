@@ -5,12 +5,12 @@ import type { CarModel } from "./cars";
 
 import type { AccessoryId, HatId, OutfitId } from "./cosmetics";
 import type { TablesClientMsg, TablesServerMsg } from "./room/tables";
-import type { RunClientMsg, RunServerMsg } from "./room/run";
+import type { EconomyClientMsg, EconomyServerMsg } from "./room/economy";
 import type { ChallengesClientMsg, ChallengesServerMsg } from "./room/challenges";
 import type { CarsClientMsg, CarsServerMsg } from "./room/cars";
 import type { ScuffleClientMsg, ScuffleServerMsg } from "./room/scuffle";
 import type { SocialClientMsg, SocialServerMsg } from "./room/social";
-import type { BankClientMsg } from "./room/bank";
+
 
 export interface Look {
   /** Body colour, CSS hex like "#5ad1ff". */
@@ -53,6 +53,10 @@ export interface PlayerPublic {
   carriedBy: string | null;
   /** Car this player is in (driving or riding), or null. */
   inCar: string | null;
+  /** Money on you (at risk when wasted or busted). */
+  cash: number;
+  /** Bank account: ATMs, transfers; the shark collects from it first. */
+  bank: number;
 }
 
 // ---- cards: 0..51, rank = c % 13 (0 = A, 9 = 10, 10 = J, 11 = Q, 12 = K), suit = Math.floor(c / 13) (♠ ♥ ♦ ♣). -1 = face down ----
@@ -198,21 +202,23 @@ export interface ChallengeInfo {
   readyAt: number;
 }
 
+/** lobby: waiting in the RV; playing: the host started. "gameover" never happens any more (legacy). */
 export type RunPhase = "lobby" | "playing" | "gameover";
 
 export interface RoomState {
   code: string;
   phase: RunPhase;
-  /** The ONE shared wallet. Reaches 0 → bankruptcy → game over. */
+  /** The crew's loan-shark debt (money itself is per player: PlayerPublic cash / bank). */
+  debt: number;
+  /** 0..3: missed shark collections (goons act on it). */
+  sharkHeat: number;
+  /** Legacy until the HUD is rewired: money / target / roundEndsAt / savings 0, round 1 while playing. */
   money: number;
-  /** Money needed by the end of this round. */
   target: number;
   round: number;
-  /** Server ms when the round ends (0 outside "playing"). */
   roundEndsAt: number;
   /** Team-owned cars (bought at the dealership with the shared wallet). */
   cars: CarState[];
-  /** Money stored in the Piggy Bank: safe from bets and the Tax Man; counts toward the target. */
   savings: number;
   /** The random casino event happening now, if any. */
   event: CasinoEvent | null;
@@ -233,17 +239,16 @@ export interface RoomState {
 // ---- client -> server ----
 
 export type ClientMsg =
-  | { t: "join"; room: string; name: string; look: Look; level: number; /** Reconnect key kept in sessionStorage. */ key: string }
+  | { t: "join"; room: string; name: string; look: Look; level: number; /** Reconnect key kept in sessionStorage. */ key: string; /** Stable per-browser key (localStorage) for saved money; defaults to key. */ pkey?: string }
   | { t: "move"; x: number; z: number; ry: number; anim: Anim }
   | { t: "profile"; name: string; look: Look; level: number }
   // Feature messages live beside their room module (shared/room/*.ts): one line each.
   | TablesClientMsg
-  | RunClientMsg
+  | EconomyClientMsg
   | ChallengesClientMsg
   | CarsClientMsg
   | ScuffleClientMsg
-  | SocialClientMsg
-  | BankClientMsg;
+  | SocialClientMsg;
 
 // ---- server -> client ----
 
@@ -258,7 +263,7 @@ export type ServerMsg =
   | { t: "feed"; text: string; kind: "win" | "big" | "loss" | "info" | "danger" }
   | { t: "error"; msg: string }
   | TablesServerMsg
-  | RunServerMsg
+  | EconomyServerMsg
   | ChallengesServerMsg
   | CarsServerMsg
   | ScuffleServerMsg

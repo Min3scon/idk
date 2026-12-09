@@ -54,7 +54,6 @@ function setup(deck: number[]) {
   const host: TableHost = {
     now: () => now,
     rng: () => 0.5,
-    money: () => money,
     take: (_p, a) => { if (a > money) return false; money -= a; return true; },
     give: (_p, a, r) => { money += a; log.push(r); },
     broadcast: (t) => { last = t; },

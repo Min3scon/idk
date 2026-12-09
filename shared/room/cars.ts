@@ -5,7 +5,7 @@ import type { CarState, ClientMsg, RoomState } from "../protocol";
 import { TOWN_BOUNDS, DEALERSHIP } from "../town";
 import { CAR_ENTER_RANGE, CAR_RESALE, MAX_CAR_SPEED, MAX_CARS, carExitSpot, carSpec, type CarModel } from "../cars";
 import { clamp, num, pub, quant, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
-import type { RunModule } from "./run";
+import type { EconomyModule } from "./economy";
 
 export type CarsClientMsg =
   /** Dealership: buy a car with the shared wallet (stand in the showroom). */
@@ -110,13 +110,13 @@ export class CarsModule implements RoomModule {
       case "buy_car": {
         const spec = carSpec(msg.model);
         if (!spec) return;
-        if (this.api.mod<RunModule>("run").phase !== "playing") return err("The dealership opens when the run starts");
+        if (this.api.mod<EconomyModule>("economy").phase !== "playing") return err("The dealership opens when the run starts");
         if (!this.inShowroom(p)) return err("Walk into the showroom to buy");
         if (this.cars.size >= MAX_CARS) return err("The lot is full. Sell one first.");
         const color = spec.colors.includes(msg.color) ? msg.color : spec.colors[0];
         const used = new Set([...this.cars.values()].map((c) => `${c.x.toFixed(1)},${c.z.toFixed(1)}`));
         const slot = DEALERSHIP.lot.find((l) => !used.has(`${l.x.toFixed(1)},${l.z.toFixed(1)}`)) ?? DEALERSHIP.lot[0];
-        if (!this.api.take(p.id, spec.price, `bought a ${spec.name}`)) return err("Not enough money in the pot");
+        if (!this.api.take(p.id, spec.price, `bought a ${spec.name}`)) return err("Not enough cash");
         const car = { id: `c${this.nextCarId++}`, model: spec.model, color, x: slot.x, z: slot.z, ry: slot.ry, driver: null, passengers: [], speed: 0, lastMoveAt: now };
         this.cars.set(car.id, car);
         this.api.send(null, { t: "car", car: carPub(car) });

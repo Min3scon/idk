@@ -7,7 +7,7 @@ import { isEventActive, payoutMultiplier } from "../events";
 import type { CreateTable, TableHost, TableLogic } from "../tables/types";
 import { createTable } from "../tables/index";
 import { pub, type Player, type RoomApi, type RoomModule } from "./module";
-import type { RunModule } from "./run";
+import type { EconomyModule } from "./economy";
 
 export type TablesClientMsg =
   | { t: "sit"; table: string } // server picks a free seat (or says it's full: you can still spectate)
@@ -33,11 +33,11 @@ export class TablesModule implements RoomModule {
 
   init(api: RoomApi) {
     this.api = api;
-    const run = () => api.mod<RunModule>("run");
+    const run = () => api.mod<EconomyModule>("economy");
     const hostFor = (spot: (typeof TABLES)[number]): TableHost => ({
       now: () => api.now(),
       rng: () => api.rng(),
-      money: () => run().money,
+
       take: (pid, amount, reason) => api.take(pid, amount, reason),
       // Casino events (Happy Hour, Hot Table, Cold Deck…) scale real payouts, never refunds.
       give: (pid, amount, reason) => {
@@ -71,17 +71,6 @@ export class TablesModule implements RoomModule {
     for (const t of this.tables) this.api.send(null, { t: "table", table: t.state });
   }
 
-  /** No stakes on any table: safe to declare bankruptcy (pending bets might still pay out). */
-  noStakesPending(): boolean {
-    return this.tables.every((t) => {
-      const s = t.state;
-      if (s.kind === "blackjack") return s.phase === "betting" && s.seats.every((x) => x.bet === 0);
-      if (s.kind === "machine") return true; // machines pay out instantly: nothing pending
-      if (s.kind === "horses") return s.phase === "betting" && s.bets.length === 0;
-      if (s.kind === "poker") return s.phase === "ante" && s.seats.every((x) => x.ante === 0);
-      return s.phase === "betting" && s.bets.length === 0;
-    });
-  }
 
   standUp(p: Player) {
     if (!p.seat) return;
@@ -137,7 +126,7 @@ export class TablesModule implements RoomModule {
         const table = this.tables.find((t) => t.state.id === msg.table);
         if (!table) return err("No such table");
         if (p.seat?.table !== table.state.id) return err("Sit down first");
-        if ((msg.t === "bj_bet" || msg.t === "rl_bet" || msg.t === "play" || msg.t === "horse_bet" || msg.t === "pk_ante") && this.api.mod<RunModule>("run").phase !== "playing") return err("Start the run first");
+        if ((msg.t === "bj_bet" || msg.t === "rl_bet" || msg.t === "play" || msg.t === "horse_bet" || msg.t === "pk_ante") && this.api.mod<EconomyModule>("economy").phase !== "playing") return err("Start the run first");
         const e = table.handle(p.id, msg);
         if (e) err(e);
         return;

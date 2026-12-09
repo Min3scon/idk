@@ -2,30 +2,37 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Room } from "./room";
 import type { ClientMsg, ServerMsg, Look } from "./protocol";
-import type { CreateTable, TableLogic } from "./tables/types";
-import { BANK, FLOOR, TABLES } from "./layout";
+import type { CreateTable } from "./tables/types";
+import type { RoomApi, RoomModule } from "./room/module";
+import { BANK, TABLES } from "./layout";
 
 const look: Look = { color: "#5ad1ff", hat: "cap", outfit: "tee", accessory: "none" };
-const join = (name: string, key: string): Extract<ClientMsg, { t: "join" }> => ({ t: "join", room: "ABCD", name, look, level: 1, key });
+const join = (name: string, key: string, pkey?: string): Extract<ClientMsg, { t: "join" }> => ({ t: "join", room: "ABCD", name, look, level: 1, key, ...(pkey ? { pkey } : {}) });
 
-function setup(opts: { realTables?: boolean } = {}) {
-  let t = 1_000_000;
+function setup(opts: { realTables?: boolean; at?: number } = {}) {
+  let t = opts.at ?? 1_000_000;
   const sent: { to: string | null; msg: ServerMsg }[] = [];
   let seed = 1;
   const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  // Stub tables: a single stake-less table per spot (lets tests drive the wallet directly).
-  const stub: CreateTable = (spot) => {
-    const logic: TableLogic = {
-      state: { kind: "roulette", id: spot.id, phase: "betting", seats: [], bets: [], result: null, payouts: {}, deadline: 0 },
-      sit: () => 0, leave: () => {}, handle: () => null, tick: () => {}, reset: () => {},
-    };
-    return logic;
-  };
-  const room = new Room({ code: "ABCD", now: () => t, rng, send: (to, msg) => sent.push({ to, msg }), createTable: opts.realTables ? undefined : stub });
-  const r = room as unknown as { take(p: string, a: number, r: string): boolean; give(p: string | null, a: number, r: string): void };
+  // Stub tables: any bet message takes its amount from the bettor through the table host.
+  const stub: CreateTable = (spot, host) => ({
+    state: { kind: "roulette", id: spot.id, phase: "betting", seats: [], bets: [], result: null, payouts: {}, deadline: 0 },
+    sit: () => 0, leave: () => {}, tick: () => {}, reset: () => {},
+    handle: (pid, msg) => (host.take(pid, (msg as { amount: number }).amount, "bet") ? null : "Not enough cash"),
+  });
+  // The room as other modules (police, robberies...) see it: hooks and host rules.
+  let api!: RoomApi;
+  const hooks: RoomModule = { name: "test", init: (a) => { api = a; } };
+  const room = new Room({ code: "ABCD", now: () => t, rng, send: (to, msg) => sent.push({ to, msg }), createTable: opts.realTables ? undefined : stub, modules: [hooks] });
+  const players = (room as unknown as { players: Map<string, { x: number; z: number }> }).players;
   return {
-    room, sent, advance: (ms: number) => { t += ms; room.tick(); }, now: () => t,
-    take: (p: string, a: number) => r.take(p, a, "test"), give: (a: number) => r.give(null, a, "test"),
+    room, sent, now: () => t, api: () => api,
+    advance: (ms: number) => { t += ms; room.tick(); },
+    /** [cash, bank] as everyone sees it. */
+    money: (id: string) => { const p = room.fullState().players.find((q) => q.id === id)!; return [p.cash, p.bank]; },
+    /** Teleport (skips walking past the speed check). */
+    place: (id: string, x: number, z: number) => Object.assign(players.get(id)!, { x, z }),
+    count: (type: ServerMsg["t"]) => sent.filter((x) => x.msg.t === type).length,
     last: <T extends ServerMsg["t"]>(type: T, to?: string | null) =>
       [...sent].reverse().find((s) => s.msg.t === type && (to === undefined || s.to === to))?.msg as Extract<ServerMsg, { t: T }> | undefined,
   };
@@ -60,48 +67,78 @@ test("reconnect with key keeps id, removed after 60 s", () => {
   assert.notEqual(s.room.join("s4", join("Alice", "ka")), a);
 });
 
-test("start run: money/target, round advance, missed target", () => {
+test("start: only the host starts; lobby then playing; late joiners join straight in with $300", () => {
   const s = setup();
   const a = s.room.join("s1", join("Alice", "ka"))!;
   const b = s.room.join("s2", join("Bob", "kb"))!;
+  assert.equal(s.last("welcome", a)!.state.phase, "lobby");
   s.room.handle(b, { t: "start" });
-  assert.equal(s.room.phase, "lobby");
+  assert.match(s.last("error", b)!.msg, /host/);
   s.room.handle(a, { t: "start" });
-  let st = s.last("state")!.state;
-  assert.deepEqual([st.phase, st.money, st.target, st.round], ["playing", 1000, 2000, 1]);
-  s.give(1500);
-  assert.equal(s.last("wallet")!.money, 2500);
-  s.advance(180_001);
-  st = s.last("state")!.state;
-  assert.equal(st.round, 2);
-  assert.equal(st.target, 3200);
-  assert.equal(s.last("feed")!.text, "Round 2! Target 3200");
-  s.advance(180_001);
-  st = s.last("state")!.state;
-  assert.equal(st.phase, "gameover");
-  assert.equal(st.endReason, "missed_target");
-  assert.equal(st.bestRound, 2);
-  s.room.handle(a, { t: "start" });
-  assert.equal(s.last("state")!.state.money, 1000);
+  assert.equal(s.last("state")!.state.phase, "playing");
+  const c = s.room.join("s3", join("Cat", "kc"))!;
+  assert.equal(s.last("welcome", c)!.state.phase, "playing");
+  assert.deepEqual(s.money(c), [300, 0]);
 });
 
-test("broke mode and bankruptcy; bets need playing phase", () => {
+test("give_cash: hand-over to a player within 3 m, from your own cash only", () => {
   const s = setup();
   const a = s.room.join("s1", join("Alice", "ka"))!;
-  assert.equal(s.take(a, 100), false); // lobby
-  s.room.handle(a, { t: "start" });
-  assert.equal(s.take(a, 5000), false);
-  assert.ok(s.take(a, 600));
-  assert.equal(s.room.brokeMode, true);
-  assert.equal(s.last("feed")!.kind, "danger");
-  assert.ok(s.take(a, 395));
-  s.advance(50);
-  const st = s.last("state")!.state;
-  assert.equal(st.phase, "gameover");
-  assert.equal(st.endReason, "bankrupt");
+  const b = s.room.join("s2", join("Bob", "kb"))!;
+  assert.deepEqual(s.money(a), [300, 0]);
+  s.place(a, 0, 20);
+  s.place(b, 3.5, 20);
+  s.room.handle(a, { t: "give_cash", to: b, amount: 100 });
+  assert.match(s.last("error", a)!.msg, /closer/);
+  s.place(b, 2.5, 20);
+  s.room.handle(a, { t: "give_cash", to: b, amount: 301 });
+  assert.match(s.last("error", a)!.msg, /cash/);
+  s.room.handle(a, { t: "give_cash", to: a, amount: 50 });
+  s.room.handle(a, { t: "give_cash", to: b, amount: 100.7 });
+  assert.deepEqual([s.money(a), s.money(b)], [[200, 0], [400, 0]]);
+  assert.deepEqual(s.last("hand_over"), { t: "hand_over", from: a, to: b, amount: 100 });
+  assert.equal(s.count("hand_over"), 1);
 });
 
-test("challenges: reward, cooldown, bad token, timing", () => {
+test("atm and transfer: deposit/withdraw within 3 m of the booth, bank to bank from anywhere", () => {
+  const s = setup();
+  const a = s.room.join("s1", join("Alice", "ka"))!;
+  const b = s.room.join("s2", join("Bob", "kb"))!;
+  s.place(a, BANK.x + 3.5, BANK.z);
+  s.room.handle(a, { t: "atm", action: "deposit", amount: 100 });
+  assert.match(s.last("error", a)!.msg, /ATM/);
+  s.place(a, BANK.x + 2.5, BANK.z);
+  s.room.handle(a, { t: "atm", action: "deposit", amount: 301 });
+  assert.deepEqual(s.money(a), [300, 0]);
+  s.room.handle(a, { t: "atm", action: "deposit", amount: 250 });
+  s.room.handle(a, { t: "atm", action: "withdraw", amount: 50 });
+  assert.deepEqual(s.money(a), [100, 200]);
+  // The old Piggy Bank panel's message works as an ATM too.
+  s.room.handle(a, { t: "bank", action: "deposit", amount: 100 });
+  assert.deepEqual(s.money(a), [0, 300]);
+  s.place(b, 150, 150);
+  s.room.handle(a, { t: "transfer", to: b, amount: 301 });
+  assert.match(s.last("error", a)!.msg, /bank/);
+  s.room.handle(a, { t: "transfer", to: b, amount: 120 });
+  assert.deepEqual([s.money(a), s.money(b)], [[0, 180], [300, 120]]);
+});
+
+test("casino: a bet comes out of the bettor's cash", () => {
+  const s = setup();
+  const a = s.room.join("s1", join("Alice", "ka"))!;
+  const b = s.room.join("s2", join("Bob", "kb"))!;
+  s.room.handle(a, { t: "start" });
+  const spot = TABLES[0];
+  s.place(a, spot.x, spot.z);
+  s.room.handle(a, { t: "sit", table: spot.id });
+  s.room.handle(a, { t: "play", table: spot.id, amount: 120 });
+  assert.deepEqual([s.money(a), s.money(b)], [[180, 0], [300, 0]]);
+  s.room.handle(a, { t: "play", table: spot.id, amount: 181 });
+  assert.match(s.last("error", a)!.msg, /cash/);
+  assert.deepEqual(s.money(a), [180, 0]);
+});
+
+test("challenges: reward to the doer's cash, cooldown, bad token, timing", () => {
   const s = setup();
   const a = s.room.join("s1", join("Alice", "ka"))!;
   s.room.handle(a, { t: "challenge_start", kind: "lasers" });
@@ -112,7 +149,6 @@ test("challenges: reward, cooldown, bad token, timing", () => {
   assert.equal(go.emergency, false);
   s.room.handle(a, { t: "challenge_end", kind: "lasers", token: "nope", score: 1 });
   assert.match(s.last("error", a)!.msg, /Invalid/);
-  // token consumed by the failed attempt? no: wrong token leaves challenge running
   // Anti-cheat: the server must actually see the player run down the track.
   for (let x = 46; x <= 68; x += 4) {
     s.advance(1000);
@@ -120,10 +156,8 @@ test("challenges: reward, cooldown, bad token, timing", () => {
   }
   s.advance(4_000);
   s.room.handle(a, { t: "challenge_end", kind: "lasers", token: go.token, score: 2 });
-  const res = s.last("challenge_result")!;
-  assert.equal(res.reward, 400);
-  assert.equal(s.room.money, 1400);
-  assert.equal(s.room.stats.challenges, 1);
+  assert.equal(s.last("challenge_result")!.reward, 400);
+  assert.deepEqual(s.money(a), [700, 0]);
   assert.ok(s.last("challenges", a)!.challenges.find((c) => c.kind === "lasers")!.readyAt > s.now());
   s.room.handle(a, { t: "challenge_start", kind: "lasers" });
   assert.match(s.last("error", a)!.msg, /Cooling/);
@@ -133,7 +167,7 @@ test("challenges: reward, cooldown, bad token, timing", () => {
   s.advance(1000);
   s.room.handle(a, { t: "challenge_end", kind: "courier", token: go2.token, score: 1 });
   assert.match(s.last("error", a)!.msg, /timing/);
-  assert.equal(s.room.money, 1400);
+  assert.deepEqual(s.money(a), [700, 0]);
   // Count the Shoe: not observable by movement, so it needs a longer minimum duration.
   s.room.handle(a, { t: "challenge_start", kind: "counter" });
   const go3 = s.last("challenge_go", a)!;
@@ -158,7 +192,6 @@ test("chat broadcast, rate limit, emotes", () => {
   s.room.handle(a, { t: "emote", emoji: "🔥" });
   assert.equal(s.last("emote")!.emoji, "🔥");
 });
-
 test("anti-cheat: arena is off-limits and challenge scores are capped by the observed path", () => {
   const s = setup({ realTables: false });
   const a = s.room.join("s1", join("Oli", "ko"))!;
@@ -239,36 +272,6 @@ test("punching: range, cooldown, 3 hits knock out, wake at entrance, immunity", 
   s.room.handle(a, { t: "punch", target: "nobody" });
   assert.equal(punches(), 3);
 });
-
-test("piggy bank: deposit at the booth, savings count toward target, withdraw fee", () => {
-  const s = setup();
-  const a = s.room.join("s1", join("Alice", "ka"))!;
-  s.room.handle(a, { t: "start" });
-  const start = s.room.money;
-  s.room.handle(a, { t: "bank", action: "deposit", amount: 100 });
-  assert.equal(s.room.savings, 0, "too far from the booth");
-  // walk to the booth (respecting the speed check)
-  let x = s.last("welcome", a)!.state.players[0].x, z = 19;
-  while (Math.hypot(x - BANK.x, z - BANK.z) > 1) {
-    s.advance(250);
-    const d = Math.hypot(BANK.x - x, BANK.z - z), step = Math.min(1.2, d);
-    x += ((BANK.x - x) / d) * step; z += ((BANK.z - z) / d) * step;
-    s.room.handle(a, { t: "move", x, z, ry: 0, anim: "walk" });
-  }
-  s.room.handle(a, { t: "bank", action: "deposit", amount: start + 1 });
-  assert.equal(s.room.savings, 0, "can't deposit more than the wallet");
-  s.room.handle(a, { t: "bank", action: "deposit", amount: 200 });
-  assert.equal(s.room.savings, 200);
-  assert.equal(s.room.money, start - 200);
-  s.room.handle(a, { t: "bank", action: "withdraw", amount: 100 });
-  assert.equal(s.room.savings, 100);
-  assert.equal(s.room.money, start - 200 + 90);
-  // emptying the wallet isn't bankruptcy while savings remain
-  s.take(a, s.room.money);
-  s.advance(100);
-  assert.equal(s.room.phase, "playing");
-});
-
 test("picking up: grab in reach, carry moves them, throw lands ahead, struggle frees", () => {
   const s = setup();
   const a = s.room.join("s1", join("Alice", "ka"))!;
@@ -304,7 +307,7 @@ test("picking up: grab in reach, carry moves them, throw lands ahead, struggle f
   assert.equal(s.sent.filter((x) => x.msg.t === "release").length, 3);
 });
 
-test("cars: buy in showroom with team money, drive with speed check, passengers, exit, sell", async () => {
+test("cars: buy in showroom with the buyer's cash, drive with speed check, passengers, exit, sell", async () => {
   const { DEALERSHIP } = await import("./town");
   const { CARS, CAR_RESALE } = await import("./cars");
   const s = setup();
@@ -317,10 +320,11 @@ test("cars: buy in showroom with team money, drive with speed check, passengers,
   assert.equal(s.last("car"), undefined, "must be in the showroom");
   const sr = DEALERSHIP.showroom, cx = (sr.minX + sr.maxX) / 2, cz = (sr.minZ + sr.maxZ) / 2;
   for (const id of [a, b]) Object.assign(players.get(id)!, { x: cx, z: cz });
-  const before = s.room.money;
+  s.api().give(a, 100_000, "test");
+  const before = s.money(a)[0];
   s.room.handle(a, { t: "buy_car", model: spec.model, color: spec.colors[0] });
   const car = s.last("car")!.car;
-  assert.equal(s.room.money, before - spec.price);
+  assert.equal(s.money(a)[0], before - spec.price);
   // get in: walk next to it
   Object.assign(players.get(a)!, { x: car.x + 1, z: car.z });
   Object.assign(players.get(b)!, { x: car.x - 1, z: car.z });
@@ -351,8 +355,8 @@ test("cars: buy in showroom with team money, drive with speed check, passengers,
   assert.ok(Math.hypot(players.get(a)!.x - out.x, players.get(a)!.z - out.z) > 0.5);
   // sell from the showroom, half price back
   for (const id of [a]) Object.assign(players.get(id)!, { x: cx, z: cz });
-  const m = s.room.money;
+  const m = s.money(a)[0];
   s.room.handle(a, { t: "sell_car", car: car.id });
   assert.equal(s.last("car")!.gone, true);
-  assert.equal(s.room.money, m + Math.floor(spec.price * CAR_RESALE));
+  assert.equal(s.money(a)[0], m + Math.floor(spec.price * CAR_RESALE));
 });

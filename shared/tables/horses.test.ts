@@ -13,7 +13,6 @@ function fakeHost(money = 10_000, seed = 42) {
   h.host = {
     now: () => h.t,
     rng: () => ((s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32),
-    money: () => h.money,
     take: (_p, a) => (a > h.money ? false : ((h.money -= a), true)),
     give: (_p, a) => {
       h.money += a;
