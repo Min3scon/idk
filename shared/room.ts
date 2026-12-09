@@ -6,6 +6,7 @@
 import { ANIMS, type ClientMsg, type RoomState, type ServerMsg } from "./protocol";
 import { RV_SPOT, TOWN_BOUNDS } from "./town";
 import { ARENA } from "./layout";
+import { randomLook } from "./look";
 import type { CreateTable } from "./tables/types";
 import { clamp, num, pub, quant, strip, validLook, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./room/module";
 import { EconomyModule } from "./room/economy";
@@ -132,7 +133,7 @@ export class Room {
     const key = typeof msg.key === "string" ? msg.key.slice(0, 64) : "";
     const pkey = typeof msg.pkey === "string" && msg.pkey ? msg.pkey.slice(0, 64) : key;
     const name = strip(msg.name, 16) ?? "Player";
-    const look = validLook(msg.look) ?? { color: "#5ad1ff", hat: "none", outfit: "tee", accessory: "none" };
+    const look = validLook(msg.look) ?? randomLook();
     const level = num(msg.level) ? clamp(Math.floor(msg.level), 1, 99) : 1;
 
     let p = key ? [...this.players.values()].find((q) => q.key === key) : undefined;

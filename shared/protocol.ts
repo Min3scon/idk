@@ -4,6 +4,7 @@ import type { CarModel } from "./cars";
 // Money is fictional play money only: no real-money deposits or withdrawals, ever.
 
 import type { AccessoryId, HatId, OutfitId } from "./cosmetics";
+import type { BodyId, BottomId, EyesId, GlassesId, HairId, LookColors, MouthId, ShoesId, TopId } from "./look";
 import type { TablesClientMsg, TablesServerMsg } from "./room/tables";
 import type { EconomyClientMsg, EconomyServerMsg } from "./room/economy";
 import type { Clock } from "./room/clock";
@@ -23,6 +24,16 @@ export interface Look {
   hat: HatId;
   outfit: OutfitId;
   accessory: AccessoryId;
+  /** Character creator slots (shared/look.ts); missing ones are mapped from the old fields above. */
+  body?: BodyId;
+  eyes?: EyesId;
+  mouth?: MouthId;
+  hair?: HairId;
+  top?: TopId;
+  bottom?: BottomId;
+  shoes?: ShoesId;
+  glasses?: GlassesId;
+  colors?: LookColors;
 }
 
 export const ANIMS = [
