@@ -4,7 +4,7 @@
 // per frame within a time budget, and is freed again when far away. Props are instances in shared pools (one
 // InstancedMesh per primitive + material, ~12 draw calls for the whole town); chunks take and give back slots.
 import {
-  Box3, BufferGeometry, CanvasTexture, Color, DirectionalLight, DoubleSide, DynamicDrawUsage, EquirectangularReflectionMapping,
+  Box3, BufferGeometry, CanvasTexture, Color, DirectionalLight, DoubleSide, DynamicDrawUsage, 
   Euler, Fog, Frustum, Group, HemisphereLight, InstancedBufferAttribute, InstancedMesh, Light, Material, Matrix4, Mesh,
   MeshBasicMaterial, MeshToonMaterial, PerspectiveCamera, PlaneGeometry, Quaternion, RepeatWrapping, Scene, SRGBColorSpace,
   Texture, Vector3,
@@ -26,6 +26,8 @@ export interface Town {
   setDrawDistance(m: number): void;
   /** 0 = day (windows and lamps off), 1 = night (today's look). */
   setNight(v: number): void;
+  /** Outdoor hemi light, key light (sun/moon, the one outdoor shadow caster), fog and background: sky.ts drives them. */
+  atmos: { hemi: HemisphereLight; sun: DirectionalLight; fog: Fog; bg: Color };
   /** Live streaming numbers for dev pages. */
   stats: { built: number; lastBuildMs: number; worstBuildMs: number; drawDistance: number };
 }
@@ -39,6 +41,7 @@ const AREA_COL: Record<AreaKind, number> = {
   lawn: 0x4f9a48, park: 0x3f8a44, path: 0xd8c49a, sand: 0xe8d29a, lot: 0x7a7480, parking: 0x6a6672, plaza: 0xa88a9a,
   yard: 0x7a766e, pond: 0x1f4f8a, carpet: 0xc0202a, dirt: 0x6a5a40, boardwalk: 0x9a6a3a,
 };
+export const SHADOW_BOX = 40; // half-size (m) of the outdoor shadow camera
 const FOG_OUT = { color: 0x2a1c46, near: 60, far: 290 };
 
 // ---------------------------------------------------------------- textures
@@ -94,22 +97,6 @@ function signAtlas(texts: { text: string; color: string; neon: boolean }[]) {
   return { tex: t, slots, uv };
 }
 
-/** Night sky (equirectangular canvas): deep blue to a purple city-glow horizon, stars and a big goofy moon. */
-function skyTexture(): Texture {
-  const W = 2048, H = 1024, c = canvas(W, H), g = c.getContext("2d")!;
-  const grd = g.createLinearGradient(0, 0, 0, H);
-  grd.addColorStop(0, "#04040f"); grd.addColorStop(0.35, "#0d0d2a"); grd.addColorStop(0.49, "#2a1c46"); grd.addColorStop(0.52, "#2a1c46"); grd.addColorStop(1, "#120a1c");
-  g.fillStyle = grd; g.fillRect(0, 0, W, H);
-  let seed = 3; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < 900; i++) { const y = rnd() * H * 0.42; g.fillStyle = `rgba(255,255,${200 + rnd() * 55},${0.25 + rnd() * 0.6})`; g.beginPath(); g.arc(rnd() * W, y, rnd() < 0.08 ? 1.3 : 0.7, 0, Math.PI * 2); g.fill(); }
-  // moon with a smiley crater pattern
-  const mx = W * 0.62, my = H * 0.2;
-  g.shadowColor = "#fff6c8"; g.shadowBlur = 30; g.fillStyle = "#fff3c4"; g.beginPath(); g.arc(mx, my, 30, 0, Math.PI * 2); g.fill();
-  g.shadowBlur = 0; g.fillStyle = "#e0d29a";
-  for (const [dx, dy, r] of [[-10, -7, 5], [10, -8, 4], [0, 10, 7]] as const) { g.beginPath(); g.arc(mx + dx, my + dy, r, 0, Math.PI * 2); g.fill(); }
-  const t = tex(c); t.mapping = EquirectangularReflectionMapping;
-  return t;
-}
 
 // ---------------------------------------------------------------- props
 function addProp(d: Sink, glow: Sink, pools: Sink, heads: Sink, k: (typeof TOWN_PROPS)[number], high: boolean) {
@@ -484,7 +471,7 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
   }
   for (const r of ROADS) ground.strip(0x9a94a4, r.ax, r.az, r.bx, r.bz, r.width + SIDEWALK_W * 2, Y_WALK, SIDEWALK_W);
   for (const r of ROADS) {
-    roads.strip(0x3a3842, r.ax, r.az, r.bx, r.bz, r.width, Y_ROAD, r.width / 2);
+    roads.strip(0x84828f, r.ax, r.az, r.bx, r.bz, r.width, Y_ROAD, r.width / 2);
     const len = Math.hypot(r.bx - r.ax, r.bz - r.az), ux = (r.bx - r.ax) / len, uz = (r.bz - r.az) / len, nx = -uz, nz = ux;
     // crossings with other roads (for skipping dashes + crosswalks)
     const cross: { t: number; hw: number }[] = [];
@@ -607,17 +594,23 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
   const moon = new DirectionalLight(0xc0d0ff, 1.6);
   moon.position.set(-60, 120, -40); moon.target.position.set(0, 0, 0);
   root.add(hemi, moon, moon.target);
+  if (high) { // high only; sky.ts keeps the shadow box around the player
+    moon.shadow.mapSize.set(1024, 1024);
+    const sc = moon.shadow.camera; sc.left = sc.bottom = -SHADOW_BOX; sc.right = sc.top = SHADOW_BOX; sc.near = 1; sc.far = 300;
+    moon.shadow.bias = -0.0008; moon.shadow.normalBias = 0.04;
+  }
 
   // ---- atmosphere switching
-  const sky = skyTexture();
+  const sky = new Color(FOG_OUT.color); // clear colour behind sky.ts's dome
   const fogOut = new Fog(FOG_OUT.color, FOG_OUT.near, FOG_OUT.far);
   let casinoFog: Scene["fog"] = null, casinoBg: Scene["background"] = null;
-  let casinoLights: { l: Light; i: number }[] | null = null;
+  let casinoLights: { l: Light; i: number }[] | null = null, casinoSun: Light | undefined;
   const findCasinoLights = () => {
     if (casinoLights) return casinoLights;
     const c = scene.getObjectByName("casino");
     casinoLights = [];
     c?.children.forEach((o) => { if ((o as Light).isLight) casinoLights!.push({ l: o as Light, i: (o as Light).intensity }); });
+    casinoSun = casinoLights.find((c) => c.l.castShadow)?.l;
     return casinoLights;
   };
   let outside: boolean | null = null;
@@ -630,10 +623,15 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
       scene.fog = fogOut; scene.background = sky;
       for (const { l, i } of findCasinoLights()) l.intensity = i * 0.2;
       hemi.intensity = 2.6; moon.intensity = 1.6;
+      // one shadow caster at a time: the count stays 1, so swapping at the door recompiles nothing
+      if (casinoSun) casinoSun.castShadow = false;
+      moon.castShadow = high;
     } else {
       scene.fog = casinoFog ?? new Fog(0x1a1024, 30, 95);
       scene.background = casinoBg ?? new Color(0x140c1e);
       for (const { l, i } of findCasinoLights()) l.intensity = i;
+      moon.castShadow = false;
+      if (casinoSun) casinoSun.castShadow = true;
       hemi.intensity = moon.intensity = 0; // not hidden: a light count change recompiles every shader
     }
   }
@@ -660,6 +658,7 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
       if (vbs[l].empty) continue;
       const m = new Mesh(vbs[l].build(), layerMat[l]); // build() sets the bounding box: chunks are frustum culled
       m.name = `town-${LAYER_NAME[l]}`; m.matrixAutoUpdate = false; root.add(m); out.meshes.push(m);
+      if (high && l <= L_DET) { m.receiveShadow = true; m.castShadow = l >= L_BLD; } // ground..details receive; buildings + details cast
       if (l === L_BLINK) blinks.push(m);
       yield;
     }
@@ -737,6 +736,7 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
     root,
     setOutside,
     setDrawDistance,
+    atmos: { hemi, sun: moon, fog: fogOut, bg: sky },
     setNight(v) { night.value = v; headMat.color.setScalar(0.3 + 0.7 * v); poolMat.opacity = 0.18 * v; },
     stats,
     update(t, dt, viewer, camera) {

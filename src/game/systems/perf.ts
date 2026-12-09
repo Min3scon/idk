@@ -3,6 +3,7 @@
 import type { Action } from "../../input";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
+import { setTime, setTimeScale } from "./world";
 
 let ctx: GameCtx;
 let debug = false;
@@ -97,6 +98,8 @@ function installTestHook() {
       input.keyUp(code);
     },
     stats,
+    setTime,
+    timeScale: setTimeScale,
     // Names older browser checks used.
     me: ctx.me,
     remotes: ctx.remotes,
