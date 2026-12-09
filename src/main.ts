@@ -36,6 +36,7 @@ import { createProps } from "./world/props";
 import { createBank } from "./world/bank";
 import { createExtras } from "./world/extras";
 import { startUpdateWatcher } from "./update";
+import { npcLine, type NpcGag } from "./npc/reactions";
 import { openBankPanel } from "./ui/bank-panel";
 import { createJuice } from "./fx/juice";
 import { loadSettings, onSettingsChange } from "./ui/settings";
@@ -326,7 +327,7 @@ function interact() {
   if (!nearTable && nearBoard && !panelTable && !modalOpen && !challenge) return openBoard();
   if (!nearTable && nearBank && !panelTable && !modalOpen && !challenge) return openBank();
   if (!nearTable && nearTalker && !panelTable && !modalOpen && !challenge) return talkTo(nearTalker);
-  if (!nearTable && !nearBoard && !nearBank && nearExtra && !panelTable && !modalOpen && !challenge) return toast(nearExtra.onUse());
+  if (!nearTable && !nearBoard && !nearBank && nearExtra && !panelTable && !modalOpen && !challenge) return net.send({ t: "interact", id: nearExtra.id });
   if (panelTable || modalOpen || challenge || !nearTable || net.state.phase === "gameover") return;
   const id = nearTable.id;
   net.send({ t: "sit", table: id }); // server says "Table full: you can watch" if there's no seat
@@ -415,6 +416,8 @@ function throwPunch() {
     if ((dx * fx + dz * fz) / d < 0.2 && d > 0.9) continue;
     if (!best || d < best.d) best = { id, d, dx, dz };
   }
+  const npc = nearNpc(PUNCH_RANGE + 0.3, true);
+  if (npc && (!best || npc.d < best.d)) best = npc;
   myAvatar.punch();
   if (!best) return playSound("whoosh");
   me.ry = Math.atan2(best.dx, best.dz);
@@ -430,6 +433,25 @@ const carriedBy = (id = net?.myId): string | null => {
   return null;
 };
 let lastStruggle = 0;
+const npcKo = new Map<string, number>(); // npc id -> server time it wakes
+const isNpc = (id: string) => id.startsWith("npc:");
+const npcOf = (target: string) => props.npcs.find((n) => `npc:${n.id}` === target);
+const npcHeld = (id: string) => [...carries.values()].includes(`npc:${id}`);
+function npcSay(target: string, gag: NpcGag) {
+  const n = npcOf(target);
+  const line = n && npcLine(n.id, gag);
+  if (n && line) n.say(line);
+}
+/** Closest NPC in reach that isn't being held (and optionally isn't knocked out). */
+function nearNpc(range: number, awakeOnly: boolean) {
+  let best: { id: string; d: number; dx: number; dz: number } | null = null;
+  for (const n of props.npcs) {
+    if (npcHeld(n.id) || (awakeOnly && (npcKo.get(n.id) ?? 0) > net.serverNow())) continue;
+    const dx = n.x - me.x, dz = n.z - me.z, d = Math.hypot(dx, dz);
+    if (d <= range && (!best || d < best.d)) best = { id: `npc:${n.id}`, d, dx, dz };
+  }
+  return best;
+}
 
 function grabOrThrow() {
   if (!net || knockedOut() || challenge || mySeat() || panelTable || modalOpen || talking || closeBoard || carriedBy()) return;
@@ -444,6 +466,8 @@ function grabOrThrow() {
     const d = Math.hypot(dx, dz);
     if (d <= GRAB_RANGE + 0.2 && (!best || d < best.d)) best = { id, d, dx, dz };
   }
+  const npc = nearNpc(GRAB_RANGE + 0.3, false);
+  if (npc && (!best || npc.d < best.d)) best = npc;
   if (!best) return toast("Nobody close enough to pick up.");
   me.ry = Math.atan2(best.dx, best.dz);
   net.send({ t: "grab", target: best.id });
@@ -460,8 +484,15 @@ function struggle() {
 function onGrab(m: Extract<ServerMsg, { t: "grab" }>) {
   carries.set(m.by, m.target);
   avatarOf(m.by)?.setCarrying?.(true);
-  avatarOf(m.target)?.setCarried?.(true);
   playSound("whoosh");
+  if (isNpc(m.target)) {
+    props.physics.setHeld(m.target.slice(4), true);
+    npcKo.delete(m.target.slice(4));
+    npcSay(m.target, "grab");
+    if (m.by === net.myId) toast("Press G to throw them.");
+    return;
+  }
+  avatarOf(m.target)?.setCarried?.(true);
   if (m.target === net.myId) {
     if (panelClose) panelClose();
     if (talking) talking.close();
@@ -471,6 +502,12 @@ function onGrab(m: Extract<ServerMsg, { t: "grab" }>) {
 
 function onRelease(m: Extract<ServerMsg, { t: "release" }>) {
   for (const [c, v] of carries) if (v === m.target) { carries.delete(c); avatarOf(c)?.setCarrying?.(false); }
+  if (isNpc(m.target)) {
+    props.physics.drop(m.target.slice(4), m.x, m.z, m.thrown);
+    if (m.thrown) playSound("flop");
+    npcSay(m.target, m.thrown ? "thrown" : "dropped");
+    return;
+  }
   const a = avatarOf(m.target);
   a?.setCarried?.(false);
   if (m.thrown) { a?.flop(); playSound("flop"); }
@@ -490,7 +527,16 @@ function onRelease(m: Extract<ServerMsg, { t: "release" }>) {
 /** Stick carried players over their carrier's head (runs after everyone is positioned). */
 function placeCarried() {
   for (const [c, v] of carries) {
-    const ca = avatarOf(c), va = avatarOf(v);
+    const ca = avatarOf(c);
+    if (ca && isNpc(v)) {
+      const o = props.physics.obj(v.slice(4));
+      if (o) {
+        o.position.set(ca.root.position.x, ca.root.position.y + ca.height + 0.1, ca.root.position.z);
+        o.rotation.set(Math.sin(performance.now() / 90) * 0.15, ca.root.rotation.y + Math.PI / 2, Math.PI / 2);
+      }
+      continue;
+    }
+    const va = avatarOf(v);
     if (!ca || !va) continue;
     va.root.position.set(ca.root.position.x, ca.root.position.y + ca.height + 0.15, ca.root.position.z);
     va.root.rotation.y = ca.root.rotation.y + Math.PI / 2;
@@ -529,6 +575,11 @@ function onPunch(m: Extract<ServerMsg, { t: "punch" }>) {
 }
 
 function onWake(m: Extract<ServerMsg, { t: "wake" }>) {
+  if (isNpc(m.id)) {
+    npcKo.delete(m.id.slice(4));
+    npcSay(m.id, "wake");
+    return;
+  }
   if (m.id === net.myId) {
     myKoUntil = 0;
     myAvatar.setKO(false);
@@ -872,6 +923,15 @@ function onMessage(m: ServerMsg) {
     case "grab":
       onGrab(m);
       break;
+    case "interact": {
+      const it = extras.interactables.find((x) => x.id === m.id);
+      if (!it) break;
+      const line = it.onUse();
+      const who = m.by === net.myId ? null : net.state.players.find((p) => p.id === m.by)?.name ?? "Someone";
+      if (!who) toast(line);
+      else if (Math.hypot(it.x - me.x, it.z - me.z) < 12) toast(`${who}: ${it.label.toLowerCase()}. ${line}`);
+      break;
+    }
     case "release":
       onRelease(m);
       break;
@@ -934,7 +994,7 @@ fpsEl.style.cssText = "position:fixed;left:8px;bottom:56px;z-index:30;font:700 1
 document.body.append(fpsEl);
 const debug = params.has("debug");
 // Test hook for automated browser checks (?debug=1 only).
-if (debug) (window as unknown as { __ll: unknown }).__ll = { me, remotes, extras, get cam() { return cam; }, get net() { return net; }, get ko() { return myKoUntil; } };
+if (debug) (window as unknown as { __ll: unknown }).__ll = { me, remotes, extras, props, get carries() { return carries; }, get cam() { return cam; }, get net() { return net; }, get ko() { return myKoUntil; } };
 function applySettings() {
   fpsEl.style.display = settings.showFps || debug ? "block" : "none";
   LOOK_SCALE.v = settings.lookSensitivity * (settings.invertY ? -1 : 1);
@@ -1086,7 +1146,7 @@ function frame(now: number) {
       else if (!panelTable && !modalOpen && !talking) me.update(dt, moveInput.x, moveInput.y);
       else me.speed = 0;
       updateTalkers(dt, now);
-      me.setExtraSolids(props.npcs.map((n) => ({ x: n.x, z: n.z, r: 0.45 })));
+      me.setExtraSolids(props.npcs.filter((n) => !npcHeld(n.id)).map((n) => ({ x: n.x, z: n.z, r: 0.45 })));
       if (input.takeJump() && !knockedOut()) me.jump();
       if (!knockedOut()) findNear();
       else promptBtn.classList.remove("on");
@@ -1199,10 +1259,10 @@ async function join() {
       onSolo: () => {
         const b = document.createElement("div");
         b.className = "ll-solo";
-        b.textContent = "Solo mode: no multiplayer server here, so it's just you.";
+        b.textContent = "SOLO MODE: couldn't connect to your friends, so nobody else sees you. Reload to try again.";
         b.style.cssText = "position:fixed;left:50%;bottom:12px;transform:translateX(-50%);z-index:20;padding:6px 12px;background:#fff1d6;color:#1b0f2e;border:3px solid #1b0f2e;box-shadow:3px 3px 0 #1b0f2e;font:700 13px Nunito,system-ui,sans-serif;pointer-events:none";
+        b.style.background = "#ff6b8b";
         document.body.append(b);
-        setTimeout(() => b.remove(), 12000);
       },
     });
   } catch (err) {
@@ -1213,7 +1273,7 @@ async function join() {
 
   for (const p of net.state.players) addRemote(p);
   for (const tb of net.state.tables) applyTable(tb);
-  const types: ServerMsg["t"][] = ["join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error", "punch", "wake", "event", "grab", "release"];
+  const types: ServerMsg["t"][] = ["join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error", "punch", "wake", "event", "grab", "release", "interact"];
   for (const type of types) net.on(type, (m) => onMessage(m as ServerMsg));
   net.on("welcome", (m) => {
     // Reconnected: rebuild remote players from the fresh state.
