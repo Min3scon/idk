@@ -13,12 +13,22 @@
   font: 800 var(--t-s)/1.3 var(--body, "Nunito", "Segoe UI", sans-serif); color: var(--cream);
   font-variant-numeric: tabular-nums;
 }
-.hm.off .hm-world, .hm.selfie .hm-world { display: none; }
+.hm.off .hm-world, .hm.selfie .hm-world { opacity: 0; visibility: hidden; transform: translateY(6px); transition: opacity 0.2s ease-in, transform 0.2s ease-in, visibility 0s linear 0.2s; }
+.hm-world { transition: opacity 0.22s ease-out, transform 0.22s ease-out; }
 .hm svg { display: block; fill: currentColor; }
 
 /* ---- top right: wanted, money ---- */
 .hm-tr { position: absolute; top: 18px; right: 22px; display: grid; justify-items: end; gap: 2px; text-shadow: var(--outline); }
-.hm-stars { display: flex; gap: 3px; margin-bottom: 4px; }
+.hm-tl { position: absolute; top: 18px; left: 22px; display: grid; justify-items: start; gap: 8px; text-shadow: var(--outline); }
+.hm-stars { display: flex; gap: 3px; opacity: 0; transform: translateX(-10px); transition: opacity 0.2s ease-out, transform 0.2s ease-out; }
+.hm-stars.on { opacity: 1; transform: none; }
+.hm-obj {
+  max-width: min(360px, 30vw); padding: 6px 12px; border-radius: 10px; background: var(--plate); text-shadow: none; font-size: var(--t-s);
+  opacity: 0; visibility: hidden; transform: translateX(-12px); transition: opacity 0.18s ease-in, transform 0.18s ease-in, visibility 0s linear 0.18s;
+}
+.hm-obj:empty { display: none; }
+.hm-obj.on { opacity: 1; visibility: visible; transform: none; transition: opacity 0.2s ease-out, transform 0.2s ease-out; }
+.hm-warn { color: var(--pink); }
 .hm-stars svg { width: 26px; height: 26px; color: rgba(27, 15, 46, 0.55); stroke: rgba(255, 241, 214, 0.55); stroke-width: 1.5px; }
 .hm-stars svg.on { color: var(--mustard); stroke: var(--ink); stroke-width: 2px; }
 .hm-stars.search svg.on { animation: hm-flash 0.6s steps(2, jump-none) infinite; }
@@ -41,12 +51,13 @@
   background: var(--ink); color: var(--cream); font-size: var(--t-s); white-space: nowrap; display: flex; gap: 8px;
 }
 .hm-clock span { color: rgba(255, 241, 214, 0.7); font-weight: 700; }
-.hm-street { position: absolute; left: 230px; bottom: 26px; text-shadow: var(--outline); white-space: nowrap; }
+.hm-street { position: absolute; left: 20px; bottom: 228px; max-width: 340px; overflow: hidden; text-shadow: var(--outline); white-space: nowrap; }
 .hm-street b { display: block; font-size: var(--t-m); font-weight: 900; line-height: 1.1; }
 .hm-street span { font-size: var(--t-xs); font-weight: 800; color: rgba(255, 241, 214, 0.85); }
 
 /* ---- bottom right: weapon ---- */
-.hm-weapon { position: absolute; right: 24px; bottom: 22px; display: flex; align-items: flex-end; gap: 12px; text-shadow: var(--outline); }
+.hm-weapon { position: absolute; right: 24px; bottom: 22px; display: flex; align-items: flex-end; gap: 12px; text-shadow: var(--outline); opacity: 0; visibility: hidden; transform: translateX(12px); transition: opacity 0.4s ease-in, transform 0.4s ease-in, visibility 0s linear 0.4s; }
+.hm-weapon.on { opacity: 1; visibility: visible; transform: none; transition: opacity 0.16s ease-out, transform 0.16s ease-out; }
 .hm-weapon svg { width: 72px; height: 36px; color: var(--cream); filter: drop-shadow(0 2px 0 var(--ink)) drop-shadow(2px 0 0 var(--ink)) drop-shadow(-2px 0 0 var(--ink)) drop-shadow(0 -2px 0 var(--ink)); }
 .hm-ammo { display: grid; justify-items: end; }
 .hm-ammo b { font: 400 var(--t-l)/1 var(--display, "Bowlby One", sans-serif); }
@@ -55,12 +66,12 @@
 
 /* ---- prompt: one style for every "press a key" moment (also the old #prompt button) ---- */
 .hm-prompt, body #prompt {
-  position: fixed; left: 50%; bottom: 15%; transform: translateX(-50%); z-index: 14; display: none; align-items: center; gap: 10px;
+  position: fixed; left: 50%; bottom: var(--prompt-y); transform: translateX(-50%) scale(0.92); z-index: 14; display: flex; align-items: center; gap: 10px; opacity: 0; visibility: hidden; transition: opacity 0.1s ease-in, transform 0.1s ease-in, visibility 0s linear 0.1s;
   padding: 7px 14px 7px 7px; border-radius: 10px; border: 0; background: var(--plate); color: var(--cream); box-shadow: none;
-  font: 800 var(--t-s)/1.2 var(--body, "Nunito", sans-serif); letter-spacing: 0; min-height: 0; white-space: nowrap; opacity: 1;
+  font: 800 var(--t-s)/1.2 var(--body, "Nunito", sans-serif); letter-spacing: 0; min-height: 0; white-space: nowrap;
 }
 body #prompt { flex-direction: row-reverse; justify-content: flex-end; }
-.hm-prompt.on, body #prompt.on { display: flex; animation: hm-pop 0.16s ease-out; }
+.hm-prompt.on, body #prompt.on { opacity: 1; visibility: visible; transform: translateX(-50%); transition: opacity 0.12s ease-out, transform 0.12s ease-out; }
 body #prompt.on, body #prompt:active { transform: translateX(-50%); }
 @keyframes hm-pop { from { transform: translateX(-50%) scale(0.86); opacity: 0; } to { transform: translateX(-50%) scale(1); opacity: 1; } }
 .hm-key, body #prompt kbd {
@@ -71,7 +82,7 @@ body #prompt.on, body #prompt:active { transform: translateX(-50%); }
 .hm-prompt .hm-prog i { display: block; height: 100%; background: var(--mint); transform-origin: left; }
 
 /* ---- feed (left, above the minimap, newest at the bottom) ---- */
-.hm-feed { position: absolute; left: 20px; bottom: 236px; width: 340px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.hm-feed { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .hm-feed > div {
   display: flex; align-items: center; gap: 10px; max-width: 100%; padding: 7px 12px 7px 8px; border-radius: 10px; background: var(--plate);
   font-size: var(--t-s); line-height: 1.3; animation: hm-in 0.18s ease-out; transition: opacity 0.4s ease-in;
@@ -87,10 +98,10 @@ body #prompt.on, body #prompt:active { transform: translateX(-50%); }
 
 /* ---- subtitles ---- */
 .hm-sub {
-  position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%); max-width: min(64ch, 70vw); padding: 6px 14px; border-radius: 8px;
-  background: rgba(27, 15, 46, 0.8); font-size: 18px; font-weight: 700; line-height: 1.35; text-align: center; display: none;
+  position: absolute; left: 50%; bottom: var(--sub-y); transform: translateX(-50%) translateY(6px); max-width: min(64ch, 56vw); padding: 6px 14px; border-radius: 8px; opacity: 0; visibility: hidden; transition: opacity 0.2s ease-in, transform 0.2s ease-in, visibility 0s linear 0.2s;
+  background: rgba(27, 15, 46, 0.8); font-size: 18px; font-weight: 700; line-height: 1.35; text-align: center;
 }
-.hm-sub.on { display: block; }
+.hm-sub.on { opacity: 1; visibility: visible; transform: translateX(-50%); transition: opacity 0.18s ease-out, transform 0.18s ease-out; }
 .hm-sub b { color: var(--mustard); font-weight: 900; }
 
 /* ---- phone ---- */
@@ -184,13 +195,98 @@ body #prompt.on, body #prompt:active { transform: translateX(-50%); }
   .hm-phone, .hm-phone.on { transition: none; }
 }
 
-/* lobby HUD (src/ui/hud.ts) placed around the game HUD: chat right of centre, the job tracker under the money */
-.ll-hud .ll-chat { left: auto; right: 22px; bottom: 100px; align-items: flex-end; }
-.ll-hud .ll-chal { top: 150px; bottom: auto; right: 22px; }
-body:has(.hm.off) .ll-hud { display: none !important; }
 /* menus and table panels own the screen: no world HUD under them */
-body:has(.ll-screen, .tp-panel, .mp-panel, .hp-panel, .pk-panel) .hm-world { display: none; }
+body:has(.ll-screen, .tp-panel, .mp-panel, .hp-panel, .pk-panel) .hm-world { opacity: 0; visibility: hidden; }
 .hm-home-top { padding: 22px 22px 0; }
 .hm-home-top b { display: block; font: 400 44px/1 var(--display, "Bowlby One", sans-serif); }
 .hm-home-top span { display: block; margin-top: 4px; font-weight: 900; }
 .hm-home-top small { display: block; margin-top: 10px; font-size: var(--t-xs); font-weight: 800; color: #c41d58; line-height: 1.4; }
+
+/* ---- layout grid (U1): one bottom-centre stack, every widget in its own zone (src/hud/layout.ts, __ll.uiOverlaps) ---- */
+.hm { --slot: clamp(46px, 3.4vw, 66px); --bar-y: 18px; --hp-y: calc(var(--bar-y) + var(--slot) + 12px); --prompt-y: calc(var(--hp-y) + 24px); --sub-y: calc(var(--prompt-y) + 56px); }
+body { --prompt-y: calc(clamp(46px, 3.4vw, 66px) + 54px); }
+
+/* hotbar: Schedule 1 slots, bottom-centre; hidden until an inventory exists, with the phone up, or in a car */
+.hm-hotbar {
+  position: absolute; left: 50%; bottom: var(--bar-y); display: flex; gap: 8px; transform: translate(-50%, 10px); opacity: 0; visibility: hidden;
+  transition: opacity 0.2s ease-in, transform 0.2s ease-in, visibility 0s linear 0.2s;
+}
+.hm-hotbar.on { opacity: 1; visibility: visible; transform: translateX(-50%); transition: opacity 0.2s ease-out, transform 0.2s ease-out; }
+.hm.phone-open .hm-hotbar, .hm.phone-open .hm-weapon, .hm.phone-open .hm-health { opacity: 0; visibility: hidden; }
+.hm-slot {
+  position: relative; width: var(--slot); height: var(--slot); box-sizing: border-box; border-radius: 10px; display: grid; place-items: center;
+  background: rgba(27, 15, 46, 0.5); border: 1.5px solid rgba(255, 241, 214, 0.12); color: var(--cream);
+  transition: transform 0.08s ease-out, border-color 0.08s ease-out, background-color 0.08s ease-out;
+}
+.hm-slot svg { width: 58%; height: 58%; filter: drop-shadow(0 2px 0 var(--ink)); }
+.hm-slot.wide svg { width: 86%; height: 43%; }
+.hm-slot.sel { border-color: rgba(255, 241, 214, 0.92); background: rgba(255, 241, 214, 0.16); transform: scale(1.06); }
+.hm-slot b { position: absolute; right: 6px; bottom: 3px; font: 900 13px/1 var(--body); color: var(--mustard); text-shadow: var(--outline); }
+.hm-slot-k { position: absolute; left: 6px; top: 4px; font: 800 11px/1 var(--body); font-style: normal; color: rgba(255, 241, 214, 0.55); }
+.hm.inv-open .hm-hotbar, .hm.inv-open .hm-pack { pointer-events: auto; }
+.hm.inv-open .hm-slot.full { cursor: grab; }
+.hm.inv-open .hm-slot:hover { border-color: rgba(242, 182, 50, 0.8); }
+
+/* backpack: 5 x 4 grid right above the health bar; the prompt and subtitles step aside while it's open */
+.hm-pack {
+  position: absolute; left: 50%; bottom: calc(var(--hp-y) + 22px); padding: 12px; border-radius: 12px; background: var(--plate);
+  transform: translate(-50%, 12px) scale(0.98); opacity: 0; visibility: hidden; transition: opacity 0.16s ease-in, transform 0.16s ease-in, visibility 0s linear 0.16s;
+}
+.hm.inv-open .hm-pack { opacity: 1; visibility: visible; transform: translateX(-50%); transition: opacity 0.2s ease-out, transform 0.2s ease-out; }
+.hm.inv-open .hm-prompt, .hm.inv-open .hm-sub { opacity: 0; visibility: hidden; }
+.hm-pack-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin: 0 2px 10px; }
+.hm-pack-head b { font: 400 var(--t-m)/1 var(--display, "Bowlby One", sans-serif); }
+.hm-pack-head span { font-size: var(--t-xs); color: rgba(255, 241, 214, 0.7); white-space: nowrap; }
+.hm-pack-grid { display: grid; grid-template-columns: repeat(5, var(--slot)); gap: 8px; justify-content: center; }
+.hm-tip {
+  position: fixed; z-index: 16; max-width: 260px; padding: 8px 12px; border-radius: 10px; background: var(--ink); display: grid; gap: 2px;
+  transform: translate(-50%, calc(-100% + 6px)); opacity: 0; visibility: hidden; transition: opacity 0.1s ease-in, transform 0.1s ease-in, visibility 0s linear 0.1s; pointer-events: none;
+}
+.hm-tip.on { opacity: 1; visibility: visible; transform: translate(-50%, -100%); transition: opacity 0.12s ease-out, transform 0.12s ease-out; }
+.hm-tip b { font-weight: 900; }
+.hm-tip span, .hm-tip small { font-size: var(--t-xs); color: rgba(255, 241, 214, 0.8); }
+.hm-tip small { color: var(--mint); }
+.hm-ghost { position: fixed; left: 0; top: 0; z-index: 17; pointer-events: none; display: none; border-color: var(--mustard); background: rgba(27, 15, 46, 0.85); }
+.hm-ghost.on { display: grid; }
+
+/* health: hidden until it matters (layout.ts healthShown), fill eases, a lighter ghost trails, red flash on a hit */
+.hm-health {
+  position: absolute; left: 50%; bottom: var(--hp-y); width: min(360px, 30vw); display: flex; align-items: center; gap: 10px;
+  transform: translate(-50%, 6px); opacity: 0; visibility: hidden; transition: opacity 0.4s ease-in, transform 0.4s ease-in, visibility 0s linear 0.4s;
+}
+.hm-health.on { opacity: 1; visibility: visible; transform: translateX(-50%); transition: opacity 0.15s ease-out, transform 0.15s ease-out; }
+.hm-hp { position: relative; flex: 1; height: 12px; border-radius: 7px; background: rgba(27, 15, 46, 0.6); box-shadow: 0 0 0 2px var(--ink); overflow: hidden; }
+.hm-hp i { position: absolute; inset: 0; transform-origin: left; border-radius: 7px; }
+.hm-hp .fill { background: #e0484a; transition: transform 0.3s ease-out; }
+.hm-hp .ghost { background: #f7b0a6; transition: transform 0.6s ease-in 0.25s; }
+.hm-hp .armour { top: auto; height: 3px; background: var(--blue); transform: scaleX(0); transition: transform 0.3s ease-out; }
+.hm-health span { font-size: var(--t-xs); font-weight: 900; text-shadow: var(--outline); min-width: 56px; text-align: right; }
+.hm-health.hit .hm-hp::after { content: ""; position: absolute; inset: 0; background: rgba(255, 255, 255, 0.45); animation: hm-hpflash 0.12s ease-out forwards; }
+@keyframes hm-hpflash { to { opacity: 0; } }
+.hm-health.low .fill { animation: hm-low 1s ease-in-out infinite; }
+@keyframes hm-low { 50% { background: #ff7a7a; } }
+
+/* left column above the minimap + street name: feed then chat, clipped so it never reaches the stars */
+.hm-left {
+  position: absolute; left: 20px; bottom: 278px; width: min(340px, 30vw); max-height: calc(100vh - 278px - 110px); overflow: hidden;
+  display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; transition: opacity 0.2s ease-out;
+}
+.hm-left.off { opacity: 0; visibility: hidden; }
+.hm-left:not(:has(.hm-feed > div, .hm-chat > div)):not(.typing) { visibility: hidden; }
+.hm-chat { display: flex; flex-direction: column; gap: 4px; }
+.hm-chat > div { padding: 5px 10px; border-radius: 8px; background: rgba(27, 15, 46, 0.72); font-size: var(--t-s); animation: hm-in 0.18s ease-out; transition: opacity 0.5s ease-in; align-self: flex-start; max-width: 100%; overflow-wrap: anywhere; }
+.hm-chat > div.gone { opacity: 0; }
+.hm-chat b { color: var(--mustard); }
+.hm-chat-in {
+  font: 800 var(--t-s) var(--body, "Nunito", sans-serif); padding: 8px 12px; border-radius: 10px; border: 0; outline: 2px solid var(--mustard); background: var(--plate); color: var(--cream);
+  pointer-events: auto; opacity: 0; visibility: hidden; height: 0; padding-block: 0; transition: opacity 0.14s ease-out;
+}
+.hm-left.typing .hm-chat-in { opacity: 1; visibility: visible; height: auto; padding-block: 8px; }
+
+/* fps / draw calls: ?debug=1 or the Show FPS setting, top-centre where nothing else lives */
+.hm-fps { position: fixed; left: 50%; top: 6px; transform: translateX(-50%); z-index: 30; padding: 3px 8px; border-radius: 6px; background: rgba(27, 15, 46, 0.8); color: var(--cream, #fff1d6); font: 700 12px ui-monospace, monospace; pointer-events: none; }
+body:has(.tp-panel, .mp-panel, .hp-panel, .pk-panel, .lm-screen) .hm-fps { visibility: hidden; }
+
+@media (prefers-reduced-motion: reduce) {
+  .hm *, .hm-world { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+}
