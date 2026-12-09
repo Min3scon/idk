@@ -28,7 +28,7 @@ const NEON = [0xff3fbf, 0x3ff6ff, 0xfff35c, 0x7dff5c];
 export interface InteriorView {
   /** The interior you are in, or null (the city). */
   active: Interior | null;
-  /** Camera box: the interior bounds under its ceiling. */
+  /** Camera box: around the interior, above its open top. */
   box: { minX: number; maxX: number; minZ: number; maxZ: number; top: number };
   /** Build and light it (night: windows dark, lamps brighter). Returns main-thread ms. */
   show(it: Interior, night: boolean): number;
@@ -39,7 +39,7 @@ export function createInteriorView(scene: Scene): InteriorView {
   const root = new Group();
   root.name = "interior";
   scene.add(root);
-  const lights = [new PointLight(0xffb86b, 0, 16, 1.4), new PointLight(0xffd29a, 0, 12, 1.5)];
+  const lights = [new PointLight(0xffb86b, 0, 16, 1), new PointLight(0xffd29a, 0, 12, 1)];
   for (const l of lights) scene.add(l);
   const toonMat = toon(0xffffff, { vertexColors: true }), glowMat = glow(0xffffff, { vertexColors: true });
   let meshes: Mesh[] = [];
@@ -62,12 +62,13 @@ export function createInteriorView(scene: Scene): InteriorView {
       for (const room of it.rooms) {
         const col = ROOM_FLOOR[room.kind] ?? KIND_FLOOR[it.kind] ?? wood;
         box(BX, col, (room.minX + room.maxX) / 2, -0.1, (room.minZ + room.maxZ) / 2, room.maxX - room.minX, 0.1, room.maxZ - room.minZ);
-        box(CY, 0xfff1c8, (room.minX + room.maxX) / 2, H - 0.08, (room.minZ + room.maxZ) / 2, 0.9, 0.06, 0.9, true);
       }
-      box(BX, 0xf5ead8, (b.minX + b.maxX) / 2, H, (b.minZ + b.maxZ) / 2, b.maxX - b.minX + 0.6, 0.12, b.maxZ - b.minZ + 0.6);
+      // no ceiling: a dollhouse cut-away on a dark base plate, seen from above (camera.ts)
+      box(BX, 0x2a1a3a, (b.minX + b.maxX) / 2, -0.4, (b.minZ + b.maxZ) / 2, b.maxX - b.minX + 8, 0.28, b.maxZ - b.minZ + 8);
       for (const w of it.walls) {
         const x = (w.minX + w.maxX) / 2, z = (w.minZ + w.maxZ) / 2, sx = w.maxX - w.minX, sz = w.maxZ - w.minZ;
         box(BX, wallCol, x, 0, z, sx, H, sz);
+        box(BX, 0x3a2a4a, x, H - 0.02, z, sx + 0.02, 0.05, sz + 0.02);
         box(BX, trim, x, 0, z, sx + 0.04, 0.14, sz + 0.04);
         box(BX, accent2, x, 1.0, z, sx + 0.02, 0.06, sz + 0.02);
       }
@@ -119,9 +120,9 @@ export function createInteriorView(scene: Scene): InteriorView {
       [main, other].forEach((m, k) => {
         lights[k].position.set((m.minX + m.maxX) / 2, H - 0.5, (m.minZ + m.maxZ) / 2);
         lights[k].distance = Math.max(12, Math.hypot(m.maxX - m.minX, m.maxZ - m.minZ));
-        lights[k].intensity = (k ? 14 : 22) * (night ? 1.3 : 1);
+        lights[k].intensity = (k ? 2.5 : 3.5) * (night ? 1.3 : 1);
       });
-      view.box = { minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ, top: H - 0.25 };
+      view.box = { minX: b.minX - 4, maxX: b.maxX + 4, minZ: b.minZ - 4, maxZ: b.maxZ + 4, top: 14 };
       view.active = it;
       return performance.now() - t0;
     },
@@ -219,12 +220,12 @@ function furnish(f: Furniture, tp: Parts, gp: Parts, s: Style) {
       P(RB, 0xf2c230, w / 4, h, 0, 0.3, 0.2, 0.25);
       break;
     }
-    case "gondola": P(RB, 0xf5f0e6, 0, 0, 0, w, 0.12, d); P(BX, 0xd8d0c0, 0, 0, 0, w - 0.1, h, 0.08); for (let y = 0.15; y < h - 0.1; y += 0.45) for (const side of [-1, 1]) { P(BX, 0xf5f0e6, 0, y, side * d / 4, w, 0.04, d / 2 - 0.04); for (let x = -w / 2 + 0.15; x < w / 2 - 0.1; x += 0.22) P(RB, bright(), x, y + 0.04, side * d / 4, 0.16, 0.24, d / 2 - 0.15); } break;
+    case "gondola": P(RB, 0xf5f0e6, 0, 0, 0, w, 0.12, d); P(BX, 0xd8d0c0, 0, 0, 0, w - 0.1, h, 0.08); for (let y = 0.15; y < h - 0.1; y += 0.45) for (const side of [-1, 1]) { P(BX, 0xf5f0e6, 0, y, side * d / 4, w, 0.04, d / 2 - 0.04); for (let x = -w / 2 + 0.15; x < w / 2 - 0.1; x += 0.22) P(BX, bright(), x, y + 0.04, side * d / 4, 0.16, 0.24, d / 2 - 0.15); } break;
     case "display": P(RB, 0x2a2a3a, 0, 0, 0, w, 0.8, d); P(BX, 0xbfe6ff, 0, 0.8, 0, w - 0.06, 0.22, d - 0.06, true); for (let k = 0; k < 4; k++) P(SP, k % 2 ? 0xf2c230 : 0x3ff6ff, -w / 2 + 0.25 + k * (w - 0.5) / 3, 0.82, 0, 0.12, 0.08, 0.12, true); break;
     case "crate": P(RB, 0xc89050, 0, 0, 0, w, h, d); for (const y of [0.25, 0.65]) P(BX, 0x8a5a2a, 0, y * h, 0, w + 0.02, 0.08, d + 0.02); break;
     case "pallet": {
       for (const a of [-1, 1]) for (const c of [-1, 1]) P(BX, 0xff8c1a, a * (w / 2 - 0.05), 0, c * (d / 2 - 0.05), 0.1, h, 0.1);
-      for (const y of [0.05, 1.1, 2.15]) { P(BX, 0x3a6aff, 0, y, 0, w, 0.1, d); let x = -w / 2 + 0.2; while (x < w / 2 - 0.6) { const cw = 0.7 + r() * 0.5; if (x + cw > w / 2 - 0.1) break; P(RB, r() < 0.6 ? 0xc89050 : bright(), x + cw / 2, y + 0.1, 0, cw - 0.05, 0.5 + r() * 0.35, d - 0.2); x += cw; } }
+      for (const y of [0.05, 1.1, 2.15]) { P(BX, 0x3a6aff, 0, y, 0, w, 0.1, d); let x = -w / 2 + 0.2; while (x < w / 2 - 0.6) { const cw = 0.7 + r() * 0.5; if (x + cw > w / 2 - 0.1) break; P(BX, r() < 0.6 ? 0xc89050 : bright(), x + cw / 2, y + 0.1, 0, cw - 0.05, 0.5 + r() * 0.35, d - 0.2); x += cw; } }
       break;
     }
     case "booth": P(RB, 0xd7263d, 0, 0, -d / 2 + 0.25, w, 1.0, 0.5); P(RB, 0xd7263d, 0, 0, d / 2 - 0.25, w, 1.0, 0.5); P(RB, 0xfff6e6, 0, 0.72, 0, w - 0.2, 0.06, d - 1.1); P(CY, 0x888890, 0, 0, 0, 0.1, 0.72, 0.1); break;

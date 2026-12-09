@@ -153,7 +153,7 @@ const RECIPES: Record<RoomKind, Recipe> = {
   breakroom: { wall: [["kitchen", 2, 0.7, 0.95], ["fridge", 0.9, 0.75, 1.9], ["water", 0.5, 0.5, 1.3], PLANT], grid: ["dinette", 1.9, 1.7, 0.75, 1, 2] },
   shopfloor: { wall: [TILL, ["fridge", 1.8, 0.8, 2], ["fridge", 1.8, 0.8, 2], ["shelf", 2.4, 0.6, 1.9], ["shelf", 2.4, 0.6, 1.9], PLANT], grid: ["gondola", 3, 0.9, 1.5, 1.3, 8] },
   stock: { wall: [["safe", 0.8, 0.8, 1], ["shelf", 2, 0.6, 2], ["shelf", 2, 0.6, 2], ["crate", 1, 1, 0.9], ["crate", 1, 1, 0.9], ["cabinet", 1, 0.5, 1.3]] },
-  storage: { wall: [["crate", 1.2, 1.2, 1.1], ["crate", 1.2, 1.2, 1.1], ["shelf", 3, 0.8, 2.6], ["shelf", 3, 0.8, 2.6], ["crate", 1.2, 1.2, 1.1], ["locker", 1.6, 0.5, 1.9]], grid: ["pallet", 4, 1.3, 3.2, 2, 12] },
+  storage: { wall: [["crate", 1.2, 1.2, 1.1], ["crate", 1.2, 1.2, 1.1], ["shelf", 3, 0.8, 2.6], ["shelf", 3, 0.8, 2.6], ["crate", 1.2, 1.2, 1.1], ["locker", 1.6, 0.5, 1.9]], grid: ["pallet", 4, 1.3, 3.2, 2, 24] },
   dining: { wall: [TILL, ["booth", 1.4, 1.9, 1], ["booth", 1.4, 1.9, 1], ["booth", 1.4, 1.9, 1], ["jukebox", 0.9, 0.6, 1.6], PLANT], grid: ["dinette", 1.9, 1.7, 0.75, 1.1, 6] },
   barroom: { wall: [["counter", 4.5, 0.8, 1.1, 3, 1.3], ["jukebox", 0.9, 0.6, 1.6], ["booth", 1.4, 1.9, 1], ["booth", 1.4, 1.9, 1], ["shelf", 2, 0.5, 1.9], PLANT], grid: ["pool", 2.4, 1.4, 0.85, 1.6, 1] },
   lobby: { wall: [["counter", 5, 0.8, 1.1, 3, 1.3], ["bench", 1.8, 0.5, 0.5], ["plant", 0.8, 0.8, 1.6], ["plant", 0.8, 0.8, 1.6], ["water", 0.5, 0.5, 1.3]], rug: true },
@@ -256,9 +256,13 @@ export function generateInterior(i: number): Interior {
     const R: Rect = { minX: room.minX + T / 2 + 0.02, maxX: room.maxX - T / 2 - 0.02, minZ: room.minZ + T / 2 + 0.02, maxZ: room.maxZ - T / 2 - 0.02 };
     const recipe = room.kind === "shopfloor" ? SHOPS[place?.kind ?? "convenience"] ?? RECIPES.shopfloor : RECIPES[room.kind];
     const items: WallItem[] = room === rooms[0] && tall ? [["stairs", 3.2, 1.1, 2.6, 3], ...recipe.wall] : [...recipe.wall];
+    // big rooms get a second helping of clutter wherever it still fits
+    if (2 * (room.maxX - room.minX + room.maxZ - room.minZ) > 34) items.push(...recipe.wall.filter((w) => w[0] !== "counter" && w[0] !== "safe"));
     const band = [0, 0, 0, 0];
+    let tillSide = -1; // nothing else along the till's wall: the clerk needs both ends of the space behind it
     const place2 = (it: WallItem, side: number): boolean => {
       const [fk, len, dep, h, , gap = 0] = it, ns = side % 2 === 0;
+      if (side === tillSide) return false;
       const a = ns ? R.minX : R.minZ + band[0] + 0.7, e = ns ? R.maxX : R.maxZ - band[2] - 0.7;
       if (e - a < len) return false;
       const reach = gap + dep;
@@ -275,6 +279,7 @@ export function generateInterior(i: number): Interior {
         furniture.push(f);
         band[side] = Math.max(band[side], reach);
         if (fk === "counter") {
+          tillSide = side;
           contain(f, COMMERCIAL.has(kind) ? "register" : "drawer", dep);
           const back = gap / 2 + 0.05;
           spawns.push({ role: COMMERCIAL.has(kind) ? "clerk" : "worker", x: f.x - Math.sin(f.ry) * (dep / 2 + back), z: f.z - Math.cos(f.ry) * (dep / 2 + back), ry: f.ry, when: kind === "bar" || place?.kind === "gas" || place?.kind === "convenience" ? "always" : "day" });

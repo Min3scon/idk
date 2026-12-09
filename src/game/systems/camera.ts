@@ -55,6 +55,11 @@ function placeCamera(dt: number) {
     pitch = Math.max(pitch, 0.7);
     dist = Math.max(dist, 6);
   }
+  if (ctx.world.interior.active) {
+    // Inside a building: look down into it over the cut-away walls.
+    pitch = Math.max(pitch, 0.8);
+    dist = Math.max(dist, 7.5);
+  }
   if (table) {
     // Seated: over your shoulder towards the table, a bit higher so the felt is readable.
     const want = Math.atan2(me.x - table.x, me.z - table.z);
