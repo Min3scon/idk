@@ -46,7 +46,7 @@ test("MODELS lists exactly the GLBs in public/models", () => {
 
 for (const name of files) {
   test(`${name}: within triangle budget and 200 KB`, () => {
-    const budget = BUDGET[name] ?? BUDGET[name.split("/")[0]];
+    const budget = BUDGET[name] ?? (name.endsWith("_lod") ? 1000 : BUDGET[name.split("/")[0]]); // far LODs: ~600 tris
     assert.ok(budget, `no triangle budget for ${name}: add its category to BUDGET`);
     const glb = readFileSync(`${DIR}${name}.glb`);
     const tris = glbTriangles(glb);

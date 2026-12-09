@@ -2,7 +2,7 @@
 // the car I drive (sends car_move at 12 Hz, crash energy as car_crash), wheel spin/steer, body roll, dust puffs,
 // honks, engine hum. Health comes from the host (CarState.hp): smoke and dents, fire at 0, a charred wreck after
 // the explosion. Alarms flash and honk; a carjack swings the driver's door open; a smashed window shatters.
-import { BoxGeometry, Color, DynamicDrawUsage, Group, InstancedMesh, Matrix4, Mesh, Object3D, Quaternion, Scene, SphereGeometry, Vector3 } from "three";
+import { Color, DynamicDrawUsage, InstancedMesh, Matrix4, Object3D, Quaternion, Scene, SphereGeometry, Vector3 } from "three";
 import { CAR_HP } from "../../shared/combat/weapons";
 import { carSpec, type CarModel } from "../../shared/cars";
 import type { ClientMsg, CarState } from "../../shared/protocol";
@@ -109,12 +109,8 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
     puffMesh.instanceMatrix.needsUpdate = true;
   }
 
-  // ---- the carjack door: one hinged panel borrowed by whichever car is being jacked
-  const door = new Group(), doorMat = toon(0xffffff, { key: "carjack-door" });
-  const doorPanel = new Mesh(new BoxGeometry(0.08, 0.62, 1.05), doorMat);
-  doorPanel.position.z = -0.52; // hinge at the front edge
-  door.add(doorPanel);
-  let doorCar: Car | null = null, doorT = 0, doorSide = 1;
+  // ---- the carjack door: the jacked car's own door (mesh.setDoor), 0 = left / driver's side
+  let doorCar: Car | null = null, doorT = 0, doorIx = 0;
 
   function makeCar(st: CarState): Car {
     const mesh = createCarMesh(st.model, st.color, quality);
@@ -130,7 +126,7 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
   function removeCar(id: string) {
     const c = cars.get(id);
     if (!c) return;
-    if (doorCar === c) { door.removeFromParent(); doorCar = null; }
+    if (doorCar === c) doorCar = null;
     scene.remove(c.mesh.root);
     c.mesh.dispose();
     cars.delete(id);
@@ -237,8 +233,8 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
     }
     if (doorCar === c) {
       doorT += dt;
-      door.rotation.y = -doorSide * Math.sin(Math.min(1, doorT / 0.9) * Math.PI) * 1.25;
-      if (doorT >= 0.9) { door.removeFromParent(); doorCar = null; }
+      c.mesh.setDoor(doorIx, doorT >= 0.9 ? 0 : Math.sin((doorT / 0.9) * Math.PI) * 1.25);
+      if (doorT >= 0.9) doorCar = null;
     }
     c.prevSpeed = sp;
     const wantRoll = Math.max(-0.14, Math.min(0.14, lat * 0.012));
@@ -388,11 +384,8 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
         return;
       }
       // jack: the driver's door flies open and swings back, the car rocks
-      if (doorCar) door.removeFromParent();
-      doorMat.color.set(c.color);
-      door.position.set(side * (spec.width * 0.5 + 0.02), 0.78, (seat?.z ?? 0) + 0.55);
-      c.mesh.bodyRoll.add(door);
-      doorCar = c; doorT = 0; doorSide = side;
+      doorCar?.mesh.setDoor(doorIx, 0);
+      doorCar = c; doorT = 0; doorIx = side > 0 ? 0 : 1;
       c.roll += side * 0.12;
       playBonk(3);
     },
