@@ -48,9 +48,10 @@ const profile = loadProfile();
 
 function roomFromUrl() {
   const url = new URL(location.href);
-  let code = (url.searchParams.get("room") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
-  if (code.length < 4) {
-    code = Array.from({ length: 5 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random() * 31)]).join("");
+  let code = (url.searchParams.get("room") || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+  if (code.length < 4) code = Array.from({ length: 5 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random() * 31)]).join("");
+  // Keep the address bar (and so any invite link) identical to the room we actually join.
+  if (url.searchParams.get("room") !== code) {
     url.searchParams.set("room", code);
     history.replaceState(null, "", url);
   }
