@@ -3,12 +3,11 @@
 // Pure logic (no Node/DOM APIs) so it can be unit-tested; server/index.ts wires it to sockets.
 // Money is fictional play money only.
 
-import type { Anim, ClientMsg, Look, RoomState, ServerMsg } from "./protocol";
+import type { Anim, ClientMsg, RoomState, ServerMsg } from "./protocol";
 import { TOWN_BOUNDS } from "./town";
 import { ARENA, SPAWN } from "./layout";
-import { ACCESSORIES, HATS, OUTFITS } from "./cosmetics";
 import type { CreateTable } from "./tables/types";
-import { clamp, num, pub, quant, strip, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./room/module";
+import { clamp, num, pub, quant, strip, validLook, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./room/module";
 import { EconomyModule } from "./room/economy";
 import { ClockModule } from "./room/clock";
 import { SettingsModule } from "./room/settings";
@@ -17,6 +16,7 @@ import { ScuffleModule } from "./room/scuffle";
 import { CarsModule } from "./room/cars";
 import { ChallengesModule } from "./room/challenges";
 import { SocialModule } from "./room/social";
+import { NpcsModule } from "./room/npcs";
 
 export { START_CASH, START_DEBT } from "./room/economy";
 export { CHALLENGE_COOLDOWN_MS, MAX_CHALLENGES_PER_ROUND, CHALLENGE_MIN_MS, CHALLENGE_MAX_MS, CHALLENGE_RULES, CHALLENGE_BASE } from "./room/challenges";
@@ -42,16 +42,6 @@ const SNAP_MS = 80; // ~12/s
 export const PLAYER_VIEW = 250;
 const ANIMS: Anim[] = ["idle", "walk", "sit", "cheer", "sad"];
 
-function validLook(l: unknown): Look | null {
-  if (!l || typeof l !== "object") return null;
-  const o = l as Record<string, unknown>;
-  if (typeof o.color !== "string" || !/^#[0-9a-f]{6}$/i.test(o.color)) return null;
-  if (!HATS.some((h) => h.id === o.hat)) return null;
-  if (!OUTFITS.some((h) => h.id === o.outfit)) return null;
-  if (!ACCESSORIES.some((h) => h.id === o.accessory)) return null;
-  return { color: o.color, hat: o.hat, outfit: o.outfit, accessory: o.accessory } as Look;
-}
-
 export class Room {
   readonly code: string;
   private o: RoomOptions;
@@ -75,6 +65,7 @@ export class Room {
       new SocialModule(),
       new ClockModule(),
       new SettingsModule(),
+      new NpcsModule(),
       this.economy,
     ];
     const api: RoomApi = {

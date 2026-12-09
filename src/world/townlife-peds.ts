@@ -20,7 +20,14 @@ export interface Peds {
   nBlockers(): number;
   /** Nearest special character to (x, z) within `range`, or null. Writes position into `at`. */
   nearestSpecial(x: number, z: number, range: number, at: { x: number; y: number; z: number }): SpecialKind | null;
+  /** Nearest visible ordinary person within range, or -1. Writes position, yaw and colours into `at`. */
+  nearestPed(x: number, z: number, range: number, at: PedInfo): number;
+  /** Hide person i for good (they became a networked NPC); a far walker comes back as someone new when recycled. */
+  hidePed(i: number): void;
+  /** Danger at (x, z): walkers within r turn and run away from it, people standing about cower. */
+  panic(x: number, z: number, r: number): void;
 }
+export interface PedInfo { x: number; z: number; ry: number; shirt: number; hat: number }
 
 function bodyGeo() {
   const p: Parts = [];
@@ -99,6 +106,8 @@ interface Ped {
   // transit (crossing / turning a corner)
   tr: boolean; tx0: number; tz0: number; tx1: number; tz1: number; tu: number; tl: number; ne: number; nd: number; nside: number;
   x: number; z: number; yaw: number; phase: number; pauseUntil: number; fixed: boolean; hidden: boolean; scale: number;
+  /** Promoted away (hidden until recycled); running / cowering until this time. */
+  gone: boolean; flee: number;
   // idle: face this yaw
   homeX: number; homeZ: number; homeYaw: number;
 }
@@ -159,7 +168,7 @@ export function createPeds(opts: {
   const mk = (kind: Ped["kind"]): Ped => ({
     kind, e: 0, d: 0, side: 1, s: 0, off: 0.9 + rand() * 1.3, speed: 0.9 + rand() * 0.7,
     tr: false, tx0: 0, tz0: 0, tx1: 0, tz1: 0, tu: 0, tl: 1, ne: 0, nd: 0, nside: 1,
-    x: 0, z: 0, yaw: 0, phase: rand() * 10, pauseUntil: 0, fixed: kind !== "walk" && kind !== "dog", hidden: false, scale: 0.85 + rand() * 0.35,
+    x: 0, z: 0, yaw: 0, phase: rand() * 10, pauseUntil: 0, fixed: kind !== "walk" && kind !== "dog", hidden: false, scale: 0.85 + rand() * 0.35, gone: false, flee: 0,
     homeX: 0, homeZ: 0, homeYaw: 0,
   });
   const specialOf = new Map<SpecialKind, Ped>();
@@ -257,7 +266,7 @@ export function createPeds(opts: {
   pigeons.count = NP;
   const dog = new InstancedMesh(dogGeo(), toon(0xffffff, { vertexColors: true }), 1);
   dog.count = dogPed ? 1 : 0;
-  const col = new Color();
+  const col = new Color(), shirtOf = new Uint32Array(n), hatOf = new Uint32Array(n);
   for (let i = 0; i < n; i++) {
     const p = peds[i];
     let shirt = shirts[Math.floor(rand() * shirts.length)], skin = skins[Math.floor(rand() * skins.length)], hat = hats[Math.floor(rand() * hats.length)];
@@ -267,6 +276,7 @@ export function createPeds(opts: {
     if (p.kind === "vendor") { shirt = 0xffffff; hat = P.red; }
     if (p.kind === "busker") { shirt = 0x3a6ad0; hat = 0x6a4020; }
     bodies.setColorAt(i, col.setHex(shirt)); heads.setColorAt(i, col.setHex(skin)); hatsM.setColorAt(i, col.setHex(hat));
+    shirtOf[i] = shirt; hatOf[i] = hat;
   }
   for (const m of [bodies, heads, hatsM, pigeons, dog]) {
     m.instanceMatrix.setUsage(DynamicDrawUsage); m.frustumCulled = false; m.castShadow = opts.castShadow; group.add(m);
@@ -292,7 +302,7 @@ export function createPeds(opts: {
   const _m = new Matrix4(), _h = new Matrix4(), _l = new Matrix4(), _q = new Quaternion(), _e = new Euler(0, 0, 0, "YXZ"), _p = new Vector3(), _s = new Vector3();
   const _zero = new Matrix4().makeScale(0, 0, 0);
   const blockers = new Float32Array(n * 2);
-  let nBlk = 0, rr = 0;
+  let nBlk = 0, rr = 0, panicX = 0, panicZ = 0, panicR = 0;
   const fly = { until: -1, t0: 0 };
 
   function hide(i: number) { bodies.setMatrixAt(i, _zero); heads.setMatrixAt(i, _zero); hatsM.setMatrixAt(i, _zero); }
@@ -302,10 +312,24 @@ export function createPeds(opts: {
     nBlk = 0;
     if (n) { // recycle one far wanderer per frame
       const p = peds[rr = (rr + 1) % n];
-      if (!p.fixed && p.kind === "walk" && Math.hypot(p.x - vx, p.z - vz) > RECYCLE) spawn(p, vx, vz, SHOW + 4, RECYCLE - 4, 4);
+      if (!p.fixed && p.kind === "walk" && Math.hypot(p.x - vx, p.z - vz) > RECYCLE) { spawn(p, vx, vz, SHOW + 4, RECYCLE - 4, 4); p.gone = false; }
+    }
+    if (panicR > 0) {
+      for (let i = 0; i < n; i++) {
+        const p = peds[i];
+        if (p.gone || p.kind === "dog" || Math.hypot(p.x - panicX, p.z - panicZ) > panicR) continue;
+        p.flee = t + 6;
+        if (p.fixed || p.tr) continue;
+        p.pauseUntil = t;
+        walkPoint(p.e, p.d, p.side, p.s, p.off);
+        // Heading toward the danger: turn round in the same lane.
+        if (wp.fx * (panicX - p.x) + wp.fz * (panicZ - p.z) > 0) { p.s = edges[p.e].len - p.s; p.d = 1 - p.d; p.side = -p.side; }
+      }
+      panicR = 0;
     }
     for (let i = 0; i < n; i++) {
       const p = peds[i];
+      if (p.gone) { if (!p.hidden) { hide(i); p.hidden = true; } continue; }
       const dist = Math.hypot(p.x - vx, p.z - vz);
       if (dist > SHOW) { if (!p.hidden) { hide(i); p.hidden = true; } if (p === dogPed) dog.setMatrixAt(0, _zero); continue; }
       p.hidden = false;
@@ -314,7 +338,7 @@ export function createPeds(opts: {
         if (p.pauseUntil < 0) p.pauseUntil = t + 0.8 + rand() * 2.2;
         if (t >= p.pauseUntil) {
           moving = true;
-          const step = p.speed * dt;
+          const step = p.speed * dt * (t < p.flee ? 3.5 : 1);
           if (p.tr) {
             p.tu += step / p.tl;
             if (p.tu >= 1) { p.tr = false; p.e = p.ne; p.d = p.nd; p.side = p.nside; p.s = sLo(p.e, p.d); }
@@ -339,6 +363,7 @@ export function createPeds(opts: {
           default: p.yaw = p.homeYaw + Math.sin(ph * 0.5) * 0.25; headNod = Math.sin(ph * 2.2) > 0.7 ? 0.25 : 0; bobAmp = 0.03; // chatting
         }
       }
+      if (p.fixed && t < p.flee) { roll = Math.sin(t * 45) * 0.12; headNod = 0.35; } // cower and tremble
       // dog walks; its human crawls behind on all fours
       let x = p.x, z = p.z;
       if (p === dogPed) {
@@ -347,7 +372,7 @@ export function createPeds(opts: {
         x = p.x - Math.sin(p.yaw) * 1.6; z = p.z - Math.cos(p.yaw) * 1.6;
         pitch = 1.15; yOff = -0.05; bobAmp = 0.03;
       }
-      const ph = (t + p.phase) * (moving ? p.speed * 5.5 : 1.5);
+      const ph = (t + p.phase) * (moving ? p.speed * (t < p.flee ? 12 : 5.5) : 1.5);
       const bob = Math.abs(Math.sin(ph)) * (moving ? 0.07 : bobAmp * 0.6);
       if (moving) roll = Math.sin(ph) * 0.14;
       _e.set(pitch, p.yaw, roll);
@@ -389,5 +414,19 @@ export function createPeds(opts: {
     return best;
   }
 
-  return { group, update, blockers, nBlockers: () => nBlk, nearestSpecial };
+  function nearestPed(x: number, z: number, range: number, at: PedInfo): number {
+    let best = -1, bd = range;
+    for (let i = 0; i < n; i++) {
+      const p = peds[i];
+      if (p.hidden || p.gone || (p.kind !== "walk" && p.kind !== "idle")) continue;
+      const d = Math.hypot(p.x - x, p.z - z);
+      if (d < bd) { bd = d; best = i; }
+    }
+    if (best >= 0) { const p = peds[best]; at.x = p.x; at.z = p.z; at.ry = p.yaw; at.shirt = shirtOf[best]; at.hat = hatOf[best]; }
+    return best;
+  }
+  const hidePed = (i: number) => { if (peds[i]) peds[i].gone = true; };
+  const panic = (x: number, z: number, r: number) => { panicX = x; panicZ = z; panicR = r; };
+
+  return { group, update, blockers, nBlockers: () => nBlk, nearestSpecial, nearestPed, hidePed, panic };
 }

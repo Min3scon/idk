@@ -1,0 +1,168 @@
+// Networked NPCs (host: shared/room/npcs.ts). The ones in my snapshots get a pooled avatar, drawn ~130 ms
+// in the past like remote players (far ones animate at 15 Hz). Hits puff, KOs show stars, deaths ragdoll
+// and poof away after 8 s (no blood). Punching an ambient pedestrian promotes them (npc_promote); "panic"
+// makes my local crowd run. combat.ts asks npcTarget() / punchNpc() when throwing a punch.
+
+import type { Anim, Look, ServerMsg } from "../../../shared/protocol";
+import type { NpcState } from "../../../shared/npc/sim";
+import type { PromoteReason } from "../../../shared/room/npcs";
+import { createAvatar, type Avatar } from "../../avatar/avatar";
+import { createPuffs } from "../../npc/net/puffs";
+import { createTrack, pushSample, sampleAt } from "../../npc/net/interp";
+import type { PedInfo } from "../../world/townlife-peds";
+import { playSound } from "../../ui/sounds";
+import type { GameCtx } from "../context";
+import type { System } from "../system";
+
+const MAX_AVATARS = 32, LOD_DIST = 60, LOD_STEP = 1 / 15, STALE_MS = 1500, POOF_MS = 8000, RENDER_DELAY = 130;
+const HAT_IDS = ["cap", "beanie", "cowboy", "tophat", "none"] as const;
+
+interface View { info: NpcState; track: Float64Array; av: Avatar | null; lastSnap: number; lastX: number; lastZ: number; acc: number; deadAt: number; anim: Anim | "" }
+
+let ctx: GameCtx;
+let puffs: ReturnType<typeof createPuffs>;
+const views = new Map<string, View>();
+const pool: Avatar[] = [];
+let active = 0;
+const pos = { x: 0, z: 0, ry: 0 };
+const ped: PedInfo = { x: 0, z: 0, ry: 0, shirt: 0, hat: 0 };
+
+function acquire(v: View) {
+  if (v.av || active >= MAX_AVATARS) return;
+  const pooled = pool.pop();
+  const av = pooled ?? createAvatar(v.info.look, ctx.quality);
+  if (pooled) av.setLook(v.info.look);
+  if (v.info.mood === "ko") av.setKO(true);
+  if (v.info.mood === "dead") av.ragdoll({ x: 0, y: 1, z: 0 });
+  ctx.scene.add(av.root);
+  v.av = av; v.anim = ""; active++;
+}
+
+function release(v: View) {
+  if (!v.av) return;
+  v.av.setKO(false);
+  v.av.getUp();
+  ctx.scene.remove(v.av.root);
+  pool.push(v.av);
+  v.av = null; active--;
+}
+
+export interface NpcTarget { id: string | null; local: number; d: number; dx: number; dz: number }
+const tgt: NpcTarget = { id: null, local: -1, d: 0, dx: 0, dz: 0 };
+const inFront = (dx: number, dz: number, d: number, fx: number, fz: number) => d <= 0.9 || (dx * fx + dz * fz) / d >= 0.2;
+
+/** Closest punchable NPC in front of (x, z) facing (fx, fz): a networked one (id) or an ambient pedestrian (local). Shared object. */
+export function npcTarget(x: number, z: number, fx: number, fz: number, range: number): NpcTarget | null {
+  let best = Infinity;
+  for (const [id, v] of views) {
+    if (!v.av || v.info.mood === "ko" || v.info.mood === "dead") continue;
+    const p = v.av.root.position, dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz);
+    if (d > range || d >= best || !inFront(dx, dz, d, fx, fz)) continue;
+    best = d; tgt.id = id; tgt.local = -1; tgt.d = d; tgt.dx = dx; tgt.dz = dz;
+  }
+  const i = ctx.world.townLife.peds.nearestPed(x, z, Math.min(range, best), ped);
+  if (i >= 0) {
+    const dx = ped.x - x, dz = ped.z - z, d = Math.hypot(dx, dz);
+    if (inFront(dx, dz, d, fx, fz)) { best = d; tgt.id = null; tgt.local = i; tgt.d = d; tgt.dx = dx; tgt.dz = dz; }
+  }
+  return best <= range ? tgt : null;
+}
+
+/** Punch a target from npcTarget(): networked through the scuffle rules; an ambient one gets promoted (the host lands the punch). */
+export function punchNpc(t: NpcTarget) {
+  if (t.id) ctx.net.send({ t: "punch", target: t.id });
+  else promote(t.local, "punch");
+}
+
+/** Make ambient pedestrian i (last found by npcTarget) a networked NPC, so every friend sees what happens to them. */
+function promote(i: number, reason: PromoteReason) {
+  const look: Look = { color: "#" + ped.shirt.toString(16).padStart(6, "0"), hat: HAT_IDS[i % HAT_IDS.length], outfit: "tee", accessory: "none" };
+  ctx.net.send({ t: "npc_promote", local: i, x: ped.x, z: ped.z, ry: ped.ry, look, seed: i * 7919 + ped.hat, reason });
+}
+
+function onEvent(m: Extract<ServerMsg, { t: "npc" }>) {
+  if (m.ev === "promoted") return ctx.world.townLife.peds.hidePed(m.local);
+  const v = views.get(m.id);
+  if (m.ev === "gone") { if (v) release(v); views.delete(m.id); return; }
+  if (!v) return;
+  const av = v.av, at = av?.root.position;
+  switch (m.ev) {
+    case "hit":
+      v.info.hp = m.hp;
+      if (m.by !== ctx.net.myId) ctx.avatarOf(m.by)?.punch();
+      if (!av || !at) return;
+      av.flinch(Math.atan2(-m.dx, -m.dz) - av.root.rotation.y);
+      puffs.puff(at.x - m.dx * 0.3, 1.3, at.z - m.dz * 0.3, 0.25, 5);
+      if (Math.hypot(at.x - ctx.me.x, at.z - ctx.me.z) < 14) playSound("punch");
+      return;
+    case "ko":
+      v.info.mood = "ko";
+      av?.setKO(true);
+      if (at && Math.hypot(at.x - ctx.me.x, at.z - ctx.me.z) < 14) playSound("ko");
+      return;
+    case "wake": v.info.mood = "flee"; v.anim = ""; av?.setKO(false); return;
+    case "die":
+      v.info.mood = "dead"; v.deadAt = performance.now();
+      av?.ragdoll({ x: m.dx * 6, y: 5, z: m.dz * 6 });
+      if (at) puffs.puff(at.x, 1, at.z, 0.35, 6);
+      return;
+    case "say": av?.say(m.text); return;
+    case "swing": av?.punch(); ctx.avatarOf(m.target)?.hit(); return;
+  }
+}
+
+function onSnap(m: Extract<ServerMsg, { t: "snap" }>) {
+  if (!m.npcs) return;
+  for (const e of m.npcs) {
+    let v = views.get(e.id);
+    if (!v) {
+      if (!e.full) continue;
+      v = { info: e.full, track: createTrack(), av: null, lastSnap: 0, lastX: e.x, lastZ: e.z, acc: 0, deadAt: e.full.mood === "dead" ? performance.now() : 0, anim: "" };
+      views.set(e.id, v);
+    } else if (e.full) v.info = e.full;
+    pushSample(v.track, m.serverTime, e.x, e.z, e.ry);
+    v.info.anim = e.anim;
+    v.lastSnap = m.serverTime;
+  }
+}
+
+export const npcsSystem: System = {
+  name: "npcs",
+  init(c) {
+    ctx = c;
+    puffs = createPuffs(c.scene);
+  },
+  update(dt, now) {
+    puffs.update(dt);
+    if (!ctx.net) return;
+    const st = ctx.net.serverNow(), renderTime = st - RENDER_DELAY, me = ctx.me;
+    for (const v of views.values()) {
+      if (st - v.lastSnap > STALE_MS) { release(v); continue; } // out of my view
+      if (v.deadAt && now - v.deadAt > POOF_MS) {
+        if (v.av) { const p = v.av.root.position; puffs.puff(p.x, 0.6, p.z, 0.6, 10); release(v); }
+        continue; // poofed; the host sends "gone" a little later
+      }
+      acquire(v);
+      const av = v.av;
+      if (!av) continue;
+      v.acc += dt;
+      const far = Math.hypot(av.root.position.x - me.x, av.root.position.z - me.z) > LOD_DIST;
+      if (far && v.acc < LOD_STEP) continue;
+      sampleAt(v.track, renderTime, pos);
+      const speed = Math.hypot(pos.x - v.lastX, pos.z - v.lastZ) / Math.max(v.acc, 0.001);
+      v.lastX = pos.x; v.lastZ = pos.z;
+      const mood = v.info.mood;
+      if (mood !== "ko" && mood !== "dead" && v.info.anim !== v.anim) { v.anim = v.info.anim; av.setAnim(v.info.anim); }
+      // A body stays where it fell (placed once if it was already down when it came into view).
+      if (mood !== "dead" || !v.anim) { av.root.position.set(pos.x, 0, pos.z); av.root.rotation.y = pos.ry; if (mood === "dead") v.anim = "dead"; }
+      av.update(v.acc, speed);
+      v.acc = 0;
+    }
+  },
+  onMessage(m) {
+    if (m.t === "snap") onSnap(m);
+    else if (m.t === "npc") onEvent(m);
+    else if (m.t === "panic") ctx.world.townLife.peds.panic(m.x, m.z, m.r);
+    else if (m.t === "welcome") { for (const v of views.values()) release(v); views.clear(); } // fresh host: start over
+  },
+};

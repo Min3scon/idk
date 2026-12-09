@@ -6,6 +6,7 @@ import type { ClientMsg } from "../protocol";
 import { FLOOR, NPC_IDS, SPAWN } from "../layout";
 import { clamp, type Player, type RoomApi, type RoomModule } from "./module";
 import type { TablesModule } from "./tables";
+import { NPC_PUNCH, type NpcsModule } from "./npcs";
 
 export type ScuffleClientMsg =
   /** Punch another player standing in reach. Server checks range, cooldown and knock-out rules. */
@@ -133,6 +134,15 @@ export class ScuffleModule implements RoomModule {
       }
       case "punch": {
         // Anti-cheat: the server decides every hit (range, cooldown, nobody in a job, no knock-out loops).
+        if (typeof msg.target === "string" && msg.target.startsWith("n:")) {
+          // Networked NPCs (shared/room/npcs.ts): positions lag a little on the puncher's screen, hence the slack.
+          const npcs = this.api.mod<NpcsModule>("npcs"), n = npcs.get(msg.target);
+          if (!n || p.seat || p.challenge || p.carrying || p.carriedBy || p.inCar || now - p.lastPunchAt < PUNCH_COOLDOWN_MS) return;
+          if (Math.hypot(n.x - p.x, n.z - p.z) > PUNCH_RANGE + 1.5) return;
+          p.lastPunchAt = now;
+          npcs.damage(n.id, NPC_PUNCH, p.id, "punch", { x: n.x - p.x, z: n.z - p.z });
+          return;
+        }
         if (typeof msg.target === "string" && msg.target.startsWith("npc:")) {
           const n = this.npcs.get(msg.target.slice(4));
           if (!n || n.heldBy || n.koUntil > now) return;
