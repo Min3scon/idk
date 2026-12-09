@@ -176,6 +176,7 @@ export function createPeds(opts: {
       peds.push(p);
     }
   }
+  const specialList = [...specialOf].map(([k, p]) => ({ k, p }));
   const dogPed = specialOf.get("dog");
   if (dogPed) { dogPed.fixed = false; dogPed.speed = 1.2; dogPed.off = 1.4; }
   while (peds.length < opts.count) peds.push(mk("walk"));
@@ -378,7 +379,7 @@ export function createPeds(opts: {
 
   function nearestSpecial(x: number, z: number, range: number, at: { x: number; y: number; z: number }): SpecialKind | null {
     let best: SpecialKind | null = null, bd = range;
-    for (const [k, p] of specialOf) {
+    for (let i = 0; i < specialList.length; i++) { const k = specialList[i].k, p = specialList[i].p;
       const d = Math.hypot(p.x - x, p.z - z);
       if (d < bd) { bd = d; best = k; at.x = p.x; at.z = p.z; at.y = k === "preacher" ? 2.9 : k === "dog" ? 2.1 : 2.45; }
     }

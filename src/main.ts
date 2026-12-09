@@ -42,6 +42,7 @@ import { chaseCamera, resetChaseCamera } from "./vehicles/camera";
 import { createCarMesh } from "./vehicles/models";
 import { carSpec, CAR_ENTER_RANGE } from "../shared/cars";
 import { createDealership } from "./world/dealership";
+import { createTownLife } from "./world/townlife";
 import { openDealership } from "./ui/dealership";
 import { DEALERSHIP, isIndoors } from "../shared/town";
 import { npcLine, type NpcGag } from "./npc/reactions";
@@ -107,6 +108,8 @@ const props = createProps(scene, quality);
 const bank = createBank(scene, quality);
 const extras = createExtras(scene, quality);
 const dealership = createDealership(scene, quality);
+const townLife = createTownLife(scene, quality);
+let nearTownGag: (typeof townLife.interactables)[number] | null = null;
 const vehicles = createVehicles(scene, quality, {
   send: (m) => net?.send(m),
   myId: () => net?.myId ?? "",
@@ -340,6 +343,8 @@ function findNear() {
   if (!label && !panelTable && !challenge && nearTalker && !talking) label = `Talk to ${nearTalker.name}`;
   nearExtra = extras.interactables.find((it) => Math.hypot(it.x - me.x, it.z - me.z) <= it.r) ?? null;
   if (!label && !panelTable && !challenge && nearExtra && !talking) label = nearExtra.label;
+  nearTownGag = isIndoors(me.x, me.z) ? null : townLife.interactables.find((it) => Math.hypot(it.x - me.x, it.z - me.z) <= it.r) ?? null;
+  if (!label && !panelTable && !challenge && nearTownGag && !talking) label = nearTownGag.label;
   if (talking || modalOpen || closeBoard) label = "";
   if (label) {
     if (promptBtn.dataset.label !== label) {
@@ -355,6 +360,10 @@ function interact() {
   if (myCarId()) return net.send({ t: "car_exit" });
   if (talking || closeBoard) return;
   if (!nearTable && !nearBoard && !nearBank && inShowroom && !panelTable && !modalOpen && !challenge) return openShowroom();
+  if (!nearTable && !nearBoard && !nearBank && !nearExtra && nearTownGag && !nearCar && !panelTable && !modalOpen && !challenge) {
+    playSound("click");
+    return toast(nearTownGag.onUse());
+  }
   if (!nearTable && !nearBoard && !nearBank && nearCar && !panelTable && !modalOpen && !challenge) return net.send({ t: "car_enter", car: nearCar.id });
   if (!nearTable && nearBoard && !panelTable && !modalOpen && !challenge) return openBoard();
   if (!nearTable && nearBank && !panelTable && !modalOpen && !challenge) return openBank();
@@ -1239,7 +1248,9 @@ function frame(now: number) {
       else if (!panelTable && !modalOpen && !talking) me.update(dt, moveInput.x, moveInput.y);
       else me.speed = 0;
       updateTalkers(dt, now);
-      me.setExtraSolids(props.npcs.filter((n) => !npcHeld(n.id)).map((n) => ({ x: n.x, z: n.z, r: 0.45 })));
+      const solids = props.npcs.filter((n) => !npcHeld(n.id)).map((n) => ({ x: n.x, z: n.z, r: 0.45 }));
+      if (!isIndoors(me.x, me.z)) for (const c of townLife.solids(me.x, me.z, 4)) solids.push({ x: c.x, z: c.z, r: c.r });
+      me.setExtraSolids(solids);
       if (input.takeJump() && !knockedOut()) me.jump();
       if (!knockedOut()) findNear();
       else promptBtn.classList.remove("on");
@@ -1332,6 +1343,7 @@ function frame(now: number) {
   props.update(t, dt);
   extras.update(t, dt);
   dealership.update(t, dt);
+  townLife.update(t, dt, me);
   dealershipUi?.update();
   if (net) bank.update(t, net.state.savings ?? 0);
   poker3d.update(t, dt);
