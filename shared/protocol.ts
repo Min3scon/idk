@@ -25,6 +25,8 @@ export interface PlayerPublic {
   /** Table id + seat the player sits at, or null. */
   seat: { table: string; seat: number } | null;
   connected: boolean;
+  /** Server time until which this player is knocked out (0 = awake). */
+  koUntil: number;
 }
 
 // ---- cards: 0..51, rank = c % 13 (0 = A, 9 = 10, 10 = J, 11 = Q, 12 = K), suit = Math.floor(c / 13) (♠ ♥ ♦ ♣). -1 = face down ----
@@ -214,7 +216,9 @@ export type ClientMsg =
   | { t: "challenge_start"; kind: ChallengeKind }
   | { t: "challenge_end"; kind: ChallengeKind; token: string; /** 0..1 */ score: number }
   | { t: "chat"; text: string }
-  | { t: "emote"; emoji: string };
+  | { t: "emote"; emoji: string }
+  /** Punch another player standing in reach. Server checks range, cooldown and knock-out rules. */
+  | { t: "punch"; target: string };
 
 // ---- server -> client ----
 
@@ -233,7 +237,21 @@ export type ServerMsg =
   | { t: "chat"; id: string; name: string; text: string }
   | { t: "feed"; text: string; kind: "win" | "big" | "loss" | "info" | "danger" }
   | { t: "emote"; id: string; emoji: string }
+  /** A punch landed. hp = hits the target can still take; ko = knocked out until koUntil. (dx, dz) = knock-back direction. */
+  | { t: "punch"; by: string; target: string; hp: number; ko: boolean; koUntil: number; dx: number; dz: number }
+  /** A knocked-out player woke up back at the entrance. */
+  | { t: "wake"; id: string; x: number; z: number }
   | { t: "error"; msg: string };
+
+// ---- punching ----
+export const PUNCH_RANGE = 1.9;
+export const PUNCH_COOLDOWN_MS = 650;
+/** Hits to knock someone out; resets after PUNCH_REGEN_MS without being hit. */
+export const PUNCH_HP = 3;
+export const PUNCH_REGEN_MS = 5000;
+export const KO_MS = 6000;
+/** After waking up you can't be punched for a moment (no knock-out loops). */
+export const KO_IMMUNE_MS = 5000;
 
 export const EMOTES = ["👋", "😂", "😱", "🔥", "💸", "🙏", "👑", "😭"] as const;
 

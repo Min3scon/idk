@@ -205,3 +205,37 @@ test("real tables: sit needs reach, move clamps, snap sent", () => {
   const p = s.last("snap")!.players[0];
   assert.deepEqual([p.x, p.z], [before.x, before.z]);
 });
+
+test("punching: range, cooldown, 3 hits knock out, wake at entrance, immunity", () => {
+  const s = setup();
+  const a = s.room.join("s1", join("Alice", "ka"))!;
+  const b = s.room.join("s2", join("Bob", "kb"))!;
+  const pa = s.last("welcome", b)!.state.players.find((p) => p.id === a)!;
+  const punches = () => s.sent.filter((x) => x.msg.t === "punch").length;
+  s.advance(1000);
+  s.room.handle(b, { t: "move", x: pa.x + 1, z: pa.z, ry: 0, anim: "idle" });
+  const hit = () => s.room.handle(a, { t: "punch", target: b });
+  hit();
+  assert.equal(s.last("punch")!.hp, 2);
+  hit(); // cooldown: ignored
+  assert.equal(punches(), 1);
+  s.advance(700); hit();
+  s.advance(700); hit();
+  assert.equal(s.last("punch")!.ko, true);
+  // knocked out: can't be punched again
+  s.advance(700); hit();
+  assert.equal(punches(), 3);
+  // wakes at the entrance after the knock-out, then is briefly immune
+  s.advance(6000);
+  const w = s.last("wake")!;
+  assert.equal(w.id, b);
+  s.room.handle(a, { t: "move", x: w.x + 1, z: w.z, ry: 0, anim: "idle" });
+  s.advance(700); hit();
+  assert.equal(punches(), 3);
+  // after immunity: out of range does nothing, unknown target does nothing
+  s.advance(6000);
+  s.room.handle(b, { t: "move", x: w.x + 1 + 6, z: w.z, ry: 0, anim: "idle" });
+  hit();
+  s.room.handle(a, { t: "punch", target: "nobody" });
+  assert.equal(punches(), 3);
+});

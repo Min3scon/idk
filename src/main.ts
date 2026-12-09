@@ -5,7 +5,7 @@ import { PerspectiveCamera, Scene, SRGBColorSpace, Vector3, WebGLRenderer } from
 import { ARENA, FLOOR, CHALLENGE_NAMES, JOB_BOARD, SPAWN, TABLES, type TableSpot } from "../shared/layout";
 import { openJobBoard } from "./ui/job-board";
 import type { Anim, ChallengeKind, PlayerPublic, ServerMsg, Table } from "../shared/protocol";
-import { handValue } from "../shared/protocol";
+import { handValue, PUNCH_COOLDOWN_MS, PUNCH_RANGE } from "../shared/protocol";
 import { createAvatar, type Avatar } from "./avatar/avatar";
 import { createNameplate } from "./avatar/nameplate";
 import { startChallenge, type ChallengeRun } from "./challenges/index";
@@ -99,6 +99,7 @@ interface Remote {
   anim: Anim;
   lastX: number;
   lastZ: number;
+  koUntil: number;
 }
 const remotes = new Map<string, Remote>();
 const me = new PlayerController(SPAWN.x + (Math.random() - 0.5) * 4, SPAWN.z);
@@ -120,7 +121,8 @@ function addRemote(p: PlayerPublic) {
   plate.sprite.position.y = avatar.height + 0.35;
   avatar.root.position.set(p.x, 0, p.z);
   scene.add(avatar.root);
-  remotes.set(p.id, { avatar, plate, buf: [[0, p.x, p.z, p.ry]], anim: p.anim, lastX: p.x, lastZ: p.z });
+  remotes.set(p.id, { avatar, plate, buf: [[0, p.x, p.z, p.ry]], anim: p.anim, lastX: p.x, lastZ: p.z, koUntil: p.koUntil ?? 0 });
+  if ((p.koUntil ?? 0) > 0) avatar.setKO(true);
 }
 
 function removeRemote(id: string) {
@@ -334,11 +336,94 @@ addEventListener("keydown", (e) => {
     e.preventDefault();
     me.jump();
   }
+  if (e.code === "KeyF" && !e.repeat) throwPunch();
   if (e.code === "KeyT" && !talking && !panelTable) {
     const d = nearDealer();
     if (d) talkTo(d);
   }
 });
+
+// ---- punching ----
+
+let myKoUntil = 0;
+let lastPunch = 0;
+const koOverlay = document.createElement("div");
+koOverlay.className = "ll-ko";
+koOverlay.style.cssText = "position:fixed;inset:0;display:none;place-items:center;z-index:15;pointer-events:none;background:radial-gradient(ellipse at center, rgba(27,15,46,0.15) 30%, rgba(27,15,46,0.75));font:900 44px 'Bowlby One',system-ui,sans-serif;color:#fff1d6;text-shadow:4px 4px 0 #1b0f2e;text-align:center;letter-spacing:1px";
+document.body.append(koOverlay);
+const knockedOut = () => myKoUntil > 0;
+
+function throwPunch() {
+  if (!net || knockedOut() || challenge || mySeat() || panelTable || modalOpen || talking || closeBoard) return;
+  const now = performance.now();
+  if (now - lastPunch < PUNCH_COOLDOWN_MS) return;
+  lastPunch = now;
+  // Pick the closest awake player in front of you (generous cone), and turn to face them.
+  const fx = Math.sin(me.ry), fz = Math.cos(me.ry);
+  let best: { id: string; d: number; dx: number; dz: number } | null = null;
+  for (const [id, r] of remotes) {
+    if (r.koUntil > 0) continue;
+    const dx = r.avatar.root.position.x - me.x, dz = r.avatar.root.position.z - me.z;
+    const d = Math.hypot(dx, dz);
+    if (d > PUNCH_RANGE + 0.2 || d < 0.01) continue;
+    if ((dx * fx + dz * fz) / d < 0.2 && d > 0.9) continue;
+    if (!best || d < best.d) best = { id, d, dx, dz };
+  }
+  myAvatar.punch();
+  if (!best) return playSound("whoosh");
+  me.ry = Math.atan2(best.dx, best.dz);
+  net.send({ t: "punch", target: best.id });
+}
+
+function onPunch(m: Extract<ServerMsg, { t: "punch" }>) {
+  avatarOf(m.by)?.punch();
+  const victim = avatarOf(m.target);
+  victim?.hit();
+  const nearMe = m.by === net.myId || m.target === net.myId || (victim && Math.hypot(victim.root.position.x - me.x, victim.root.position.z - me.z) < 14);
+  if (nearMe) playSound(m.ko ? "ko" : "punch");
+  if (m.target === net.myId) {
+    me.vx += m.dx * 7;
+    me.vz += m.dz * 7;
+    juice.shake(m.ko ? 0.6 : 0.3, m.ko ? 0.5 : 0.25);
+    if (m.ko) {
+      myKoUntil = m.koUntil;
+      myAvatar.setKO(true);
+      if (panelClose) panelClose();
+      if (talking) talking.close();
+    }
+  } else {
+    const r = remotes.get(m.target);
+    if (r && m.ko) {
+      r.koUntil = m.koUntil;
+      r.avatar.setKO(true);
+    }
+  }
+}
+
+function onWake(m: Extract<ServerMsg, { t: "wake" }>) {
+  if (m.id === net.myId) {
+    myKoUntil = 0;
+    myAvatar.setKO(false);
+    me.x = m.x;
+    me.z = m.z;
+    me.vx = me.vz = 0;
+    koOverlay.style.display = "none";
+    toast("You wake up at the entrance with a headache.");
+    return;
+  }
+  const r = remotes.get(m.id);
+  if (!r) return;
+  r.koUntil = 0;
+  r.avatar.setKO(false);
+  r.buf = [[net.serverNow(), m.x, m.z, Math.PI]];
+}
+
+function updateKO() {
+  if (!knockedOut()) return;
+  const left = Math.max(0, Math.ceil((myKoUntil - net.serverNow()) / 1000));
+  koOverlay.style.display = "grid";
+  koOverlay.innerHTML = `<div>KNOCKED OUT<div style="font:800 18px Nunito,system-ui,sans-serif;margin-top:8px;text-shadow:2px 2px 0 #1b0f2e">Waking up at the entrance in ${left}…</div></div>`;
+}
 
 // ---- challenges ----
 
@@ -624,6 +709,12 @@ function onMessage(m: ServerMsg) {
     case "emote":
       avatarOf(m.id)?.emote(m.emoji);
       break;
+    case "punch":
+      onPunch(m);
+      break;
+    case "wake":
+      onWake(m);
+      break;
     case "state":
       if (m.state.phase !== "playing") {
         if (challenge) endChallenge(false);
@@ -814,12 +905,15 @@ function frame(now: number) {
       promptBtn.classList.remove("on");
     } else if (!mySeat()) {
       me.sprint = input.sprint;
-      if (!panelTable && !modalOpen && !talking) me.update(dt, moveInput.x, moveInput.y);
+      updateKO();
+      if (knockedOut()) me.update(dt, 0, 0);
+      else if (!panelTable && !modalOpen && !talking) me.update(dt, moveInput.x, moveInput.y);
       else me.speed = 0;
       updateTalkers(dt, now);
       me.setExtraSolids(props.npcs.map((n) => ({ x: n.x, z: n.z, r: 0.45 })));
-      if (input.takeJump()) me.jump();
-      findNear();
+      if (input.takeJump() && !knockedOut()) me.jump();
+      if (!knockedOut()) findNear();
+      else promptBtn.classList.remove("on");
     } else {
       me.speed = 0;
       findNear();
@@ -842,7 +936,7 @@ function frame(now: number) {
     if (moveTimer <= 0) {
       moveTimer = 1 / 12;
       const key = `${me.x.toFixed(2)},${me.z.toFixed(2)},${me.ry.toFixed(2)},${myAnim}`;
-      if (key !== lastSent) {
+      if (key !== lastSent && !knockedOut()) {
         lastSent = key;
         net.send({ t: "move", x: me.x, z: me.z, ry: me.ry, anim: myAnim });
       }

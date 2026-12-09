@@ -2,7 +2,7 @@
 // Pure logic (no Node/DOM APIs) so it can be unit-tested; server/index.ts wires it to sockets.
 // Money is fictional play money only.
 
-import { EMOTES } from "./protocol";
+import { EMOTES, KO_IMMUNE_MS, KO_MS, PUNCH_COOLDOWN_MS, PUNCH_HP, PUNCH_RANGE, PUNCH_REGEN_MS } from "./protocol";
 import type { Anim, ChallengeInfo, ChallengeKind, ClientMsg, Look, PlayerPublic, RoomState, ServerMsg, Table } from "./protocol";
 import { ARENA, CHALLENGE_NAMES, FLOOR, SPAWN, TABLES } from "./layout";
 import { ACCESSORIES, HATS, OUTFITS } from "./cosmetics";
@@ -68,6 +68,11 @@ interface Player extends PlayerPublic {
   /** Simple message budget (token bucket) against floods. */
   budget: number;
   budgetAt: number;
+  /** Punching: hits left before a knock-out, when last hit / last punched, immunity after waking. */
+  hp: number;
+  lastHitAt: number;
+  lastPunchAt: number;
+  immuneUntil: number;
 }
 
 const strip = (s: unknown, max: number): string | null => {
@@ -266,6 +271,7 @@ export class Room {
       p = {
         id, name, look, level, x: SPAWN.x + (this.o.rng() - 0.5) * 2, z: SPAWN.z, ry: Math.PI, anim: "idle", seat: null, connected: true,
         key, leftAt: 0, readyAt: { vault: now, lasers: now, courier: now, counter: now }, challenge: null, lastChat: 0, budget: 40, budgetAt: now, lastMoveAt: now, roundChallenges: 0, strikes: 0,
+        hp: PUNCH_HP, lastHitAt: 0, lastPunchAt: 0, immuneUntil: 0, koUntil: 0,
       };
       this.players.set(id, p);
       if (!this.hostId || !this.players.get(this.hostId)?.connected) this.hostId = id;
@@ -330,6 +336,8 @@ export class Room {
     if (p.budget < 1) return;
     p.budget--;
     const err = (m: string) => this.o.send(playerId, { t: "error", msg: m });
+    // Knocked out: you can only lie there (and chat about it).
+    if (p.koUntil > now && msg.t !== "chat" && msg.t !== "profile") return;
 
     switch (msg.t) {
       case "move": {
@@ -468,6 +476,29 @@ export class Room {
         this.o.send(null, { t: "chat", id: playerId, name: p.name, text });
         return;
       }
+      case "punch": {
+        // Anti-cheat: the server decides every hit (range, cooldown, nobody in a job, no knock-out loops).
+        const v = typeof msg.target === "string" ? this.players.get(msg.target) : undefined;
+        if (!v || v === p || !v.connected) return;
+        if (p.seat || p.challenge || now - p.lastPunchAt < PUNCH_COOLDOWN_MS) return;
+        if (v.challenge || v.koUntil > now || v.immuneUntil > now) return;
+        const d = Math.hypot(v.x - p.x, v.z - p.z);
+        if (d > PUNCH_RANGE) return;
+        p.lastPunchAt = now;
+        if (now - v.lastHitAt > PUNCH_REGEN_MS) v.hp = PUNCH_HP;
+        v.lastHitAt = now;
+        v.hp--;
+        const ko = v.hp <= 0;
+        if (ko) {
+          this.standUp(v);
+          v.hp = PUNCH_HP;
+          v.koUntil = now + KO_MS;
+        }
+        const k = d > 0.01 ? 1 / d : 0;
+        this.o.send(null, { t: "punch", by: p.id, target: v.id, hp: ko ? 0 : v.hp, ko, koUntil: v.koUntil, dx: (v.x - p.x) * k, dz: (v.z - p.z) * k });
+        if (ko) this.o.send(null, { t: "feed", text: `${p.name} knocked out ${v.name}!`, kind: "info" });
+        return;
+      }
       case "emote":
         if (!(EMOTES as readonly string[]).includes(msg.emoji)) return;
         this.o.send(null, { t: "emote", id: playerId, emoji: msg.emoji });
@@ -479,6 +510,17 @@ export class Room {
     const now = this.o.now();
     for (const t of this.tables) t.tick();
     for (const p of [...this.players.values()]) if (!p.connected && now - p.leftAt > RECONNECT_MS) this.remove(p.id);
+    // Knocked-out players wake up back at the entrance, still in the same room.
+    for (const p of this.players.values()) {
+      if (!p.koUntil || now < p.koUntil) continue;
+      p.koUntil = 0;
+      p.immuneUntil = now + KO_IMMUNE_MS;
+      p.x = clamp(SPAWN.x + (this.o.rng() - 0.5) * 4, FLOOR.minX, FLOOR.maxX);
+      p.z = SPAWN.z;
+      p.lastMoveAt = now;
+      p.anim = "idle";
+      this.o.send(null, { t: "wake", id: p.id, x: p.x, z: p.z });
+    }
     if (this.phase === "playing") {
       if (this.money < BANKRUPT_BELOW && this.noStakesPending()) this.gameOver("bankrupt");
       else if (now >= this.roundEndsAt) this.endRound();
@@ -492,5 +534,5 @@ export class Room {
 }
 
 function pub(p: Player): PlayerPublic {
-  return { id: p.id, name: p.name, look: { ...p.look }, level: p.level, x: p.x, z: p.z, ry: p.ry, anim: p.anim, seat: p.seat ? { ...p.seat } : null, connected: p.connected };
+  return { id: p.id, name: p.name, look: { ...p.look }, level: p.level, x: p.x, z: p.z, ry: p.ry, anim: p.anim, seat: p.seat ? { ...p.seat } : null, connected: p.connected, koUntil: p.koUntil };
 }
