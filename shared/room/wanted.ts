@@ -246,7 +246,8 @@ export class WantedModule implements RoomModule {
     if (h.stars > 2 || p.inCar || p.koUntil > now) { h.arrest = 0; return; }
     const r = h.stars === 2 ? TASER_R : ARREST_R;
     let near = false;
-    for (const n of this.api.mod<NpcsModule>("npcs")?.all() ?? []) if (police(n) && up(n) && Math.hypot(n.x - p.x, n.z - p.z) <= r) { near = true; break; }
+    // Cops still sitting in their car (anim "drive") can't cuff anyone.
+    for (const n of this.api.mod<NpcsModule>("npcs")?.all() ?? []) if (police(n) && up(n) && n.anim !== "drive" && Math.hypot(n.x - p.x, n.z - p.z) <= r) { near = true; break; }
     h.arrest = near ? h.arrest + dt * 1000 : 0;
     if (h.arrest < ARREST_MS) return;
     // Busted: some cash gone, and you wake on the steps of the nearest station.
@@ -318,7 +319,7 @@ export class WantedModule implements RoomModule {
         n.until = Infinity; n.anim = "drive";
         cops.push(n.id);
       }
-      const car = cops.length ? cars.spawn(model, carSpec(model)?.colors[0] ?? "#1b0f2e", d.x, d.z, d.ry, "police", cops[0]) : null;
+      const car = cops.length ? cars.spawn(model, model === "truck" ? "#5f7a3a" : carSpec(model)?.colors[0] ?? "#1b0f2e", d.x, d.z, d.ry, "police", cops[0]) : null;
       if (!car) { for (const id of cops) npcs.remove(id); return; }
       this.units.push({ model, car: car.id, cops, foot: false, drive: d, stuck: 0, wx: h.x, wz: h.z, leaving: 0, fireAt: 0 });
       return;

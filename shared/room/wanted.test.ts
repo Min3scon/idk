@@ -153,6 +153,9 @@ test("busted at 1-2 stars: a cop at arm's length for 1.5 s cuffs you (30% of cas
   const s = setup();
   s.players.get(s.a)!.cash = 1000;
   s.wanted.set(s.a, 1);
+  s.npc("cop", -1, -512).anim = "drive";
+  s.advance(2000);
+  assert.equal(s.wanted.stars(s.a), 1, "a cop still in the car can't cuff you");
   s.npc("cop", 1, -512);
   s.advance(1000);
   assert.equal(s.wanted.stars(s.a), 1, "not yet");

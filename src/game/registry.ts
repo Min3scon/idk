@@ -18,6 +18,7 @@ import { perfSystem } from "./systems/perf";
 import { playersSystem } from "./systems/players";
 import { tablesSystem } from "./systems/tables";
 import { vehiclesSystem } from "./systems/vehicles";
+import { wantedSystem } from "./systems/wanted";
 import { worldSystem } from "./systems/world";
 
 /** Run order each frame. Movement owners (challenges, vehicles, players) before the camera; world modules after it. */
@@ -29,6 +30,7 @@ export const SYSTEMS: System[] = [
   combatSystem,
   npcSystem,
   npcsSystem,
+  wantedSystem,
   carjackSystem,
   interactSystem,
   interiorsSystem,
@@ -41,7 +43,7 @@ export const SYSTEMS: System[] = [
 ];
 
 /** Server messages fanned out to every system. */
-const MESSAGES: ServerMsg["t"][] = ["welcome", "join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error", "punch", "wake", "event", "grab", "release", "interact", "car", "car_promoted", "car_fx", "honk", "npc", "panic", "shot", "hurt", "boom", "revived", "wasted", "held", "arsenal", "interior"];
+const MESSAGES: ServerMsg["t"][] = ["welcome", "join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error", "punch", "wake", "event", "grab", "release", "interact", "car", "car_promoted", "car_fx", "honk", "npc", "panic", "shot", "hurt", "boom", "revived", "wasted", "held", "arsenal", "interior", "wanted", "busted"];
 
 function modeOf(ctx: GameCtx): Mode {
   if (!ctx.net) return "menu";
