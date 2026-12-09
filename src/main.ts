@@ -917,6 +917,11 @@ async function join() {
   loading.classList.add("on");
   try {
     net = await openNet(roomFromUrl(), { name: profile.name, look: profile.look, level: profile.level }, {
+      onMode: (mode) => {
+        const code = roomFromUrl();
+        if (mode === "p2p-host") toast(`You're hosting room ${code}. Friends join with the same code. Keep this tab open!`);
+        else if (mode === "p2p-client") toast(`Joined your friend's casino (room ${code}).`);
+      },
       onSolo: () => {
         const b = document.createElement("div");
         b.className = "ll-solo";
