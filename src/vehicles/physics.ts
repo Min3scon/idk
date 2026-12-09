@@ -55,6 +55,7 @@ const REVERSE_SHARE = 0.4; // reverse top speed as a share of topSpeed
 const STEER_RATE = 3.2; // rad/s the front wheels turn
 const MAX_STEER = 0.6; // rad at walking pace
 const WALL_BOUNCE = 0.15;
+const WALL_ALIGN = 2.2; // rad/s the nose swings along a wall it is pushing into
 const WALL_SCRUB = 0.85; // keep this share of speed along the wall after a hit
 
 export function createCarSim(spec: CarSpec, opts: { bounds?: Bounds; x?: number; z?: number; ry?: number } = {}): CarSim {
@@ -63,7 +64,7 @@ export function createCarSim(spec: CarSpec, opts: { bounds?: Bounds; x?: number;
   const span = Math.max(0, spec.length / 2 - r);
   const n = spec.length < 3 ? 2 : spec.length < 6 ? 3 : 4;
   const offsets = new Float64Array(n);
-  for (let i = 0; i < n; i++) offsets[i] = n === 1 ? 0 : -span + (2 * span * i) / (n - 1);
+  for (let i = 0; i < n; i++) offsets[i] = -span + (2 * span * i) / (n - 1);
   const wheelbase = spec.length * 0.6;
   const reach = spec.length / 2 + 1;
   const top = spec.topSpeed, accel = spec.accel;
@@ -71,6 +72,8 @@ export function createCarSim(spec: CarSpec, opts: { bounds?: Bounds; x?: number;
 
   // world velocity (kept between steps so slides carry over)
   let vx = 0, vz = 0;
+  // last wall normal this substep
+  let hitN = false, wnx = 0, wnz = 0;
 
   const sim: CarSim = {
     x: opts.x ?? 0, z: opts.z ?? 0, ry: opts.ry ?? 0, speed: 0, slip: 0, steerAngle: 0, yawRate: 0, impact: 0, skidding: false,
@@ -179,6 +182,16 @@ export function createCarSim(spec: CarSpec, opts: { bounds?: Bounds; x?: number;
       }
       if (!moved) break;
     }
+    // nosed into a wall: swing the nose along it so the car scrapes along instead of sticking
+    if (hitN && Math.abs(vF) > 0.5) {
+      const into = fx * wnx + fz * wnz;
+      if (into < -0.05) {
+        const sn = fz * wnx - fx * wnz;
+        sim.ry = wrap(sim.ry + Math.sign(sn || 1) * WALL_ALIGN * -into * h);
+        fx = Math.sin(sim.ry); fz = Math.cos(sim.ry);
+      }
+    }
+    hitN = false;
     if (bounds) {
       const m = spec.length / 2;
       if (sim.x < bounds.minX + m) { sim.x = bounds.minX + m; hitWall(1, 0); }
@@ -197,6 +210,7 @@ export function createCarSim(spec: CarSpec, opts: { bounds?: Bounds; x?: number;
   }
 
   function hitWall(nx: number, nz: number) {
+    hitN = true; wnx = nx; wnz = nz;
     const vn = vx * nx + vz * nz;
     if (vn >= 0) return;
     sim.impact = Math.max(sim.impact, -vn);

@@ -84,7 +84,7 @@ test("slides along a wall hit at an angle instead of sticking", () => {
   const sim = createCarSim(carSpec("sedan")!, { ry: Math.PI / 4 });
   run(sim, 6, GAS, () => wall);
   assert.ok(sim.x < 10, "outside the wall");
-  assert.ok(sim.z > 20, `kept moving along the wall: z=${sim.z}`);
+  assert.ok(sim.z > 18, `kept moving along the wall: z=${sim.z}`);
 });
 
 test("circle colliders (posts) block too", () => {

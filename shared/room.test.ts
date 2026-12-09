@@ -163,11 +163,11 @@ test("anti-cheat: arena is off-limits and challenge scores are capped by the obs
   const s = setup({ realTables: false });
   const a = s.room.join("s1", join("Oli", "ko"))!;
   s.room.handle(a, { t: "start" });
-  // Walking into the arena without a challenge: clamped to the casino floor.
+  // Walking into the arena without a challenge: refused (it's a locked building in the town).
   s.advance(60_000);
   s.room.handle(a, { t: "move", x: 60, z: 0, ry: 0, anim: "walk" });
   s.advance(100);
-  assert.ok(s.last("snap")!.players[0].x <= FLOOR.maxX);
+  assert.ok(s.last("snap")!.players[0].x < 39);
   // Claiming a perfect laser run without running: no reward.
   s.room.handle(a, { t: "challenge_start", kind: "lasers" });
   const go = s.last("challenge_go", a)!;

@@ -498,6 +498,11 @@ export class Room {
         const b = inArena ? ARENA : TOWN_BOUNDS;
         const nx = clamp(msg.x, b.minX, b.maxX);
         const nz = clamp(msg.z, b.minZ, b.maxZ);
+        // The job arena is a locked building: only players on a job may be inside it.
+        if (!inArena && nx > ARENA.minX - 1 && nx < ARENA.maxX + 1 && nz > ARENA.minZ - 1 && nz < ARENA.maxZ + 1) {
+          this.o.send(playerId, { t: "player", player: pub(p) });
+          return;
+        }
         const wasInBounds = p.x >= b.minX - 0.01 && p.x <= b.maxX + 0.01 && p.z >= b.minZ - 0.01 && p.z <= b.maxZ + 0.01;
         const elapsed = Math.max(now - p.lastMoveAt, 1) / 1000;
         const dist = Math.hypot(nx - p.x, nz - p.z);
