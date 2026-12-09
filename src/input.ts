@@ -1,5 +1,5 @@
-// Keyboard (WASD / arrows) on PC, and a floating joystick for touch or mouse drag.
-// Touch anywhere and drag: the joystick appears under your thumb.
+// PC: WASD / arrows move, drag with the mouse to look around (or click to lock the pointer).
+// Phone: left half of the screen is a floating move stick, drag on the right half to look.
 
 const RADIUS = 56;
 
@@ -13,14 +13,35 @@ export class Input {
   private oy = 0;
   private jx = 0;
   private jy = 0;
+  /** Accumulated look movement in pixels since the last takeLook(). */
+  private lookX = 0;
+  private lookY = 0;
+  private lookPointer = -1;
+  private lx = 0;
+  private ly = 0;
+  /** Seconds since the player last moved the camera. */
+  idleLook = 99;
 
   constructor(area: HTMLElement, private readonly joy: HTMLElement, private readonly knob: HTMLElement) {
     addEventListener("keydown", (e) => this.keys.add(e.code));
     addEventListener("keyup", (e) => this.keys.delete(e.code));
     addEventListener("blur", () => this.reset());
 
+    addEventListener("mousemove", (e) => {
+      if (document.pointerLockElement === area) this.addLook(e.movementX, e.movementY);
+    });
     area.addEventListener("pointerdown", (e) => {
-      if (!this.enabled || this.pointer !== -1) return;
+      if (!this.enabled) return;
+      const lookSide = e.pointerType === "mouse" || e.clientX > innerWidth * 0.45;
+      if (lookSide) {
+        if (this.lookPointer !== -1) return;
+        this.lookPointer = e.pointerId;
+        this.lx = e.clientX;
+        this.ly = e.clientY;
+        area.setPointerCapture(e.pointerId);
+        return;
+      }
+      if (this.pointer !== -1) return;
       this.pointer = e.pointerId;
       this.ox = e.clientX;
       this.oy = e.clientY;
@@ -30,6 +51,12 @@ export class Input {
       this.moveKnob(0, 0);
     });
     area.addEventListener("pointermove", (e) => {
+      if (e.pointerId === this.lookPointer) {
+        if (document.pointerLockElement !== area) this.addLook(e.clientX - this.lx, e.clientY - this.ly);
+        this.lx = e.clientX;
+        this.ly = e.clientY;
+        return;
+      }
       if (e.pointerId !== this.pointer) return;
       let dx = e.clientX - this.ox;
       let dy = e.clientY - this.oy;
@@ -44,9 +71,24 @@ export class Input {
     });
     const end = (e: PointerEvent) => {
       if (e.pointerId === this.pointer) this.release();
+      if (e.pointerId === this.lookPointer) this.lookPointer = -1;
     };
     area.addEventListener("pointerup", end);
     area.addEventListener("pointercancel", end);
+  }
+
+  private addLook(dx: number, dy: number) {
+    if (!this.enabled) return;
+    this.lookX += dx;
+    this.lookY += dy;
+    if (dx || dy) this.idleLook = 0;
+  }
+
+  /** Look movement since the last call, in pixels. */
+  takeLook(): [number, number] {
+    const r: [number, number] = [this.lookX, this.lookY];
+    this.lookX = this.lookY = 0;
+    return r;
   }
 
   private moveKnob(dx: number, dy: number) {
@@ -62,6 +104,8 @@ export class Input {
   reset() {
     this.keys.clear();
     this.release();
+    this.lookPointer = -1;
+    this.lookX = this.lookY = 0;
     this.x = this.y = 0;
   }
 

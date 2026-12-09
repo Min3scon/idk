@@ -2,7 +2,7 @@
 
 import "./style.css";
 import { PerspectiveCamera, Scene, SRGBColorSpace, Vector3, WebGLRenderer } from "three";
-import { ARENA, CHALLENGE_NAMES, PORTALS, SPAWN, TABLES, type TableSpot } from "../shared/layout";
+import { ARENA, FLOOR, CHALLENGE_NAMES, PORTALS, SPAWN, TABLES, type TableSpot } from "../shared/layout";
 import type { Anim, ChallengeKind, PlayerPublic, ServerMsg, Table } from "../shared/protocol";
 import { createAvatar, type Avatar } from "./avatar/avatar";
 import { createNameplate } from "./avatar/nameplate";
@@ -27,6 +27,7 @@ import { createHorseTrack } from "./world/horses3d";
 import { createMachines3D } from "./world/machines3d";
 import { createPokerTable3D } from "./world/poker3d";
 import { createProps } from "./world/props";
+import { TREES, ambientLine, openDialogue, type DialogueCtx } from "./npc/dialogue";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const uiRoot = $("ui");
@@ -68,7 +69,7 @@ const props = createProps(scene, quality);
 function resize() {
   renderer.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight;
-  camera.fov = camera.aspect < 1 ? 64 : 50;
+  camera.fov = camera.aspect < 1 ? 72 : 62;
   camera.updateProjectionMatrix();
 }
 addEventListener("resize", resize);
@@ -90,6 +91,7 @@ const myAvatar = createAvatar(profile.look, quality);
 const myPlate = createNameplate(profile.name, profile.level);
 myAvatar.root.add(myPlate.sprite);
 myPlate.sprite.position.y = myAvatar.height + 0.35;
+myPlate.sprite.visible = false; // you know who you are; it only blocks the third-person view
 scene.add(myAvatar.root);
 let myAnim: Anim = "idle";
 let reactUntil = 0;
@@ -149,6 +151,95 @@ const PLAYABLE = new Set<string>(["blackjack", "roulette", "machine", "horses", 
 
 const mySeat = () => net.state.players.find((p) => p.id === net.myId)?.seat ?? null;
 
+// ---- casino workers: walk up and talk, and they mutter at you as you pass ----
+
+interface Talker { id: string; name: string; role: string; x: number; z: number; say(text: string): void; face?(x: number, z: number): void }
+const DEALER_NAMES: Record<string, [string, string]> = {
+  "bj-1": ["Vinnie", "Blackjack dealer"],
+  "bj-2": ["Marge", "Blackjack dealer"],
+  "roulette-1": ["Count Spinula", "Roulette croupier"],
+  "poker-1": ["Lady Luck-ish", "Poker dealer"],
+  "horses-1": ["Bookie Bob", "Bookmaker"],
+};
+function talkers(): Talker[] {
+  const list: Talker[] = props.npcs.map((n) => ({ id: n.id, name: n.name, role: n.role, x: n.x, z: n.z, say: (t) => n.say(t), face: (x, z) => n.face(x, z) }));
+  for (const t of TABLES) {
+    const dn = DEALER_NAMES[t.id];
+    if (!dn) continue;
+    list.push({ id: `dealer:${t.id}`, name: dn[0], role: dn[1], x: t.x, z: t.z - t.r - 0.45, say: (text) => casino.dealerSay(t.id, text) });
+  }
+  return list;
+}
+function dialogueCtx(): DialogueCtx {
+  const st = net.state;
+  return {
+    money: st.money,
+    target: st.target,
+    round: st.round,
+    brokeMode: st.brokeMode,
+    timeLeftS: Math.max(0, (st.roundEndsAt - net.serverNow()) / 1000),
+    playerName: profile.name,
+  };
+}
+let nearTalker: Talker | null = null;
+let talking: { talker: Talker; close: () => void; faceTimer: number } | null = null;
+const lastAmbient = new Map<string, number>();
+
+function updateTalkers(dt: number, now: number) {
+  nearTalker = null;
+  let best = 2.4;
+  for (const tk of talkers()) {
+    const d = Math.hypot(tk.x - me.x, tk.z - me.z);
+    // Dealers are reached across their table, so give them a longer reach.
+    const reach = tk.id.startsWith("dealer:") ? 0 : best;
+    if (d < reach) {
+      best = d;
+      nearTalker = tk;
+    }
+    if (d < 4.2 && now - (lastAmbient.get(tk.id) ?? -1e9) > 20_000 && !talking && net.state.phase === "playing") {
+      lastAmbient.set(tk.id, now + Math.random() * 6000);
+      const line = ambientLine(tk.id, dialogueCtx());
+      if (line) tk.say(line);
+    }
+  }
+  if (talking) {
+    talking.faceTimer -= dt;
+    if (talking.faceTimer <= 0) {
+      talking.faceTimer = 2;
+      talking.talker.face?.(me.x, me.z);
+    }
+  }
+}
+
+function talkTo(tk: Talker) {
+  const tree = TREES[tk.id];
+  if (!tree || talking || panelTable || modalOpen || challenge) return;
+  input.reset();
+  tk.face?.(me.x, me.z);
+  me.face(tk.x, tk.z);
+  playSound("click");
+  talking = {
+    talker: tk,
+    faceTimer: 2,
+    close: openDialogue(uiRoot, {
+      npcName: tk.name,
+      role: tk.role,
+      tree,
+      ctx: dialogueCtx(),
+      onSay: (text) => tk.say(text),
+      onClose: () => {
+        talking = null;
+      },
+    }),
+  };
+}
+
+/** The dealer of the table you're standing at, for a chat with T. */
+function nearDealer(): Talker | null {
+  if (!nearTable) return null;
+  return talkers().find((t) => t.id === `dealer:${nearTable!.id}`) ?? null;
+}
+
 function findNear() {
   let best: TableSpot | null = null;
   let bestD = Infinity;
@@ -170,18 +261,22 @@ function findNear() {
     const t = net.state.tables.find((x) => x.id === nearTable!.id);
     const full = t ? (t.seats as unknown[]).every((s) => (typeof s === "object" && s ? !!(s as { playerId: string | null }).playerId : !!s)) : false;
     const name = TABLE_NAMES[nearTable.game ?? nearTable.kind] ?? "Table";
-    label = full ? `👀 Watch ${name}` : `🪑 Sit at ${name}`;
+    label = full ? `Watch ${name}` : `Sit at ${name}`;
   }
+  if (!label && !panelTable && !challenge && nearTalker && !talking) label = `Talk to ${nearTalker.name}`;
   if (label) {
     if (promptBtn.dataset.label !== label) {
       promptBtn.dataset.label = label;
-      promptBtn.innerHTML = `${label} <kbd>E</kbd>`;
+      const chat = nearTable && nearDealer() ? ` <span class="pr-alt">chat <kbd>T</kbd></span>` : "";
+      promptBtn.innerHTML = `${label} <kbd>E</kbd>${chat}`;
     }
     promptBtn.classList.add("on");
   } else promptBtn.classList.remove("on");
 }
 
 function interact() {
+  if (talking) return;
+  if (!nearTable && nearTalker && !panelTable && !modalOpen && !challenge) return talkTo(nearTalker);
   if (panelTable || modalOpen || challenge || !nearTable || net.state.phase === "gameover") return;
   const id = nearTable.id;
   net.send({ t: "sit", table: id }); // server says "Table full: you can watch" if there's no seat
@@ -217,6 +312,10 @@ promptBtn.addEventListener("click", interact);
 addEventListener("keydown", (e) => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
   if (e.code === "KeyE") interact();
+  if (e.code === "KeyT" && !talking && !panelTable) {
+    const d = nearDealer();
+    if (d) talkTo(d);
+  }
 });
 
 // ---- challenges ----
@@ -240,7 +339,7 @@ function beginChallenge(kind: ChallengeKind, token: string, seed: number, emerge
   const ctx = {
     scene,
     player: { x: ARENA.spawn.x, z: ARENA.spawn.z, ry: Math.PI / 2, speed: 0 },
-    input,
+    input: moveInput,
     seed,
     emergency,
     hud: challengeHud,
@@ -250,6 +349,8 @@ function beginChallenge(kind: ChallengeKind, token: string, seed: number, emerge
     },
   };
   const run = startChallenge(kind, ctx);
+  cam.yaw = ctx.player.ry + Math.PI; // start behind the runner
+  cam.snap = true;
   challenge = { kind, token, run, returnTo };
   challengeCtx = ctx;
   announce(emergency ? "Emergency challenge! Don't mess this up!" : CHALLENGE_NAMES[kind]);
@@ -429,7 +530,66 @@ let last = performance.now();
 let moveTimer = 0;
 let lastSent = "";
 let stepTimer = 0;
-const camTarget = new Vector3(me.x, 0, me.z);
+const camTarget = new Vector3(me.x, 1.5, me.z);
+const camPos = new Vector3();
+const moveInput = { x: 0, y: 0 };
+/** Third-person orbit camera. yaw 0 = camera south of the player looking north (into the casino). */
+const cam = { yaw: 0, pitch: 0.28, dist: 4.6, snap: true };
+const LOOK_SPEED = 0.0042;
+
+function updateLook(dt: number) {
+  const [dx, dy] = input.takeLook();
+  cam.yaw -= dx * LOOK_SPEED;
+  cam.pitch = Math.min(1.1, Math.max(-0.15, cam.pitch + dy * LOOK_SPEED));
+  input.idleLook += dt;
+  // When you walk without touching the camera, it drifts back behind you.
+  if (input.idleLook > 1.2 && me.speed > 1 && !challenge) {
+    const behind = me.ry + Math.PI;
+    const d = Math.atan2(Math.sin(behind - cam.yaw), Math.cos(behind - cam.yaw));
+    // Only follow when mostly walking away from the camera, so strafing doesn't spin it.
+    if (Math.abs(d) < 2.2) cam.yaw += d * Math.min(1, dt * 1.4);
+  }
+}
+
+function placeCamera(dt: number) {
+  const seat = net ? mySeat() : null;
+  const table = seat ? TABLES.find((x) => x.id === seat.table) : null;
+  let pitch = cam.pitch;
+  let dist = cam.dist * (camera.aspect < 1 ? 1.25 : 1);
+  let px = me.x, pz = me.z, py = 1.55;
+  if (table) {
+    // Seated: over your shoulder towards the table, a bit higher so the felt is readable.
+    const want = Math.atan2(me.x - table.x, me.z - table.z);
+    if (input.idleLook > 2) cam.yaw += Math.atan2(Math.sin(want - cam.yaw), Math.cos(want - cam.yaw)) * Math.min(1, dt * 3);
+    px = me.x + (table.x - me.x) * 0.45;
+    pz = me.z + (table.z - me.z) * 0.45;
+    py = 1.1;
+    pitch = Math.max(pitch, 0.55);
+    dist = Math.max(dist, 3.2 + table.r);
+  }
+  const k = cam.snap ? 1 : Math.min(1, dt * 10);
+  cam.snap = false;
+  camTarget.x += (px - camTarget.x) * k;
+  camTarget.y += (py - camTarget.y) * k;
+  camTarget.z += (pz - camTarget.z) * k;
+
+  // Keep the camera inside the room (or the arena) so it never looks through a wall.
+  const b = challenge ? { minX: ARENA.minX - 5, maxX: ARENA.maxX + 5, minZ: ARENA.minZ - 5, maxZ: ARENA.maxZ + 5, top: 30 } : { ...FLOOR, top: 5.6 };
+  const ox = Math.sin(cam.yaw) * Math.cos(pitch);
+  const oy = Math.sin(pitch);
+  const oz = Math.cos(cam.yaw) * Math.cos(pitch);
+  let d = dist;
+  const m = 0.35;
+  if (ox > 0) d = Math.min(d, (b.maxX - m - camTarget.x) / ox);
+  if (ox < 0) d = Math.min(d, (b.minX + m - camTarget.x) / ox);
+  if (oz > 0) d = Math.min(d, (b.maxZ + (challenge ? -m : 2.0) - camTarget.z) / oz);
+  if (oz < 0) d = Math.min(d, (b.minZ + m - camTarget.z) / oz);
+  if (oy > 0) d = Math.min(d, (b.top - camTarget.y) / oy);
+  d = Math.max(0.8, d);
+  camPos.set(camTarget.x + ox * d, Math.max(0.35, camTarget.y + oy * d), camTarget.z + oz * d);
+  camera.position.copy(camPos);
+  camera.lookAt(camTarget.x, camTarget.y + 0.15, camTarget.z);
+}
 let hud: ReturnType<typeof createHud> | null = null;
 
 function frame(now: number) {
@@ -438,8 +598,13 @@ function frame(now: number) {
   const t = now / 1000;
 
   if (net) {
-    input.enabled = !panelTable && !modalOpen;
+    input.enabled = !panelTable && !modalOpen && !talking;
     input.update();
+    updateLook(dt);
+    // Movement is relative to where the camera looks: W = away from the camera.
+    const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
+    moveInput.x = input.x * cy + input.y * sy;
+    moveInput.y = -input.x * sy + input.y * cy;
     portalCooldown = Math.max(0, portalCooldown - dt);
 
     if (challenge && challengeCtx) {
@@ -451,8 +616,9 @@ function frame(now: number) {
       me.speed = p.speed;
       if (challenge.run.done) endChallenge(true);
     } else if (!mySeat()) {
-      if (!panelTable && !modalOpen) me.update(dt, input.x, input.y);
+      if (!panelTable && !modalOpen && !talking) me.update(dt, moveInput.x, moveInput.y);
       else me.speed = 0;
+      updateTalkers(dt, now);
       findNear();
       if (nearPortal) enterPortal(nearPortal);
     } else {
@@ -518,17 +684,7 @@ function frame(now: number) {
     }
   }
 
-  // Third-person camera: behind and above, smoothed. Seated players look at the table.
-  const seat = net ? mySeat() : null;
-  const focus = seat ? TABLES.find((x) => x.id === seat.table) : null;
-  const fx = focus ? (focus.x + me.x) / 2 : me.x;
-  const fz = focus ? (focus.z + me.z) / 2 : me.z;
-  const k = Math.min(1, dt * 6);
-  camTarget.x += (fx - camTarget.x) * k;
-  camTarget.z += (fz - camTarget.z) * k;
-  const back = camera.aspect < 1 ? 10 : focus ? 7 : 8.5;
-  camera.position.set(camTarget.x, back * 1.05, camTarget.z + back);
-  camera.lookAt(camTarget.x, 0.8, camTarget.z - 1);
+  placeCamera(dt);
 
   casino.update(t, dt);
   effects.update(dt);
