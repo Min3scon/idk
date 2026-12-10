@@ -344,6 +344,7 @@ test("2 stars at the wheel: cruisers leave the centre line to box you in and ram
   s.wanted.dispatch = true;
   const cars = s.mod<CarsModule>("cars");
   s.put(s.a, -200, -506);
+  drive(s, -201, 100, () => {}, -506, 10); // at the wheel before the police clock her car
   s.wanted.set(s.a, 2);
   let closest = Infinity, offLine = false;
   drive(s, -200, 30_000, (x) => {
@@ -375,4 +376,13 @@ test("stealing a parked car with people about: a witness calls it in (1 star)", 
   assert.equal(s.wanted.stars(s.a), 1, `the witness (${w.mood}) called it in`);
   assert.ok(s.of("npc").some((m) => m.ev === "say" && /not your car|thief|nicking|yoinked/i.test(m.text)), "a witness shouts \"Hey, that's not your car!\"");
   assert.ok(s.mod<CarsModule>("cars").get(ann.inCar!)!.alarm, "the alarm wails");
+});
+
+test("police radio barks: dispatch when the stars go up, lost visual, and giving up", () => {
+  const s = setup();
+  s.wanted.set(s.a, 2);
+  s.advance(25_000);
+  const lines = s.of("radio").filter((m) => m.id === s.a).map((m) => m.ev);
+  assert.deepEqual(lines, ["dispatch", "lost", "escaped"]);
+  assert.ok(s.of("radio").every((m) => m.text.length > 8));
 });

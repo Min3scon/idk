@@ -8,6 +8,7 @@
 import { CLOTH_COLORS, outfitSignature } from "../look";
 import { DOORS, SLOT_X0, slotOf } from "../interiors";
 import { RV_ROOM } from "../rv";
+import { radioLine, type RadioEv } from "../npc/radio";
 
 /** A spot inside an interior (its building's slot far off the map) is that building's front door to the police. */
 export function street(x: number, z: number): { x: number; z: number } {
@@ -35,6 +36,8 @@ export type WantedServerMsg =
   | { t: "wanted"; id: string; stars: number; searching: boolean; /** While searching: ms until they give up, at the current pace. */ ms?: number; /** Hiding spot they're in ("an alley", ...). */ hide?: string }
   /** They lost the police: the big moment, and a getaway bonus from 2 stars (already paid). */
   | { t: "escaped"; id: string; stars: number; bonus: number }
+  /** A police radio bark about player id (subtitles for them and crew nearby). */
+  | { t: "radio"; id: string; ev: RadioEv; text: string }
   /** Arrested: they lost some cash and wake at the police station door (x, z). */
   | { t: "busted"; id: string; x: number; z: number };
 
@@ -93,7 +96,7 @@ export function hideSpot(x: number, z: number, realm: unknown): string {
 }
 const STATIONS = PLACES.filter((p) => p.kind === "police").map((p) => p.door);
 
-interface Heat { stars: number; heat: number; x: number; z: number; seenAt: number; outfit: string; car: string; seen: boolean; searching: boolean; arrest: number; /** search progress (ms, faster when changed or hiding) and its pace */ prog: number; sent: string; hide: string }
+interface Heat { stars: number; heat: number; x: number; z: number; seenAt: number; outfit: string; car: string; seen: boolean; searching: boolean; arrest: number; /** search progress (ms, faster when changed or hiding) and its pace */ prog: number; sent: string; hide: string; barkAt: number }
 interface Call { n: Npc; c: Crime; at: number; outfit: string; car: string }
 interface Unit {
   model: CarModel; car: string | null; cops: string[]; foot: boolean; drive: Drive; stuck: number; wx: number; wz: number; leaving: number; fireAt: number;
@@ -228,7 +231,7 @@ export class WantedModule implements RoomModule {
 
   private of(pid: string): Heat {
     let h = this.heat.get(pid);
-    if (!h) this.heat.set(pid, (h = { stars: 0, heat: 0, x: 0, z: 0, seenAt: 0, outfit: "", car: "", seen: false, searching: false, arrest: 0, prog: 0, sent: "", hide: "" }));
+    if (!h) this.heat.set(pid, (h = { stars: 0, heat: 0, x: 0, z: 0, seenAt: 0, outfit: "", car: "", seen: false, searching: false, arrest: 0, prog: 0, sent: "", hide: "", barkAt: 0 }));
     return h;
   }
 
@@ -252,6 +255,7 @@ export class WantedModule implements RoomModule {
     const searching = n > 0 && h.searching;
     if (n === h.stars && searching === h.searching) return;
     if (n === 0) { h.heat = 0; h.arrest = 0; }
+    if (n > h.stars) this.bark(p, h, "dispatch", false, n);
     h.stars = n; h.searching = searching;
     this.api.send(null, { t: "wanted", id: p.id, stars: n, searching });
   }
@@ -275,7 +279,7 @@ export class WantedModule implements RoomModule {
       const p = this.api.player(pid);
       if (!p || !h.stars) continue;
       h.hide = hideSpot(p.x, p.z, p.realm);
-      h.seen =p.connected && this.sees(p, h);
+      h.seen = p.connected && this.sees(p, h);
       if (h.seen) this.spot(p, h);
       wanted.push([p, h]);
     }
@@ -299,6 +303,7 @@ export class WantedModule implements RoomModule {
       if (h.prog >= total) { this.escape(p, h); continue; }
       const searching = now - h.seenAt > 1000, key = `${searching}|${rate}|${h.hide}`;
       if (searching !== h.searching || key !== h.sent) {
+        if (searching !== h.searching) this.bark(p, h, searching ? (h.hide ? "hiding" : "lost") : "spotted", true);
         h.searching = searching; h.sent = key;
         this.api.send(null, { t: "wanted", id: p.id, stars: h.stars, searching, ...(h.hide ? { hide: h.hide } : {}), ...(searching ? { ms: Math.round((total - h.prog) / rate) } : {}) });
       }
@@ -308,9 +313,18 @@ export class WantedModule implements RoomModule {
     this.police(now, dt);
   }
 
+  /** A police radio subtitle about p (flap = lost/spotted/hiding: at most one every 4 s). */
+  private bark(p: Player, h: Heat, ev: RadioEv, flap = false, n = h.stars) {
+    const now = this.api.now();
+    if (flap && now - h.barkAt < 4000) return;
+    if (flap) h.barkAt = now;
+    this.api.send(null, { t: "radio", id: p.id, ev, text: radioLine(ev, { name: p.name, n, look: p.look, hide: h.hide }, () => this.api.rng()) });
+  }
+
   /** Out of sight long enough: they give up. */
   private escape(p: Player, h: Heat) {
     const stars = h.stars, bonus = escapeBonus(stars);
+    this.bark(p, h, "escaped");
     this.setStars(p, h, 0);
     if (bonus) this.api.give(p.id, bonus, "getaway");
     this.api.send(null, { t: "escaped", id: p.id, stars, bonus });
@@ -369,7 +383,7 @@ export class WantedModule implements RoomModule {
     if (!top || top[1].stars < HELI_STARS || !this.dispatch) this.heli = null;
     else {
       const [p, h] = top, tx = h.seen ? p.x : h.x + Math.sin(now / 3000) * 25, tz = h.seen ? p.z : h.z + Math.cos(now / 3000) * 25;
-      this.heli ??= { x: h.x + 120, z: h.z + 120 };
+      if (!this.heli) { this.heli = { x: h.x + 120, z: h.z + 120 }; this.bark(p, h, "heli"); }
       const d = Math.hypot(tx - this.heli.x, tz - this.heli.z), step = Math.min(d, 22 * dt);
       if (d > 0.01) { this.heli.x += ((tx - this.heli.x) / d) * step; this.heli.z += ((tz - this.heli.z) / d) * step; }
     }
@@ -414,6 +428,7 @@ export class WantedModule implements RoomModule {
     if (!at) return;
     for (const q of this.api.players()) if (q.connected && Math.hypot(q.x - at.x, q.z - at.z) < 45) return;
     this.lastBlock = now;
+    this.bark(p, this.of(p.id), "roadblock");
     const dx = at.alongX ? Math.sign(fx) : 0, dz = at.alongX ? 0 : Math.sign(fz), rng = () => this.api.rng();
     for (const side of WANTED_CAPS.low ? [0] : [-1, 1]) {
       const x = at.x + (at.alongX ? 0 : side * 2.6), z = at.z + (at.alongX ? side * 2.6 : 0);
