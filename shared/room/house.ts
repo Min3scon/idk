@@ -7,6 +7,7 @@ import { FLOOR, STAGE, TABLES, type TableSpot } from "../layout";
 import { CASINO_DOOR, CASINO_EXIT } from "../town";
 import { ANIM_MS } from "../tables/machines";
 import { ropeOpen } from "../story";
+import type { StoryModule } from "./story";
 import { HIGH_LIMIT_CASH, jackpotRestore, jackpotSpin, JACKPOT_SEED, PIT_BAN_MS, pitBanned, pitStrike, RocketRound, WheelEvent, WOFB_COLOURS, WOFB_SEGMENTS, type PitRecord, type RrPublic, type WofbPublic } from "../house";
 import type { Job } from "../npc/life";
 import type { Crime, NpcsModule } from "./npcs";
@@ -121,7 +122,7 @@ export class HouseModule implements RoomModule {
   // ---------------------------------------------------------------- hooks from the tables module
   /** The velvet rope: high-limit seats need HIGH_LIMIT_CASH on you in chapter 4; from chapter 5 the crew's in (shared/story.ts). */
   canSit(p: Player, spot: TableSpot): string | null {
-    const ch = this.api.mod<{ ch: number }>("story")?.ch ?? 4;
+    const ch = this.api.mod<StoryModule>("story")?.ch ?? 4;
     if (spot.zone === "high" && !ropeOpen(ch, p.cash, HIGH_LIMIT_CASH)) return `High-limit room: $${HIGH_LIMIT_CASH.toLocaleString("en-US")} cash on you to sit`;
     return null;
   }
