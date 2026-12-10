@@ -9,7 +9,7 @@ import { openCustomizer } from "../../ui/customize";
 import { closeOverlays } from "./hud";
 import { openCredits, openLobby, openPauseMenu, openSettings, openTitleScreen, type LobbyView } from "../../ui/menu";
 import { connectLocal } from "../../net/local";
-import { introSeen, playIntro } from "../../ui/intro";
+import { playFilm } from "./cutscene";
 import { showWaypoint } from "./rover";
 import { loadSettings } from "../../ui/settings";
 import { playSound } from "../../ui/sounds";
@@ -222,7 +222,7 @@ function enterPhase() {
   // The intro plays for everyone who was there when the run started; late joiners and reconnects skip it.
   if (!sawLobby && !ctx.params.has("intro")) return void showWaypoint();
   ctx.modalOpen = true;
-  playIntro(ctx.uiRoot, net.state.debt, () => {
+  playFilm(() => {
     ctx.modalOpen = false;
     showWaypoint();
   });
