@@ -17,7 +17,7 @@ export function street(x: number, z: number): { x: number; z: number } {
 }
 import { PLACES, ROADS, onRoad, townBlocked } from "../town";
 import { carSpec, type CarModel } from "../cars";
-import { chaseStep, copLook, driveStep, onto, roadAhead, roadNet, type Drive, type RoadNet } from "../npc/cop";
+import { COP_SPACE, chaseStep, copLook, cuffSpot, driveStep, onto, roadAhead, roadNet, type Drive, type RoadNet } from "../npc/cop";
 import { npcName, steer, type Npc, type NpcWorld } from "../npc/sim";
 import { COMBAT_DEBUG, type CombatModule } from "./combat";
 import type { CarsModule } from "./cars";
