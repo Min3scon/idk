@@ -2,7 +2,7 @@
 // after the camera and the Rover, so it can read where gameplay put the camera (the last shot lands there) and then
 // replace it, and before the world, which streams and lights the shot. cutsceneSplitSystem runs after the world and
 // draws Big Sal's half of the split-screen phone call into the right of the frame.
-import { Object3D, Vector3 } from "three";
+import { type Mesh, type MeshToonMaterial, Object3D, Vector3 } from "three";
 import { setVolumes } from "../../audio/music";
 import { createFilm, type Film } from "../../cutscene/film";
 import { closeScore, openScore } from "../../cutscene/score";
@@ -39,6 +39,13 @@ export function playFilm(done: () => void): void {
   const s = loadSettings();
   setVolumes(s.masterVolume, 0, s.sfxVolume); // the film brings its own music
   film = createFilm({ scene: ctx.scene, quality: ctx.quality, uiRoot: ctx.uiRoot, crew, debt: net.state.debt });
+  // Under the opening black card: compile the casino-lit shaders and upload the set's textures now, not at the first
+  // cut into the casino (C2 measured a 167 ms hitch there at ?q=low).
+  const r = ctx.renderer;
+  ctx.world.town.setOutside(false);
+  r.compile(ctx.scene, film.salCam);
+  ctx.world.town.setOutside(true);
+  ctx.scene.traverse((o) => { const map = ((o as Mesh).material as MeshToonMaterial | undefined)?.map; if (map) r.initTexture(map); });
   onDone = done;
   view.on = true;
   space = paused = false;
