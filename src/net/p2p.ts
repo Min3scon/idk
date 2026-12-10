@@ -650,9 +650,16 @@ async function startHost(
   }
   if (!id) throw new Error("Couldn't start the room");
   localId = id;
-  const iv = setInterval(() => room.tick(), tickMs);
+  // A hidden tab runs setInterval once a second at best, so a host who alt-tabs would lag the whole crew.
+  // A worker's timer isn't throttled like that: it pokes the room every tick. Node (tests) has no Worker.
+  if (typeof Worker !== "undefined" && typeof Blob !== "undefined") {
+    const ticker = new Worker(URL.createObjectURL(new Blob([`setInterval(() => postMessage(0), ${tickMs})`], { type: "text/javascript" })));
+    ticker.onmessage = () => room.tick();
+  } else {
+    const iv = setInterval(() => room.tick(), tickMs);
+    (iv as unknown as { unref?(): void }).unref?.(); // Node (tests): don't keep the process alive
+  }
   autosave(saves, room);
-  (iv as unknown as { unref?(): void }).unref?.(); // Node (tests): don't keep the process alive
 
   n.setSend((msg) => {
     const copy = JSON.parse(JSON.stringify(msg)) as ClientMsg;
