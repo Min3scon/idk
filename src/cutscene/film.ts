@@ -27,6 +27,7 @@ export const T = {
   way: 58.6, crane: 60.2, fly: 63.2, home: 67.6, end: 70.8,
 };
 const LAND = 18.35; // the ball drops into zero
+const FILM_SFX = { vol: 0.5 }; // recorded one-shots 6 dB under the game's, so the score and Sal's lines carry (C2 level check)
 
 // ------------------------------------------------------------------ places
 const s3 = (x: number, y: number, z: number): V3 => [SET.x + x, y, SET.z + z];
@@ -319,7 +320,7 @@ export function createFilm(d: FilmDeps) {
     [T.house + 0.15, T.gasp + 0.4, "CROUPIER", "Zero. The House wins."],
     [T.salIn + 0.6, T.salIn + 2.4, "BIG SAL", "Tough luck, kids. Guess who covered that bet?"],
     [T.salIn + 2.4, T.out - 0.1, "BIG SAL", "Boys? Show our friends out."],
-    [T.slam + 0.5, T.tow - 0.1, "BIG SAL", "Sal loves you! Don't be strangers!"],
+    [T.slam + 0.75, T.tow + 0.8, "BIG SAL", "Sal loves you! Don't be strangers!"],
     [T.call + 0.5, T.call + 2.9, "BIG SAL", "Mornin', sunshine! Big Sal. Your favourite shark."],
     [T.call + 2.9, T.call + 5.3, "BIG SAL", "You bet MY money on red. It came up zero. Classic."],
     [T.call + 5.3, T.call + 7.9, "BIG SAL", `So now your crew owes me ${debt}. Plus interest. Mostly interest.`],
@@ -344,26 +345,26 @@ export function createFilm(d: FilmDeps) {
   const cues: Cue[] = [
     [0.05, () => { S.murmur(T.slow - 0.3, 0.045); }],
     [T.ext, () => S.vamp(6)],
-    [T.bet + 0.85, () => playSample("chip_stack")],
+    [T.bet + 0.85, () => playSample("chip_stack", FILM_SFX)],
     [T.ooh, () => crowdCheer()],
-    [T.flick + 0.2, () => { S.chirp("No more bets."); S.whoosh(); S.rattle(1.3, 0.05); }],
+    [T.flick + 0.2, () => { S.vampLevel(0.35, 0.15); S.chirp("No more bets."); S.whoosh(); S.rattle(1.3, 0.05); }],
     [T.slow - 0.05, () => { S.vampLevel(0, 0.4); S.whoosh(); S.swell(0.9); S.rattle(T.drop - T.slow, 0.2); }],
     ...[0.5, 1.5, 2.5, 3.5].map((k): Cue => [T.slow + k, S.heartbeat]),
-    [T.drop + 0.3, S.clacks], [LAND, () => playSample("wheel_tick")],
+    [T.drop + 0.3, S.clacks], [LAND, () => playSample("wheel_tick", FILM_SFX)],
     [T.house + 0.15, () => S.chirp("Zero. The House wins.")],
-    [T.gasp, () => { crowdGroan(); playSample("lose"); S.murmur(T.out - T.gasp, 0.04); }],
+    [T.gasp, () => { crowdGroan(); playSample("lose", FILM_SFX); S.murmur(T.out - T.gasp, 0.04); }],
     ...lines.map(([t, , , text]): Cue => [t, () => S.mumble(text)]),
-    [T.out + 0.1, () => playSample("door_open")],
+    [T.out + 0.1, () => playSample("door_open", FILM_SFX)],
     ...crew.map((_, i): Cue => [tossAt(i) + 0.62, () => S.thump(0.35)]),
-    [T.slam + 0.3, () => playSample("door_close")],
+    [T.slam + 0.3, () => playSample("door_close", FILM_SFX)],
     [T.tow + 0.2, S.sadTrombone],
-    [T.dump + 2.9, () => { playSample("car_door"); S.honk(); }],
+    [T.dump + 2.9, () => { playSample("car_door", FILM_SFX); S.honk(); }],
     [T.dawn, () => S.birds(T.fly - T.dawn)],
-    [T.dawn + 1.2, () => playSample("door_open")],
+    [T.dawn + 1.2, () => playSample("door_open", FILM_SFX)],
     ...crew.flatMap((_, i): Cue[] => { const p = camp(i); return [
       [dawnOut(i) + 0.45, () => { S.thump(0.3); dust.puff(p[0], p[1] + 0.15, p[2], 0.65, 10); }],
       [dawnOut(i) + 0.8, () => { S.thump(0.12); dust.puff(p[0], p[1] + 0.1, p[2], 0.3, 4); }]]; }),
-    [T.groggy + 0.6, () => playSample("phone_buzz")], [T.groggy + 1.2, () => playSample("phone_buzz")],
+    [T.groggy + 0.6, () => playSample("phone_buzz", FILM_SFX)], [T.groggy + 1.2, () => playSample("phone_buzz", FILM_SFX)],
     [T.crane, S.whoosh], [T.fly, S.stab], [T.home + 0.1, S.whoosh],
   ];
   const player = createPlayer(T.end, cues);
