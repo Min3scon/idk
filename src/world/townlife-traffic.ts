@@ -9,6 +9,7 @@ import {
   BoxGeometry, ConeGeometry, CylinderGeometry, DynamicDrawUsage, Euler, Group, InstancedMesh, Matrix4, Quaternion, SphereGeometry, Vector3, Color,
 } from "three";
 import { AMBIENT_MODELS, carSpec, type CarModel } from "../../shared/cars";
+import { townBlocked } from "../../shared/town";
 import { createCarMesh, type CarLightState, type CarMesh, type Quality } from "../vehicles/models";
 import { playHonk } from "../vehicles/sound";
 import { glow, toon } from "./materials";
@@ -86,6 +87,10 @@ export interface AmbientCar {
 export interface Traffic {
   group: Group;
   update(t: number, dt: number, vx: number, vz: number, blockers: Float32Array, nBlockers: number): void;
+  /** Every visible car within r of (x, z) as a rigid body for a car sim (tag = index for knock). No allocation. */
+  bodies(x: number, z: number, r: number, add: (tag: number, x: number, z: number, ry: number, vx: number, vz: number, mass: number, length: number, width: number) => void): void;
+  /** A crash: car i takes impulse (jx, jz) kg·m/s at (px, pz): it slides and spins, sits dazed, then eases back into its lane. */
+  knock(i: number, jx: number, jz: number, px: number, pz: number): void;
   /** Two circles per visible car within reach of (x, z). Fills and returns `out` (reused). */
   solids(x: number, z: number, r: number, out: { x: number; z: number; r: number }[]): void;
   /** Index of the closest visible car whose footprint is within `reach` of (x, z), or -1. */
@@ -111,6 +116,8 @@ interface Car extends AmbientCar {
   p0x: number; p0z: number; c1x: number; c1z: number; c2x: number; c2z: number; p1x: number; p1z: number;
   pitch: number; spin: number; stuck: number; ghostUntil: number; hidden: boolean; phase: number;
   held: boolean; gone: boolean; spot: number; mesh: CarMesh | null; panicUntil: number; honkT: number; braking: boolean;
+  /** Crash state: > 0 sliding/dazed seconds, < 0 easing back to the lane, 0 driving. k0* = where the ease starts. */
+  knockT: number; kvx: number; kvz: number; kw: number; k0x: number; k0z: number; k0fx: number; k0fz: number;
 }
 
 interface Spot { x: number; z: number; fx: number; fz: number; model: CarModel; color: string; locked: boolean; arch: 0 | 1 }
@@ -163,7 +170,7 @@ export function createTraffic(graph: RoadGraph, count: number, rand: () => numbe
     cars.push({
       arch, slot, sc, len: ARCH[arch].len * sc, wid: ARCH[arch].wid * sc, edge: 0, dir: 0, s: 0, vmax: 6.5 + rand() * 4.5, v: 0,
       turning: false, tu: 0, tLen: 1, nEdge: 0, nDir: 0, p0x: 0, p0z: 0, c1x: 0, c1z: 0, c2x: 0, c2z: 0, p1x: 0, p1z: 0,
-      x: parked ? 1e6 : 0, z: parked ? 1e6 : 0, fx: 0, fz: 1, pitch: 0, spin: 0, stuck: 0, ghostUntil: 0, hidden: false, phase: rand() * 10,
+      x: parked ? 1e6 : 0, z: parked ? 1e6 : 0, fx: 0, fz: 1, pitch: 0, spin: 0, stuck: 0, ghostUntil: 0, hidden: false, phase: rand() * 10, knockT: 0, kvx: 0, kvz: 0, kw: 0, k0x: 0, k0z: 0, k0fx: 0, k0fz: 1,
       model, color, parked, locked: false, held: false, gone: false, spot: -1, mesh: null, panicUntil: 0, honkT: 0, braking: false,
     });
   }
@@ -342,7 +349,8 @@ export function createTraffic(graph: RoadGraph, count: number, rand: () => numbe
       }
       for (let i = 0; i < N; i++) {
         const c = cars[i];
-        if (!c.parked && !c.gone) drive(c, i, t, dt, vx, vz, blk, nBlk);
+        if (c.knockT !== 0 && !c.gone) knocked(c, dt);
+        else if (!c.parked && !c.gone) drive(c, i, t, dt, vx, vz, blk, nBlk);
         draw(c, i, t, dt, vx, vz);
       }
       bodies[0].instanceMatrix.needsUpdate = true; bodies[1].instanceMatrix.needsUpdate = true;
@@ -363,6 +371,28 @@ export function createTraffic(graph: RoadGraph, count: number, rand: () => numbe
       return best;
     },
     car: (i) => cars[i],
+    bodies(x, z, r, add) {
+      for (let i = 0; i < N; i++) {
+        const c = cars[i];
+        if (c.hidden || c.gone) continue;
+        const reach = r + c.len * 0.5;
+        if (Math.abs(c.x - x) > reach || Math.abs(c.z - z) > reach) continue;
+        const free = c.knockT > 0;
+        add(i, c.x, c.z, Math.atan2(c.fx, c.fz), free ? c.kvx : c.fx * c.v, free ? c.kvz : c.fz * c.v, carSpec(c.model)!.mass, c.len, c.wid);
+      }
+    },
+    knock(i, jx, jz, px, pz) {
+      const c = cars[i];
+      if (!c || c.gone) return;
+      const m = carSpec(c.model)!.mass, I = (m * (c.len * c.len + c.wid * c.wid)) / 12;
+      if (c.knockT <= 0) { // leave the lane, keeping its own motion; finish a turn on paper so the ease-back has a lane
+        if (c.turning) { const x = c.x, z = c.z, fx = c.fx, fz = c.fz; place(c, c.nEdge, c.nDir, sMin(c.nEdge, c.nDir)); c.x = x; c.z = z; c.fx = fx; c.fz = fz; }
+        c.kvx = c.fx * c.v; c.kvz = c.fz * c.v; c.kw = 0; c.v = 0;
+      }
+      c.kvx += jx / m; c.kvz += jz / m;
+      c.kw += ((pz - c.z) * jx - (px - c.x) * jz) / I;
+      c.knockT = 2; c.panicUntil = 0;
+    },
     hold(i) { cars[i].held = true; },
     unhold(i) { cars[i].held = false; },
     release(i) {
@@ -452,6 +482,30 @@ export function createTraffic(graph: RoadGraph, count: number, rand: () => numbe
         c.x = x; c.z = z;
       }
     }
+  }
+
+  /** Shoved by a crash: slide and spin on scrubbing tyres, sit dazed, then ease back onto the lane (parked cars stay put). */
+  function knocked(c: Car, dt: number) {
+    if (c.knockT > 0) {
+      const ox = c.x, oz = c.z;
+      c.x += c.kvx * dt; c.z += c.kvz * dt;
+      if (townBlocked(c.x, c.z, c.wid * 0.5)) { c.x = ox; c.z = oz; c.kvx *= -0.2; c.kvz *= -0.2; }
+      const a = Math.atan2(c.fx, c.fz) + c.kw * dt;
+      c.fx = Math.sin(a); c.fz = Math.cos(a);
+      const k = Math.exp(-2.5 * dt); c.kvx *= k; c.kvz *= k; c.kw *= Math.exp(-3 * dt);
+      c.spin += (Math.hypot(c.kvx, c.kvz) * dt) / 0.4;
+      if (Math.hypot(c.kvx, c.kvz) < 0.4 && Math.abs(c.kw) < 0.15 && (c.knockT -= dt) <= 0) {
+        if (c.parked) { c.knockT = 0; return; }
+        c.knockT = -1.5; c.k0x = c.x; c.k0z = c.z; c.k0fx = c.fx; c.k0fz = c.fz;
+      }
+      return;
+    }
+    c.knockT = Math.min(0, c.knockT + dt);
+    const u = 1 + c.knockT / 1.5, e = u * u * (3 - 2 * u);
+    lane(c.edge, c.dir, c.s);
+    c.x = c.k0x + (lp.x - c.k0x) * e; c.z = c.k0z + (lp.z - c.k0z) * e;
+    const fx = c.k0fx + (lp.fx - c.k0fx) * e, fz = c.k0fz + (lp.fz - c.k0fz) * e, l = Math.hypot(fx, fz) || 1;
+    c.fx = fx / l; c.fz = fz / l;
   }
 
   function hideInstances(c: Car, i: number) {

@@ -157,3 +157,31 @@ test("a carjacked driver shouts about their car (not a random line like 'Ow! My 
   assert.ok(said.length > 0);
   assert.match(said.at(-1)!, /car|ride|wheels/i);
 });
+
+test("run-overs: the host checks the driver, speed and reach, then hurts and flings the person a beat later", () => {
+  const s = setup();
+  s.promote({ local: 3 });
+  const [car] = s.cars();
+  const move = (z: number, speed: number) => s.room.handle(s.a, { t: "car_move", x: car.x, z, ry: 0, speed });
+  s.advance(1000); move(car.z, 2);
+  s.put(s.b, car.x, car.z + 2.5);
+  s.room.handle(s.a, { t: "car_hit", kind: "player", id: s.b });
+  s.advance(300);
+  assert.equal(s.of("hurt").filter((h) => h.id === s.b).length, 0, "walking pace only nudges");
+  s.advance(1000); move(car.z + 1, 14);
+  s.put(s.b, car.x, car.z + 3.5);
+  s.room.handle(s.a, { t: "car_hit", kind: "player", id: s.b });
+  s.room.handle(s.a, { t: "car_hit", kind: "player", id: s.b });
+  s.room.handle(s.b, { t: "car_hit", kind: "player", id: s.a });
+  assert.equal(s.of("hurt").filter((h) => h.id === s.b).length, 0, "lands a beat later, not at once");
+  s.advance(300);
+  const hits = s.of("hurt").filter((h) => h.id === s.b);
+  assert.equal(hits.length, 1, "one hit per 0.8 s; a walker can't run anyone over");
+  assert.ok(hits[0].blast && hits[0].hp < 100 && hits[0].dz > 1, `ragdolled forward and hurt (hp ${hits[0].hp}, dz ${hits[0].dz})`);
+  s.advance(1000); move(car.z + 2, 14);
+  s.put(s.b, car.x + 30, car.z);
+  s.room.handle(s.a, { t: "car_hit", kind: "player", id: s.b });
+  s.advance(300);
+  assert.equal(s.of("hurt").filter((h) => h.id === s.b).length, 1, "nobody gets hit from 30 m away");
+  assert.ok(s.mod<CarsModule>("cars").blocks(car.x, car.z + 2, 0.4), "walkers can't stand in a car");
+});

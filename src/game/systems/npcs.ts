@@ -90,6 +90,25 @@ export function punchNpc(t: NpcTarget) {
   else promote(t.local, "punch");
 }
 
+/** My car is touching ambient pedestrians near (x, z): promote the nearest one it `touches` (reason "car": the host runs them over). */
+export function bumpPed(x: number, z: number, reach: number, touches: (px: number, pz: number) => boolean): boolean {
+  const i = ctx.world.townLife.peds.nearestPed(x, z, reach, ped);
+  if (i < 0 || !touches(ped.x, ped.z)) return false;
+  promote(i, "car");
+  return true;
+}
+
+/** Networked NPCs (alive) that `touches` says yes to: ids into `out`. For cars running people over. */
+export function npcsTouching(touches: (x: number, z: number) => boolean, out: string[]): number {
+  out.length = 0;
+  for (const [id, v] of views) {
+    if (!v.av || v.info.mood === "dead") continue;
+    const p = v.av.root.position;
+    if (touches(p.x, p.z)) out.push(id);
+  }
+  return out.length;
+}
+
 /** Make ambient pedestrian i (last found by npcTarget) a networked NPC, so every friend sees what happens to them. */
 function promote(i: number, reason: PromoteReason) {
   const look: Look = { color: "#" + ped.shirt.toString(16).padStart(6, "0"), hat: HAT_IDS[i % HAT_IDS.length], outfit: "tee", accessory: "none" };
@@ -107,6 +126,12 @@ function onEvent(m: Extract<ServerMsg, { t: "npc" }>) {
       v.info.hp = m.hp;
       if (m.by !== ctx.net.myId) ctx.avatarOf(m.by)?.punch();
       if (!av || !at) return;
+      if (m.kind === "car") { // run over: thrown along the car's path, back up after a beat unless it put them down
+        av.ragdoll({ x: m.dx * 6, y: 4 + Math.hypot(m.dx, m.dz) * 2, z: m.dz * 6 });
+        setTimeout(() => { if (v.info.mood !== "ko" && v.info.mood !== "dead") av.getUp(); }, 1600);
+        playSound("punch");
+        return;
+      }
       av.flinch(Math.atan2(-m.dx, -m.dz) - av.root.rotation.y);
       puffs.puff(at.x - m.dx * 0.3, 1.3, at.z - m.dz * 0.3, 0.25, 5);
       if (Math.hypot(at.x - ctx.me.x, at.z - ctx.me.z) < 14) playSound("punch");
@@ -116,7 +141,7 @@ function onEvent(m: Extract<ServerMsg, { t: "npc" }>) {
       av?.setKO(true);
       if (at && Math.hypot(at.x - ctx.me.x, at.z - ctx.me.z) < 14) playSound("ko");
       return;
-    case "wake": v.info.mood = "flee"; v.anim = ""; av?.setKO(false); return;
+    case "wake": v.info.mood = "flee"; v.anim = ""; av?.setKO(false); av?.getUp(); return;
     case "die":
       v.info.mood = "dead"; v.deadAt = performance.now();
       av?.ragdoll({ x: m.dx * 6, y: 5, z: m.dz * 6 });
