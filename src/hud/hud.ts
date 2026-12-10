@@ -16,7 +16,7 @@ import { CHALLENGE_NAMES } from "../../shared/layout";
 import { announce, playSound } from "../ui/sounds";
 import { formatClock, formatDelta, formatMoney } from "./format";
 import { createInventory, inv } from "./inventory";
-import { HEALTH_LOW, healthShown, weaponShown } from "./layout";
+import { HEALTH_LOW, PANELS, healthShown, weaponShown } from "./layout";
 import { findRoute, roadGraph, type RoadGraph, type Route } from "./gps";
 import { BLIP, GUN_BLIP, HOME_BG, ICON, WEAPON_ICON, drawBlip, homeBlips, icon, svgIcon, type IconName } from "./icons";
 import { districtName, drawWorld } from "./maplayer";
@@ -111,6 +111,7 @@ function build(ctx: GameCtx) {
   const goalText = el("b", "", goalRow);
   const goalHint = el("span", "", goal);
   let goalOn = false;
+  let panelCheckAt = 0;
   // top centre: money moments (Lucky Penny, the Tax Man)
   const moment = el("div", "hm-moment", world);
   moment.dataset.zone = "moment";
@@ -481,6 +482,12 @@ function build(ctx: GameCtx) {
       root.classList.toggle("selfie", hudFlags.selfie);
       root.classList.toggle("phone-open", phoneLike());
       root.classList.toggle("driving", ctx.mode === "driving" || ctx.mode === "seated");
+      if (now > panelCheckAt) { // the hotbar is the bottom layer: hidden under any open panel or menu (the backpack keeps it)
+        panelCheckAt = now + 200;
+        let open = ctx.modalOpen || !!ctx.closeBoard || !!ctx.panelTable || !!ctx.talking;
+        if (!open) for (const e of document.querySelectorAll<HTMLElement>(PANELS)) if (e.checkVisibility()) { open = true; break; }
+        root.classList.toggle("panel-open", open && !inv.open);
+      }
       left.classList.toggle("off", hudFlags.off || hudFlags.selfie || hudFlags.overlay || hidden);
       if (sub.classList.contains("on") && now > subUntil) sub.classList.remove("on");
       if (!net) return;
