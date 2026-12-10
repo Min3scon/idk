@@ -94,3 +94,17 @@ test("interiors are peopled for their purpose: patients in hospital beds, prayin
   assert.ok(cc.filter((p) => p.anim === "pray").length >= 3);
   assert.ok(cc.some((p) => p.job === "priest"));
 });
+
+test("diners and drinkers sit on the booth bench or chair, not in the table", () => {
+  for (const kind of ["diner", "bar"]) {
+    const i = DOORS.findIndex((d, j) => d && interiorFor(j).kind === kind);
+    if (i < 0) continue;
+    const it = interiorFor(i);
+    const sat = interiorCrowd(it, false, seq(0.3)).filter((o) => o.anim === "sit");
+    assert.ok(sat.length > 0, kind + " has sitters");
+    for (const o of sat) {
+      const near = Math.min(...it.furniture.filter((f) => f.kind === "booth" || f.kind === "dinette").map((f) => Math.hypot(o.x - f.x, o.z - f.z)));
+      assert.ok(Math.abs(near - 0.7) < 0.01, kind + " sitter " + near.toFixed(2) + " m from the table centre");
+    }
+  }
+});
