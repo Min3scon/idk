@@ -5,6 +5,8 @@
 
 import type { Anim, ClientMsg, Look } from "../protocol";
 import { onRoad, townBlocked } from "../town";
+import { interiorFor, slotOf } from "../interiors";
+import { overlaps } from "../colliders";
 import { carjacked, hurt, makeNpc, npcName, provoke, react, scare, stepNpc, type DamageKind, type Npc, type NpcKind, type NpcState, type NpcWorld } from "../npc/sim";
 import { SHOUT, shovedBy } from "../npc/life";
 import { randomLook } from "../look";
@@ -58,6 +60,17 @@ export const PROMOTE_RANGE = 12;
 export const DEAD_MS = 10_000;
 export const PANIC_R = 30;
 export const NPC_PUNCH = 34;
+/** Two people on their feet never stand closer than this (cheap separation, both bodies' radius). */
+export const NPC_SEP = 0.7;
+
+/** Solid for an NPC: the city, parked cars, or inside a building's interior slot its walls and furniture
+ *  (the city's colliders don't reach out there, so everyone in there used to be boxed in). */
+function solid(x: number, z: number, r: number, cars: () => CarsModule | undefined): boolean {
+  const i = slotOf(x, z);
+  if (i < 0) return townBlocked(x, z, r) || !!cars()?.blocks(x, z, r);
+  const it = interiorFor(i), b = it.bounds;
+  return x - r < b.minX || x + r > b.maxX || z - r < b.minZ || z + r > b.maxZ || it.solids.some((c) => overlaps(c, x, z, r));
+}
 
 /** What a ped says when hurt, by what hurt them (a random line out of context reads as a bug). */
 export const OUCH: Record<DamageKind, readonly string[]> = {
@@ -85,12 +98,13 @@ export class NpcsModule implements RoomModule {
   private n = 0;
   /** NPCs about to shove a player back (a beat after they were shoved). */
   private shoveBacks: { id: string; target: string; at: number }[] = [];
+  private standing: HostNpc[] = [];
 
   init(api: RoomApi) {
     this.api = api;
     this.world = {
       // walkers go round cars too (the cars module is looked up lazily: it may be registered after this one)
-      blocked: (x, z, r) => townBlocked(x, z, r) || !!api.mod<CarsModule>("cars")?.blocks(x, z, r), road: onRoad, pos: (id) => api.player(id) ?? this.npcs.get(id), rng: () => api.rng(), district: districtOf,
+      blocked: (x, z, r) => solid(x, z, r, () => api.mod<CarsModule>("cars")), road: onRoad, pos: (id) => api.player(id) ?? this.npcs.get(id), rng: () => api.rng(), district: districtOf,
       hour: () => { const c = api.mod<ClockModule>("clock"); return c ? timeOfDay(c.clock, api.now()).hour : 12; },
     };
   }
@@ -231,6 +245,30 @@ export class NpcsModule implements RoomModule {
         if (v && d < 2.5) this.api.mod<CombatModule>("combat")?.damage(v, WEAPON.fists.damage, null, "fists", "body", d > 0.01 ? (v.x - n.x) / d : 0, d > 0.01 ? (v.z - n.z) / d : 0);
       }
     }
+    this.separate();
+  }
+
+  /** People on their feet push apart instead of standing inside each other. Only passers-by and customers get
+   *  pushed: cops, staff at their posts, drivers and anyone seated or lying down hold their spot. */
+  private separate() {
+    const s = this.standing;
+    s.length = 0;
+    for (const n of this.npcs.values()) if (n.mood !== "ko" && n.mood !== "dead" && !n.y && n.anim !== "drive") s.push(n);
+    const free = (n: HostNpc) => (n.kind === "ped" || n.kind === "customer") && n.until !== Infinity;
+    // shortcut: all pairs over at most NPC_CAP (120) people at 10 Hz (~0.05 ms); bucket them in a grid if the cap grows.
+    for (let i = 0; i < s.length; i++) for (let j = i + 1; j < s.length; j++) {
+      const a = s[i], b = s[j], dx = b.x - a.x, dz = b.z - a.z;
+      if (dx >= NPC_SEP || dx <= -NPC_SEP || dz >= NPC_SEP || dz <= -NPC_SEP) continue;
+      const d = Math.hypot(dx, dz), fa = free(a), fb = free(b);
+      if (d >= NPC_SEP || (!fa && !fb)) continue;
+      const ux = d > 1e-3 ? dx / d : 1, uz = d > 1e-3 ? dz / d : 0, push = NPC_SEP - d, ka = fa ? (fb ? 0.5 : 1) : 0;
+      this.nudge(a, -ux * push * ka, -uz * push * ka);
+      this.nudge(b, ux * push * (1 - ka), uz * push * (1 - ka));
+    }
+  }
+
+  private nudge(n: HostNpc, dx: number, dz: number) {
+    if ((dx || dz) && !this.world.blocked(n.x + dx, n.z + dz, 0.3)) { n.x += dx; n.z += dz; }
   }
 
   private nearest(n: Npc) {
