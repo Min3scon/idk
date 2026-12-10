@@ -206,7 +206,7 @@ export function createCasinoSet(): CasinoSet {
     return g;
   };
   const towers: [number, number, number][] = [];
-  for (let k = 0; k < 14; k++) towers.push([(k % 5) * 0.12 - 0.24, Math.floor(k / 5) * 0.12 - 0.12, 5 + ((k * 7) % 9)]);
+  for (let k = 0; k < 14; k++) towers.push([(k % 5) * 0.12 - 0.24, Math.floor(k / 5) * 0.12 - 0.12, 3 + ((k * 5) % 6)]); // low enough to see faces over
   const crewPile = pile(towers, [0xc8202e, 0x15121a, 0xe6c26a, 0x2fa79b, 0xf4f4f4]);
   crewPile.position.set(-0.3, TABLE_Y, 0.7);
   root.add(crewPile);
