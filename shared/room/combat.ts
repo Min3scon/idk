@@ -313,7 +313,7 @@ export class CombatModule implements RoomModule {
   private wasted(p: Player, f: Fighter, now: number) {
     let best = HOSPITALS[0] ?? { x: 0, z: 0 };
     for (const d of HOSPITALS) if (Math.hypot(d.x - p.x, d.z - p.z) < Math.hypot(best.x - p.x, best.z - p.z)) best = d;
-    // Cash drops where they fell (economy.wasted), then they wake at the hospital. Items are kept (DECISIONS 0010).
+    // Cash drops where they fell (economy.wasted), then they wake at the hospital. Items are kept (DECISIONS 0012).
     this.api.mod<EconomyModule>("economy")?.wasted?.(p.id);
     this.api.mod<WantedModule>("wanted")?.clear(p.id);
     Object.assign(f, { hp: MAX_HP, armour: 0, downedUntil: 0, reviving: null });
