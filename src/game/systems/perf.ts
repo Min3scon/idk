@@ -10,6 +10,7 @@ import { setTime, setTimeScale } from "./world";
 import { PANELS, findOverlaps } from "../../hud/layout";
 import { getHud, hudDemo } from "../../hud/hud";
 import { prof, profAdd } from "../prof";
+import { roverDebug, roverTo } from "./rover";
 
 /** Median ms per profiled bucket (systems, "js" = all systems + messages, "render", "room" = host tick), biggest first. */
 function profile() {
@@ -140,6 +141,9 @@ function installTestHook() {
       input.keyUp(code);
     },
     stats,
+    /** The Lucky Rover: my car-local spot, aboard, action; roverTo(x, z) steps inside it (RV3 tests). */
+    rover: roverDebug,
+    roverTo,
     /** Median main-thread ms per system, "render", "msgs" and "room" (host tick) over the last 240 samples; prof(true) clears. */
     prof: (reset?: boolean) => (reset && prof?.clear(), profile()),
     uiOverlaps,

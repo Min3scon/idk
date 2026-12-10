@@ -300,7 +300,7 @@ function cabinCamera(dt: number, p: Pose) {
     const ox = Math.sin(yawL) * Math.cos(pitch), oy = Math.sin(pitch), oz = Math.cos(yawL) * Math.cos(pitch);
     // over the right shoulder: the pivot shifts to the screen's right, so you stand left of centre
     const B = CAB_BOX, sh = 0.32;
-    _t.set(cabin.x - Math.cos(yawL) * sh, RV_FLOOR + 1.5 + me.y * 0.6, cabin.z + Math.sin(yawL) * sh);
+    _t.set(cabin.x + Math.cos(yawL) * sh, RV_FLOOR + 1.5 + me.y * 0.6, cabin.z - Math.sin(yawL) * sh);
     _t.x = Math.max(B.minX + 0.1, Math.min(B.maxX - 0.1, _t.x));
     let d = Math.min(cam.dist, 2.6);
     if (ox > 0) d = Math.min(d, (B.maxX - _t.x) / ox);
@@ -320,10 +320,12 @@ function cabinCamera(dt: number, p: Pose) {
   _b.applyMatrix4(body.matrixWorld);
   camera.position.copy(_a);
   camera.lookAt(_b);
-  // crewmates standing right in front of the lens: hide them this frame (they're back as soon as there's room)
+  // crewmates standing right in front of the lens: hide them this frame (they're back as soon as there's room); no
+  // name tags in here, they're right beside you
   for (const r of ctx.remotes.values()) {
     const at = r.avatar.root.position;
     r.avatar.root.visible = Math.hypot(at.x - _a.x, at.y + 1.2 - _a.y, at.z - _a.z) > 0.75;
+    r.plate.sprite.visible = false;
   }
 }
 
@@ -357,7 +359,7 @@ function leaveCabin() {
   sitting = false;
   ryGiven = NaN;
   ctx.myAvatar.root.visible = true;
-  for (const r of ctx.remotes.values()) r.avatar.root.visible = true;
+  for (const r of ctx.remotes.values()) r.avatar.root.visible = r.plate.sprite.visible = true;
 }
 
 export const roverSystem: System = {
@@ -470,7 +472,7 @@ export const roverSystem: System = {
 
     // The side door swings open for anyone near it or stepping through it, and shuts behind them.
     const bd = besideDoor(p);
-    const near = !view && ctx.mode === "onFoot" && (inside ? cabinAction(cabin!.x, cabin!.z) === "exit" : Math.hypot(me.x - bd.x, me.z - bd.z) < 1.6);
+    const near = !view && ctx.mode === "onFoot" && Math.abs(speed) < RV_ENTER_MAX_SPEED && (inside ? cabinAction(cabin!.x, cabin!.z) === "exit" : Math.hypot(me.x - bd.x, me.z - bd.z) < 1.6); // shut while it drives
     doorOpen += ((now < doorUntil || near ? 1 : 0) - doorOpen) * Math.min(1, dt * 6);
     (p.obj.userData.setDoor as ((k: number) => void) | undefined)?.(doorOpen);
 
@@ -541,7 +543,7 @@ export const roverSystem: System = {
           ryGiven = NaN;
           cabD = 0.6;
           if (!ctx.myCarId()) { me.jump(); dip(); } // up the step and in (from the wheel the car change dips)
-          if (p) cam.yaw = p.ry + m.ry + Math.PI; // behind you, looking where you face
+          if (p) cam.yaw = p.ry + Math.PI; // from behind you down the aisle, looking up front at the cab and the road
           cam.pitch = 0.3;
         }
         return;
@@ -567,3 +569,5 @@ export const roverDebug = () => {
   const p = pose();
   return p ? { ...(cabin ? { x: cabin.x, z: cabin.z } : toLocal(p, ctx.me.x, ctx.me.z)), speed, aboard: roverAboard(), sitting, action: roverAction(), awning } : null;
 };
+/** Debug (tests): step to car-local (x, z) inside the Rover (the host still checks the walk). */
+export const roverTo = (x: number, z: number) => { if (cabin) Object.assign(cabin, { x, z }); };

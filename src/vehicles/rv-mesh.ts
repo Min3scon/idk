@@ -18,7 +18,7 @@ const SEATS = [
 export const RV_PASSENGER_SEAT = SEATS[1];
 const DOOR_OPEN = 1.5; // rad, swung out past the awning post
 /** The cabin's windows: you see the street through them (the van's own outside glass stays as it is). */
-const cabinGlass = new MeshBasicMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.14, depthWrite: false });
+const cabinGlass = new MeshBasicMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.06, depthWrite: false });
 
 export function createRvMesh(): RvMesh {
   const root = new Group();
@@ -30,6 +30,7 @@ export function createRvMesh(): RvMesh {
   const lit: Required<Omit<CarLightState, "siren">> = { head: false, brake: false, reverse: false };
   let awning: Object3D | null = null, door: Object3D | null = null, wheel: Object3D | null = null, spin = 0, steer = 0, open = 0, rolled = 1;
   let cabin: Object3D | null = null, cabinOn = false, cabinLoading = false;
+  const glass: Object3D[] = [];
   root.userData.body = bodyRoll; // the cabin's frame: players inside and their camera ride on it (rover.ts)
   const roll = () => { if (awning) { awning.scale.x = Math.max(0.03, rolled); awning.visible = rolled > 0.02; } };
 
@@ -59,6 +60,7 @@ export function createRvMesh(): RvMesh {
         continue;
       }
       bodyRoll.add(src);
+      src.traverse((o) => { if ((o as Mesh).isMesh && o.userData.kind === "glass") { o.userData.glass = (o as Mesh).material; glass.push(o); } });
       if (name === "light_head") lamps.head = src;
       else if (name === "light_brake") lamps.brake = src;
       else if (name === "light_reverse") lamps.reverse = src;
@@ -98,6 +100,7 @@ export function createRvMesh(): RvMesh {
       roll();
     },
     setInside(on) {
+      if (on !== cabinOn) for (const g of glass) (g as Mesh).material = on ? cabinGlass : g.userData.glass; // the van's own windscreen: clear from inside
       cabinOn = on;
       if (cabin) cabin.visible = on;
       if (!on || cabin || cabinLoading) return;

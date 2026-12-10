@@ -183,7 +183,7 @@ export class CarsModule implements RoomModule {
     const speed = Math.abs(car.speed), spec = carSpec(car.model);
     if (!spec || speed < RUN_OVER_MIN) return false;
     const t = kind === "player" ? this.api.player(id) : kind === "npc" ? this.api.mod<NpcsModule>("npcs")?.get(id) : undefined;
-    if (!t || (kind === "player" && (id === p.id || (t as Player).inCar))) return false;
+    if (!t || (kind === "player" && (id === p.id || (t as Player).inCar || (t as Player).aboard))) return false; // aboard: riding inside the Rover
     if (!carHits(car.x, car.z, car.ry, spec.length, spec.width, t.x, t.z, 0.45 + 2 + speed * 0.25)) return false;
     const now = this.api.now();
     if (now - (this.hitAt.get(id) ?? 0) < 800) return false;
