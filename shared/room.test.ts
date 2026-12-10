@@ -601,3 +601,15 @@ test("Continue: the most recently written save game's room code", async () => {
   kv.set("luckylobby.player", "x");
   assert.equal(latestSave(storage), "NEWER");
 });
+
+test("a client's copy of the save game never replaces one further along (a fresh run under the same code)", async () => {
+  const { keepSave, readSave } = await import("../src/net/migrate");
+  const kv = new Map<string, string>();
+  const storage = { getItem: (k: string) => kv.get(k) ?? null, setItem: (k: string, v: string) => void kv.set(k, v) };
+  const run = (elapsed: number, cash: number) => ({ clock: { elapsed, dayMs: 1_440_000 }, economy: { money: { k: [cash, 0] } } });
+  keepSave(storage, "ABCD", run(50_000, 887));
+  keepSave(storage, "ABCD", run(1_000, 300)); // someone opened the code fresh: yesterday's run stays
+  assert.deepEqual(readSave(storage, "ABCD"), run(50_000, 887));
+  keepSave(storage, "ABCD", run(80_000, 1200)); // the same run, later (a friend hosted on)
+  assert.deepEqual(readSave(storage, "ABCD"), run(80_000, 1200));
+});

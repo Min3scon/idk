@@ -32,7 +32,7 @@
 // The transport and storage are injectable so the host/client/migration logic can be tested in memory.
 import { Room } from "../../shared/room";
 import type { ChallengeInfo, ClientMsg, Look, RoomState, ServerMsg } from "../../shared/protocol";
-import { autosave, claimRank, localSaves, parseSnapshot, playerKey, readSave, restoreRun, takeSnapshot, type RunSnapshot } from "./migrate";
+import { SAVE_EVERY_MS, autosave, claimRank, keepSave, localSaves, parseSnapshot, playerKey, readSave, restoreRun, takeSnapshot, type RunSnapshot } from "./migrate";
 import type { MsgOf, Net } from "./types";
 
 const TICK_MS = 50; // same as server/index.ts
@@ -423,10 +423,16 @@ export async function connectP2P(
   };
   const snapshotNow = () => (n.net.state ? takeSnapshot(n.net.state, n.net.serverNow(), Date.now()) : null);
   // While connected, keep the saved snapshot fresh. While reconnecting, keep the one frozen at the loss.
+  let keptAt = 0;
   const saver = setInterval(() => {
     if (n.net.status !== "online") return;
     const s = snapshotNow();
     if (s) save(s);
+    // Clients keep the save game too (the host's own autosave covers it while hosting).
+    if (s?.modules && !hosting && Date.now() - keptAt >= SAVE_EVERY_MS / 3) {
+      keptAt = Date.now();
+      keepSave(localSaves(), code, s.modules);
+    }
   }, tm.saveMs);
   (saver as unknown as { unref?(): void }).unref?.();
 

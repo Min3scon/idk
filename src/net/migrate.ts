@@ -110,6 +110,16 @@ export function readSave(storage: SaveStorage | null, code: string): Record<stri
   }
 }
 
+/** A client's copy of the crew's save game (so a friend's progress as host is not lost when this browser hosts or
+ *  Continues later). Never replaces a save that is further along by game clock: another run under the same code
+ *  (a fresh room) can't wipe it. */
+export function keepSave(storage: SaveStorage | null, code: string, modules: Record<string, unknown>, now = Date.now()): void {
+  const elapsed = (m: Record<string, unknown> | null) => Number((m?.clock as { elapsed?: unknown } | undefined)?.elapsed) || 0;
+  const old = readSave(storage, code);
+  if (old && elapsed(old) > elapsed(modules)) return;
+  writeSave(storage, { code, save: () => modules }, now);
+}
+
 /** Room code of the most recently written save game (the title's Continue), or null. */
 export function latestSave(storage: (SaveStorage & { readonly length: number; key(i: number): string | null }) | null): string | null {
   let best: string | null = null;
