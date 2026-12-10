@@ -33,7 +33,7 @@ export const DEFAULT_BINDINGS: Bindings = {
   horn: ["KeyH"],
   handbrake: ["Space"],
   handsUp: ["KeyX"],
-  lookBehind: ["KeyZ"],
+  lookBehind: [], // unused so far; C went to sneak (ROB1)
   chat: ["Enter", "KeyT"],
   pause: ["Escape"],
   grab: ["KeyG"],
