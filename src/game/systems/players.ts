@@ -2,6 +2,7 @@
 
 import { TABLES } from "../../../shared/layout";
 import type { Anim, PlayerPublic } from "../../../shared/protocol";
+import { groundY } from "../../../shared/terrain";
 import { isIndoors } from "../../../shared/town";
 import { createAvatar } from "../../avatar/avatar";
 import { createNameplate } from "../../avatar/nameplate";
@@ -88,7 +89,7 @@ export const playersSystem: System = {
     }
     const carId = ctx.myCarId();
     const mySeatPos = carId ? vehicles.seatPosition(carId, net.myId) : null;
-    myAvatar.root.position.set(me.x, mySeatPos ? mySeatPos.y : ctx.challenge ? 0 : me.y, me.z);
+    myAvatar.root.position.set(me.x, mySeatPos ? mySeatPos.y : ctx.challenge ? 0 : groundY(me.x, me.z) + me.y, me.z);
     myAvatar.root.scale.setScalar(mySeatPos ? mySeatPos.scale : 1);
     myAvatar.root.rotation.y = me.ry;
     myAvatar.setLean?.(ctx.challenge ? 0 : -me.lean);
@@ -131,7 +132,7 @@ export const playersSystem: System = {
         const a = chooseAnim({ speed: 0, seat: vehicles.state(rp!.inCar!)?.driver === rid ? "driver" : "passenger" });
         if (r.anim !== a) { r.anim = a; r.avatar.setAnim(a); }
       }
-      r.avatar.root.position.set(x, rs ? rs.y : 0, z);
+      r.avatar.root.position.set(x, rs ? rs.y : groundY(x, z), z);
       r.avatar.root.scale.setScalar(rs ? rs.scale : 1);
       r.avatar.root.rotation.y = ry;
       r.avatar.update(dt, speed);

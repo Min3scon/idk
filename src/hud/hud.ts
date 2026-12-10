@@ -7,7 +7,8 @@ import "./hud.css";
 import { BufferAttribute, BufferGeometry, Mesh, MeshBasicMaterial, type Scene } from "three";
 import { WEAPON, type WeaponId } from "../../shared/combat/weapons";
 import { timeOfDay } from "../../shared/room/clock";
-import { PLACES, RV_SPOT, TOWN_BOUNDS, districtOf, nearestRoad } from "../../shared/town";
+import { nearestHighway } from "../../shared/terrain";
+import { PLACES, RV_SPOT, districtOf, nearestRoad } from "../../shared/town";
 import type { ServerMsg } from "../../shared/protocol";
 import type { GameCtx } from "../game/context";
 import { CHALLENGE_NAMES } from "../../shared/layout";
@@ -17,7 +18,7 @@ import { createInventory, inv } from "./inventory";
 import { HEALTH_LOW, healthShown, weaponShown } from "./layout";
 import { findRoute, roadGraph, type RoadGraph, type Route } from "./gps";
 import { BLIP, GUN_BLIP, ICON, WEAPON_ICON, drawBlip, icon, svgIcon, type IconName } from "./icons";
-import { cityLayer, districtName } from "./maplayer";
+import { districtName, drawWorld } from "./maplayer";
 import { project, type MapView } from "./mapview";
 
 export type FeedKind = "money" | "bad" | "crime" | "msg" | "info";
@@ -178,7 +179,7 @@ function build(ctx: GameCtx) {
   let subUntil = 0, objText = "";
 
   const view: MapView = { cx: 0, cz: 0, scale: 1.15, yaw: 0 };
-  const layer = cityLayer();
+
   const cops = new Map<string, { x: number; z: number; t: number }>();
   const copIds = new Set<string>();
   let miniAcc = 1, streetAcc = 1, shownCash = NaN, lastDeltaAt = 0, lastKey = "", lastWeapKey = "", lastStars = "";
@@ -228,7 +229,7 @@ function build(ctx: GameCtx) {
     g.rotate(view.yaw);
     g.scale(view.scale, view.scale);
     g.translate(-view.cx, -view.cz);
-    g.drawImage(layer, TOWN_BOUNDS.minX, TOWN_BOUNDS.minZ, layer.width, layer.height);
+    drawWorld(g);
     if (route) {
       g.beginPath();
       route.points.forEach(([x, z], i) => (i ? g.lineTo(x, z) : g.moveTo(x, z)));
@@ -519,7 +520,7 @@ function build(ctx: GameCtx) {
       // street + district (2 Hz)
       if ((streetAcc += dt) > 0.5) {
         streetAcc = 0;
-        const r = nearestRoad(ctx.me.x, ctx.me.z);
+        const c = nearestRoad(ctx.me.x, ctx.me.z), h = nearestHighway(ctx.me.x, ctx.me.z), r = h.dist < c.dist ? h : c;
         setText(streetName, r.dist < r.road.width / 2 + 8 ? r.road.name : "");
         setText(streetArea, districtName(districtOf(ctx.me.x, ctx.me.z)));
       }

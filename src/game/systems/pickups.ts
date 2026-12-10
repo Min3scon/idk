@@ -7,6 +7,7 @@ import { PICKUP_RANGE } from "../../../shared/room/economy";
 import type { ServerMsg } from "../../../shared/protocol";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
+import { groundY } from "../../../shared/terrain";
 
 type Pick = NonNullable<Extract<ServerMsg, { t: "snap" }>["pickups"]>[number];
 const GEO = new BoxGeometry(0.34, 0.22, 0.34);
@@ -57,7 +58,7 @@ export const pickupsSystem: System = {
     // shortcut: flat ground at y=0; sample the terrain height here once W2's hills land.
     for (const m of meshes.values()) {
       m.rotation.y = t * 2;
-      m.position.y = 0.3 + Math.sin(t * 3 + m.position.x) * 0.06;
+      m.position.y = groundY(m.position.x, m.position.z) + 0.3 + Math.sin(t * 3 + m.position.x) * 0.06;
     }
   },
   onMessage(m) {
