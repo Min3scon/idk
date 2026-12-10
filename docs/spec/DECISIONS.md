@@ -21,6 +21,20 @@ everyone sees it". Research: docs/research/gta6-npcs.md.
 - Considered: keeping 0001 (cheap, but friends saw different crowds and the carjack victim was invented by one
   client), deterministic clock-driven traffic (free sync but can't react to players).
 
+## 0010 Inventory rules (ticket I1)
+- **Death keeps your items.** Getting wasted already drops 10% of your cash where you fell and getting busted
+  costs 30%; the backpack (weapons, ammo, loot, potions) stays with you, like GTA V and Schedule 1. Losing a
+  whole haul to one bad fight is not fun in a goofy co-op game. Considered: dropping the backpack as a pickup
+  (GTA Online-style) or confiscating weapons on a bust; revisit if death feels free.
+- **Empty hands by default.** Selected slot -1 = nothing in hand (no fists widget); 1-8 or the mouse wheel pick
+  a hotbar slot and the same key again puts it away. A gun you pick up is only in your hand if it lands in the selected slot.
+- **Tab / I = backpack.** The GTA weapon wheel is gone: weapons are hotbar items. Considered keeping the wheel on
+  Tab and the backpack on I only; one way to pick weapons is simpler.
+- **The inventory owns weapons and ammo.** The gun in the selected slot is the gun in hand; its loaded rounds live
+  in the item (a dropped or handed-over gun keeps them), its reserve is the ammo items you carry.
+- **No drop hotkey.** G is already pick up / throw a person; drag an item out of the backpack to drop it.
+  Give = stand next to a crewmate with the item in hand and press E.
+
 ## 0009 Jack's first playtest (21:20 UTC): polish over breadth
 - Main menu is Schedule 1-style from OUTSIDE the Lucky Rover (you standing beside it); the run starts with
   everyone standing outside, third person, never stuck in a seat (F always gets you out).

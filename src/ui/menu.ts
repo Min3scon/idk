@@ -209,7 +209,7 @@ type BoolKey = { [K in keyof Settings]: Settings[K] extends boolean ? K : never 
 
 const ACTION_LABELS: Record<Action, string> = {
   moveForward: "Move forward", moveBack: "Move back", moveLeft: "Move left", moveRight: "Move right", sprint: "Sprint", jump: "Jump",
-  interact: "Interact", enterVehicle: "Enter / exit vehicle", attack: "Attack", aim: "Aim", reload: "Reload", weaponWheel: "Weapon wheel",
+  interact: "Interact", enterVehicle: "Enter / exit vehicle", attack: "Attack", aim: "Aim", reload: "Reload", backpack: "Backpack",
   emoteWheel: "Emote wheel", map: "Map", phone: "Phone", horn: "Horn", handbrake: "Handbrake", handsUp: "Hands up", lookBehind: "Look behind",
   chat: "Chat", pause: "Pause", grab: "Pick up / throw",
 };
