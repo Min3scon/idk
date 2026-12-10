@@ -24,7 +24,7 @@ const tipsy = new Map<string, number>();
 
 const held = () => inv.state.slots[inv.state.selected] ?? null;
 const armed = () => { const s = held(); return !!s && ITEMS[s.id].kind === "weapon"; };
-const cash = () => ctx.net?.state.money ?? 0;
+const cash = () => ctx.net?.state.players.find((p) => p.id === ctx.net.myId)?.cash ?? 0;
 
 function setLabel(label: string, act: () => void) {
   const btn = ctx.promptBtn;

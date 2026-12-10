@@ -12,9 +12,10 @@ export type LookSlot = "top" | "bottom" | "shoes" | "glasses" | "hat" | "hair";
 export interface Ware { id: string; name: string; price: number; item?: ItemId; n?: number; look?: [LookSlot, string]; armour?: true }
 
 const item = (id: ItemId, price: number, n = 1): Ware => ({ id, name: n > 1 ? `${ITEMS[id].name} x${n}` : ITEMS[id].name, price, item: id, n });
+const NAMES: Record<string, string> = { "top:suit": "Suit jacket", "bottom:suit": "Suit trousers", "glasses:visor": "Sun visor", ...Object.fromEntries(HATS.map((h) => [`hat:${h.id}`, h.name])) };
 const nice = (v: string) => v[0].toUpperCase() + v.slice(1);
 const looks = (slot: LookSlot, ids: readonly string[], price: number): Ware[] =>
-  ids.filter((v) => v !== "none").map((v) => ({ id: `${slot}:${v}`, name: nice(v), price, look: [slot, v] }));
+  ids.filter((v) => v !== "none").map((v) => ({ id: `${slot}:${v}`, name: NAMES[`${slot}:${v}`] ?? nice(v), price, look: [slot, v] }));
 
 export const STOCK: Record<ShopKind, Ware[]> = {
   convenience: [item("soda", 3), item("crisps", 4), item("burger", 6), item("ammo_light", 40, 24)],
