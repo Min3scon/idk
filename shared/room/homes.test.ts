@@ -5,6 +5,7 @@ import type { ClientMsg, Look, ServerMsg } from "../protocol";
 import { AGENCY_BUILDING, LISTINGS, homeSpots, type Listing } from "../homes";
 import { DOORS, interiorFor } from "../interiors";
 import { canPlace } from "../homes";
+import { RV_SPOT } from "../town";
 import type { RoomModule } from "./module";
 import type { HomesModule } from "./homes";
 
@@ -297,4 +298,20 @@ test("the agency's staff is the agent: no second worker stands at the desk and s
     assert.deepEqual(there.map((n) => n.name), [], "the desk spawn is left to the estate agent");
   }
   assert.ok([...npcs.values()].some((n) => n.name === "Penny Lane"), "the agent is in");
+});
+
+test("a reload or a new host puts you outside your home, else where you last stood outdoors, else at the camp", () => {
+  const s = owner(); // Ann owns s.l and is inside it
+  s.at(s.ben, RV_SPOT.x + 60, RV_SPOT.z + 20);
+  const saved = JSON.parse(JSON.stringify(s.room.save()));
+  const t = setup();
+  t.room.restoreRun({ ...saved, economy: { ...saved.economy, phase: "playing" } });
+  const ann = t.join("Ann", "a"), ben = t.join("Ben", "b"), cat = t.join("Cat", "c");
+  assert.ok(Math.hypot(ann.p.x - s.l.door.x, ann.p.z - s.l.door.z) < 4, "Ann at her front door");
+  assert.deepEqual([ben.p.x, ben.p.z], [RV_SPOT.x + 60, RV_SPOT.z + 20]);
+  assert.ok(Math.hypot(cat.p.x - RV_SPOT.x, cat.p.z - RV_SPOT.z) < 30, "Cat at the camp");
+  // junk in the save is ignored
+  const j = setup();
+  j.room.restoreRun({ economy: { phase: "playing" }, homes: { where: { x: ["a", 1], y: [1e9, 0] } } });
+  assert.ok(Math.hypot(j.join("Dan", "d").p.x - RV_SPOT.x, 0) < 30);
 });
