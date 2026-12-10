@@ -5,6 +5,7 @@
 import { BoxGeometry, BufferAttribute, BufferGeometry, Color, ConeGeometry, CylinderGeometry, DynamicDrawUsage, Euler, Group, InstancedMesh, Matrix4, Mesh, PlaneGeometry, Quaternion, SphereGeometry, TorusGeometry, Vector3 } from "three";
 import { PALETTE as P, canvasTex, glow, toon } from "./materials";
 import { addAt, lines, merged, type Parts } from "./townlife-geo";
+import { flat, type ModelName } from "../assets/models";
 import type { Spot } from "./townlife-peds";
 
 const B = new BoxGeometry(1, 1, 1), S = new SphereGeometry(1, 12, 8), C = new CylinderGeometry(1, 1, 1, 16), CO = new ConeGeometry(1, 1, 12), TO = new TorusGeometry(1, 0.18, 8, 24);
@@ -21,13 +22,13 @@ const R: Record<string, Rect> = {
 };
 
 /** A plane (w x h, facing +Z of the prop) textured with atlas rect `r`, placed in prop-local coords. */
-function quad(parts: Parts, r: Rect, sp: Spot, x: number, y: number, z: number, w: number, h: number, ry = 0) {
+function quad(parts: Parts, r: Rect, sp: Spot, x: number, y: number, z: number, w: number, h: number, ry = 0, rx = 0) { // rx: tilt after the turn
   const g = new PlaneGeometry(w, h).toNonIndexed();
   const uv = g.getAttribute("uv") as BufferAttribute, i = 1.5 / AT;
   const u0 = r[0] / AT + i, u1 = (r[0] + r[2]) / AT - i, v1 = 1 - r[1] / AT - i, v0 = 1 - (r[1] + r[3]) / AT + i;
   for (let k = 0; k < uv.count; k++) uv.setXY(k, u0 + uv.getX(k) * (u1 - u0), v0 + uv.getY(k) * (v1 - v0));
   const c = Math.cos(sp.ry), s = Math.sin(sp.ry);
-  g.applyMatrix4(new Matrix4().compose(new Vector3(sp.x + x * c + z * s, y, sp.z - x * s + z * c), new Quaternion().setFromEuler(new Euler(0, sp.ry + ry, 0)), new Vector3(1, 1, 1)));
+  g.applyMatrix4(new Matrix4().compose(new Vector3(sp.x + x * c + z * s, y, sp.z - x * s + z * c), new Quaternion().setFromEuler(new Euler(rx, sp.ry + ry, 0, "YXZ")), new Vector3(1, 1, 1)));
   g.deleteAttribute("normal"); g.computeVertexNormals();
   parts.push(g);
 }
@@ -42,19 +43,30 @@ export function createGags(spots: Partial<Record<GagKind, Spot>>, stat: Parts, g
     addAt(parts, geo, color, sp.x, sp.z, sp.ry, x, y, z, rx, ry, rz, sx, sy, sz);
   const inter = (id: string, sp: Spot, label: string, r: number, say: () => string, extra?: () => void) =>
     interactables.push({ id, x: sp.x, z: sp.z, r, label, onUse() { extra?.(); return say(); } });
+  const glassP: Parts = [];
+  /** A gag's Blender model (assets-src/prop/<name>.py, ticket A6) merged into the statics at the spot; false until it loads. */
+  const glb = (sp: Spot, name: ModelName) => {
+    const f = flat(name);
+    if (!f) return false;
+    const m = new Matrix4().compose(new Vector3(sp.x, 0, sp.z), new Quaternion().setFromEuler(new Euler(0, sp.ry, 0)), new Vector3(1, 1, 1));
+    for (const [g, out] of [[f.toon, stat], [f.glow, glowP], [f.glass, glassP]] as const) if (g) out.push(g.clone().applyMatrix4(m));
+    return true;
+  };
 
   // ---- hot-dog cart
   sit("hotdog", (sp) => {
-    put(sp, stat, B, 0xd8d8e0, 0, 0.75, 0, 0, 0, 0, 1.8, 0.8, 0.9);
-    put(sp, stat, B, P.red, 0, 0.75, 0.46, 0, 0, 0, 1.82, 0.3, 0.02);
-    for (const s of [-1, 1]) put(sp, stat, C, 0x222222, s * 0.6, 0.25, 0, 0, 0, Math.PI / 2, 0.25, 0.95, 0.25);
-    put(sp, stat, C, 0x888888, 0, 1.9, 0, 0, 0, 0, 0.04, 2.1, 0.04);
-    for (let k = 0; k < 8; k++) put(sp, stat, CO, k % 2 ? P.yellow : P.red, 0, 2.9, 0, 0, (k / 8) * Math.PI * 2, 0, 1.3, 0.5, 1.3); // striped-ish umbrella
-    put(sp, stat, CO, P.red, 0, 2.9, 0, 0, 0, 0, 1.31, 0.5, 1.31);
-    // the giant hot dog mascot on top of the cart
-    put(sp, stat, C, 0xe8b060, 0, 1.3, 0, 0, 0, Math.PI / 2, 0.22, 1.2, 0.22);
-    put(sp, stat, C, 0xc0482a, 0, 1.42, 0, 0, 0, Math.PI / 2, 0.14, 1.5, 0.14);
-    put(sp, stat, B, P.yellow, 0, 1.58, 0, 0, 0, 0.2, 1.0, 0.03, 0.06);
+    if (!glb(sp, "prop/hotdog")) { // the Blender model; these primitives until it loads
+      put(sp, stat, B, 0xd8d8e0, 0, 0.75, 0, 0, 0, 0, 1.8, 0.8, 0.9);
+      put(sp, stat, B, P.red, 0, 0.75, 0.46, 0, 0, 0, 1.82, 0.3, 0.02);
+      for (const s of [-1, 1]) put(sp, stat, C, 0x222222, s * 0.6, 0.25, 0, 0, 0, Math.PI / 2, 0.25, 0.95, 0.25);
+      put(sp, stat, C, 0x888888, 0, 1.9, 0, 0, 0, 0, 0.04, 2.1, 0.04);
+      for (let k = 0; k < 8; k++) put(sp, stat, CO, k % 2 ? P.yellow : P.red, 0, 2.9, 0, 0, (k / 8) * Math.PI * 2, 0, 1.3, 0.5, 1.3); // striped-ish umbrella
+      put(sp, stat, CO, P.red, 0, 2.9, 0, 0, 0, 0, 1.31, 0.5, 1.31);
+      // the giant hot dog mascot on top of the cart
+      put(sp, stat, C, 0xe8b060, 0, 1.3, 0, 0, 0, Math.PI / 2, 0.22, 1.2, 0.22);
+      put(sp, stat, C, 0xc0482a, 0, 1.42, 0, 0, 0, Math.PI / 2, 0.14, 1.5, 0.14);
+      put(sp, stat, B, P.yellow, 0, 1.58, 0, 0, 0, 0.2, 1.0, 0.03, 0.06);
+    }
     quad(signs, R.hotdog, sp, 0, 0.8, 0.475, 1.6, 0.4);
     const say = lines([
       "One hot dog. It is warm. It is a dog-shaped mystery. Delicious.",
@@ -68,12 +80,14 @@ export function createGags(spots: Partial<Record<GagKind, Spot>>, stat: Parts, g
 
   // ---- fortune machine
   sit("fortune", (sp) => {
-    put(sp, stat, B, P.purple, 0, 1.0, 0, 0, 0, 0, 1.0, 2.0, 0.8);
-    put(sp, stat, B, P.gold, 0, 2.05, 0, 0, 0, 0, 1.1, 0.12, 0.9);
-    put(sp, stat, B, P.deepPurple, 0, 1.55, 0.3, 0, 0, 0, 0.8, 0.7, 0.25);
-    put(sp, glowP, S, 0x9ad8ff, 0, 1.45, 0.3, 0, 0, 0, 0.22);
-    put(sp, stat, S, P.skin, 0, 1.78, 0.25, 0, 0, 0, 0.16); // the fortune teller's head
-    put(sp, stat, S, P.red, 0, 1.93, 0.25, 0, 0, 0, 0.17, 0.12, 0.17); // turban
+    if (!glb(sp, "prop/fortune")) { // the Blender model; these primitives until it loads
+      put(sp, stat, B, P.purple, 0, 1.0, 0, 0, 0, 0, 1.0, 2.0, 0.8);
+      put(sp, stat, B, P.gold, 0, 2.05, 0, 0, 0, 0, 1.1, 0.12, 0.9);
+      put(sp, stat, B, P.deepPurple, 0, 1.55, 0.3, 0, 0, 0, 0.8, 0.7, 0.25);
+      put(sp, glowP, S, 0x9ad8ff, 0, 1.45, 0.3, 0, 0, 0, 0.22);
+      put(sp, stat, S, P.skin, 0, 1.78, 0.25, 0, 0, 0, 0.16); // the fortune teller's head
+      put(sp, stat, S, P.red, 0, 1.93, 0.25, 0, 0, 0, 0.17, 0.12, 0.17); // turban
+    }
     quad(signs, R.fortune, sp, 0, 0.9, 0.41, 0.9, 0.24);
     const say = lines([
       "Your fortune: \"You will walk somewhere. Possibly here.\"",
@@ -88,11 +102,13 @@ export function createGags(spots: Partial<Record<GagKind, Spot>>, stat: Parts, g
 
   // ---- payphone
   sit("payphone", (sp) => {
-    put(sp, stat, C, 0x777777, 0, 1.0, 0, 0, 0, 0, 0.06, 2.0, 0.06);
-    put(sp, stat, B, 0x2a6ad0, 0, 1.5, 0.12, 0, 0, 0, 0.5, 0.8, 0.25);
-    put(sp, stat, B, 0x111111, -0.18, 1.5, 0.27, 0, 0, 0.2, 0.08, 0.36, 0.08);
-    put(sp, stat, B, 0xbbbbbb, 0.06, 1.5, 0.26, 0, 0, 0, 0.22, 0.3, 0.02);
-    put(sp, stat, B, 0x2a6ad0, 0, 2.05, 0.12, 0, 0, 0, 0.7, 0.1, 0.5);
+    if (!glb(sp, "prop/payphone")) { // the Blender model; these primitives until it loads
+      put(sp, stat, C, 0x777777, 0, 1.0, 0, 0, 0, 0, 0.06, 2.0, 0.06);
+      put(sp, stat, B, 0x2a6ad0, 0, 1.5, 0.12, 0, 0, 0, 0.5, 0.8, 0.25);
+      put(sp, stat, B, 0x111111, -0.18, 1.5, 0.27, 0, 0, 0.2, 0.08, 0.36, 0.08);
+      put(sp, stat, B, 0xbbbbbb, 0.06, 1.5, 0.26, 0, 0, 0, 0.22, 0.3, 0.02);
+      put(sp, stat, B, 0x2a6ad0, 0, 2.05, 0.12, 0, 0, 0, 0.7, 0.1, 0.5);
+    }
     quad(signs, R.phone, sp, 0, 1.97, 0.38, 0.6, 0.18);
     const say = lines([
       "♪ Dee-doo-dee-doo... Your call is important to us. ♪",
@@ -106,11 +122,13 @@ export function createGags(spots: Partial<Record<GagKind, Spot>>, stat: Parts, g
 
   // ---- ATM
   sit("atm", (sp) => {
-    put(sp, stat, B, 0x5a6070, 0, 0.95, 0, 0, 0, 0, 0.9, 1.9, 0.7);
-    put(sp, stat, B, 0x3a3f4a, 0, 1.25, 0.33, -0.3, 0, 0, 0.7, 0.5, 0.1);
-    put(sp, stat, B, 0x22252c, 0, 0.9, 0.36, 0, 0, 0, 0.5, 0.05, 0.03);
-    quad(signs, R.lol, sp, 0, 1.27, 0.39, 0.55, 0.3, 0);
-    quad(signs, R.atm, sp, 0, 1.75, 0.36, 0.6, 0.25);
+    if (!glb(sp, "prop/gagatm")) { // the Blender model (ticket A7); these primitives until it loads
+      put(sp, stat, B, 0x5a6070, 0, 0.95, 0, 0, 0, 0, 0.9, 1.9, 0.7);
+      put(sp, stat, B, 0x3a3f4a, 0, 1.25, 0.33, -0.3, 0, 0, 0.7, 0.5, 0.1);
+      put(sp, stat, B, 0x22252c, 0, 0.9, 0.36, 0, 0, 0, 0.5, 0.05, 0.03);
+    }
+    quad(signs, R.lol, sp, 0, 1.27, 0.378, 0.5, 0.28); // inside the screen's neon rim
+    quad(signs, R.atm, sp, 0, 1.79, 0.364, 0.62, 0.22); // on the teal header
     const say = lines(["lol", "lmao even", "Insufficient funds. Also insufficient vibes.", "ha. no.", "Card declined. Card also judged.", "Have you tried winning?"]);
     inter("town-atm", sp, "Use the ATM", 1.8, say);
   });
@@ -124,16 +142,18 @@ export function createGags(spots: Partial<Record<GagKind, Spot>>, stat: Parts, g
   let fx = 0, fz = 0, hasFountain = false;
   sit("fountain", (sp) => {
     hasFountain = true; fx = sp.x; fz = sp.z;
-    put(sp, stat, C, 0xb8b0a0, 0, 0.3, 0, 0, 0, 0, 2.4, 0.6, 2.4);
-    put(sp, stat, C, 0x3aa8d8, 0, 0.58, 0, 0, 0, 0, 2.2, 0.04, 2.2);
-    put(sp, stat, TO, 0xd0c8b8, 0, 0.6, 0, Math.PI / 2, 0, 0, 2.3, 2.3, 1.2);
-    put(sp, stat, C, 0xb8b0a0, 0, 1.1, 0, 0, 0, 0, 0.3, 1.2, 0.3);
-    // statue: the Unknown Gambler, pockets turned out
-    put(sp, stat, S, P.gold, 0, 2.05, 0, 0, 0, 0, 0.35, 0.5, 0.3);
-    put(sp, stat, S, P.gold, 0, 2.72, 0, 0, 0, 0, 0.22);
-    for (const s of [-1, 1]) {
-      put(sp, stat, S, P.gold, s * 0.42, 2.25, 0, 0, 0, s * 0.9, 0.08, 0.28, 0.08);           // shrugging arms
-      put(sp, stat, B, 0xf5f0e6, s * 0.34, 1.85, 0.05, 0, 0, 0, 0.14, 0.18, 0.05);            // empty pockets
+    if (!glb(sp, "prop/wishfountain")) { // the Blender model; these primitives until it loads
+      put(sp, stat, C, 0xb8b0a0, 0, 0.3, 0, 0, 0, 0, 2.4, 0.6, 2.4);
+      put(sp, stat, C, 0x3aa8d8, 0, 0.58, 0, 0, 0, 0, 2.2, 0.04, 2.2);
+      put(sp, stat, TO, 0xd0c8b8, 0, 0.6, 0, Math.PI / 2, 0, 0, 2.3, 2.3, 1.2);
+      put(sp, stat, C, 0xb8b0a0, 0, 1.1, 0, 0, 0, 0, 0.3, 1.2, 0.3);
+      // statue: the Unknown Gambler, pockets turned out
+      put(sp, stat, S, P.gold, 0, 2.05, 0, 0, 0, 0, 0.35, 0.5, 0.3);
+      put(sp, stat, S, P.gold, 0, 2.72, 0, 0, 0, 0, 0.22);
+      for (const s of [-1, 1]) {
+        put(sp, stat, S, P.gold, s * 0.42, 2.25, 0, 0, 0, s * 0.9, 0.08, 0.28, 0.08);           // shrugging arms
+        put(sp, stat, B, 0xf5f0e6, s * 0.34, 1.85, 0.05, 0, 0, 0, 0.14, 0.18, 0.05);            // empty pockets
+      }
     }
     quad(signs, R.fountain, sp, 0, 0.35, 2.42, 2.4, 0.3);
     const say = lines([
@@ -147,14 +167,16 @@ export function createGags(spots: Partial<Record<GagKind, Spot>>, stat: Parts, g
   });
   if (hasFountain) group.add(drops); else drops.count = 0;
 
-  // ---- busker (the person is a townsfolk special; here: guitar, case, tip sign)
+  // ---- busker (the person is a townsfolk special; here: guitar on its strap, open case, tent card)
   sit("busker", (sp) => {
-    put(sp, stat, S, 0xc07a3a, 0.05, 0.62, 0.3, 0, 0, 0.6, 0.2, 0.26, 0.08);
-    put(sp, stat, B, 0x6a4020, 0.32, 0.86, 0.3, 0, 0, 0.6, 0.05, 0.6, 0.04);
-    put(sp, stat, B, 0x2a1a10, 0, 0.06, 0.9, 0, 0.2, 0, 0.9, 0.12, 0.4);
-    put(sp, stat, B, 0x9a2040, 0, 0.1, 0.9, 0, 0.2, 0, 0.8, 0.04, 0.32);
-    for (let k = 0; k < 3; k++) put(sp, stat, C, P.gold, -0.2 + k * 0.17, 0.13, 0.88 + (k % 2) * 0.08, 0, 0, 0, 0.05, 0.01, 0.05);
-    quad(signs, R.tips, sp, 0, 0.35, 1.12, 0.4, 0.2, 0);
+    if (!glb(sp, "prop/busker")) { // the Blender model (ticket A7); these primitives until it loads
+      put(sp, stat, S, 0xc07a3a, 0.05, 0.62, 0.3, 0, 0, 0.6, 0.2, 0.26, 0.08);
+      put(sp, stat, B, 0x6a4020, 0.32, 0.86, 0.3, 0, 0, 0.6, 0.05, 0.6, 0.04);
+      put(sp, stat, B, 0x2a1a10, 0, 0.06, 0.9, 0, 0.2, 0, 0.9, 0.12, 0.4);
+      put(sp, stat, B, 0x9a2040, 0, 0.1, 0.9, 0, 0.2, 0, 0.8, 0.04, 0.32);
+      for (let k = 0; k < 3; k++) put(sp, stat, C, P.gold, -0.2 + k * 0.17, 0.13, 0.88 + (k % 2) * 0.08, 0, 0, 0, 0.05, 0.01, 0.05);
+    }
+    quad(signs, R.tips, sp, 0.067, 0.131, 0.998, 0.28, 0.14, -0.2094, -0.2618); // the tent card's front (busker.py result["tips"])
     const say = lines([
       "He plays a song about a man who bet his hat. He is not wearing a hat.",
       "You tip a button. He plays the button song. It's surprisingly good.",
@@ -167,11 +189,13 @@ export function createGags(spots: Partial<Record<GagKind, Spot>>, stat: Parts, g
 
   // ---- bus stop: the bus never comes, and a timer proves it
   sit("busstop", (sp) => {
-    for (const s of [-1, 1]) put(sp, stat, C, 0x777777, s * 1.4, 1.2, -0.5, 0, 0, 0, 0.05, 2.4, 0.05);
-    put(sp, stat, B, 0x9ad8ff, 0, 1.3, -0.55, 0, 0, 0, 2.9, 2.0, 0.04);
-    put(sp, stat, B, 0x5a6070, 0, 2.42, -0.2, 0, 0, 0, 3.1, 0.1, 1.0);
-    put(sp, stat, B, 0x8a5a2a, 0, 0.48, -0.25, 0, 0, 0, 2.4, 0.08, 0.45);
-    put(sp, stat, C, 0x777777, 1.9, 1.3, 0.3, 0, 0, 0, 0.04, 2.6, 0.04);
+    if (!glb(sp, "prop/busstop")) { // the Blender model; these primitives until it loads
+      for (const s of [-1, 1]) put(sp, stat, C, 0x777777, s * 1.4, 1.2, -0.5, 0, 0, 0, 0.05, 2.4, 0.05);
+      put(sp, stat, B, 0x9ad8ff, 0, 1.3, -0.55, 0, 0, 0, 2.9, 2.0, 0.04);
+      put(sp, stat, B, 0x5a6070, 0, 2.42, -0.2, 0, 0, 0, 3.1, 0.1, 1.0);
+      put(sp, stat, B, 0x8a5a2a, 0, 0.48, -0.25, 0, 0, 0, 2.4, 0.08, 0.45);
+      put(sp, stat, C, 0x777777, 1.9, 1.3, 0.3, 0, 0, 0, 0.04, 2.6, 0.04);
+    }
     quad(signs, R.bus, sp, 1.9, 2.55, 0.33, 0.9, 0.28);
     quad(signs, R.timer, sp, 0, 2.0, -0.52, 1.6, 0.42);
     const say = lines([
@@ -186,8 +210,10 @@ export function createGags(spots: Partial<Record<GagKind, Spot>>, stat: Parts, g
 
   // ---- newspaper box
   sit("news", (sp) => {
-    put(sp, stat, B, 0xd7263d, 0, 0.55, 0, 0, 0, 0, 0.55, 1.1, 0.45);
-    put(sp, stat, B, 0xf5f0e6, 0, 0.8, 0.23, 0, 0, 0, 0.4, 0.3, 0.02);
+    if (!glb(sp, "prop/news")) { // the Blender model; these primitives until it loads
+      put(sp, stat, B, 0xd7263d, 0, 0.55, 0, 0, 0, 0, 0.55, 1.1, 0.45);
+      put(sp, stat, B, 0xf5f0e6, 0, 0.8, 0.23, 0, 0, 0, 0.4, 0.3, 0.02);
+    }
     quad(signs, R.news, sp, 0, 1.0, 0.24, 0.5, 0.18);
     const say = lines([
       "HEADLINE: \"Local Bus Still Not Here\" (Day 9,000)",
@@ -219,6 +245,7 @@ export function createGags(spots: Partial<Record<GagKind, Spot>>, stat: Parts, g
   }
   const signMesh = signs.length ? new Mesh(merged(signs), toon(0xffffff, { map: tex, key: "townlife-atlas" })) : null;
   if (signMesh) group.add(signMesh);
+  if (glassP.length) group.add(new Mesh(merged(glassP), toon(0xffffff, { vertexColors: true, opacity: 0.45 })));
 
   const _m = new Matrix4(), _p = new Vector3(), _q = new Quaternion(), _s = new Vector3(), _zero = new Matrix4().makeScale(0, 0, 0);
   function update(t: number, _dt: number, vx: number, vz: number) {

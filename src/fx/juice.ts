@@ -10,6 +10,8 @@ export interface JuiceOptions {
   camera: PerspectiveCamera;
   root: HTMLElement;
   reduceMotion?: () => boolean;
+  /** False turns camera shake off. */
+  shake?: () => boolean;
   /** Play tick/bigwin/flop sounds from the overlays (default true). */
   sounds?: boolean;
 }
@@ -29,6 +31,7 @@ export interface Juice {
 }
 
 export const BIG_WIN_TIERS = [
+  { min: 25000, title: "JACKPOT!!!", cls: "t4" },
   { min: 5000, title: "ABSOLUTELY UNHINGED WIN", cls: "t3" },
   { min: 1500, title: "HUGE WIN", cls: "t2" },
   { min: 500, title: "BIG WIN", cls: "t1" },
@@ -85,7 +88,7 @@ export function createJuice(opts: JuiceOptions): Juice {
       const env = k < 0.15 ? k / 0.15 : Math.pow(1 - (k - 0.15) / 0.85, 2) * Math.cos((k - 0.15) * 9) * 1;
       fov += punchAmt * env;
     }
-    const s = rm() ? 0 : trauma * trauma;
+    const s = rm() || opts.shake?.() === false ? 0 : trauma * trauma;
     if (s > 0) {
       const f = 22;
       const yaw = 0.06 * s * noise1(t * f, 1), pitch = 0.06 * s * noise1(t * f, 2), roll = 0.09 * s * noise1(t * f, 3);
@@ -141,6 +144,17 @@ export function createJuice(opts: JuiceOptions): Juice {
     el.className = "jx-over " + cls;
     el.innerHTML = `<div class="jx-rays"></div><div class="jx-card"><div class="jx-title"></div><div class="jx-amt"></div></div><div class="jx-skip">TAP TO SKIP</div>`;
     el.querySelector(".jx-title")!.textContent = title;
+    if (countUp && cls !== "t1" && !rm()) { // big wins rain confetti and coins (built once per celebration, CSS does the motion)
+      const n = cls === "t4" ? 70 : cls === "t3" ? 50 : 30, burst = document.createElement("div");
+      burst.className = "jx-burst";
+      for (let i = 0; i < n; i++) {
+        const s = document.createElement("i");
+        s.className = i % 3 === 0 ? "jx-coin" : "jx-conf";
+        s.style.cssText = `--x:${(Math.random() * 100).toFixed(1)}vw;--d:${(0.9 + Math.random() * 1.6).toFixed(2)}s;--w:${(Math.random() * 0.6).toFixed(2)}s;--r:${Math.round(Math.random() * 720 - 360)}deg;--c:${["#f2b632", "#ff3d7f", "#2bb3a3", "#7dff5c", "#fff"][i % 5]}`;
+        burst.appendChild(s);
+      }
+      el.appendChild(burst);
+    }
     const amtEl = el.querySelector<HTMLElement>(".jx-amt")!;
     if (label) {
       const l = document.createElement("div");
@@ -183,7 +197,7 @@ export function createJuice(opts: JuiceOptions): Juice {
     const tier = BIG_WIN_TIERS.find((x) => amount >= x.min) ?? BIG_WIN_TIERS[2];
     overlay(tier.cls, tier.title, amount, "+", label, true);
     if (sfx) playSound("bigwin");
-    const lvl = tier.cls === "t3" ? 1 : tier.cls === "t2" ? 0.7 : 0.45;
+    const lvl = tier.cls === "t4" ? 1.25 : tier.cls === "t3" ? 1 : tier.cls === "t2" ? 0.7 : 0.45;
     shake(lvl, 0.6 + lvl * 0.6);
     punch(-6 - lvl * 8, 0.5);
     hitStop(tier.cls === "t1" ? 60 : 120);

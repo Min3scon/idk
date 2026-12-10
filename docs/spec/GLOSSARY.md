@@ -1,0 +1,30 @@
+# Glossary
+
+- **House Money**: the game. **The House** is the casino in Fortune Bay (DECISIONS 0010).
+- **Lucky Rover**: the crew's free RV. Runs start at its **camp** in the Dustbowl desert (`RV_SPOT`).
+- **Crew**: the friends in one room. Up to 8.
+- **Cash**: one player's own money on them. Street income goes here; dropped on wasted, cut on busted.
+- **Bank**: one player's own saved money (ATM, bank). Safe from death and arrest.
+- **Stash**: a safe in an owned home; only the owner takes out. Safe from death and arrest.
+- **Debt / Big Sal**: the loan the whole crew owes the shark. No game over: miss payments and goons come.
+- **Goons**: the shark's enforcers, sent when a payment is missed.
+- **Stars / wanted level**: 0-6, per player. Heat that police act on. Cops remember your outfit.
+- **Witness**: an NPC who saw a crime and may flee, film it or phone the police.
+- **Search area**: the circle around where police last saw a wanted player.
+- **Busted / Wasted**: arrested / knocked out cold. Both cost cash, never bank, never items, never the run.
+- **Downed**: at 0 health a player is down for a few seconds and a crewmate can revive them.
+- **Life**: the host-simulated people and traffic everyone sees (jobs, routines, reactions; DECISIONS 0011).
+- **Promotion**: a client asking the host to take over a person or car it touched (carjack, run-over).
+- **Networked NPC**: a host-simulated character (cops, goons, clerks, customers, street people).
+- **Host**: whoever runs the Room: the Node server, the P2P host browser, or solo.
+- **Place**: a point of interest (shop, ATM, house for sale, police station...). Every building is one.
+- **District**: a zone with its own look, people and places (strip, downtown, old town, suburb, desert...).
+- **Chunk**: a square of the world, the unit of rendering and streaming (city 128 m, terrain 256 m).
+- **Hotbar / Backpack**: a player's 8 + 20 inventory slots. The selected hotbar slot is what's in hand.
+- **Pickup**: cash or an item lying in the world that anyone can grab with E.
+- **Fizzy potion**: the crew's product. Brewed from a base plus mix-ins; effects set its price.
+- **Customer**: an NPC who texts to buy potions; loyalty raises what they pay and brings referrals.
+- **Home**: a house, flat or apartment a player owns (estate agent: Home Sweet Loan Realty).
+- **Act**: a networked action animation (smash, carjack, safe crack...), sent as `{t:"act"}`.
+- **System**: a client module with init/update/onMessage, registered in the game loop.
+- **Room module**: a host-side feature module (rules, messages, state, tick) inside the Room.

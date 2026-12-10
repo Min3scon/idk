@@ -1,0 +1,149 @@
+# Decisions (open-world build)
+
+Newest first. Each: what, why, what else was considered. Made overnight on 2026-12-09 while Jack
+slept; he was asked these in chat with these defaults.
+
+## 0013 Fortune Bay is an island; runs start in the desert (ticket W2)
+Jack (playtest 2): "not a square", real hills and mountains; then "you start the game outside, in an abandoned
+desert ... hop into the RV ... and drive back to the main city. Exactly Schedule 1."
+- **One shared height function.** shared/terrain.ts builds an 8 m height grid at load (deterministic, ~0.3 s, host and
+  client agree); `groundY(x, z)` is where feet and wheels go (bilinear, never below the water line, 0 off the grid,
+  so interiors at x 3800+ are unaffected). Gameplay stays 2D: positions are x/z, `y` stays "height above ground"
+  and renderers add groundY. Cars pitch and roll to the slope; no slope physics (arcade).
+- **The city keeps its flat basin (y 0) and its grid; the island grows round it**: a desert lobe in the west (dunes,
+  mesas, cacti), a mountain range across the north (Jackpot Peak ~400 m, snow), hills, Lake Lucky, beaches. The desert
+  camp pad is flat at y 0 too, so the city generator's buildings and the Rover camp scene need no heights.
+- **Highways are separate from the city streets**: `HIGHWAYS` (any-angle pieces, graded into the terrain, max 22%)
+  join `ROADS` (axis-aligned city grid, unchanged) at their first point. GPS routes over both; ambient traffic and
+  walkers stay on `ROADS` for now. Sea and lake edges are wall colliders (`WATER_BOXES`).
+- **RV_SPOT is the Dustbowl camp** (about 1.3 km of winding Dustbowl Hwy, ~2 min in the Rover, to the city's west
+  edge); Shady Acres stays a trailer park in town. Considered: a flat bigger square, hills inside the city (every
+  building and street would need heights; later, if wanted).
+
+## 0012 Inventory rules (ticket I1)
+- **Death keeps your items.** Getting wasted already drops 10% of your cash where you fell and getting busted
+  costs 30%; the backpack (weapons, ammo, loot, potions) stays with you, like GTA V and Schedule 1. Losing a
+  whole haul to one bad fight is not fun in a goofy co-op game. Considered: dropping the backpack as a pickup
+  (GTA Online-style) or confiscating weapons on a bust; revisit if death feels free.
+- **Empty hands by default.** Selected slot -1 = nothing in hand (no fists widget); 1-8 or the mouse wheel pick
+  a hotbar slot and the same key again puts it away. A gun you pick up is only in your hand if it lands in the selected slot.
+- **Tab / I = backpack.** The GTA weapon wheel is gone: weapons are hotbar items. Considered keeping the wheel on
+  Tab and the backpack on I only; one way to pick weapons is simpler.
+- **The inventory owns weapons and ammo.** The gun in the selected slot is the gun in hand; its loaded rounds live
+  in the item (a dropped or handed-over gun keeps them), its reserve is the ammo items you carry.
+- **No drop hotkey.** G is already pick up / throw a person; drag an item out of the backpack to drop it.
+  Give = stand next to a crewmate with the item in hand and press E.
+
+## 0011 NPCs and traffic live on the host; every person has a life (ticket N2, supersedes 0001)
+Jack (playtest 2): "copy GTA 6 NPCs 1-to-1", "everything on the server: if he steals a car and the NPC gets annoyed,
+everyone sees it". Research: docs/research/gta6-npcs.md.
+- The host simulates the street crowd (shared/room/life.ts, ~22 people per player within 110 m, fewer at night) and
+  traffic (shared/room/traffic.ts, ~10 cars per player within 120 m); players standing together share them. Clients
+  draw them from snapshots with interpolation; no local walkers remain (the gag characters stay local decoration).
+- One NPC brain (shared/npc/sim.ts + life.ts): a person from a seed (job by district, uniform, temperament, ~5% armed,
+  cash), routines by the room clock, activities (phone, sitting, window shopping, chatting groups), witnesses flee,
+  cower, film or gawp, carjacked drivers chase / draw / cower / phone the police, armed people draw only when properly
+  provoked (never unprovoked). Interiors are peopled by purpose (patients in beds, worshippers, office workers...).
+- Drivers keep lanes, stop at lights on the room clock, indicate, queue, honk at people in the road, go round them;
+  an angry one shoves through. Gunfire makes them floor it; a timid one bails out.
+- Budget: brains near a player every 100 ms, far ones every 2nd / 4th tick; snapshots carry traffic as a flat number
+  list, far NPCs every other snapshot. Measured (shared/room/life.perf.ts, node): whole room tick 0.2 ms (1 player)
+  to 0.66 ms (8 players spread out, 97 NPCs + 36 cars); ~13 KB/s of snapshots per player.
+- Considered: keeping 0001 (cheap, but friends saw different crowds and the carjack victim was invented by one
+  client), deterministic clock-driven traffic (free sync but can't react to players).
+
+## 0010 The casino is called The House (2026-12-09)
+
+Jack: the game is House Money; nothing is called Lucky Lobby any more. The casino in Fortune Bay is
+**The House** ("the house always wins"). The van stays the Lucky Rover. Old localStorage keys keep the
+`luckylobby.` prefix so saves and settings survive.
+
+## 0009 Jack's first playtest (21:20 UTC): polish over breadth
+- Main menu is Schedule 1-style from OUTSIDE the Lucky Rover (you standing beside it); the run starts with
+  everyone standing outside, third person, never stuck in a seat (F always gets you out).
+- The Rover's inside is its own enclosed room, bigger on the inside, no view of the outside world.
+- UI rebuilt from scratch in Schedule 1's look and layout; no legacy casino-run widgets, nothing overlaps,
+  every UI change animates, no HUD in menus, health only shown when it matters.
+- Schedule 1-style hotbar + backpack inventory; unarmed shows no weapon widget.
+- Every action has a real animation (car smash/entry/carjack, safe cracking, searching...), fluid blends.
+- Every model is audited by eye for clipping and fit (Rover interior first).
+
+## 0008 "House Money": nothing fake, every building enterable, start next to the Lucky Rover (21:30)
+- The game is called **House Money** (gambling phrase + you rob every house; runners-up Snake Eyes, Bad
+  Odds). The crew's RV is the **Lucky Rover** (Jack's name for the van). The casino keeps the name Lucky Lobby.
+- You start standing next to the Rover (free, yours) at the trailer park outside Fortune Bay and drive
+  into the city, like Schedule 1. The Rover is drivable and you can walk inside it.
+- Nothing is fake: every building can be entered and robbed (procedural interiors generated from the
+  building's kind and seed, entered through its door), every NPC can be talked to and interacted with and
+  can act for itself (including pulling a weapon when provoked, never for no reason), and every car can
+  be stolen, including one someone is driving (pull them out).
+- The design mixes Schedule 1, GTA and Gamble With Your Friends; research in docs/research/.
+
+## 0007 Art direction "Toybox Neon" and the rest of the grilling (20:40, all approved)
+- Style name **Toybox Neon**: chunky toy shapes, fat bevels, flat toon colours, warm golden-hour days,
+  purple/teal neon nights, slightly squashed and bouncy. Every asset is remade in Blender to it, modelled
+  properly (edit-mode modelling, subdivision, booleans, remesh/sculpt), never raw intersecting boxes; the
+  old procedural cars/people/buildings are replaced, not kept beside them.
+- Characters: egg-bean body, head about half the height, stubby limbs; eyes/brows/mouth inset in the face so
+  nothing pokes through hats or hair; hats on a fitted head socket; squashy blinking eyes; swappable mouths;
+  body colour + 3 shapes + 6 eyes + 6 mouths + 8 hairstyles, then clothes.
+- Clothes slots hat/top/bottoms/shoes/accessory; stripping goes down to patterned boxers and a vest, never less.
+- No blood: cartoon puffs (stars, dust, a tooth or a coin), goofy ragdolls that poof away. Guns are chunky and
+  cartoonish with bright accents.
+- City name **Fortune Bay**; game and casino stay Lucky Lobby.
+- Opening: wake up in the RV, the shark calls on a flip phone, ~40 s, skippable.
+- If time runs short, protect in this order: looks and polish; GTA core (cars, guns, cops, robbing); RV start +
+  3D menu + loading screen; casino; potions; houses.
+- Low preset keeps the same models and drops extras (shadows, distance, crowd size).
+- Police: forgiving at 1-2 stars, dangerous from 4, silly army with a tank at 6. Busted/wasted cost pocket cash.
+- If a school network blocks P2P the game falls back to solo; a hosted server is a NEEDS-JACK note.
+
+## 0006 Jack's answers (19:45): Schedule 1 money, RV start, potions, clothes memory
+Supersedes 0003's shared crew bank. Each player has their own cash and bank and can give money to
+friends (in person or by phone transfer), like Schedule 1's co-op. The crew still shares one loan-shark
+debt (anyone pays; goons if a morning collection fails; never game over). The crew starts together in
+an RV at the trailer park; the main menu is 3D inside that RV with a crew lobby; late joiners spawn at
+the RV. A Schedule 1-style production loop uses made-up, school-safe products: bootleg fizzy potions
+brewed in the RV. Clothes can be changed or removed, and police and witnesses remember a suspect's
+outfit. Wanted heat is shared by anyone with the wanted player or in their car. PC only. Models are
+built in Blender (scripts in `assets-src/`) under strict triangle budgets. No LLM for NPCs (no free key).
+Teammates are play-testers, so merging to `main` needs no review.
+
+## 0005 Merge milestones to main so GitHub Pages can be tested
+Pages deploys only from `main`. Jack asked for testing on the real Pages build, so finished,
+green milestones go to `main` through PRs on the `jack/open-world` integration branch, merged
+without a teammate review. Considered: a second Pages site for previews (needs repo settings
+changes only Jack can make).
+
+## 0004 Wanted stars are per player; a car shares its driver's heat
+Each player has their own 0-6 stars (host-authoritative). Police target the wanted player and the
+vehicle they are in, so passengers share the danger. Shooting at police gives you your own stars.
+Why: one friend running off with 5 stars should not ruin everyone's evening (Jack's own worry),
+but riding along should be risky. Same model as GTA Online. Considered: one shared crew wanted level
+(punishes bystanders; no "split up" tactics).
+
+## 0003 Money: shared crew bank plus personal pocket cash; no rounds, no game over
+The crew bank is Gamble With Your Friends' shared account ("it's not my money, it's our money"):
+the casino, houses, cars and the loan-shark debt use it. Pocket cash is per player: earned on the
+street, spent on guns, clothes and food, partly lost when wasted (dropped as a cash bag) or busted
+(confiscated), safe once deposited at an ATM, a bank or the casino cage. The round timer, targets
+and the game-over screen are gone. The long goal is a loan-shark debt with a payment collected each
+in-game morning; missing it sends goons after the crew instead of ending the run. Paying it all off
+plays an ending and the game continues. Host settings can switch the shark off.
+Why: Jack's crew never reached round 2. GWYF's own players complained about the quota and timer,
+and its developer added a timer toggle and Endless mode. Considered: fully separate wallets (loses
+the shared-pot comedy), keeping rounds with a softer curve (still ends sessions).
+
+## 0002 One 2 km city, flat, axis-aligned roads, streamed in 128 m chunks
+Big enough to feel huge in a browser (5 minutes to cross on foot, about a minute by car), cheap to
+generate on the server, and it keeps the existing road-graph traffic code. Considered: terrain
+height and curved roads (looks nicer, but every system - cars, peds, colliders, camera - would need
+height and spline work; not doable well in one night).
+
+## 0001 Ambient is local, consequences are shared (superseded by 0011: the host simulates the crowd and traffic)
+Crowds and traffic are simulated per client as decoration. When a player touches one, it becomes a
+networked entity the host simulates. Police, goons, clerks, mission people and cars players used
+are always networked. Why: a P2P host is a browser; simulating a full crowd for 8 players there and
+syncing it would cost the frame rate we need, while everything players actually interact with is
+still the same on every screen. Considered: host-simulates-everything (true sync of every ped,
+heavy), fully local NPCs (friends would see different victims and police).

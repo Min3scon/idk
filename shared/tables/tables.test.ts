@@ -27,7 +27,6 @@ function fakeHost(money = 10_000, seed = 42) {
       s = (s * 1664525 + 1013904223) >>> 0;
       return s / 2 ** 32;
     },
-    money: () => h.money,
     take: (_p, a) => {
       if (a > h.money) return false;
       h.money -= a;

@@ -9,6 +9,7 @@ import {
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { FLOOR, OBSTACLES } from "../../shared/layout";
+import { RV_SPOT } from "../../shared/town";
 import { PALETTE, canvasTex, glow, toon } from "./materials";
 
 export interface Interactable {
@@ -521,6 +522,14 @@ export function createExtras(scene: Scene, quality: "low" | "high"): { root: Gro
     { id: "janitor", x: jan.x, z: jan.z + 0.6, r: 1.4, label: "Ask the janitor about the spill", onUse: say.janitor },
   ];
 
+  // Dustbowl camp gags (Z1): two vultures circle the Rover, hopeful; a tumbleweed bowls across the pad now and then
+  const camp = new Group(); camp.name = "camp-gags"; root.add(camp);
+  const feather = toon(0x2b2420), vultures = [0, 1].map(() => {
+    const v = new Group(), body = new Mesh(S, feather), wing = new Mesh(B, feather), head = new Mesh(S, toon(0xd98a7a));
+    body.scale.set(0.35, 0.3, 0.7); wing.scale.set(3.2, 0.06, 0.7); head.scale.setScalar(0.16); head.position.z = 0.75;
+    v.add(body, wing, head); camp.add(v); return v;
+  });
+  const weed = new Mesh(new SphereGeometry(0.55, 7, 5), toon(0xa8864f)); camp.add(weed);
   const dummy = new Object3D();
   const hash = (n: number) => { const s = Math.sin(n * 12.9898) * 43758.5453; return s - Math.floor(s); };
 
@@ -529,6 +538,14 @@ export function createExtras(scene: Scene, quality: "low" | "high"): { root: Gro
     interactables,
     update(t, dt) {
       now = t;
+      vultures.forEach((v, i) => {
+        const a = t * 0.18 + i * Math.PI, r = 16 + i * 5;
+        v.position.set(RV_SPOT.x + Math.cos(a) * r, 26 + i * 4 + Math.sin(t * 0.7 + i) * 1.2, RV_SPOT.z + Math.sin(a) * r);
+        v.rotation.set(0, -a, 0.35); // nose along the circle, banked in
+      });
+      const k = (t % 22) / 9; // rolls for 9 s of every 22
+      weed.visible = k < 1;
+      if (k < 1) { weed.position.set(RV_SPOT.x - 28 + k * 56, 0.55 + Math.abs(Math.sin(k * 19)) * 0.6, RV_SPOT.z + 9 + Math.sin(k * 5) * 2); weed.rotation.set(k * 30, 0, -k * 40); }
       // secret door: back off the wall (first 30 %), then slide aside behind the right wall segment
       panelP += Math.sign((open ? 1 : 0) - panelP) * Math.min(Math.abs((open ? 1 : 0) - panelP), dt * 0.9);
       const back = Math.min(1, panelP / 0.3), side = Math.max(0, (panelP - 0.3) / 0.7);

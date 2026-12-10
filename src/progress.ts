@@ -1,6 +1,7 @@
 // The player's own profile, kept in this browser: name, look, level and XP (quests give XP, levels unlock cosmetics).
 
-import { ACCESSORIES, COLORS, HATS, OUTFITS, xpForLevel } from "../shared/cosmetics";
+import { ACCESSORIES, HATS, OUTFITS, xpForLevel } from "../shared/cosmetics";
+import { randomLook } from "../shared/look";
 import type { Look } from "../shared/protocol";
 
 const KEY = "lucky-lobby-profile-v1";
@@ -19,7 +20,7 @@ const randomOf = <T>(list: readonly T[]) => list[Math.floor(Math.random() * list
 function fresh(): Profile {
   return {
     name: "",
-    look: { color: randomOf(COLORS), hat: randomOf(HATS.filter((h) => h.level === 1)).id, outfit: "tee", accessory: "none" },
+    look: randomLook(),
     level: 1,
     xp: 0,
     bestNight: 0,

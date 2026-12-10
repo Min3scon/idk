@@ -1,0 +1,159 @@
+// Camera: third-person orbit on foot, over-the-shoulder when seated, higher in jobs, chase camera in a car.
+
+import { Vector3 } from "three";
+import { carSpec } from "../../../shared/cars";
+import { ARENA, FLOOR, OBSTACLES, TABLES } from "../../../shared/layout";
+import { groundY } from "../../../shared/terrain";
+import { isIndoors } from "../../../shared/town";
+import { chaseCamera, resetChaseCamera } from "../../vehicles/camera";
+import { applyAimCamera } from "../../combat/aim";
+import { camPullSmoother, cameraCollide, collideBoxes, collideCircles } from "../../world/camera-collide";
+import { roverSolids } from "./rover";
+import { peopleNear } from "./npcs";
+import type { GameCtx } from "../context";
+import { actFrame } from "./acts";
+import type { System } from "../system";
+
+let ctx: GameCtx;
+let camTarget: Vector3;
+const camPos = new Vector3();
+const pulled = new Vector3();
+/** Outdoors the camera boom is pulled in front of buildings: fast in, slow back out. */
+const smoothPull = camPullSmoother();
+
+/** The Rover's body near you, refilled each frame (no allocation): the boom stops at its side instead of inside it. */
+const rv = Array.from({ length: 6 }, () => ({ x: 0, z: 0, r: 0 }));
+let nRv = 0;
+const addRv = (x: number, z: number, r: number) => { if (nRv < rv.length) { const c = rv[nRv++]; c.x = x; c.z = z; c.r = r; } };
+/** Casino pillars (their plinths are wider than the shaft) and the chip fountain. */
+const PILLARS = OBSTACLES.map((o) => ({ x: o.x, z: o.z, r: o.r * 1.4 }));
+/** People around you (NPCs, walkers), refilled each frame: the boom stops in front of them, not inside a head. */
+const ppl = Array.from({ length: 12 }, () => ({ x: 0, z: 0, r: 0 }));
+let nPpl = 0;
+const addPpl = (x: number, z: number, r: number) => { if (nPpl < ppl.length) { const c = ppl[nPpl++]; c.x = x; c.z = z; c.r = r; } };
+function peoplePull(head: Vector3, pos: Vector3): number {
+  nPpl = 0;
+  for (const n of ctx.world.props.npcs) if (Math.abs(n.x - head.x) < 7 && Math.abs(n.z - head.z) < 7) addPpl(n.x, n.z, 0.45);
+  peopleNear(head.x, head.z, 7, addPpl);
+  return nPpl ? collideCircles(head, pos, pulled, ppl, head.y + 0.35, nPpl) : 1;
+}
+function collide(head: Vector3, pos: Vector3, dt: number, onFoot = false) {
+  nRv = 0;
+  if (onFoot) roverSolids(head.x, head.z, addRv); // not from a seat: the chase camera would hit the van it follows
+  const k = Math.min(cameraCollide(head, pos, pulled), nRv ? collideCircles(head, pos, pulled, rv, groundY(head.x, head.z) + 3.4, nRv) : 1, onFoot ? peoplePull(head, pos) : 1);
+  pos.lerpVectors(head, pos, smoothPull(k, dt));
+}
+/** Seconds left to swing the camera round to face the table you just sat at. */
+let seatTurn = 0;
+/** Smoothed framing for big action moments (smash, safe, carjack...): pull in, drop, swing to a 3/4 view. */
+let frame = 0;
+const ROOM = { ...FLOOR, top: 5.6 };
+const ARENA_BOX = { minX: ARENA.minX - 5, maxX: ARENA.maxX + 5, minZ: ARENA.minZ - 5, maxZ: ARENA.maxZ + 5, top: 30 };
+const OPEN_SKY = { minX: -1e4, maxX: 1e4, minZ: -1e4, maxZ: 1e4, top: 1e4 };
+
+function resize() {
+  const { renderer, camera } = ctx;
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.fov = ctx.settings.fov + (camera.aspect < 1 ? 10 : 0);
+  camera.updateProjectionMatrix();
+}
+
+function placeCamera(dt: number) {
+  const { camera, cam, me, net, challenge } = ctx;
+  const vehicles = ctx.world.vehicles;
+  const mine = net && ctx.myCarId() ? vehicles.myCar() : null;
+  if (mine) {
+    const st = vehicles.state(mine.id);
+    chaseCamera(camera, mine, dt, 0, st ? carSpec(st.model)?.length : undefined);
+    camTarget.set(mine.x, 1.55 + groundY(mine.x, mine.z), mine.z);
+    collide(camTarget, camera.position, dt);
+    cam.yaw = mine.ry + Math.PI;
+    return;
+  }
+  const seat = net ? ctx.mySeat() : null;
+  const table = seat ? TABLES.find((x) => x.id === seat.table) : null;
+  let pitch = cam.pitch;
+  let dist = cam.dist * (camera.aspect < 1 ? 1.25 : 1);
+  let px = me.x, pz = me.z, py = 1.55 + groundY(me.x, me.z);
+  if (challenge) {
+    // Jobs have walls and corridors: look down over them from a bit higher.
+    pitch = Math.max(pitch, 0.7);
+    dist = Math.max(dist, 6);
+  }
+  if (ctx.world.interior.active) {
+    // Inside a building: look down into it over the cut-away walls.
+    pitch = Math.max(pitch, 0.8);
+    dist = Math.max(dist, 7.5);
+  }
+  if (table) {
+    // Seated: over your shoulder towards the table, a bit higher so the felt is readable.
+    const want = Math.atan2(me.x - table.x, me.z - table.z);
+    if (seatTurn > 0) {
+      seatTurn = Math.max(0, seatTurn - dt);
+      cam.yaw += Math.atan2(Math.sin(want - cam.yaw), Math.cos(want - cam.yaw)) * Math.min(1, dt * 5);
+    }
+    px = me.x + (table.x - me.x) * 0.45;
+    pz = me.z + (table.z - me.z) * 0.45;
+    py = 1.1;
+    pitch = Math.max(pitch, 0.55);
+    dist = Math.max(dist, 3.2 + table.r);
+  }
+  if (!net) cam.yaw += dt * 0.06; // slow orbit behind the title screen
+  frame += (actFrame() - frame) * Math.min(1, dt * 4);
+  dist *= 1 - 0.3 * frame;
+  pitch += (0.22 - pitch) * 0.6 * frame;
+  const yaw = cam.yaw + 0.5 * frame;
+  const k = cam.snap ? 1 : Math.min(1, dt * 10);
+  cam.snap = false;
+  camTarget.x += (px - camTarget.x) * k;
+  camTarget.y += (py - camTarget.y) * k;
+  camTarget.z += (pz - camTarget.z) * k;
+
+  // Keep the camera inside the room (or the arena) so it never looks through a wall.
+  // Outdoors there's no room to stay inside: only keep the camera above the ground.
+  const inside = ctx.world.interior.active;
+  const outdoors = !challenge && !inside && !isIndoors(camTarget.x, camTarget.z);
+  const b = challenge ? ARENA_BOX : inside ? ctx.world.interior.box : outdoors ? OPEN_SKY : ROOM;
+  const ox = Math.sin(yaw) * Math.cos(pitch);
+  const oy = Math.sin(pitch);
+  const oz = Math.cos(yaw) * Math.cos(pitch);
+  let d = dist;
+  const m = 0.35;
+  if (ox > 0) d = Math.min(d, (b.maxX - m - camTarget.x) / ox);
+  if (ox < 0) d = Math.min(d, (b.minX + m - camTarget.x) / ox);
+  if (oz > 0) d = Math.min(d, (b.maxZ + (challenge || inside ? -m : 2.0) - camTarget.z) / oz);
+  if (oz < 0) d = Math.min(d, (b.minZ + m - camTarget.z) / oz);
+  if (oy > 0) d = Math.min(d, (b.top - camTarget.y) / oy);
+  d = Math.max(0.8, d);
+  const camX = camTarget.x + ox * d, camZ = camTarget.z + oz * d;
+  camPos.set(camX, Math.max(groundY(camX, camZ) + 0.35, camTarget.y + oy * d), camZ);
+  if (outdoors) collide(camTarget, camPos, dt, !seat);
+  else if (!challenge && !inside) camPos.lerpVectors(camTarget, camPos, smoothPull(Math.min(collideCircles(camTarget, camPos, pulled, PILLARS, 5.6), seat ? 1 : peoplePull(camTarget, camPos)), dt));
+  else if (inside) camPos.lerpVectors(camTarget, camPos, smoothPull(Math.min(collideBoxes(camTarget, camPos, pulled, ctx.world.interior.camWalls, inside.height), seat ? 1 : peoplePull(camTarget, camPos)), dt));
+  camera.position.copy(camPos);
+  camera.lookAt(camTarget.x, camTarget.y + 0.15, camTarget.z);
+  applyAimCamera(camera, me.x, me.z, cam.yaw, cam.pitch, ctx.combat.aim, dt);
+  if (inside) ctx.world.interior.cutaway(camera.position.x, camera.position.z);
+}
+
+export const cameraSystem: System = {
+  name: "camera",
+  init(c) {
+    ctx = c;
+    addEventListener("resize", resize);
+    ctx.bus.on("settings", () => { ctx.cam.dist = ctx.settings.camDistance; resize(); });
+    resize();
+    camTarget = new Vector3(ctx.me.x, 1.5, ctx.me.z);
+    ctx.bus.on("sat", () => {
+      seatTurn = 0.8;
+    });
+    ctx.bus.on("leftCar", () => {
+      resetChaseCamera(ctx.camera);
+      ctx.cam.snap = true;
+    });
+  },
+  update(dt) {
+    placeCamera(dt);
+  },
+};

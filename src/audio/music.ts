@@ -1,5 +1,7 @@
-// Lucky Lobby audio: WebAudio-synthesized lounge music + sound effects.
+// House Money audio: WebAudio-synthesized lounge music + sound effects.
 // No audio files, no dependencies. AudioContext is created lazily.
+
+import { playSample } from "./samples";
 
 type Intensity = 0 | 1 | 2;
 
@@ -267,6 +269,7 @@ export function footstep(): void {
 }
 
 export function cardDeal(): void {
+  if (playSample("card")) return;
   const c = ready();
   if (!c || !sfxBus) return;
   const t = c.currentTime;
@@ -275,6 +278,7 @@ export function cardDeal(): void {
 }
 
 export function chipClack(): void {
+  if (playSample("chip")) return;
   const c = ready();
   if (!c || !sfxBus) return;
   const t = c.currentTime;
@@ -286,6 +290,7 @@ export function chipClack(): void {
 }
 
 export function rouletteTick(): void {
+  if (playSample("wheel_tick")) return;
   const c = ready();
   if (!c || !sfxBus) return;
   const t = c.currentTime;

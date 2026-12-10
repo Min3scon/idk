@@ -1,6 +1,8 @@
 // Front-end shell: title screen, settings, pause menu, credits. DOM only, overlaid on the live 3D scene.
 import "./menu.css";
+import { ACTIONS, type Action } from "../input";
 import { loadSettings, onSettingsChange, saveSettings, type Settings } from "./settings";
+import { PRESETS, conflicts, keyLabel, rebind, resetBindings } from "./settings-logic";
 
 type Close = () => void;
 
@@ -58,46 +60,51 @@ function button(label: string, cls: string, onClick: () => void, onHover?: () =>
 /* ------------------------------------------------------------------ title */
 
 export interface TitleOpts {
-  onPlay(room: string | null): void;
+  /** Play: host a new crew (friends join with your code). */
+  onHost(): void;
+  onJoin(code: string): void;
+  onSolo(): void;
+  /** Room code of the newest save game: shows Continue. */
+  continueCode?: string | null;
+  onContinue?(): void;
   onCustomize(): void;
-  onAchievements(): void;
   onSettings(): void;
-  onCredits?(): void;
+  onCredits(): void;
   onHover?(): void;
   version: string;
-  /** Show a "press any key" splash first. Default true. */
-  splash?: boolean;
 }
 
-const TAGLINES = [
-  "The house always wins. The house has never met you.",
-  "Fictional money. Real bad decisions.",
-  "Bring friends. Lose together.",
-  "Now with 40% more chickens.",
-];
+/** Chunky toy lettering: eight burgundy layers for the extrusion, mustard on top. */
+function logo(): HTMLElement {
+  const wrap = h("div", "hm-logo");
+  const layers = Array.from({ length: 8 }, (_, i) => `<use href="#hm-word" x="${i + 1}" y="${i + 1}" fill="#7a1730" stroke="#1b0f2e" stroke-width="8"/>`).join("");
+  wrap.innerHTML = `<svg viewBox="0 0 500 236" role="img" aria-label="House Money">
+    <defs><g id="hm-word" font-family="'Bowlby One', Impact, sans-serif" font-size="112" stroke-linejoin="round" paint-order="stroke">
+      <text x="6" y="104">HOUSE</text><text x="34" y="220">MONEY</text></g></defs>
+    ${layers}<use href="#hm-word" fill="#f2b632" stroke="#1b0f2e" stroke-width="8"/></svg>`;
+  return wrap;
+}
+
+function item(title: string, sub: string, onClick: () => void, onHover?: () => void): HTMLButtonElement {
+  const b = button("", "hm-item", onClick, onHover);
+  b.classList.remove("lm-btn");
+  b.append(h("span", "hm-item-t", title), h("span", "hm-item-s", sub));
+  return b;
+}
 
 export function openTitleScreen(root: HTMLElement, opts: TitleOpts): Close {
-  const el = h("div", "lm-screen lm-title");
-  const logo = h("div", "lm-logo");
-  logo.append(h("div", "lm-logo-top", "LUCKY"), h("div", "lm-logo-bot", "LOBBY"));
-  const tag = h("div", "lm-tagline", TAGLINES[Math.floor(Math.random() * TAGLINES.length)]);
-  const head = h("div", "lm-title-head");
-  head.append(logo, tag);
-
-  const menu = h("div", "lm-menu");
-  const press = h("button", "lm-press", "PRESS ANY KEY");
-  press.type = "button";
-
-  const join = h("form", "lm-join");
-  const input = h("input", "lm-input lm-nav");
+  const el = h("div", "hm-panel hm-title");
+  const menu = h("div", "hm-menu");
+  const join = h("form", "hm-join");
+  const input = h("input", "hm-input lm-nav");
   input.maxLength = 8;
-  input.placeholder = "ROOM CODE";
+  input.placeholder = "Room code";
   input.autocomplete = "off";
   input.spellcheck = false;
   input.setAttribute("aria-label", "Room code, 4 to 8 letters or numbers");
-  const go = button("GO", "lm-go", () => undefined, opts.onHover);
+  const go = h("button", "hm-go lm-nav", "Join");
   go.type = "submit";
-  const err = h("div", "lm-err");
+  const err = h("div", "hm-err");
   join.append(input, go, err);
   input.addEventListener("input", () => {
     input.value = input.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
@@ -107,63 +114,32 @@ export function openTitleScreen(root: HTMLElement, opts: TitleOpts): Close {
     e.preventDefault();
     if (!/^[A-Z0-9]{4,8}$/.test(input.value)) {
       err.textContent = "Codes are 4 to 8 letters or numbers.";
-      join.classList.remove("lm-shake");
-      void join.offsetWidth;
-      join.classList.add("lm-shake");
       input.focus();
       return;
     }
-    opts.onPlay(input.value);
+    opts.onJoin(input.value);
   });
-
-  const play = button("PLAY", "lm-primary", () => opts.onPlay(null), opts.onHover);
-  const sub = h("span", "lm-btn-sub", "new casino, invite friends");
-  play.appendChild(sub);
-  const joinBtn = button("JOIN WITH CODE", "", () => {
+  const play = item("Play", "Host a crew. Friends join with your code.", () => opts.onHost(), opts.onHover);
+  const joinBtn = item("Join", "Got a code from a friend?", () => {
     join.classList.toggle("on");
     if (join.classList.contains("on")) input.focus();
   }, opts.onHover);
+  const cont = opts.continueCode ? item("Continue", `Back to room ${opts.continueCode}: your cash, home and cars.`, () => opts.onContinue?.(), opts.onHover) : null;
+  if (cont) menu.append(cont);
   menu.append(
-    play,
-    joinBtn,
-    join,
-    button("CHARACTER", "", () => opts.onCustomize(), opts.onHover),
-    button("ACHIEVEMENTS", "", () => opts.onAchievements(), opts.onHover),
-    button("SETTINGS", "", () => opts.onSettings(), opts.onHover),
-    button("CREDITS", "", () => (opts.onCredits ? opts.onCredits() : openCredits(root, () => undefined)), opts.onHover),
+    play, joinBtn, join,
+    item("Solo", "Just you, the Rover and a lot of debt.", () => opts.onSolo(), opts.onHover),
+    item("Character", "Change your look and name.", () => opts.onCustomize(), opts.onHover),
+    item("Settings", "Controls, graphics, sound.", () => opts.onSettings(), opts.onHover),
+    item("Credits", "Who to blame.", () => opts.onCredits(), opts.onHover),
   );
-
-  const foot = h("div", "lm-foot");
-  foot.append(h("span", "", opts.version), h("span", "lm-foot-note", "Fictional money only. No real gambling."));
-
-  el.append(head, press, menu, foot);
+  const foot = h("div", "hm-foot");
+  foot.append(h("span", "", `v${opts.version}`), h("span", "", "Play money only. No real gambling."));
+  el.append(logo(), menu, foot);
   const close = mount(root, el);
-
-  let revealed = false;
-  const reveal = () => {
-    if (revealed) return;
-    revealed = true;
-    el.classList.add("lm-revealed");
-    play.focus();
-  };
-  if (opts.splash === false) reveal();
-  press.addEventListener("click", reveal);
-  el.addEventListener("pointerdown", (e) => {
-    if (!revealed) {
-      e.preventDefault();
-      reveal();
-    }
-  });
-
+  (cont ?? play).focus();
   const onKey = (e: KeyboardEvent) => {
     if (!isTop(el)) return;
-    if (!revealed) {
-      if (e.key.length === 1 || e.key === "Enter" || e.key === "Escape" || e.key.startsWith("Arrow")) {
-        e.preventDefault();
-        reveal();
-      }
-      return;
-    }
     if (e.key === "Escape" && join.classList.contains("on")) {
       join.classList.remove("on");
       joinBtn.focus();
@@ -179,16 +155,77 @@ export function openTitleScreen(root: HTMLElement, opts: TitleOpts): Close {
   };
 }
 
+/* ------------------------------------------------------------------ lobby */
+
+export interface LobbyCrew { id: string; name: string; color: string; host: boolean; ready: boolean; you: boolean }
+export interface LobbyView { update(s: { code: string; crew: LobbyCrew[]; isHost: boolean; waiting: string[] }): void; close: Close }
+
+/** The crew lobby inside the Rover: room code + copy, who's here and ready, Ready / Start / Leave. */
+export function openLobby(root: HTMLElement, opts: { onReady(on: boolean): void; onStart(): void; onLeave(): void; onCopy(): void }): LobbyView {
+  const el = h("div", "hm-panel hm-lobby");
+  const head = h("div", "hm-lobby-head");
+  head.append(h("h2", "hm-h", "The crew"), h("span", "hm-count"));
+  const codeRow = h("div", "hm-code");
+  const code = h("b", "");
+  const copy = button("Copy invite link", "hm-small", () => opts.onCopy());
+  copy.classList.remove("lm-btn");
+  codeRow.append(h("span", "", "Room"), code, copy);
+  const list = h("ul", "hm-crew");
+  const ready = button("", "hm-primary", () => opts.onReady(!amReady));
+  const start = button("Start the run", "hm-primary", () => opts.onStart());
+  const note = h("div", "hm-note");
+  const leave = button("Leave", "hm-small", () => opts.onLeave());
+  for (const b of [ready, start]) b.classList.remove("lm-btn");
+  leave.classList.remove("lm-btn");
+  const hint = h("div", "hm-hint", "Drag to look around the Rover.");
+  el.append(head, codeRow, list, ready, start, note, leave, hint);
+  const close = mount(root, el);
+  let amReady = false;
+  return {
+    update(s) {
+      code.textContent = s.code;
+      (head.lastElementChild as HTMLElement).textContent = `${s.crew.length} of 8`;
+      list.replaceChildren(...s.crew.map((c) => {
+        const li = h("li", c.ready || c.host ? "on" : "");
+        const dot = h("i", "");
+        dot.style.background = c.color;
+        li.append(dot, h("span", "hm-name", c.name + (c.you ? " (you)" : "")), h("span", "hm-tag", c.host ? "Host" : c.ready ? "Ready" : "Not ready"));
+        return li;
+      }));
+      amReady = !!s.crew.find((c) => c.you)?.ready;
+      ready.hidden = s.isHost;
+      ready.textContent = amReady ? "Not ready yet" : "Ready";
+      start.hidden = !s.isHost;
+      start.disabled = s.waiting.length > 0;
+      note.textContent = s.isHost
+        ? s.waiting.length ? `Waiting for ${s.waiting.join(", ")} to get ready.` : s.crew.length > 1 ? "Everyone's in. Hit the road." : "Just you? Start whenever, friends can join later."
+        : amReady ? "Waiting for the host to start." : "Press Ready when you are.";
+    },
+    close,
+  };
+}
+
 /* --------------------------------------------------------------- settings */
 
-type Tab = "video" | "audio" | "controls";
+type Tab = "controls" | "mouse" | "camera" | "graphics" | "audio" | "gameplay";
+const TABS: [Tab, string][] = [["controls", "CONTROLS"], ["mouse", "MOUSE"], ["camera", "CAMERA"], ["graphics", "GRAPHICS"], ["audio", "AUDIO"], ["gameplay", "GAMEPLAY"]];
+type NumKey = { [K in keyof Settings]: Settings[K] extends number ? K : never }[keyof Settings];
+type BoolKey = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
+
+const ACTION_LABELS: Record<Action, string> = {
+  moveForward: "Move forward", moveBack: "Move back", moveLeft: "Move left", moveRight: "Move right", sprint: "Sprint", jump: "Jump",
+  interact: "Interact", enterVehicle: "Enter / exit vehicle", attack: "Attack", aim: "Aim", reload: "Reload", backpack: "Backpack",
+  emoteWheel: "Emote wheel", map: "Map", phone: "Phone", horn: "Horn", handbrake: "Handbrake", handsUp: "Hands up", lookBehind: "Look behind",
+  chat: "Chat", pause: "Pause", grab: "Pick up / throw", shove: "Shove",
+};
 
 export function openSettings(root: HTMLElement, opts: { onClose(): void }): Close {
   let s: Settings = loadSettings();
-  const set = <K extends keyof Settings>(k: K, v: Settings[K]) => {
-    s = { ...s, [k]: v };
+  const setMany = (p: Partial<Settings>) => {
+    s = { ...s, ...p };
     saveSettings(s);
   };
+  const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setMany({ [k]: v });
 
   const el = h("div", "lm-screen lm-dim");
   const card = h("div", "lm-card lm-settings");
@@ -212,7 +249,7 @@ export function openSettings(root: HTMLElement, opts: { onClose(): void }): Clos
     r.append(l, ctl);
     return r;
   };
-  const slider = (k: "masterVolume" | "musicVolume" | "sfxVolume" | "lookSensitivity", min: number, max: number, step: number, fmt: (v: number) => string) => {
+  const slider = (k: NumKey, min: number, max: number, step: number, fmt: (v: number) => string) => {
     const wrap = h("span", "lm-slider");
     const r = h("input", "lm-nav");
     r.type = "range";
@@ -227,12 +264,12 @@ export function openSettings(root: HTMLElement, opts: { onClose(): void }): Clos
       const v = Number(r.value);
       out.textContent = fmt(v);
       paint();
-      set(k, v);
+      set(k, v as never);
     });
     wrap.append(r, out);
     return wrap;
   };
-  const toggle = (k: "invertY" | "showFps" | "reduceMotion" | "winScreens") => {
+  const toggle = (k: BoolKey) => {
     const b = h("button", "lm-toggle lm-nav");
     b.type = "button";
     b.setAttribute("role", "switch");
@@ -242,21 +279,22 @@ export function openSettings(root: HTMLElement, opts: { onClose(): void }): Clos
     };
     paint();
     b.addEventListener("click", () => {
-      set(k, !s[k]);
+      set(k, !s[k] as never);
       paint();
       if (k === "reduceMotion") document.querySelectorAll(".lm-screen").forEach((x) => x.classList.toggle("lm-still", s.reduceMotion));
     });
     return b;
   };
-  const segmented = () => {
+  /** A row of chunky buttons; `pick` replaces the plain set (presets re-render the tab). */
+  const choice = <V extends string | number | boolean>(k: keyof Settings, items: [V, string][], pick?: (v: V) => void) => {
     const g = h("span", "lm-seg");
-    const opts2: [Settings["quality"], string][] = [["auto", "AUTO"], ["low", "LOW"], ["high", "HIGH"]];
-    for (const [v, label] of opts2) {
+    for (const [v, label] of items) {
       const b = h("button", "lm-seg-btn lm-nav", label);
       b.type = "button";
-      b.setAttribute("aria-pressed", String(s.quality === v));
+      b.setAttribute("aria-pressed", String(s[k] === v));
       b.addEventListener("click", () => {
-        set("quality", v);
+        if (pick) pick(v);
+        else set(k, v as never);
         g.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
       });
       g.appendChild(b);
@@ -264,56 +302,135 @@ export function openSettings(root: HTMLElement, opts: { onClose(): void }): Clos
     return g;
   };
   const pct = (v: number) => Math.round(v * 100) + "%";
+  const x = (v: number) => v.toFixed(1) + "x";
 
+  let capturing = false;
+  /** Modal: "Press a key for Sprint..." Esc cancels; middle/right/side mouse buttons bind too. */
+  const capture = (action: Action, slot: 0 | 1) => {
+    capturing = true;
+    const m = h("div", "lm-capture");
+    m.setAttribute("role", "alertdialog");
+    m.append(h("b", "", `Press a key for ${ACTION_LABELS[action]}...`), h("small", "", "(Esc to cancel)"));
+    el.appendChild(m);
+    const end = (code?: string) => {
+      removeEventListener("keydown", kd, true);
+      removeEventListener("mousedown", md, true);
+      m.remove();
+      setTimeout(() => (capturing = false));
+      if (!code) return;
+      const clash = conflicts(s.bindings, action, code);
+      setMany({ bindings: rebind(s.bindings, action, slot, code) });
+      render("controls");
+      const n = body.querySelector<HTMLElement>(".lm-note");
+      if (n && clash.length) n.textContent = `${keyLabel(code)} is also used by ${clash.map((a) => ACTION_LABELS[a]).join(", ")}.`;
+    };
+    const kd = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      end(e.code === "Escape" ? undefined : e.code);
+    };
+    const md = (e: MouseEvent) => {
+      if (e.button === 0) return; // a left click is how you pick a slot; leave it alone
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      end("Mouse" + e.button);
+    };
+    addEventListener("keydown", kd, true);
+    addEventListener("mousedown", md, true);
+  };
+
+  const keysTab = () => {
+    const note = h("div", "lm-note");
+    note.setAttribute("aria-live", "polite");
+    const reset = button("RESET TO DEFAULTS", "lm-reset", () => {
+      setMany({ bindings: resetBindings() });
+      render("controls");
+    });
+    const grid = h("div", "lm-binds");
+    for (const a of ACTIONS) {
+      const r = h("div", "lm-bind");
+      r.append(h("span", "", ACTION_LABELS[a]));
+      for (const slot of [0, 1] as const) {
+        const b = h("button", "lm-key lm-nav", keyLabel(s.bindings[a][slot]));
+        b.type = "button";
+        if (!s.bindings[a][slot]) b.classList.add("lm-unbound");
+        b.addEventListener("click", () => capture(a, slot));
+        r.appendChild(b);
+      }
+      grid.appendChild(r);
+    }
+    body.append(note, grid, reset);
+  };
+
+  const autoPreset = () => (matchMedia("(pointer: coarse)").matches || navigator.hardwareConcurrency <= 4 ? "low" : "high");
   const render = (t: Tab) => {
+    tab = t;
     body.replaceChildren();
     tabs.querySelectorAll("button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === t)));
-    if (t === "video") {
+    if (t === "controls") keysTab();
+    else if (t === "mouse") {
       body.append(
-        row("Quality", segmented(), "Low helps older phones"),
+        row("Look sensitivity", slider("lookSensitivity", 0.3, 3, 0.1, x)),
+        row("Aim sensitivity", slider("aimSensitivity", 0.2, 2, 0.1, x), "Multiplier while aiming"),
+        row("Invert Y", toggle("invertY")),
+        row("Mouse look", choice("mouseSmooth", [[false, "RAW"], [true, "SMOOTH"]] as [boolean, string][])),
+      );
+    } else if (t === "camera") {
+      body.append(
+        row("Field of view", slider("fov", 60, 100, 1, (v) => v + "°")),
+        row("Camera distance", slider("camDistance", 2.5, 8, 0.1, (v) => v.toFixed(1) + " m")),
+        row("Camera shake", toggle("cameraShake")),
+        row("Head bob", toggle("headBob"), "Off by default"),
+      );
+    } else if (t === "graphics") {
+      const preset = (v: Settings["quality"]) => {
+        setMany({ quality: v, ...PRESETS[v === "auto" ? autoPreset() : v] });
+        render("graphics");
+      };
+      body.append(
+        row("Preset", choice("quality", [["auto", "AUTO"], ["low", "LOW"], ["medium", "MEDIUM"], ["high", "HIGH"]] as [Settings["quality"], string][], preset), "Low is safe on a school PC"),
+        row("Render scale", slider("renderScale", 0.5, 1, 0.05, pct)),
+        row("Draw distance", choice("drawDistance", [["auto", "AUTO"], [250, "250 m"], [400, "400 m"], [600, "600 m"]] as [Settings["drawDistance"], string][])),
+        row("Shadows", choice("shadows", [["off", "OFF"], ["low", "LOW"], ["high", "HIGH"]] as [string, string][])),
+        row("Crowd density", choice("crowdDensity", [[0.5, "LOW"], [1, "MED"], [1.5, "HIGH"]] as [number, string][]), "Applies on reload"),
+        row("Traffic density", choice("trafficDensity", [[0.5, "LOW"], [1, "MED"], [1.5, "HIGH"]] as [number, string][]), "Applies on reload"),
+        row("Max FPS", choice("maxFps", [[30, "30"], [60, "60"], [0, "UNCAPPED"]] as [number, string][])),
         row("Show FPS", toggle("showFps")),
-        row("Big win screens", toggle("winScreens")),
-        row("Reduce motion", toggle("reduceMotion"), "Fewer wobbles and screen shakes"),
+        row("Show draw calls", toggle("showDrawCalls")),
       );
     } else if (t === "audio") {
       body.append(
         row("Master", slider("masterVolume", 0, 1, 0.05, pct)),
         row("Music", slider("musicVolume", 0, 1, 0.05, pct), "Lounge jazz, mostly"),
         row("Effects", slider("sfxVolume", 0, 1, 0.05, pct)),
+        row("Radio", slider("radioVolume", 0, 1, 0.05, pct)),
+        row("Voices", slider("voiceVolume", 0, 1, 0.05, pct)),
       );
     } else {
       body.append(
-        row("Look sensitivity", slider("lookSensitivity", 0.3, 3, 0.1, (v) => v.toFixed(1) + "x")),
-        row("Invert Y", toggle("invertY")),
+        row("Subtitles", toggle("subtitles")),
+        row("Big win / loss screens", toggle("winScreens")),
+        row("Reduce motion", toggle("reduceMotion"), "Fewer wobbles and screen shakes"),
+        row("Crosshair", choice("crosshair", [["none", "NONE"], ["dot", "DOT"], ["cross", "CROSS"]] as [string, string][])),
       );
-      const keys = h("div", "lm-keys");
-      for (const [k, v] of [["WASD", "Walk"], ["Mouse / drag", "Look"], ["E", "Sit / use"], ["F", "Punch"], ["G", "Pick up / throw"], ["Esc", "Menu"]]) {
-        const r = h("div", "");
-        r.append(h("kbd", "", k), h("span", "", v));
-        keys.appendChild(r);
-      }
-      body.appendChild(keys);
     }
   };
-  let tab: Tab = "video";
-  for (const [t, label] of [["video", "VIDEO"], ["audio", "AUDIO"], ["controls", "CONTROLS"]] as [Tab, string][]) {
+  let tab: Tab = "controls";
+  for (const [t, label] of TABS) {
     const b = h("button", "lm-tab", label);
     b.type = "button";
     b.dataset.tab = t;
     b.setAttribute("role", "tab");
-    b.addEventListener("click", () => {
-      tab = t;
-      render(t);
-    });
+    b.addEventListener("click", () => render(t));
     tabs.appendChild(b);
   }
   render(tab);
 
   const close = mount(root, el);
   (tabs.firstElementChild as HTMLElement).focus();
-  const order: Tab[] = ["video", "audio", "controls"];
+  const step = (dir: number) => render(TABS[(TABS.findIndex(([t]) => t === tab) + dir + TABS.length) % TABS.length][0]);
   const onKey = (e: KeyboardEvent) => {
-    if (!isTop(el)) return;
+    if (!isTop(el) || capturing) return;
     if (e.key === "Escape") {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -322,17 +439,13 @@ export function openSettings(root: HTMLElement, opts: { onClose(): void }): Clos
     }
     if (e.key === "Tab" && e.shiftKey === false && (e.target as HTMLElement).classList.contains("lm-tab")) return;
     if ((e.key === "q" || e.key === "e" || e.key === "[" || e.key === "]") && !(e.target instanceof HTMLInputElement && e.target.type !== "range")) {
-      const dir = e.key === "q" || e.key === "[" ? -1 : 1;
-      tab = order[(order.indexOf(tab) + dir + 3) % 3];
-      render(tab);
+      step(e.key === "q" || e.key === "[" ? -1 : 1);
       return;
     }
     const t = e.target as HTMLElement;
     if (t instanceof HTMLInputElement && t.type === "range" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) return;
     if (t.classList.contains("lm-tab") && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
-      const dir = e.key === "ArrowLeft" ? -1 : 1;
-      tab = order[(order.indexOf(tab) + dir + 3) % 3];
-      render(tab);
+      step(e.key === "ArrowLeft" ? -1 : 1);
       (tabs.querySelector(`[data-tab="${tab}"]`) as HTMLElement).focus();
       e.preventDefault();
       return;
@@ -356,44 +469,80 @@ export interface PauseOpts {
   onLeave(): void;
   onHover?(): void;
   roomCode: string;
+  /** Solo runs have no crew to invite. */
+  solo?: boolean;
+  crew: { name: string; color: string; host: boolean; you: boolean; online: boolean }[];
 }
 
+/** Pause: a right-hand panel like the title screen. Two tabs: Menu, and Crew (who you're playing with + invite). */
 export function openPauseMenu(root: HTMLElement, opts: PauseOpts): Close {
-  const el = h("div", "lm-screen lm-dim lm-pause-wrap");
-  const card = h("div", "lm-card lm-pause");
+  const el = h("div", "lm-screen hm-pause-wrap");
+  const card = h("div", "hm-panel hm-pause");
   card.setAttribute("role", "dialog");
-  card.setAttribute("aria-label", "Menu");
-  const title = h("div", "lm-card-title", "TAKING A BREATHER");
-  const joke = h("div", "lm-joke", "The casino doesn't stop for you. Your friends are still playing.");
-  const code = h("div", "lm-code");
-  code.append(h("span", "", "ROOM"), h("b", "", opts.roomCode));
-  const list = h("div", "lm-menu lm-menu-tight");
+  card.setAttribute("aria-label", "Paused");
+  const tabs = h("div", "hm-tabs");
+  tabs.setAttribute("role", "tablist");
+  const pages = { menu: h("div", "hm-page lm-menu hm-menu"), crew: h("div", "hm-page hm-crew-page") };
+  const show = (t: keyof typeof pages) => {
+    for (const [k, p] of Object.entries(pages)) p.classList.toggle("on", k === t);
+    tabs.querySelectorAll("button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === t)));
+  };
+  for (const [t, label] of [["menu", "Paused"], ["crew", `Crew · ${opts.crew.filter((c) => c.online).length}`]] as const) {
+    const b = h("button", "hm-tab lm-nav", label);
+    b.type = "button";
+    b.dataset.tab = t;
+    b.setAttribute("role", "tab");
+    b.addEventListener("click", () => show(t));
+    tabs.append(b);
+  }
   let leaveArmed = false;
-  const leave = button("LEAVE CASINO", "lm-danger", () => {
+  const leave = item("Leave", "Back to the title. Your crew keeps playing.", () => {
     if (!leaveArmed) {
       leaveArmed = true;
-      leave.textContent = "REALLY LEAVE?";
+      leave.querySelector(".hm-item-t")!.textContent = "Really leave?";
       return;
     }
     opts.onLeave();
   }, opts.onHover);
-  list.append(
-    button("RESUME", "lm-primary", () => opts.onResume(), opts.onHover),
-    button("INVITE FRIENDS", "", () => opts.onInvite(), opts.onHover),
-    button("SETTINGS", "", () => opts.onSettings(), opts.onHover),
-    button("ACHIEVEMENTS", "", () => opts.onAchievements(), opts.onHover),
+  leave.classList.add("hm-danger");
+  pages.menu.append(
+    item("Resume", "Back into it.", () => opts.onResume(), opts.onHover),
+    item("Settings", "Controls, graphics, sound.", () => opts.onSettings(), opts.onHover),
+    item("Achievements", "What you've pulled off so far.", () => opts.onAchievements(), opts.onHover),
     leave,
   );
-  card.append(title, joke, code, list);
+  const list = h("ul", "hm-crew");
+  for (const c of opts.crew) {
+    const li = h("li", c.online ? "on" : "");
+    const dot = h("i");
+    dot.style.background = c.color;
+    li.append(dot, h("span", "hm-name", c.name), h("span", "hm-tag", [c.you && "you", c.host && "host", !c.online && "offline"].filter(Boolean).join(" · ")));
+    list.append(li);
+  }
+  const code = h("div", "hm-code");
+  code.append(h("span", "", "Room"), h("b", "", opts.roomCode));
+  const copy = h("button", "hm-small lm-nav", "Copy invite link");
+  copy.type = "button";
+  copy.addEventListener("click", () => { opts.onInvite(); copy.textContent = "Copied"; });
+  code.append(copy);
+  pages.crew.append(list, opts.solo ? h("p", "hm-note", "Solo run: nobody else can join this one. Host a crew from the title to play with friends.") : code);
+  card.append(logo(), tabs, pages.menu, pages.crew);
   el.appendChild(card);
   el.addEventListener("pointerdown", (e) => {
     if (e.target === el) opts.onResume();
   });
+  show("menu");
   const close = mount(root, el);
-  (list.firstElementChild as HTMLElement).focus();
+  (pages.menu.firstElementChild as HTMLElement).focus();
   const onKey = (e: KeyboardEvent) => {
     if (!isTop(el)) return;
-    navKeys(list, e);
+    if ((e.target as HTMLElement).classList?.contains("hm-tab") && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      const t = (e.target as HTMLElement).dataset.tab === "menu" ? "crew" : "menu";
+      show(t);
+      (tabs.querySelector(`[data-tab="${t}"]`) as HTMLElement).focus();
+      return;
+    }
+    navKeys(card, e);
   };
   addEventListener("keydown", onKey);
   return () => {
@@ -411,10 +560,14 @@ export function openCredits(root: HTMLElement, onClose: () => void): Close {
   card.setAttribute("aria-label", "Credits");
   card.appendChild(h("div", "lm-card-title", "CREDITS"));
   const lines: [string, string][] = [
-    ["Made by", "The Lucky Lobby team"],
+    ["House Money", "A game by Jack (Min3scon)"],
+    ["Play-testers", "Lucas and Charlie"],
+    ["3D models", "Made in Blender"],
+    ["Multiplayer", "PeerJS (MIT License)"],
     ["Display font", "Bowlby One (SIL Open Font License)"],
     ["Body font", "Nunito (SIL Open Font License)"],
     ["3D engine", "three.js (MIT License)"],
+    ["Built with", "Vite (MIT License)"],
     ["Chickens", "Unpaid, furious"],
   ];
   const dl = h("dl", "lm-credit-list");

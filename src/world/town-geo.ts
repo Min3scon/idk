@@ -23,20 +23,27 @@ export const P = {
 };
 
 export class VB {
-  pos: number[] = []; nor: number[] = []; col: number[] = []; uv: number[] = [];
-  constructor(readonly withUv = false) {}
+  pos: number[] = []; nor: number[] = []; col: number[] = []; uv: number[] = []; litA: number[] = [];
+  /** Value written to the per-vertex `aLit` attribute (only when withLit): the town uses it for per-building lit windows. */
+  lit = 0;
+  /** UV written for geometry that brings none (town kit texture: 0.01 is its grey floor band, 0.98 up is pure white). */
+  defU = 0.01; defV = 0.01;
+  constructor(readonly withUv = false, readonly withLit = false) {}
 
-  /** Append a transformed, coloured copy of a non-indexed primitive. */
+  /** Append a transformed, coloured copy of a non-indexed primitive. A Blender model's own vertex colours are kept and
+   *  multiplied by color (only on its aTint = 1 vertices when it has that attribute, like the kit material). */
   add(g: BufferGeometry, color: number, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) {
     _m.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz)), _s.set(sx, sy, sz));
     _n.getNormalMatrix(_m);
     _c.setHex(color).convertSRGBToLinear();
-    const pa = g.getAttribute("position"), na = g.getAttribute("normal");
+    const pa = g.getAttribute("position"), na = g.getAttribute("normal"), ca = g.getAttribute("color"), ta = g.getAttribute("aTint");
     for (let i = 0; i < pa.count; i++) {
       _v.fromBufferAttribute(pa, i).applyMatrix4(_m); this.pos.push(_v.x, _v.y, _v.z);
       _v.fromBufferAttribute(na, i).applyMatrix3(_n).normalize(); this.nor.push(_v.x, _v.y, _v.z);
-      this.col.push(_c.r, _c.g, _c.b);
-      if (this.withUv) this.uv.push(0.01, 0.01);
+      if (!ca) this.col.push(_c.r, _c.g, _c.b);
+      else { const k = ta ? ta.getX(i) : 1; this.col.push(ca.getX(i) * (1 - k + k * _c.r), ca.getY(i) * (1 - k + k * _c.g), ca.getZ(i) * (1 - k + k * _c.b)); }
+      if (this.withUv) this.uv.push(this.defU, this.defV);
+      if (this.withLit) this.litA.push(this.lit);
     }
   }
   /** Axis-aligned box from min/max corners. */
@@ -51,7 +58,8 @@ export class VB {
     _c.setHex(color).convertSRGBToLinear();
     for (const k of [0, 1, 2, 0, 2, 3]) {
       this.pos.push(c[k][0], c[k][1], c[k][2]); this.nor.push(_v.x, _v.y, _v.z); this.col.push(_c.r, _c.g, _c.b);
-      if (this.withUv) this.uv.push(uv ? uv[k][0] : 0.01, uv ? uv[k][1] : 0.01);
+      if (this.withUv) this.uv.push(uv ? uv[k][0] : this.defU, uv ? uv[k][1] : this.defV);
+      if (this.withLit) this.litA.push(this.lit);
     }
     void cc;
   }
@@ -76,6 +84,7 @@ export class VB {
     g.setAttribute("normal", new BufferAttribute(new Float32Array(this.nor), 3));
     g.setAttribute("color", new BufferAttribute(new Float32Array(this.col), 3));
     if (this.withUv) g.setAttribute("uv", new BufferAttribute(new Float32Array(this.uv), 2));
+    if (this.withLit) g.setAttribute("aLit", new BufferAttribute(new Float32Array(this.litA), 1));
     g.computeBoundingSphere(); g.computeBoundingBox();
     return g;
   }

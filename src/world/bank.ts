@@ -41,6 +41,7 @@ export function createBank(scene: Scene, quality: "low" | "high"): Bank {
   const q = quality === "high" ? 16 : 10;
   const box = new BoxGeometry(1, 1, 1), cyl = new CylinderGeometry(1, 1, 1, q), sph = new SphereGeometry(1, q, Math.max(6, (q * 0.6) | 0));
   const root = new Group();
+  root.name = "casino-bank"; // inside-layer.ts CASINO_SET
   root.position.set(BANK.x, 0, BANK.z);
   scene.add(root);
 

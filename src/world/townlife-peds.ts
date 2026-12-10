@@ -5,7 +5,8 @@
 // Only people near the viewer are animated; far wanderers are hidden and recycled into the fog ring.
 import { BoxGeometry, Color, ConeGeometry, CylinderGeometry, DynamicDrawUsage, Euler, Group, InstancedMesh, Matrix4, Quaternion, SphereGeometry, Vector3 } from "three";
 import { PALETTE as P, toon } from "./materials";
-import { add, merged, roadClearance, type Parts, type Road, type RoadGraph } from "./townlife-geo";
+import { flat, type ModelName } from "../assets/models";
+import { add, edgeLookup, merged, roadClearance, type Parts, type Road, type RoadGraph } from "./townlife-geo";
 
 const B = new BoxGeometry(1, 1, 1), S = new SphereGeometry(1, 10, 8), C = new CylinderGeometry(1, 1, 1, 10), CO = new ConeGeometry(1, 1, 8);
 
@@ -20,7 +21,16 @@ export interface Peds {
   nBlockers(): number;
   /** Nearest special character to (x, z) within `range`, or null. Writes position into `at`. */
   nearestSpecial(x: number, z: number, range: number, at: { x: number; y: number; z: number }): SpecialKind | null;
+  /** Nearest visible ordinary person within range, or -1. Writes position, yaw and colours into `at`. */
+  nearestPed(x: number, z: number, range: number, at: PedInfo): number;
+  /** Every visible person (not the pigeons) within r of (x, z) on each axis: add(x, z) (walking into them, the camera). */
+  near(x: number, z: number, r: number, add: (x: number, z: number) => void): void;
+  /** Hide person i for good (they became a networked NPC); a far walker comes back as someone new when recycled. */
+  hidePed(i: number): void;
+  /** Danger at (x, z): walkers within r turn and run away from it, people standing about cower. */
+  panic(x: number, z: number, r: number): void;
 }
+export interface PedInfo { x: number; z: number; ry: number; shirt: number; hat: number }
 
 function bodyGeo() {
   const p: Parts = [];
@@ -99,6 +109,8 @@ interface Ped {
   // transit (crossing / turning a corner)
   tr: boolean; tx0: number; tz0: number; tx1: number; tz1: number; tu: number; tl: number; ne: number; nd: number; nside: number;
   x: number; z: number; yaw: number; phase: number; pauseUntil: number; fixed: boolean; hidden: boolean; scale: number;
+  /** Promoted away (hidden until recycled); running / cowering until this time. */
+  gone: boolean; flee: number;
   // idle: face this yaw
   homeX: number; homeZ: number; homeYaw: number;
 }
@@ -116,6 +128,7 @@ export function createPeds(opts: {
 }): Peds {
   const { graph, roads, rand, home } = opts;
   const { nodes, edges } = graph;
+  const nearEdges = edgeLookup(graph);
   const group = new Group(); group.name = "townsfolk";
 
   // ---- sidewalks: which edge sides are walkable (no building, not on another road)
@@ -158,7 +171,7 @@ export function createPeds(opts: {
   const mk = (kind: Ped["kind"]): Ped => ({
     kind, e: 0, d: 0, side: 1, s: 0, off: 0.9 + rand() * 1.3, speed: 0.9 + rand() * 0.7,
     tr: false, tx0: 0, tz0: 0, tx1: 0, tz1: 0, tu: 0, tl: 1, ne: 0, nd: 0, nside: 1,
-    x: 0, z: 0, yaw: 0, phase: rand() * 10, pauseUntil: 0, fixed: kind !== "walk" && kind !== "dog", hidden: false, scale: 0.85 + rand() * 0.35,
+    x: 0, z: 0, yaw: 0, phase: rand() * 10, pauseUntil: 0, fixed: kind !== "walk" && kind !== "dog", hidden: false, scale: 0.85 + rand() * 0.35, gone: false, flee: 0,
     homeX: 0, homeZ: 0, homeYaw: 0,
   });
   const specialOf = new Map<SpecialKind, Ped>();
@@ -187,11 +200,12 @@ export function createPeds(opts: {
     if (walkLen <= 0) return false;
     for (let k = 0; k < tries; k++) {
       // length-weighted pick among nearby edges (two passes, no allocation)
+      const cand = nearEdges(vx, vz, dMax);
       let total = 0;
-      for (let e = 0; e < edges.length; e++) if (near(e, vx, vz, dMax)) total += (walkable[e * 2] + walkable[e * 2 + 1]) * edges[e].len;
+      for (let i = 0; i < cand.length; i++) { const e = cand[i]; if (near(e, vx, vz, dMax)) total += (walkable[e * 2] + walkable[e * 2 + 1]) * edges[e].len; }
       if (total <= 0) return false;
       let r = rand() * total, pick = -1;
-      for (let e = 0; e < edges.length && pick < 0; e++) if (near(e, vx, vz, dMax)) { r -= (walkable[e * 2] + walkable[e * 2 + 1]) * edges[e].len; if (r <= 0) pick = e; }
+      for (let i = 0; i < cand.length && pick < 0; i++) { const e = cand[i]; if (near(e, vx, vz, dMax)) { r -= (walkable[e * 2] + walkable[e * 2 + 1]) * edges[e].len; if (r <= 0) pick = e; } }
       if (pick < 0) continue;
       const d = rand() < 0.5 ? 0 : 1;
       let side = rand() < 0.5 ? -1 : 1;
@@ -255,7 +269,8 @@ export function createPeds(opts: {
   pigeons.count = NP;
   const dog = new InstancedMesh(dogGeo(), toon(0xffffff, { vertexColors: true }), 1);
   dog.count = dogPed ? 1 : 0;
-  const col = new Color();
+  const col = new Color(), shirtOf = new Uint32Array(n), hatOf = new Uint32Array(n), skinOf = new Uint32Array(n);
+  const slotOf = new Int32Array(n).fill(-1); // which ped each drawn slot holds: shown peds are packed first, count skips the rest
   for (let i = 0; i < n; i++) {
     const p = peds[i];
     let shirt = shirts[Math.floor(rand() * shirts.length)], skin = skins[Math.floor(rand() * skins.length)], hat = hats[Math.floor(rand() * hats.length)];
@@ -265,6 +280,7 @@ export function createPeds(opts: {
     if (p.kind === "vendor") { shirt = 0xffffff; hat = P.red; }
     if (p.kind === "busker") { shirt = 0x3a6ad0; hat = 0x6a4020; }
     bodies.setColorAt(i, col.setHex(shirt)); heads.setColorAt(i, col.setHex(skin)); hatsM.setColorAt(i, col.setHex(hat));
+    shirtOf[i] = shirt; hatOf[i] = hat; skinOf[i] = skin; slotOf[i] = i;
   }
   for (const m of [bodies, heads, hatsM, pigeons, dog]) {
     m.instanceMatrix.setUsage(DynamicDrawUsage); m.frustumCulled = false; m.castShadow = opts.castShadow; group.add(m);
@@ -274,8 +290,15 @@ export function createPeds(opts: {
   // ---- static props for the specials (merged by the caller)
   const st = opts.stat;
   const prop = (k: SpecialKind, f: (x: number, z: number, ry: number) => void) => { const p = specialOf.get(k); if (p) f(p.homeX, p.homeZ, p.homeYaw); };
-  prop("preacher", (x, z) => { add(st, B, 0x9a6a3a, x, 0.2, z, 0, 0, 0, 0.9, 0.4, 0.7); add(st, B, 0x6a4020, x, 0.41, z, 0, 0, 0, 0.92, 0.02, 0.72); });
+  /** A special's Blender kit (assets-src/prop/<name>.py, ticket A7) merged into the statics at its home; false until it loads. */
+  const glb = (name: ModelName, x: number, z: number, ry: number) => {
+    const g = flat(name)?.toon;
+    if (g) st.push(g.clone().applyMatrix4(new Matrix4().compose(new Vector3(x, 0, z), new Quaternion().setFromEuler(new Euler(0, ry, 0)), new Vector3(1, 1, 1))));
+    return !!g;
+  };
+  prop("preacher", (x, z, ry) => { if (!glb("prop/soapbox", x, z, ry)) { add(st, B, 0x9a6a3a, x, 0.2, z, 0, 0, 0, 0.9, 0.4, 0.7); add(st, B, 0x6a4020, x, 0.41, z, 0, 0, 0, 0.92, 0.02, 0.72); } });
   prop("watches", (x, z, ry) => {
+    if (glb("prop/watchtable", x, z, ry)) return;
     const fx = Math.sin(ry), fz = Math.cos(ry);
     add(st, B, 0x4a3a2a, x + fx * 0.75, 0.42, z + fz * 0.75, 0, ry, 0, 0.9, 0.04, 0.5);            // folding table
     for (const s of [-1, 1]) add(st, C, 0x333333, x + fx * 0.75 + Math.cos(ry) * s * 0.4, 0.2, z + fz * 0.75 - Math.sin(ry) * s * 0.4, 0, 0, 0, 0.02, 0.4, 0.02);
@@ -290,7 +313,7 @@ export function createPeds(opts: {
   const _m = new Matrix4(), _h = new Matrix4(), _l = new Matrix4(), _q = new Quaternion(), _e = new Euler(0, 0, 0, "YXZ"), _p = new Vector3(), _s = new Vector3();
   const _zero = new Matrix4().makeScale(0, 0, 0);
   const blockers = new Float32Array(n * 2);
-  let nBlk = 0, rr = 0;
+  let nBlk = 0, rr = 0, panicX = 0, panicZ = 0, panicR = 0;
   const fly = { until: -1, t0: 0 };
 
   function hide(i: number) { bodies.setMatrixAt(i, _zero); heads.setMatrixAt(i, _zero); hatsM.setMatrixAt(i, _zero); }
@@ -300,19 +323,34 @@ export function createPeds(opts: {
     nBlk = 0;
     if (n) { // recycle one far wanderer per frame
       const p = peds[rr = (rr + 1) % n];
-      if (!p.fixed && p.kind === "walk" && Math.hypot(p.x - vx, p.z - vz) > RECYCLE) spawn(p, vx, vz, SHOW + 4, RECYCLE - 4, 4);
+      if (!p.fixed && p.kind === "walk" && Math.hypot(p.x - vx, p.z - vz) > RECYCLE) { spawn(p, vx, vz, SHOW + 4, RECYCLE - 4, 4); p.gone = false; }
     }
+    if (panicR > 0) {
+      for (let i = 0; i < n; i++) {
+        const p = peds[i];
+        if (p.gone || p.kind === "dog" || Math.hypot(p.x - panicX, p.z - panicZ) > panicR) continue;
+        p.flee = t + 6;
+        if (p.fixed || p.tr) continue;
+        p.pauseUntil = t;
+        walkPoint(p.e, p.d, p.side, p.s, p.off);
+        // Heading toward the danger: turn round in the same lane.
+        if (wp.fx * (panicX - p.x) + wp.fz * (panicZ - p.z) > 0) { p.s = edges[p.e].len - p.s; p.d = 1 - p.d; p.side = -p.side; }
+      }
+      panicR = 0;
+    }
+    let j = 0, recolor = false;
     for (let i = 0; i < n; i++) {
       const p = peds[i];
+      if (p.gone) { if (!p.hidden) { hide(i); p.hidden = true; } continue; }
       const dist = Math.hypot(p.x - vx, p.z - vz);
-      if (dist > SHOW) { if (!p.hidden) { hide(i); p.hidden = true; } if (p === dogPed) dog.setMatrixAt(0, _zero); continue; }
+      if (dist > SHOW) { if (!p.hidden) { hide(i); p.hidden = true; } if (p === dogPed) dog.count = 0; continue; }
       p.hidden = false;
       let moving = false, pitch = 0, bobAmp = 0.05, roll = 0, headNod = 0, yOff = 0;
       if (!p.fixed) {
         if (p.pauseUntil < 0) p.pauseUntil = t + 0.8 + rand() * 2.2;
         if (t >= p.pauseUntil) {
           moving = true;
-          const step = p.speed * dt;
+          const step = p.speed * dt * (t < p.flee ? 3.5 : 1);
           if (p.tr) {
             p.tu += step / p.tl;
             if (p.tu >= 1) { p.tr = false; p.e = p.ne; p.d = p.nd; p.side = p.nside; p.s = sLo(p.e, p.d); }
@@ -332,35 +370,39 @@ export function createPeds(opts: {
           case "preacher": yOff = 0.42; bobAmp = 0.08; p.yaw = p.homeYaw + Math.sin(ph * 0.7) * 0.8; pitch = Math.sin(ph * 2.3) > 0.6 ? -0.25 : 0; headNod = Math.sin(ph * 5) * 0.15; break;
           case "watches": p.yaw = p.homeYaw + (Math.sin(ph * 1.3) > 0.3 ? 0.9 : Math.sin(ph * 1.3) < -0.3 ? -0.9 : 0); bobAmp = 0.02; break;
           case "mime": { const w = Math.sin(ph * 1.6); p.x = p.homeX + Math.cos(p.homeYaw) * Math.max(-0.45, Math.min(0.45, w * 0.7)); p.z = p.homeZ - Math.sin(p.homeYaw) * Math.max(-0.45, Math.min(0.45, w * 0.7)); roll = Math.abs(w) > 0.64 ? Math.sign(w) * -0.25 : 0; break; }
-          case "busker": roll = Math.sin(ph * 3.4) * 0.12; headNod = Math.sin(ph * 6.8) * 0.2; break;
+          case "busker": bobAmp = 0; headNod = Math.sin(ph * 6.8) * 0.2; break; // body still: his guitar and strap (prop/busker) are static
           case "vendor": headNod = Math.sin(ph * 0.9) * 0.1; p.yaw = p.homeYaw + Math.sin(ph * 0.4) * 0.3; break;
           default: p.yaw = p.homeYaw + Math.sin(ph * 0.5) * 0.25; headNod = Math.sin(ph * 2.2) > 0.7 ? 0.25 : 0; bobAmp = 0.03; // chatting
         }
       }
+      if (p.fixed && t < p.flee) { roll = Math.sin(t * 45) * 0.12; headNod = 0.35; } // cower and tremble
       // dog walks; its human crawls behind on all fours
       let x = p.x, z = p.z;
       if (p === dogPed) {
         _m.compose(_p.set(p.x, Math.abs(Math.sin((t + p.phase) * 7)) * 0.05, p.z), _q.setFromEuler(_e.set(0, p.yaw, Math.sin((t + p.phase) * 7) * 0.08)), _s.set(1, 1, 1));
-        dog.setMatrixAt(0, _m);
+        dog.setMatrixAt(0, _m); dog.count = 1;
         x = p.x - Math.sin(p.yaw) * 1.6; z = p.z - Math.cos(p.yaw) * 1.6;
         pitch = 1.15; yOff = -0.05; bobAmp = 0.03;
       }
-      const ph = (t + p.phase) * (moving ? p.speed * 5.5 : 1.5);
+      const ph = (t + p.phase) * (moving ? p.speed * (t < p.flee ? 12 : 5.5) : 1.5);
       const bob = Math.abs(Math.sin(ph)) * (moving ? 0.07 : bobAmp * 0.6);
       if (moving) roll = Math.sin(ph) * 0.14;
       _e.set(pitch, p.yaw, roll);
       _m.compose(_p.set(x, yOff + bob, z), _q.setFromEuler(_e), _s.set(p.scale, p.scale, p.scale));
-      bodies.setMatrixAt(i, _m);
+      if (slotOf[j] !== i) { slotOf[j] = i; bodies.setColorAt(j, col.setHex(shirtOf[i])); heads.setColorAt(j, col.setHex(skinOf[i])); hatsM.setColorAt(j, col.setHex(hatOf[i])); recolor = true; }
+      bodies.setMatrixAt(j, _m);
       _l.makeRotationX(headNod + (moving ? Math.sin(ph * 2) * 0.05 : 0)).setPosition(0, 1.12, 0);
       _h.multiplyMatrices(_m, _l);
-      heads.setMatrixAt(i, _h); hatsM.setMatrixAt(i, _h);
+      heads.setMatrixAt(j, _h); hatsM.setMatrixAt(j++, _h);
     }
+    bodies.count = heads.count = hatsM.count = j;
+    if (recolor) for (const m of [bodies, heads, hatsM]) m.instanceColor!.needsUpdate = true;
     // pigeon gang: peck around their spot, scatter when someone walks through, come back acting like nothing happened
     if (pigeonSpot && NP) {
       const dv = Math.hypot(pigeonSpot.x - vx, pigeonSpot.z - vz);
       if (dv < 3.2 && t > fly.until) { fly.t0 = t; fly.until = t + 5; }
-      if (dv > SHOW) for (let k = 0; k < NP; k++) pigeons.setMatrixAt(k, _zero);
-      else for (let k = 0; k < NP; k++) {
+      pigeons.count = dv > SHOW ? 0 : NP;
+      if (dv <= SHOW) for (let k = 0; k < NP; k++) {
         const a = k * 2.39996, r = 0.5 + (k % 3) * 0.45, ph = t * (1.2 + k * 0.13) + k;
         let x = pigeonSpot.x + Math.cos(a + Math.sin(ph * 0.3) * 0.4) * r, z = pigeonSpot.z + Math.sin(a + Math.sin(ph * 0.3) * 0.4) * r, y = 0;
         let yaw = a + Math.PI / 2 + Math.sin(ph * 0.7) * 1.2, pitch = Math.max(0, Math.sin(ph * 4)) * 0.7, sc = 1;
@@ -387,5 +429,25 @@ export function createPeds(opts: {
     return best;
   }
 
-  return { group, update, blockers, nBlockers: () => nBlk, nearestSpecial };
+  function nearestPed(x: number, z: number, range: number, at: PedInfo): number {
+    let best = -1, bd = range;
+    for (let i = 0; i < n; i++) {
+      const p = peds[i];
+      if (p.hidden || p.gone || (p.kind !== "walk" && p.kind !== "idle")) continue;
+      const d = Math.hypot(p.x - x, p.z - z);
+      if (d < bd) { bd = d; best = i; }
+    }
+    if (best >= 0) { const p = peds[best]; at.x = p.x; at.z = p.z; at.ry = p.yaw; at.shirt = shirtOf[best]; at.hat = hatOf[best]; }
+    return best;
+  }
+  function peopleNear(x: number, z: number, r: number, add: (x: number, z: number) => void) {
+    for (let i = 0; i < n; i++) {
+      const p = peds[i];
+      if (!p.hidden && !p.gone && p.kind !== "pigeons" && Math.abs(p.x - x) < r && Math.abs(p.z - z) < r) add(p.x, p.z);
+    }
+  }
+  const hidePed = (i: number) => { if (peds[i]) peds[i].gone = true; };
+  const panic = (x: number, z: number, r: number) => { panicX = x; panicZ = z; panicR = r; };
+
+  return { group, update, blockers, nBlockers: () => nBlk, nearestSpecial, nearestPed, near: peopleNear, hidePed, panic };
 }

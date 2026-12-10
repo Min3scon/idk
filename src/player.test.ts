@@ -112,3 +112,40 @@ test("spawn and every seat are rest positions (not pushed out)", () => {
     assert.ok(Math.abs(p.x - s.x) < 1e-9 && Math.abs(p.z - s.z) < 1e-9, `pushed from ${s.x},${s.z}`);
   }
 });
+
+// ---- vaulting (Z4): low town colliders carry a height; a jump that clears it carries you over, a building never
+import { PLACES, TOWN_BUILDINGS, TOWN_COLLIDERS, TOWN_PROPS } from "../shared/town";
+
+function runAt(p: PlayerController, dx: number, dz: number, jumpAt: number, secs: number) {
+  p.sprint = true;
+  for (let i = 0; i < secs * 60; i++) {
+    if (i === Math.round(jumpAt * 60)) p.jump();
+    p.update(1 / 60, dx, dz);
+  }
+}
+
+test("a fence panel blocks a walk but a jump vaults it", () => {
+  const f = TOWN_PROPS.find((k) => k.kind === "fence")!;
+  const c = TOWN_COLLIDERS.find((k) => k.kind === "box" && f.x > k.minX && f.x < k.maxX && f.z > k.minZ && f.z < k.maxZ)!;
+  assert.ok(c.h && c.h < 1.25, `fence height ${c.h}`);
+  const alongX = c.kind === "box" && c.maxX - c.minX > c.maxZ - c.minZ;
+  const [ax, az] = alongX ? [0, 1] : [1, 0]; // across the panel
+  const walk = new PlayerController(f.x - ax * 1.5, f.z - az * 1.5);
+  runAt(walk, ax, az, 99, 1.5);
+  assert.ok((walk.x - f.x) * ax + (walk.z - f.z) * az < 0, "walked through the fence");
+  const hop = new PlayerController(f.x - ax * 1.5, f.z - az * 1.5);
+  runAt(hop, ax, az, 0.05, 1.5);
+  assert.ok((hop.x - f.x) * ax + (hop.z - f.z) * az > 0.6, "vaulted to the far side");
+  assert.ok(hop.takeVault(), "the vault is reported once");
+  assert.ok(!hop.takeVault());
+});
+
+test("a jump never carries you through a building wall", () => {
+  const door = PLACES.find((p) => p.kind === "convenience")!;
+  const b = TOWN_BUILDINGS.find((k) => Math.abs(k.x - door.x) < 0.01 && Math.abs(k.z - door.z) < 0.01)!;
+  const dx = b.x - door.door.x, dz = b.z - door.door.z, d = Math.hypot(dx, dz);
+  const p = new PlayerController(door.door.x, door.door.z);
+  for (let i = 0; i < 4; i++) runAt(p, dx / d, dz / d, 0.02, 0.8);
+  assert.ok(Math.abs(p.x - b.x) > b.w / 2 || Math.abs(p.z - b.z) > b.d / 2, "inside the building");
+  assert.ok(!p.takeVault());
+});

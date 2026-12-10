@@ -1,63 +1,44 @@
 # CLAUDE.md
 
-Shared instructions for Claude Code. Three people work on this repo, each with their own
-Claude Code. This file is committed, so every session reads the same rules. Keep it short
-and current: if a rule here is wrong, fix it in a PR rather than working around it.
-
-Personal preferences go in `CLAUDE.local.md` (gitignored), not here.
+Instructions for Claude Code in this repo. Keep it short and current: if a rule here is wrong, fix it.
+Personal preferences go in `CLAUDE.local.md` (gitignored).
 
 ## Project
 
-<!-- TODO: fill in once decided -->
-- **What it is:** "Swarm 3D" (working name): a 3D browser arena survival game for PC and phone,
-  with coins, permanent upgrades, daily streaks, self-bets and coin-stake friend challenges.
-- **Stack:** TypeScript, Vite, three.js. No backend yet (progress is saved in localStorage).
-- **How to install:** `npm install`
-- **How to run:** `npm run dev`, then open the printed URL (the "Network" URL works on a phone on the same Wi-Fi)
-- **How to test:** `npm run build` (type-checks and builds). No automated tests yet.
-- **How to lint/format:** _TBD_
-- **Layout:** `src/sim.ts` game rules (no drawing), `src/render.ts` 3D visuals, `src/main.ts` screens
-  and flow, `src/upgrades.ts` balance numbers, `src/challenge.ts` friend challenge links.
-
-When the stack is chosen, update this section in the same PR that adds it.
+- **What it is:** House Money: a goofy co-op open-world crime game in the browser (PC). A crew of up
+  to 8 friends starts broke next to their RV (the Lucky Rover), owes a loan shark, and makes money by stealing cars, robbing
+  shops, brewing and selling bootleg potions, and gambling in a very good casino (The House). Gamble With Your
+  Friends look, GTA freedom, Schedule 1 co-op money. Play money only.
+- **Stack:** TypeScript, Vite, three.js, PeerJS (P2P multiplayer on GitHub Pages), optional Node
+  `ws` server (`server/`). Models are built in Blender from scripts in `assets-src/`.
+- **Spec and decisions:** `docs/spec/open-world.md`, `docs/spec/DECISIONS.md`, `docs/spec/GLOSSARY.md`,
+  `docs/spec/assets.md`. Code map: `docs/architecture-map.md`.
+- **Install / run:** `npm install`, `npm run dev`, open the printed URL. Add `?debug=1` for the
+  `window.__ll` test hook. Dev pages for single systems live in `dev/`.
+- **Test:** `npm test` (node test runner, pure logic) and `npm run build` (typecheck + bundle).
+- **Deploy:** push to `main`; `.github/workflows/pages.yml` publishes https://min3scon.github.io/idk/.
 
 ## Git workflow
 
-- `main` is always working. Never commit or push directly to `main`.
-- One branch per task, named `<name>/<short-description>` (e.g. `sam/login-page`).
-- Pull `main` before starting, and rebase on it before opening a PR.
-- Open a pull request to merge; another teammate reviews it before merge.
-- Keep PRs small and focused on one thing. Don't mix refactors with features.
-- Commit messages: short imperative summary line (`Add login form`), then details if needed.
-- Never force-push to a branch someone else is working on.
-- Never commit secrets, `.env` files, API keys, or large generated files.
-
-## Working with other people's code
-
-- Before changing a file, check whether someone else's open PR touches it
-  (`gh pr list`, `gh pr diff <n>`). If so, coordinate instead of editing over them.
-- Don't rewrite or reformat code outside the scope of your task.
-- Don't delete or rename shared files/functions without saying so in the PR description.
-- If you hit a merge conflict, resolve it by keeping both people's intent; ask if unsure.
+- Solo project (Jack). Lucas and Charlie are play-testers, not developers.
+- Work on a branch, merge to `main` when tests and build are green; `main` deploys to Pages.
+- Commit messages: short imperative summary line, then details if needed.
+- Never commit secrets, `.env` files, API keys, or large generated files (GLBs within budget are fine).
 
 ## Instructions for Claude
 
-- Follow the existing structure and style of the code before inventing new patterns.
-- Prefer small, simple changes. Don't add dependencies without mentioning it in the PR.
-- Run the tests and linter (see Project above) before saying work is done, and report
-  failures honestly.
-- When a decision affects the whole team (new library, folder layout, API shape),
-  record it in **Decisions** below as part of the same PR.
-- If you learn a command, gotcha, or convention others will need, add it to this file.
+- Follow the existing structure: client gameplay in systems (`src/game/`), host rules in room
+  modules (`shared/room/`), pure logic tested next to it.
+- Prefer small, simple changes. Don't add dependencies without saying why.
+- Run `npm test` and `npm run build` before saying work is done, and report failures honestly.
+- Performance is a feature: no per-frame allocations in hot loops, shared materials, instancing,
+  models within the triangle budgets in `docs/spec/assets.md`.
+- Record decisions that affect the whole game in `docs/spec/DECISIONS.md`.
 
-## Decisions
-
-Log of team-wide choices, newest first. One line each: date, decision, why.
+## Decisions (older, team era)
 
 - 2026-12-09 — Betting uses in-game coins only: earned by playing, never sold, never cashed out.
   Selling coins (or anything that buys bets) would make it gambling under UK law. Sell cosmetics instead.
-- 2026-12-09 — Build a 3D web game in TypeScript + Vite + three.js, so it runs on PC and phone with no install.
-
+- 2026-12-09 — Build a 3D web game in TypeScript + Vite + three.js, so it runs on PC with no install.
 - 2026-12-02 — Vendor Matt Pocock's skills (github.com/mattpocock/skills @ fe3b143, MIT) into
-  `.claude/skills/` so all three of us get the same skills. Update by re-copying from upstream.
-- 2026-12-02 — Use feature branches + PRs with review; `main` stays working.
+  `.claude/skills/`. Update by re-copying from upstream.

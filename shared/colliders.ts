@@ -3,11 +3,12 @@
 // Values the world code hardcodes are copied here with a comment naming the source. Walkable decor (rugs, stains,
 // signs and lamps overhead, the 0.12-high wheel-stage dais, the knocked-over rope post lying flat) is left out on purpose.
 
-import { BANK, FLOOR, JOB_BOARD, OBSTACLES, SPAWN, TABLES, type TableSpot } from "./layout";
+import { BANK, BAR, CAGE, FLOOR, HIGH_LIMIT, JOB_BOARD, OBSTACLES, ROPE_GATE, SPAWN, STAGE, TABLES, type TableSpot } from "./layout";
 
+/** h: the top in metres of something low you can vault (fence, bench, bush); missing = too tall (walls, buildings). */
 export type Collider =
-  | { kind: "circle"; x: number; z: number; r: number }
-  | { kind: "box"; minX: number; maxX: number; minZ: number; maxZ: number };
+  | { kind: "circle"; x: number; z: number; r: number; h?: number }
+  | { kind: "box"; minX: number; maxX: number; minZ: number; maxZ: number; h?: number };
 
 const circle = (x: number, z: number, r: number): Collider => ({ kind: "circle", x, z, r });
 const box = (minX: number, maxX: number, minZ: number, maxZ: number): Collider => ({ kind: "box", minX, maxX, minZ, maxZ });
@@ -127,6 +128,13 @@ function build(): Collider[] {
   // extras.ts confetti cannon (base r 0.45 + wheels) and the janitor next to his spill (bucket at -0.55, -0.35)
   out.push(circle(7.2, -19.2, 0.55));
   out.push(circle(-21.6, -21.7, 0.4), circle(-22.15, -22.05, 0.27));
+  // The House (ticket 19, src/world/house-floor.ts): velvet rope (gate gap left open; the client shuts it under $50k),
+  // gold rails, the bar counter, the singer's stage, the cashier cage.
+  const HL = HIGH_LIMIT, rz = HL.maxZ;
+  out.push(box(HL.minX, ROPE_GATE.minX, rz - 0.12, rz + 0.12), box(ROPE_GATE.maxX, HL.maxX, rz - 0.12, rz + 0.12));
+  out.push(box(HL.minX - 0.12, HL.minX + 0.12, HL.minZ, rz), box(HL.maxX - 0.12, HL.maxX + 0.12, HL.minZ, rz));
+  out.push(box(BAR.minX, BAR.maxX, BAR.z - 0.5, BAR.z + 0.5), circle(STAGE.x, STAGE.z, STAGE.r));
+  out.push(box(CAGE.minX, CAGE.maxX, CAGE.z - 0.2, CAGE.z + 0.2), box(CAGE.maxX - 0.2, CAGE.maxX + 0.2, CAGE.z, FLOOR.maxZ));
 
   return out;
 }

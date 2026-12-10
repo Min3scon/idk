@@ -1,15 +1,15 @@
 // Town life: ambient traffic, townsfolk, special characters and street gags for the open town outside the casino.
 // Pure client-side decoration (cosmetic only, no money). Deterministic from a seed, so it looks similar for everyone.
-// Draw calls at low quality: traffic 4 + townsfolk 5 + statics 2 + signs 1 + fountain drops 1 + speech bubble 1 = 14.
+// Draw calls at low quality: traffic 1 per car model in view + townsfolk 5 + statics 2 + signs 1 + fountain drops 1 + speech bubble 1 = 14.
 // update() allocates nothing; everything is culled / recycled by distance from the viewer.
 import { CanvasTexture, Group, Mesh, Scene, Sprite, SpriteMaterial } from "three";
-import { overlaps } from "../../shared/colliders";
+import { overlaps, type Collider } from "../../shared/colliders";
 import { CASINO_EXIT, ROADS, isIndoors, townCollidersNear } from "../../shared/town";
 import { glow, toon } from "./materials";
 import { buildRoadGraph, merged, rng, roadClearance, type Parts } from "./townlife-geo";
 import { createGags, type GagKind, type Interactable } from "./townlife-gags";
-import { createPeds, type SpecialKind, type Spot } from "./townlife-peds";
-import { createTraffic } from "./townlife-traffic";
+import { createPeds, type Peds, type SpecialKind, type Spot } from "./townlife-peds";
+import { createTraffic, type Traffic } from "./townlife-traffic";
 
 export type { Interactable } from "./townlife-gags";
 
@@ -17,8 +17,14 @@ export interface TownLife {
   root: Group;
   update(t: number, dt: number, viewer: { x: number; z: number }): void;
   interactables: Interactable[];
-  /** Solid circles (traffic cars) near (x, z). The returned array and its objects are reused: don't keep them. */
+  /** Ambient pedestrians: find / hide one to promote it into a networked NPC, panic. */
+  peds: Peds;
+  /** Ambient traffic and parked cars: find / hold / release one to steal it (car_promote), panic, lights. */
+  traffic: Traffic;
+  /** Solid circles (traffic cars, street gags) near (x, z). The returned array and its objects are reused: don't keep them. */
   solids(x: number, z: number, r: number): { x: number; z: number; r: number }[];
+  /** The solid street gags as colliders, so a driven car hits the fountain too (walkers use solids()). */
+  gagColliders: Collider[];
 }
 
 const SPECIAL_LINES: Record<SpecialKind, string[]> = {
@@ -89,7 +95,8 @@ function makeBubble(parent: Group) {
   };
 }
 
-export function createTownLife(scene: Scene, quality: "low" | "high", seed = 7): TownLife {
+/** density scales the ambient cars and walkers (0.5 / 1 / 1.5); both recycle around the viewer, so any map size works. */
+export function createTownLife(scene: Scene, quality: "low" | "high", seed = 7, density = 1): TownLife {
   const hi = quality === "high";
   const root = new Group(); root.name = "townlife"; scene.add(root);
   const graph = buildRoadGraph(ROADS);
@@ -126,9 +133,11 @@ export function createTownLife(scene: Scene, quality: "low" | "high", seed = 7):
   // ---- build
   const stat: Parts = [], glowP: Parts = [];
   const r = rng(seed);
-  const traffic = createTraffic(graph, hi ? 20 : 12, rng(seed * 31 + 1), hi, home);
+  const traffic = createTraffic(graph, Math.round((hi ? 20 : 12) * density), rng(seed * 31 + 1), hi, home, quality);
   const peds = createPeds({
-    graph, roads: ROADS, count: hi ? 40 : 26, rand: rng(seed * 17 + 3), castShadow: hi, home,
+    // No local walkers any more: the street crowd is real networked people from the host (ADR 0011); the gag
+    // characters (preacher, vendor, busker...) stay here.
+    graph, roads: ROADS, count: 0, rand: rng(seed * 17 + 3), castShadow: hi, home,
     blocked: (x, z) => blocked(x, z, 0.4), specials, groups, stat,
   });
   const gags = createGags(gagSpots, stat, glowP);
@@ -144,8 +153,15 @@ export function createTownLife(scene: Scene, quality: "low" | "high", seed = 7):
   const lineIdx: Record<string, number> = {};
 
   const out: { x: number; z: number; r: number }[] = [];
+  // the street gags (hot dog cart, bus shelter, fountain...) are solid; the busker spot is a person, not a prop
+  const GAG_R: Partial<Record<GagKind, number>> = { hotdog: 1.0, fortune: 0.7, payphone: 0.5, atm: 0.6, fountain: 2.6, busstop: 1.2, news: 0.6 };
+  const gagSolids = (Object.keys(gagSpots) as GagKind[]).filter((k) => GAG_R[k]).map((k) => ({ x: gagSpots[k]!.x, z: gagSpots[k]!.z, r: GAG_R[k]! }));
+  const gagColliders: Collider[] = gagSolids.map((g) => ({ kind: "circle", x: g.x, z: g.z, r: g.r }));
   return {
     root,
+    gagColliders,
+    peds,
+    traffic,
     interactables: gags.interactables,
     update(t, dt, viewer) {
       traffic.update(t, dt, viewer.x, viewer.z, peds.blockers, peds.nBlockers());
@@ -162,6 +178,10 @@ export function createTownLife(scene: Scene, quality: "low" | "high", seed = 7):
       bubble.sprite.visible = !!k;
       if (k) bubble.sprite.position.set(at.x, at.y + Math.sin(t * 6) * 0.04, at.z);
     },
-    solids(x, z, rr) { out.length = 0; traffic.solids(x, z, rr, out); return out; },
+    solids(x, z, rr) {
+      out.length = 0; traffic.solids(x, z, rr, out);
+      for (const g of gagSolids) if (Math.abs(g.x - x) < rr + g.r && Math.abs(g.z - z) < rr + g.r) out.push(g);
+      return out;
+    },
   };
 }

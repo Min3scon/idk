@@ -44,7 +44,7 @@ export interface EventContext {
 /** walletEffect never takes money below this (and never takes anything from a wallet already under it). */
 export const EVENT_MONEY_FLOOR = 250;
 /** Tax Man takes this share of the wallet... */
-export const TAX_RATE = 0.1;
+export const TAX_RATE = 0.05;
 /** ...but never more than this share of the round target. */
 export const TAX_CAP_OF_TARGET = 0.05;
 
@@ -66,7 +66,7 @@ export const EVENT_DEFS: Record<CasinoEventKind, Def> = {
   pit_boss: { name: "Pit Boss on the Floor", blurb: "Someone in a nice suit is watching. Table games pay 0.9x.", ms: [30 * S, 45 * S], weight: 2 },
   free_drinks: { name: "Free Drinks", blurb: "Complimentary mocktails. Every machine pays 1.2x.", ms: [15 * S, 25 * S], weight: 2 },
   overtime: { name: "Overtime", blurb: "Management is desperate. Jobs pay double.", ms: [25 * S, 30 * S], weight: 2 },
-  tax_man: { name: "The Tax Man Cometh", blurb: "A man with a clipboard takes his cut. Nobody saw him come in.", ms: [8 * S, 8 * S], weight: 2 },
+  tax_man: { name: "The Tax Man Cometh", blurb: "A man with a clipboard takes 5% of the cash on everyone in The House. Banked cash is safe.", ms: [8 * S, 8 * S], weight: 2 },
   lucky_penny: { name: "Lucky Penny", blurb: "Someone found chips under the carpet. Finders keepers.", ms: [8 * S, 8 * S], weight: 2 },
   slot_jam: { name: "Slot Jam", blurb: "A machine jammed and spat out a refund. Don't tell anyone.", ms: [8 * S, 8 * S], weight: 1 },
 };
@@ -123,10 +123,10 @@ export function pickEvent(rng: () => number, now: number, ctx: EventContext): Ca
   } else if (kind === "tax_man") {
     ev.data = { cap: Math.max(0, Math.round(target * TAX_CAP_OF_TARGET)) };
   } else if (kind === "lucky_penny") {
-    // 1-3% of the target, at least 20.
-    ev.data = { amount: Math.max(20, Math.round(target * lerp(0.01, 0.03, clamp01(rng())))) };
+    // A small find, not a payday: the debt is paid by playing, not by waiting.
+    ev.data = { amount: Math.round(lerp(20, 60, clamp01(rng()))) };
   } else if (kind === "slot_jam") {
-    ev.data = { amount: Math.max(30, Math.round(target * lerp(0.02, 0.04, clamp01(rng())))) };
+    ev.data = { amount: Math.round(lerp(30, 80, clamp01(rng()))) };
   }
   return ev;
 }

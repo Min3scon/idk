@@ -106,9 +106,11 @@ test("two browsers with the same code share one room; host leaving is reported",
   b.send({ t: "start" });
   await wait(50);
   assert.equal(a.state.phase, "lobby");
+  b.send({ t: "ready", on: true });
+  await wait(50);
   a.send({ t: "start" });
   await until(() => a.state.phase === "playing" && b.state.phase === "playing");
-  assert.equal(a.state.money, b.state.money);
+  assert.deepEqual(cashes(a), cashes(b));
   assert.ok(Math.abs(b.serverNow() - Date.now()) < 1000);
 
   // Client changes its profile: host sees it via the room.
@@ -118,7 +120,7 @@ test("two browsers with the same code share one room; host leaving is reported",
   // Untrusted junk is ignored without breaking the channel.
   (b as unknown as { send(m: unknown): void }).send({ t: "wallet", money: 1e9 });
   await wait(50);
-  assert.equal(a.state.money, b.state.money);
+  assert.deepEqual(cashes(a), cashes(b));
 
   // A third browser joins, then leaves: host sees it disconnected.
   const tC = world.transport();
@@ -194,16 +196,19 @@ async function oneRoom(nets: Net[], count: number, ms = 4000) {
   );
 }
 
-/** Start a run and put a recognisable amount in the wallet (so we can see it survive). */
-async function startRunWithMoney(hostTab: ReturnType<typeof tab>, host: Net, others: Net[], money: number, world: ReturnType<typeof fakeNetwork>, code: string) {
+const cashes = (n: Net) => n.state.players.map((p) => [p.id, p.cash]);
+/** My own cash as this browser sees it. */
+const myCash = (n: Net) => n.state.players.find((p) => p.id === n.myId)?.cash;
+
+/** Start a run and give everyone a recognisable amount of cash (so we can see it survive). */
+async function startRunWithMoney(hostTab: ReturnType<typeof tab>, host: Net, others: Net[], money: number) {
+  for (const n of others) n.send({ t: "ready", on: true });
+  await until(() => others.every((n) => host.state.ready?.includes(n.myId)));
   host.send({ t: "start" });
   await until(() => [host, ...others].every((n) => n.state.phase === "playing"));
-  hostTab.room()!.money = money;
-  // Room only broadcasts the wallet when it changes through play; a join broadcasts state, so use one.
-  const extra = tab(world, code, "Extra");
-  await extra.open();
-  await until(() => [host, ...others].every((n) => n.state.money === money));
-  extra.t.kill();
+  const economy = Reflect.get(hostTab.room()!, "economy") as { give(pid: string, n: number, why: string): void };
+  for (const n of [host, ...others]) economy.give(n.myId, money - myCash(n)!, "test");
+  await until(() => [host, ...others].every((n) => myCash(n) === money));
 }
 
 test("host reloads the page: lands back in the same room with the same people and wallet", async () => {
@@ -215,8 +220,8 @@ test("host reloads the page: lands back in the same room with the same people an
   const b = await B.open();
   const c = await C.open();
   await oneRoom([a, b, c], 3);
-  await startRunWithMoney(A, a, [b, c], 4321, world, "RLD1");
-  const endsIn = a.state.roundEndsAt - a.serverNow();
+  await startRunWithMoney(A, a, [b, c], 4321);
+  const gameTime = a.serverNow() - a.state.clock.epoch;
   await wait(60); // let the snapshot be saved
 
   // Reload = the old page's peer dies (PeerJS keeps its id a little while), a new page opens with the same sessionStorage.
@@ -226,9 +231,8 @@ test("host reloads the page: lands back in the same room with the same people an
   await oneRoom([a2, b, c], 3);
   for (const n of [a2, b, c]) {
     assert.equal(n.state.phase, "playing");
-    assert.equal(n.state.round, 1);
-    assert.equal(n.state.money, 4321);
-    assert.ok(Math.abs(n.state.roundEndsAt - n.serverNow() - endsIn) < 3000, "round timer carried over");
+    assert.equal(myCash(n), 4321);
+    assert.ok(Math.abs(n.serverNow() - n.state.clock.epoch - gameTime) < 3000, "world clock carried over");
   }
   assert.ok(a2.state.players.some((p) => p.name === "Alice" && p.connected));
   // Exactly one browser holds the room id, and nobody ever ran a second room next to it.
@@ -243,7 +247,7 @@ test("host leaves for good: the earliest joiner takes over and everyone follows"
   for (const t of tabs) nets.push(await t.open());
   const [a, b, c, d] = nets;
   await oneRoom(nets, 4);
-  await startRunWithMoney(tabs[0], a, [b, c, d], 777, world, "MIG1");
+  await startRunWithMoney(tabs[0], a, [b, c, d], 777);
   await wait(60);
 
   tabs[0].t.kill(200); // PeerJS holds the id for a bit: the successor must retry, not give up or fork
@@ -254,7 +258,7 @@ test("host leaves for good: the earliest joiner takes over and everyone follows"
   assert.deepEqual(tabs[3].modes, ["p2p-client"]);
   assert.equal(b.state.hostId, b.myId);
   for (const n of [b, c, d]) {
-    assert.equal(n.state.money, 777);
+    assert.equal(myCash(n), 777);
     assert.equal(n.state.phase, "playing");
   }
   // The new host's room works: a message from a client still reaches everyone.
@@ -271,7 +275,7 @@ test("no split brain: if the favourite successor is gone too, the next one hosts
   const nets: Net[] = [];
   for (const t of tabs) nets.push(await t.open());
   await oneRoom(nets, 4);
-  await startRunWithMoney(tabs[0], nets[0], nets.slice(1), 555, world, "SPL1");
+  await startRunWithMoney(tabs[0], nets[0], nets.slice(1), 555);
   await wait(60);
 
   // Host and the favourite successor vanish together.
@@ -281,7 +285,7 @@ test("no split brain: if the favourite successor is gone too, the next one hosts
   await oneRoom([c, d], 2);
   assert.deepEqual(tabs[2].modes, ["p2p-client", "p2p-host"]);
   assert.deepEqual(tabs[3].modes, ["p2p-client"]);
-  assert.equal(c.state.money, 555);
+  assert.equal(myCash(c), 555);
   assert.equal(world.claims.filter((id) => id === PEER_PREFIX + "SPL1").length, 2);
 });
 
@@ -335,4 +339,38 @@ test("a host alone reloads: its own saved run comes back; a client reload rejoin
   const b2 = await tab(world, "SOLO", "Bob", B.storage).open();
   await oneRoom([a2, b2], 2);
   assert.equal(b2.state.phase, "playing");
+});
+
+test("money survives: both tabs reload at once, and an old host who left comes back to the friend's room", async () => {
+  const world = fakeNetwork();
+  const A = tab(world, "BTH1", "Alice");
+  const B = tab(world, "BTH1", "Bob");
+  const a = await A.open();
+  const b = await B.open();
+  await oneRoom([a, b], 2);
+  await startRunWithMoney(A, a, [b], 887);
+  const economy = Reflect.get(A.room()!, "economy") as { give(pid: string, n: number, why: string): void };
+  economy.give(b.myId, 100, "test"); // different wallets, so a swap would show
+  await until(() => myCash(b) === 987);
+  await wait(60);
+
+  // Both reload together: whoever claims the id restores, and each wallet goes back to its owner.
+  A.t.kill(150);
+  B.t.kill();
+  const A2 = tab(world, "BTH1", "Alice", A.storage);
+  const B2 = tab(world, "BTH1", "Bob", B.storage);
+  const [a2, b2] = await Promise.all([A2.open(), B2.open()]);
+  await oneRoom([a2, b2], 2);
+  assert.deepEqual([myCash(a2), myCash(b2)], [887, 987]);
+
+  // The host leaves; Bob hosts on; Alice reloads back in and finds her money in Bob's room.
+  const host = A2.modes.includes("p2p-host") ? A2 : B2;
+  const other = host === A2 ? B2 : A2;
+  const otherNet = host === A2 ? b2 : a2;
+  await wait(60);
+  host.t.kill(100);
+  await until(() => other.modes.at(-1) === "p2p-host" && otherNet.status === "online");
+  const back = await tab(world, "BTH1", host === A2 ? "Alice" : "Bob", host.storage).open();
+  await oneRoom([otherNet, back], 2);
+  assert.deepEqual([myCash(back), myCash(otherNet)], host === A2 ? [887, 987] : [987, 887]);
 });

@@ -134,7 +134,7 @@ export function openHorsePanel(root: HTMLElement, tableId: string, net: Net): ()
     render();
   });
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === "Escape") close();
+    if (e.key === "Escape") { e.preventDefault(); close(); } // handled: no pause menu too
   };
   window.addEventListener("keydown", onKey);
   const unsubs = [

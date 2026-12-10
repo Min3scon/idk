@@ -52,8 +52,10 @@ export function collidersNear(x: number, z: number): Collider[] {
 export class PlayerController {
   x: number;
   z: number;
-  /** Visual height above the floor (jump). Gameplay/collision ignores it. */
+  /** Height above the floor (jump). Only low colliders (with a height, e.g. fences) care: you pass over them. */
   y = 0;
+  /** Potion effects: jump and gravity multipliers, always sprinting (zoomies), your own slow motion, controls turned by steer radians. */
+  fx: { jump: number; gravity: number; run: boolean; time?: number; steer?: number } = { jump: 1, gravity: 1, run: false };
   ry = Math.PI;
   /** Current horizontal speed in u/s (never above MAX_SPEED). */
   speed = 0;
@@ -70,8 +72,19 @@ export class PlayerController {
   vy = 0;
 
   private extra: Solid[] = [];
+  /** Inside a building: its walls and furniture, and its bounds instead of the town's (null: the city). */
+  realm: { bounds: { minX: number; maxX: number; minZ: number; maxZ: number }; solids: readonly Collider[] } | null = null;
   private jumpBuffer = 0;
   private sinceGrounded = 0;
+  /** This jump carried me over something low (a collider with a height): 0 none, 1 new (not yet taken), 2 taken. */
+  private vaulted = 0;
+
+  /** True once per jump that clears a fence, bench or bush (play the vault act). */
+  takeVault() {
+    if (this.vaulted !== 1) return false;
+    this.vaulted = 2;
+    return true;
+  }
 
   constructor(x: number, z: number) {
     this.x = x;
@@ -95,7 +108,13 @@ export class PlayerController {
   /** ix/iy: camera-relative world direction (x → +X, y → +Z), length 0..1. */
   update(dt: number, ix: number, iy: number) {
     if (!(dt > 0)) return;
-    dt = Math.min(dt, 0.1);
+    dt = Math.min(dt, 0.1) * (this.fx.time ?? 1);
+    if (this.fx.steer) {
+      const c = Math.cos(this.fx.steer), s = Math.sin(this.fx.steer);
+      const jx = ix * c - iy * s;
+      iy = ix * s + iy * c;
+      ix = jx;
+    }
     const startX = this.x;
     const startZ = this.z;
     const startRy = this.ry;
@@ -126,7 +145,7 @@ export class PlayerController {
       iy /= len;
       len = 1;
     }
-    const maxSpeed = Math.min(MAX_SPEED, this.sprint ? SPRINT_SPEED : WALK_SPEED);
+    const maxSpeed = Math.min(MAX_SPEED, this.sprint || this.fx.run ? SPRINT_SPEED : WALK_SPEED);
     const tx = len < 0.05 ? 0 : ix * maxSpeed;
     const tz = len < 0.05 ? 0 : iy * maxSpeed;
     const dx = tx - this.vx;
@@ -168,10 +187,11 @@ export class PlayerController {
     this.resolveStatic();
 
     // Casino walls are colliders now (shared/town.ts), so the only hard limit is the edge of the town.
-    const minX = TOWN_BOUNDS.minX + RADIUS;
-    const maxX = TOWN_BOUNDS.maxX - RADIUS;
-    const minZ = TOWN_BOUNDS.minZ + RADIUS;
-    const maxZ = TOWN_BOUNDS.maxZ - RADIUS;
+    const B = this.realm?.bounds ?? TOWN_BOUNDS;
+    const minX = B.minX + RADIUS;
+    const maxX = B.maxX - RADIUS;
+    const minZ = B.minZ + RADIUS;
+    const maxZ = B.maxZ - RADIUS;
     if (this.x < minX) {
       this.x = minX;
       if (this.vx < 0) this.vx = 0;
@@ -193,13 +213,14 @@ export class PlayerController {
     if (this.jumpBuffer > 0) {
       this.jumpBuffer -= h;
       if (this.vy <= 0 && this.sinceGrounded <= COYOTE && this.y <= 0.05) {
-        this.vy = JUMP_VELOCITY;
+        this.vy = JUMP_VELOCITY * this.fx.jump;
+        this.vaulted = 0;
         this.jumpBuffer = 0;
         this.sinceGrounded = COYOTE + 1; // consumed: no double jump
       }
     }
     if (!this.grounded || this.vy > 0) {
-      this.vy -= GRAVITY * h;
+      this.vy -= GRAVITY * this.fx.gravity * h;
       this.y += this.vy * h;
       if (this.y <= 0) {
         this.y = 0;
@@ -246,7 +267,7 @@ export class PlayerController {
     for (let it = 0; it < RESOLVE_ITERS; it++) {
       let hit = false;
       const near = collidersNear(this.x, this.z), town = townCollidersNear(this.x, this.z, RADIUS + 0.05);
-      const dealer = Math.abs(this.x - DEALERSHIP.x) < 30 && Math.abs(this.z - DEALERSHIP.z) < 30 ? DEALERSHIP_COLLIDERS : NONE;
+      const dealer = this.realm ? this.realm.solids : Math.abs(this.x - DEALERSHIP.x) < 30 && Math.abs(this.z - DEALERSHIP.z) < 30 ? DEALERSHIP_COLLIDERS : NONE;
       const n1 = near.length, n2 = n1 + town.length;
       for (let k = 0; k < n2 + dealer.length; k++) {
         const c = k < n1 ? near[k] : k < n2 ? town[k - n1] : dealer[k - n2];
@@ -275,6 +296,7 @@ export class PlayerController {
             pz = nz < 0 ? c.minZ - RADIUS : nz > 0 ? c.maxZ + RADIUS : this.z;
           }
         }
+        if (c.h !== undefined && this.y >= c.h) { if (!this.vaulted) this.vaulted = 1; continue; } // feet over it: vaulting
         hit = true;
         this.x = px; this.z = pz;
         const vn = this.vx * nx + this.vz * nz;

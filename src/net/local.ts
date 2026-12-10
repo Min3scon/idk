@@ -5,6 +5,7 @@
 import { Room } from "../../shared/room";
 import type { ChallengeInfo, ClientMsg, Look, RoomState, ServerMsg } from "../../shared/protocol";
 import type { MsgOf, Net } from "./types";
+import { autosave, localSaves, playerKey, readSave } from "./migrate";
 
 /** Same tick rate as server/index.ts. */
 const TICK_MS = 50;
@@ -138,7 +139,13 @@ export async function connectLocal(room: string, profile: { name: string; look: 
   };
 
   const r = new Room({ code: soloCode(room), now: () => Date.now(), rng: secureRandom, send: deliver });
-  const id = r.join("local", { t: "join", room: soloCode(room), key: "local", ...profile });
+  // ?debug=1: browser checks reach the solo Room too (window.__llRoom), like a P2P host.
+  if (new URLSearchParams(location.search).has("debug")) (window as unknown as { __llRoom: unknown }).__llRoom = r;
+  const saves = localSaves();
+  const saved = readSave(saves, r.code, playerKey(saves));
+  if (saved) r.restoreRun(saved);
+  autosave(saves, r);
+  const id = r.join("local", { t: "join", room: soloCode(room), key: "local", pkey: playerKey(saves), ...profile }); // same money key as P2P: a reload re-opens this save as a P2P host
   if (!id) throw new Error("Couldn't start solo room");
   myId = id;
   setInterval(() => r.tick(), TICK_MS);

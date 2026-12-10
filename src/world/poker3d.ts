@@ -74,6 +74,7 @@ interface Slot {
 export function createPokerTable3D(scene: Scene, quality: "low" | "high"): { root: Group; apply(table: PokerTable): void; update(t: number, dt: number): void } {
   const spot = TABLES.find((t) => t.id === "poker-1")!;
   const root = new Group();
+  root.name = "poker3d"; // inside-layer.ts CASINO_SET
   root.position.set(spot.x, 0, spot.z);
   scene.add(root);
   const seg = quality === "high" ? 40 : 20;

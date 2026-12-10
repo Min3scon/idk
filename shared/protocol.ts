@@ -4,6 +4,30 @@ import type { CarModel } from "./cars";
 // Money is fictional play money only: no real-money deposits or withdrawals, ever.
 
 import type { AccessoryId, HatId, OutfitId } from "./cosmetics";
+import type { BodyId, BottomId, EyesId, GlassesId, HairId, LookColors, MouthId, ShoesId, TopId } from "./look";
+import type { TablesClientMsg, TablesServerMsg } from "./room/tables";
+import type { EconomyClientMsg, EconomyServerMsg } from "./room/economy";
+import type { Clock } from "./room/clock";
+import type { RoomSettings, SettingsClientMsg } from "./room/settings";
+import type { ChallengesClientMsg, ChallengesServerMsg } from "./room/challenges";
+import type { CarsClientMsg, CarsServerMsg } from "./room/cars";
+import type { ScuffleClientMsg, ScuffleServerMsg } from "./room/scuffle";
+import type { SocialClientMsg, SocialServerMsg } from "./room/social";
+import type { CombatClientMsg, CombatPublic, CombatServerMsg } from "./room/combat";
+
+import type { NpcSnap, NpcsClientMsg, NpcsServerMsg } from "./room/npcs";
+import type { LifeClientMsg } from "./room/life";
+import type { TrafficClientMsg, TrafficInfo, TrafficServerMsg } from "./room/traffic";
+import type { LobbyClientMsg, LobbyServerMsg } from "./room/lobby";
+import type { InteriorsClientMsg, InteriorsServerMsg } from "./room/interiors";
+import type { ShopsClientMsg, ShopsServerMsg } from "./room/shops";
+import type { InventoryClientMsg, InventoryServerMsg, ItemId } from "./items";
+import type { WantedClientMsg, WantedServerMsg } from "./room/wanted";
+import type { PotionsClientMsg, PotionsPublic, PotionsServerMsg } from "./room/potions";
+import type { ObjectivesServerMsg } from "./room/objectives";
+import type { HouseClientMsg, HouseServerMsg, HouseState } from "./room/house";
+import type { HomesClientMsg, HomesServerMsg, HomesState } from "./room/homes";
+import type { CurfewServerMsg } from "./room/curfew";
 
 export interface Look {
   /** Body colour, CSS hex like "#5ad1ff". */
@@ -11,9 +35,55 @@ export interface Look {
   hat: HatId;
   outfit: OutfitId;
   accessory: AccessoryId;
+  /** Character creator slots (shared/look.ts); missing ones are mapped from the old fields above. */
+  body?: BodyId;
+  eyes?: EyesId;
+  mouth?: MouthId;
+  hair?: HairId;
+  top?: TopId;
+  bottom?: BottomId;
+  shoes?: ShoesId;
+  glasses?: GlassesId;
+  colors?: LookColors;
 }
 
-export type Anim = "idle" | "walk" | "sit" | "cheer" | "sad";
+export const ANIMS = [
+  "idle", "walk", "sit", "cheer", "sad",
+  "run", "drive", "aimPistol", "aimRifle", "aimMelee", "handsUp", "downed", "dead",
+  // NPC lives (N2): on the phone / filming, kneeling in prayer, chatting with gestures, lying asleep (hospital beds)
+  "phone", "pray", "chat", "sleep",
+] as const;
+export type Anim = (typeof ANIMS)[number];
+
+export const BODY_EMOTES = [
+  { id: "wave", name: "Wave", loop: false, icon: "wave" },
+  { id: "laugh", name: "Laugh", loop: true, icon: "laugh" },
+  { id: "facepalm", name: "Facepalm", loop: false, icon: "facepalm" },
+  { id: "clap", name: "Clap", loop: true, icon: "clap" },
+  { id: "cheer", name: "Cheer", loop: false, icon: "cheer" },
+  { id: "cry", name: "Cry", loop: true, icon: "cry" },
+  { id: "shrug", name: "Shrug", loop: false, icon: "shrug" },
+  { id: "point", name: "Point", loop: false, icon: "point" },
+  { id: "thumbsUp", name: "Thumbs Up", loop: false, icon: "thumb" },
+  { id: "salute", name: "Salute", loop: false, icon: "salute" },
+  { id: "flex", name: "Flex", loop: false, icon: "flex" },
+  { id: "dance1", name: "Noodle Arms", loop: true, icon: "noodle" },
+  { id: "dance2", name: "Hip Wiggle", loop: true, icon: "wiggle" },
+  { id: "dance3", name: "Spin Hop", loop: true, icon: "spin" },
+  { id: "dance4", name: "Disco Stomp", loop: true, icon: "disco" },
+  { id: "chickenDance", name: "Chicken Flap", loop: true, icon: "chicken" },
+  { id: "theWorm", name: "The Worm", loop: true, icon: "worm" },
+  { id: "sitDown", name: "Sit Down", loop: true, icon: "sit" },
+  { id: "layDown", name: "Lay Down", loop: true, icon: "lay" },
+  { id: "makeItRain", name: "Make It Rain", loop: true, icon: "cash" },
+  { id: "pushups", name: "Push-ups", loop: true, icon: "pushup" },
+  { id: "airGuitar", name: "Air Guitar", loop: true, icon: "guitar" },
+  { id: "beg", name: "Beg", loop: true, icon: "beg" },
+  { id: "angry", name: "Angry", loop: true, icon: "angry" },
+  { id: "bow", name: "Bow", loop: false, icon: "bow" },
+  { id: "yawn", name: "Yawn", loop: false, icon: "yawn" },
+] as const;
+export type EmoteId = (typeof BODY_EMOTES)[number]["id"];
 
 export interface CarState {
   id: string;
@@ -26,7 +96,20 @@ export interface CarState {
   driver: string | null;
   /** Other players riding along (passenger seats). */
   passengers: string[];
+  /** crew = bought (never despawns), world = stolen from traffic or the kerb, police. Missing = crew. */
+  owner?: CarOwner;
+  /** Health (CAR_HP is full). Missing = full. 0 = on fire, about to blow. */
+  hp?: number;
+  /** Already exploded: can't be driven, despawns soon. */
+  wreck?: boolean;
+  locked?: boolean;
+  /** A window was smashed to get in. */
+  smashed?: boolean;
+  /** Car alarm wailing until this server time (ms); 0 or missing = quiet. */
+  alarm?: number;
 }
+
+export type CarOwner = "crew" | "world" | "police";
 
 export interface PlayerPublic {
   id: string;
@@ -46,6 +129,10 @@ export interface PlayerPublic {
   carriedBy: string | null;
   /** Car this player is in (driving or riding), or null. */
   inCar: string | null;
+  /** Money on you (at risk when wasted or busted). */
+  cash: number;
+  /** Bank account: ATMs, transfers; the shark collects from it first. */
+  bank: number;
 }
 
 // ---- cards: 0..51, rank = c % 13 (0 = A, 9 = 10, 10 = J, 11 = Q, 12 = K), suit = Math.floor(c / 13) (♠ ♥ ♦ ♣). -1 = face down ----
@@ -90,7 +177,7 @@ export interface RouletteTable {
   deadline: number;
 }
 
-export type MachineGame = "slots" | "coinflip" | "wheel" | "highlow" | "dice" | "plinko" | "crash" | "cups";
+export type MachineGame = "slots" | "coinflip" | "wheel" | "highlow" | "dice" | "plinko" | "crash" | "cups" | "pusher" | "scratch";
 
 /** Result of one play on a quick machine game. */
 export type MachineDetail =
@@ -104,7 +191,11 @@ export type MachineDetail =
   /** crash: where the rocket blew up (>= 1, 2 decimals); target: the player's cash-out multiplier. */
   | { game: "crash"; crash: number; target: number }
   /** Cups by position 0..2 (left..right). start: ball position before the shuffle; swaps: indices into CUPS_SWAPS (cosmetic). */
-  | { game: "cups"; start: number; swaps: number[]; ball: number; pick: number };
+  | { game: "cups"; start: number; swaps: number[]; ball: number; pick: number }
+  /** Coin pusher (The House): prize = index into PUSHER_PRIZES; lane 0..4 where the coin dropped (cosmetic). */
+  | { game: "pusher"; prize: number; lane: number }
+  /** Scratch card at the bar: 9 indices into SCRATCH_SYMBOLS; win = the tripled symbol or -1. */
+  | { game: "scratch"; cells: number[]; win: number };
 
 /** Quick games one player plays at a time (others can watch). Seats: 1 (slots, coinflip, highlow, dice) or 4 (wheel: everyone bets on the same spin? no: each seat plays in turn). */
 export interface MachineTable {
@@ -191,21 +282,27 @@ export interface ChallengeInfo {
   readyAt: number;
 }
 
+/** lobby: waiting in the RV; playing: the host started. "gameover" never happens any more (legacy). */
 export type RunPhase = "lobby" | "playing" | "gameover";
 
 export interface RoomState {
   code: string;
   phase: RunPhase;
-  /** The ONE shared wallet. Reaches 0 → bankruptcy → game over. */
+  /** The crew's loan-shark debt (money itself is per player: PlayerPublic cash / bank). */
+  debt: number;
+  /** 0..3: missed shark collections (goons act on it). */
+  sharkHeat: number;
+  /** World clock: shared/room/clock.ts timeOfDay(clock, serverNow). */
+  clock: Clock;
+  /** Host's room settings. */
+  settings: RoomSettings;
+  /** Legacy until the HUD is rewired: money / target / roundEndsAt / savings 0, round 1 while playing. */
   money: number;
-  /** Money needed by the end of this round. */
   target: number;
   round: number;
-  /** Server ms when the round ends (0 outside "playing"). */
   roundEndsAt: number;
   /** Team-owned cars (bought at the dealership with the shared wallet). */
   cars: CarState[];
-  /** Money stored in the Piggy Bank: safe from bets and the Tax Man; counts toward the target. */
   savings: number;
   /** The random casino event happening now, if any. */
   event: CasinoEvent | null;
@@ -217,85 +314,79 @@ export interface RoomState {
   /** Why the last run ended (shown on the game-over screen). */
   endReason: "" | "bankrupt" | "missed_target";
   hostId: string;
+  /** Lobby: ids of crew members who pressed Ready (the host starts once everyone else is). */
+  ready?: string[];
   players: PlayerPublic[];
   tables: Table[];
+  /** Room modules' saveRun() data by module name, kept by every browser for P2P host migration. */
+  saved?: Record<string, unknown>;
+  /** The potion hustle (shared/room/potions.ts): open orders, the recipe book, cauldron level, customer count. */
+  potions?: PotionsPublic;
+  combat?: CombatPublic;
+  /** The House: shared jackpot, Rocket Rover, the big wheel, heaters (shared/room/house.ts). */
+  house?: HouseState;
+  /** Owned homes and the sleep vote (shared/room/homes.ts). */
+  homes?: HomesState;
 }
 
 // ---- client -> server ----
 
 export type ClientMsg =
-  | { t: "join"; room: string; name: string; look: Look; level: number; /** Reconnect key kept in sessionStorage. */ key: string }
+  | { t: "join"; room: string; name: string; look: Look; level: number; /** Reconnect key kept in sessionStorage. */ key: string; /** Stable per-browser key (localStorage) for saved money; defaults to key. */ pkey?: string }
   | { t: "move"; x: number; z: number; ry: number; anim: Anim }
   | { t: "profile"; name: string; look: Look; level: number }
-  | { t: "sit"; table: string } // server picks a free seat (or says it's full: you can still spectate)
-  | { t: "stand" } // leave your seat
-  | { t: "start" } // host: start the run (lobby) or restart (gameover)
-  | { t: "bj_bet"; table: string; amount: number }
-  | { t: "bj_action"; table: string; action: "hit" | "stand" | "double" }
-  | { t: "rl_bet"; table: string; bet: RouletteBet; amount: number }
-  /** Play a machine game. choice: coinflip "heads"|"tails", highlow "higher"|"lower", dice "over" number 2..11 (as string or number), crash cash-out 1.2..10 (2 decimals), cups 0..2; ignored by slots/wheel/plinko. */
-  | { t: "play"; table: string; amount: number; choice?: string | number }
-  | { t: "horse_bet"; table: string; horse: number; amount: number }
-  | { t: "pk_ante"; table: string; amount: number }
-  | { t: "pk_action"; table: string; action: "call" | "fold" }
-  | { t: "challenge_start"; kind: ChallengeKind }
-  | { t: "challenge_end"; kind: ChallengeKind; token: string; /** 0..1 */ score: number }
-  | { t: "chat"; text: string }
-  | { t: "emote"; emoji: string }
-  /** Punch another player standing in reach. Server checks range, cooldown and knock-out rules. */
-  | { t: "punch"; target: string }
-  /** Pick up a player in reach (over your head), or throw the one you're carrying if target is omitted. */
-  | { t: "grab"; target?: string }
-  /** Dealership: buy a car with the shared wallet (stand in the showroom). */
-  | { t: "buy_car"; model: CarModel; color: string }
-  /** Dealership: sell a parked team car back for CAR_RESALE of its price. */
-  | { t: "sell_car"; car: string }
-  /** Get into a car in reach (driver seat if free, else a passenger seat). */
-  | { t: "car_enter"; car: string }
-  | { t: "car_exit" }
-  /** Driver only: the car's new position (instead of "move" while driving). speed in m/s. */
-  | { t: "car_move"; x: number; z: number; ry: number; speed: number }
-  | { t: "honk" }
-  /** Use a cosmetic casino object (secret lever, confetti cannon, claw machine...). Everyone sees it. */
-  | { t: "interact"; id: string }
-  /** Wriggle while being carried: enough wriggles and you break free. */
-  | { t: "struggle" }
-  /** Piggy Bank: move money between the wallet and savings (stand at the booth). */
-  | { t: "bank"; action: "deposit" | "withdraw"; amount: number };
+  // Feature messages live beside their room module (shared/room/*.ts): one line each.
+  | TablesClientMsg
+  | HouseClientMsg
+  | EconomyClientMsg
+  | SettingsClientMsg
+  | ChallengesClientMsg
+  | CarsClientMsg
+  | TrafficClientMsg
+  | ScuffleClientMsg
+  | SocialClientMsg
+  | CombatClientMsg
+  | NpcsClientMsg
+  | LifeClientMsg
+  | LobbyClientMsg
+  | InteriorsClientMsg
+  | ShopsClientMsg
+  | InventoryClientMsg
+  | WantedClientMsg
+  | HomesClientMsg
+  | PotionsClientMsg;
 
 // ---- server -> client ----
 
 export type ServerMsg =
   | { t: "welcome"; you: string; state: RoomState; challenges: ChallengeInfo[]; serverTime: number }
-  | { t: "snap"; serverTime: number; players: { id: string; x: number; z: number; ry: number; anim: Anim }[]; cars?: { id: string; x: number; z: number; ry: number; speed: number }[] }
-  /** A car was bought, changed driver/passengers, or (gone: true) sold. */
-  | { t: "car"; car: CarState; gone?: boolean }
-  | { t: "honk"; car: string }
+  /** Per player: only players / cars near you (interest radius), positions to 0.01 m, angles to 0.01 rad. */
+  | { t: "snap"; serverTime: number; players: { id: string; x: number; z: number; ry: number; anim: Anim }[]; cars?: { id: string; x: number; z: number; ry: number; speed: number }[]; /** Dropped cash (amount) and items (item, n) near you. */ pickups?: { id: string; x: number; z: number; amount: number; item?: ItemId; n?: number }[]; npcs?: NpcSnap[]; /** Host traffic near you: [id, x, z, ry, v, flags] per car (shared/room/traffic.ts); tinfo = model + colour the first time. */ traffic?: number[]; /** Room time of the traffic step those positions come from. */ ttime?: number; tinfo?: TrafficInfo[]; /** Police helicopter near you (4+ stars). */ heli?: { x: number; z: number }[] }
   | { t: "join"; player: PlayerPublic }
   | { t: "leave"; id: string }
   | { t: "player"; player: PlayerPublic } // profile/seat/connection changed
   | { t: "state"; state: Omit<RoomState, "players" | "tables"> } // run/wallet/round fields changed
-  | { t: "wallet"; money: number; delta: number; by: string | null; reason: string }
-  | { t: "table"; table: Table }
-  | { t: "challenges"; challenges: ChallengeInfo[] } // your challenge list / cooldowns
-  | { t: "challenge_go"; kind: ChallengeKind; token: string; seed: number; emergency: boolean }
-  | { t: "challenge_result"; by: string; kind: ChallengeKind; score: number; reward: number }
-  | { t: "chat"; id: string; name: string; text: string }
   | { t: "feed"; text: string; kind: "win" | "big" | "loss" | "info" | "danger" }
-  | { t: "emote"; id: string; emoji: string }
-  /** A punch landed. hp = hits the target can still take; ko = knocked out until koUntil. (dx, dz) = knock-back direction. */
-  | { t: "punch"; by: string; target: string; hp: number; ko: boolean; koUntil: number; dx: number; dz: number }
-  /** Someone used a cosmetic casino object. */
-  | { t: "interact"; by: string; id: string }
-  /** Someone picked someone up. */
-  | { t: "grab"; by: string; target: string }
-  /** A carried player was thrown (or dropped / broke free) and lands at (x, z). */
-  | { t: "release"; by: string; target: string; x: number; z: number; thrown: boolean }
-  /** A casino event started (or ended: null). */
-  | { t: "event"; event: CasinoEvent | null }
-  /** A knocked-out player woke up back at the entrance. */
-  | { t: "wake"; id: string; x: number; z: number }
-  | { t: "error"; msg: string };
+  | { t: "error"; msg: string }
+  | TablesServerMsg
+  | HouseServerMsg
+  | EconomyServerMsg
+  | ChallengesServerMsg
+  | CarsServerMsg
+  | ScuffleServerMsg
+  | SocialServerMsg
+  | CombatServerMsg
+  | NpcsServerMsg
+  | TrafficServerMsg
+  | InteriorsServerMsg
+  | ShopsServerMsg
+  | InventoryServerMsg
+  | WantedServerMsg
+  | HomesServerMsg
+  | PotionsServerMsg
+  | CurfewServerMsg
+  | ObjectivesServerMsg
+  | LobbyServerMsg;
 
 // ---- punching ----
 export const PUNCH_RANGE = 1.9;

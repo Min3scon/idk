@@ -5,10 +5,12 @@ import { SPAWN } from "./layout";
 import { CASINO_EXIT, DEALERSHIP, ROADS, TOWN_BOUNDS, TOWN_BUILDINGS, TOWN_COLLIDERS, isIndoors, randomSidewalkPoint, townCollidersNear } from "./town";
 
 const R = 0.35;
-const B = TOWN_BOUNDS;
+const TB = TOWN_BOUNDS;
+// flood fill window: the old 400 m town around the casino (the rest of the city is checked in city.test.ts)
+const B = { minX: -260, maxX: 260, minZ: -270, maxZ: 330 };
 const W = B.maxX - B.minX + 1, H = B.maxZ - B.minZ + 1;
 const blockedAt = (x: number, z: number) => {
-  if (x - R < B.minX || x + R > B.maxX || z - R < B.minZ || z + R > B.maxZ) return true;
+  if (x - R < TB.minX || x + R > TB.maxX || z - R < TB.minZ || z + R > TB.maxZ) return true;
   for (const c of townCollidersNear(x, z, R)) if (overlaps(c, x, z, R)) return true;
   if (isIndoors(x, z) || Math.abs(x) < 40 && z < 30) for (const c of COLLIDERS) if (overlaps(c, x, z, R)) return true;
   return false;
@@ -55,7 +57,7 @@ test("roads are not blocked by colliders", () => {
       const x = r.ax + ux * s - uz * w, z = r.az + uz * s + ux * w;
       const hit = townCollidersNear(x, z, R).find((c) => overlaps(c, x, z, R));
       assert.equal(hit, undefined, `${r.name} blocked at ${x.toFixed(1)},${z.toFixed(1)}`);
-      assert.ok(reachable(x, z), `${r.name} unreachable at ${x.toFixed(1)},${z.toFixed(1)}`);
+      if (x > B.minX + 2 && x < B.maxX - 2 && z > B.minZ + 2 && z < B.maxZ - 2) assert.ok(reachable(x, z), `${r.name} unreachable at ${x.toFixed(1)},${z.toFixed(1)}`);
     }
   }
 });
@@ -70,7 +72,7 @@ test("dealership plot has no town colliders on it", () => {
 });
 
 test("bounds contain everything", () => {
-  const inB = (x: number, z: number) => x >= B.minX && x <= B.maxX && z >= B.minZ && z <= B.maxZ;
+  const inB = (x: number, z: number) => x >= TB.minX && x <= TB.maxX && z >= TB.minZ && z <= TB.maxZ;
   for (const c of TOWN_COLLIDERS) {
     if (c.kind === "box") assert.ok(inB(c.minX, c.minZ) && inB(c.maxX, c.maxZ), JSON.stringify(c));
     else assert.ok(inB(c.x - c.r, c.z - c.r) && inB(c.x + c.r, c.z + c.r), JSON.stringify(c));
@@ -84,7 +86,7 @@ test("indoors / outdoors and the broad phase agree with a brute-force check", ()
   assert.ok(isIndoors(SPAWN.x, SPAWN.z));
   assert.ok(!isIndoors(CASINO_EXIT.x, CASINO_EXIT.z));
   for (let i = 0; i < 3000; i++) {
-    const x = B.minX + Math.random() * (B.maxX - B.minX), z = B.minZ + Math.random() * (B.maxZ - B.minZ);
+    const x = TB.minX + Math.random() * (TB.maxX - TB.minX), z = TB.minZ + Math.random() * (TB.maxZ - TB.minZ);
     const brute = TOWN_COLLIDERS.some((c) => overlaps(c, x, z, R));
     const fast = townCollidersNear(x, z, R).some((c) => overlaps(c, x, z, R));
     assert.equal(fast, brute, `${x},${z}`);

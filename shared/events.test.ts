@@ -155,3 +155,16 @@ test("average effect over many picks is modest", () => {
   // Per event, the wallet moves by well under 2% of the target on average.
   assert.ok(Math.abs(wallet / N) < CTX.target * 0.02, `average wallet effect ${wallet / N}`);
 });
+
+test("Lucky Penny and Slot Jam are small finds ($20-80), not paydays, however big the debt", () => {
+  for (const r of [0, 0.5, 0.999]) for (const kind of ["lucky_penny", "slot_jam"] as const) {
+    const i = EVENT_KINDS.indexOf(kind);
+    // rng: first pick lands on `kind` (weights in EVENT_KINDS order are all > 0 here), then r for duration and amount
+    const before = EVENT_KINDS.slice(0, i).reduce((s, k) => s + EVENT_DEFS[k].weight, 0), total = EVENT_KINDS.reduce((s, k) => s + EVENT_DEFS[k].weight, 0);
+    const seq = [(before + 0.5) / total, r, r];
+    const ev = pickEvent(() => seq.shift() ?? r, 0, { round: 1, money: 5000, target: 25_000, brokeMode: false });
+    assert.equal(ev.kind, kind);
+    const amount = walletEffect(ev, 5000);
+    assert.ok(amount >= 20 && amount <= 80, `${kind} paid ${amount}`);
+  }
+});

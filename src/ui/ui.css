@@ -1,4 +1,4 @@
-/* Lucky Lobby UI: rundown cartoon Vegas. Flat colour, ink outlines, hard offset shadows. All classes prefixed ll-. */
+/* House Money UI: rundown cartoon Vegas. Flat colour, ink outlines, hard offset shadows. All classes prefixed ll-. */
 /* Shared tokens + fonts (also in src/style.css): repeated so this file works standalone on dev pages. Keep in sync. */
 @font-face { font-family: "Bowlby One"; src: url("/fonts/bowlby-one-latin.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
 @font-face { font-family: "Nunito"; src: url("/fonts/nunito-latin-var.woff2") format("woff2"); font-weight: 200 1000; font-style: normal; font-display: swap; }
@@ -10,24 +10,9 @@
   --body: "Nunito", "Trebuchet MS", "Segoe UI", sans-serif;
   --line: 3px solid var(--ink); --drop: 4px 4px 0 var(--ink);
 }
-.ll-root {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 20;
-  font-family: var(--body, "Nunito", "Trebuchet MS", sans-serif);
-  font-weight: 700;
-  color: var(--cream, #fff1d6);
-  user-select: none;
-}
-.ll-root button, .ll-root input, .ll-ctl { pointer-events: auto; }
-.ll-panel {
-  background: var(--burgundy, #7a1730);
-  border: 3px solid var(--ink, #1b0f2e);
-  border-radius: 5px;
-  box-shadow: 4px 4px 0 var(--ink, #1b0f2e);
-  padding: 8px 12px;
-}
+
+
+
 .ll-btn {
   font: inherit;
   font-family: var(--display);
@@ -53,125 +38,48 @@
 .ll-btn.ll-big:hover { background: #3cc7b6; }
 .ll-btn.ll-big:active { transform: rotate(-1deg) translate(4px, 4px); box-shadow: 2px 2px 0 var(--ink); }
 
-/* ---- wallet: the big marquee sign (top centre) ---- */
-.ll-wallet {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  isolation: isolate;
-  width: 360px;
-  text-align: center;
-  padding: 16px 30px 18px;
-  border-radius: 10px;
-  box-shadow: 6px 6px 0 var(--ink);
-  /* bulbs */
-  background:
-    radial-gradient(circle, #fff6c9 0 2.5px, #f2b632 3.5px, transparent 4.5px) 0 0 / 15px 15px,
-    var(--burgundy-dk, #4d0c1d);
-  animation: ll-bulbs 1.2s steps(2) infinite;
-}
 @keyframes ll-bulbs { 50% { background-position: 7.5px 0, 0 0; } }
-.ll-wallet::before {
-  content: ""; position: absolute; inset: 9px; z-index: -1;
-  background: var(--burgundy); border: 3px solid var(--ink); border-radius: 4px;
-}
-/* ticket-stub notches */
-.ll-wallet::after {
-  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-  background:
-    radial-gradient(circle at 0 50%, var(--ink) 0 10px, transparent 11px),
-    radial-gradient(circle at 100% 50%, var(--ink) 0 10px, transparent 11px);
-}
-.ll-wallet-top { display: flex; justify-content: space-between; gap: 14px; font-weight: 900; font-size: 12px; letter-spacing: 1.5px; color: var(--mustard); text-transform: uppercase; }
-.ll-wallet-top span:nth-child(2) { color: var(--cream); }
-.ll-money {
-  font-family: var(--display);
-  font-size: 46px;
-  line-height: 1.1;
-  color: var(--mustard);
-  text-shadow: 3px 3px 0 var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-.ll-wallet.ll-gain .ll-money { animation: ll-gain 0.9s; }
-.ll-wallet.ll-loss .ll-money { animation: ll-loss 0.9s; }
+
+
+
+
+
+
+
 @keyframes ll-gain { 0%, 60% { color: #7ef0a0; transform: scale(1.1) rotate(-2deg); } }
 @keyframes ll-loss { 0%, 60% { color: var(--pink); transform: translateX(-4px); } 20% { transform: translateX(5px); } 40% { transform: translateX(-3px); } }
-.ll-timer { font-variant-numeric: tabular-nums; background: var(--ink); color: var(--cream); padding: 0 6px; border-radius: 3px; }
-.ll-timer.ll-urgent { color: var(--ink); background: var(--pink); animation: ll-pulse 0.6s infinite alternate; }
+
+
 @keyframes ll-pulse { to { transform: scale(1.18) rotate(3deg); } }
-.ll-bar { position: relative; height: 20px; margin-top: 4px; border-radius: 3px; background: var(--ink); overflow: hidden; border: 3px solid var(--ink); }
-.ll-bar-fill { height: 100%; background: repeating-linear-gradient(-45deg, var(--mustard) 0 10px, #e0a21f 10px 20px); transition: width 0.4s; }
-.ll-bar-fill.ll-done { background: repeating-linear-gradient(-45deg, var(--teal) 0 10px, #229a8c 10px 20px); }
-.ll-bar-label { position: absolute; inset: 0; font-size: 12px; font-weight: 900; line-height: 14px; color: var(--cream); text-shadow: 1px 1px 0 var(--ink), -1px -1px 0 var(--ink), 1px -1px 0 var(--ink), -1px 1px 0 var(--ink); }
-.ll-floater {
-  position: absolute;
-  right: calc(100% + 14px);
-  top: 12px;
-  white-space: nowrap;
-  font-family: var(--display);
-  font-size: 20px;
-  animation: ll-float 2.2s forwards;
-  text-shadow: 2px 2px 0 var(--ink);
-}
-.ll-floater.ll-pos { color: #7ef0a0; }
-.ll-floater.ll-neg { color: var(--pink); }
+
+
+
+
+
+
+
 @keyframes ll-float { from { opacity: 1; margin-top: 0; } 70% { opacity: 1; } to { opacity: 0; margin-top: 36px; } }
-.ll-broke {
-  position: relative;
-  margin: 8px -14px 0;
-  font-family: var(--display);
-  font-size: 12.5px;
-  letter-spacing: 0;
-  white-space: nowrap;
-  color: var(--cream);
-  background: var(--pink);
-  border: 3px solid var(--ink);
-  border-radius: 3px;
-  padding: 3px 10px;
-  transform: rotate(-1.5deg);
-  box-shadow: 3px 3px 0 var(--ink);
-  animation: ll-flash 0.5s steps(2) infinite;
-}
+
 @keyframes ll-flash { 50% { background: var(--ink); color: var(--pink); } }
 
-/* ---- top-left ---- */
-.ll-tl { position: absolute; top: 10px; left: 10px; width: 210px; display: flex; flex-direction: column; gap: 10px; }
-.ll-room { display: flex; align-items: center; justify-content: space-between; gap: 6px; background: var(--cream); color: var(--ink); border-radius: 4px 12px 4px 4px; }
-.ll-room b { font-family: var(--display); font-weight: 400; color: var(--burgundy); font-size: 22px; letter-spacing: 2px; }
-.ll-room .ll-btn { font-size: 14px; background: var(--teal); }
-.ll-tl > .ll-panel:not(.ll-room) { background: var(--felt); border-radius: 4px 4px 12px 4px; }
-.ll-players { list-style: none; margin: 0; padding: 0; font-size: 14px; font-weight: 800; }
-.ll-players li { padding: 3px 0; display: flex; gap: 8px; align-items: center; border-bottom: 2px dashed rgba(255, 241, 214, 0.25); }
-.ll-players li:last-child { border-bottom: 0; }
-.ll-players li.ll-off { opacity: 0.45; text-decoration: line-through; }
-.ll-dot { width: 14px; height: 14px; border-radius: 3px; border: 2px solid var(--ink); flex: none; transform: rotate(45deg); }
-.ll-reconnect {
-  position: absolute;
-  top: 64px;
-  left: calc(50vw - 75px);
-  transform: translateX(-50%) rotate(1deg);
-  background: var(--pink);
-  color: var(--ink);
-  font-weight: 900;
-  padding: 8px 18px;
-  border: 3px solid var(--ink);
-  border-radius: 4px;
-  box-shadow: 4px 4px 0 var(--ink);
-}
 
-/* ---- right: feed (little betting slips) ---- */
-.ll-feed { position: absolute; top: 168px; right: 10px; width: 300px; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
-.ll-feed div {
-  font-size: 13px; font-weight: 800; padding: 4px 10px 4px 12px; border-radius: 2px;
-  background: var(--cream); color: var(--ink); border: 2px solid var(--ink); border-left: 7px solid var(--teal);
-  box-shadow: 3px 3px 0 var(--ink); transition: opacity 0.6s; animation: ll-in 0.3s;
-}
-.ll-feed div:nth-child(even) { transform: rotate(0.7deg); }
-.ll-feed .ll-win { border-left-color: var(--felt); }
-.ll-feed .ll-big { border-left-color: var(--mustard); background: var(--mustard); }
-.ll-feed .ll-loss { border-left-color: var(--burgundy); }
-.ll-feed .ll-danger { border-left-color: var(--ink); background: var(--pink); }
-.ll-fade { opacity: 0; }
+
+.ll-room .ll-btn { font-size: 14px; background: var(--teal); }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 @keyframes ll-in { from { transform: translateX(40px); opacity: 0; } }
 
 /* ---- challenges: a chalkboard-ish job board ---- */
@@ -181,34 +89,18 @@
 .ll-chal li { display: flex; justify-content: space-between; gap: 6px; padding: 3px 0; font-weight: 800; border-bottom: 2px dotted rgba(255, 241, 214, 0.3); }
 .ll-chal .ll-ready { color: var(--ink); background: var(--mustard); padding: 0 5px; border-radius: 2px; font-weight: 900; white-space: nowrap; }
 .ll-chal .ll-cool { color: rgba(255, 241, 214, 0.6); white-space: nowrap; }
-.ll-emerg { display: table; white-space: nowrap; color: var(--cream); background: var(--pink); border: 2px solid var(--ink); border-radius: 2px; padding: 0 5px; font-size: 11px; margin-top: 2px; transform: rotate(-2deg); }
-.ll-hint { opacity: 0.75; font-size: 12px; margin-top: 6px; font-style: italic; }
 
-/* ---- bottom-left: chat ---- */
-.ll-chat { position: absolute; left: 10px; bottom: 10px; width: 320px; display: flex; flex-direction: column; gap: 4px; }
-.ll-chat-log div { font-size: 14px; font-weight: 800; text-shadow: 2px 2px 0 var(--ink), -1px -1px 0 var(--ink), 1px -1px 0 var(--ink), -1px 1px 0 var(--ink); transition: opacity 1s; padding: 1px 0; }
-.ll-chat-log b { color: var(--mustard); }
-.ll-chat-row { display: flex; gap: 6px; align-items: center; }
-.ll-chat input {
-  flex: 1;
-  min-height: 44px;
-  font: inherit;
-  font-weight: 800;
-  padding: 8px 10px;
-  border-radius: 3px;
-  border: 3px solid var(--ink);
-  background: var(--cream);
-  color: var(--ink);
-  box-shadow: 3px 3px 0 var(--ink);
-  outline: none;
-}
-.ll-chat input::placeholder { color: #8a7a6a; }
 
-/* ---- bottom-right buttons ---- */
-.ll-br { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 8px; }
-.ll-emotes { position: absolute; right: 10px; bottom: 70px; display: grid; grid-template-columns: repeat(4, 48px); gap: 6px; z-index: 2; padding: 8px; background: var(--cream); border: 3px solid var(--ink); border-radius: 4px; box-shadow: 4px 4px 0 var(--ink); }
-.ll-emotes button { font-size: 24px; width: 48px; height: 48px; border-radius: 4px; border: 2px solid var(--ink); background: #fff; cursor: pointer; }
-.ll-emotes button:hover { background: var(--mustard); transform: rotate(-6deg); }
+
+
+
+
+
+
+
+
+
+
 
 /* ---- screens ---- */
 .ll-screen {
@@ -229,122 +121,68 @@
   overflow-y: auto;
 }
 @keyframes ll-fadein { from { opacity: 0; } }
-.ll-card {
-  position: relative;
-  text-align: left;
-  max-width: 600px;
-  width: 100%;
-  padding: 26px 30px 20px;
-  background: var(--cream);
-  color: var(--ink);
-  border-radius: 4px;
-  box-shadow: 8px 8px 0 var(--ink);
-  margin: auto;
-}
-/* ticket-stub notches */
-.ll-card::before {
-  content: ""; position: absolute; inset: 0; pointer-events: none;
-  background:
-    radial-gradient(circle at -3px 118px, var(--ink) 0 13px, transparent 14px),
-    radial-gradient(circle at calc(100% + 3px) 118px, var(--ink) 0 13px, transparent 14px);
-}
-.ll-title {
-  font-family: var(--display);
-  font-weight: 400;
-  font-size: 64px;
-  line-height: 0.95;
-  margin: 0 0 4px -6px;
-  color: var(--mustard);
-  letter-spacing: 1px;
-  -webkit-text-stroke: 3px var(--ink);
-  paint-order: stroke fill;
-  text-shadow: 5px 5px 0 var(--burgundy), 7px 7px 0 var(--ink);
-  transform: rotate(-2deg);
-  transform-origin: left;
-}
-.ll-title.ll-bad { color: var(--pink); text-shadow: 5px 5px 0 var(--ink); animation: ll-wobble 1.2s ease-in-out infinite alternate; }
+
+
+
+
 @keyframes ll-wobble { to { transform: rotate(1deg); } }
-.ll-sub { font-size: 19px; font-weight: 900; margin: 16px 0 14px; padding-bottom: 12px; border-bottom: 3px dashed var(--ink); }
-.ll-code { font-size: 15px; margin: 8px 0 2px; font-weight: 800; text-transform: uppercase; letter-spacing: 1px; }
-.ll-code b { display: inline-block; font-family: var(--display); font-weight: 400; font-size: 30px; color: var(--cream); background: var(--felt); border: 3px solid var(--ink); padding: 0 12px; margin-left: 6px; letter-spacing: 4px; transform: rotate(1.5deg); box-shadow: 3px 3px 0 var(--ink); }
-.ll-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
-.ll-chips span { background: #fff; color: var(--ink); border: 3px solid var(--ink); border-left-width: 10px; border-radius: 3px; padding: 3px 10px; font-weight: 900; }
-.ll-howto { font-size: 14px; font-weight: 700; margin: 16px 0 6px; line-height: 1.7; padding: 10px 12px; background: var(--paper); border: 2px solid var(--ink); border-radius: 2px; }
-.ll-howto kbd { background: #fff; color: var(--ink); border: 2px solid var(--ink); border-radius: 3px; padding: 0 6px; font-weight: 900; font-family: inherit; box-shadow: 2px 2px 0 var(--ink); }
-.ll-wait { font-weight: 900; font-size: 18px; color: var(--burgundy); animation: ll-pulse2 1s infinite alternate; }
+
+
+
+
+
+
+
+
 @keyframes ll-pulse2 { to { opacity: 0.45; } }
-.ll-foot { font-size: 12px; opacity: 0.65; margin-top: 14px; font-style: italic; }
-.ll-stats { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0; margin: 14px 0 18px; border: 3px solid var(--ink); background: #fff; }
-.ll-stats div { padding: 8px 10px; border-right: 2px dashed var(--ink); border-bottom: 2px dashed var(--ink); }
-.ll-stats div:nth-child(3n) { border-right: 0; }
-.ll-stats div:nth-child(n + 4) { border-bottom: 0; }
-.ll-stats b { display: block; font-family: var(--display); font-weight: 400; font-size: 24px; color: var(--burgundy); }
-.ll-stats small { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; opacity: 0.75; }
-.ll-funny { font-style: italic; font-size: 17px; font-weight: 800; margin-bottom: 18px; }
-.ll-banner {
-  position: absolute;
-  top: 150px;
-  left: calc(50vw - 75px);
-  transform: translate(-50%, -50%) rotate(-2deg);
-  font-family: var(--display);
-  font-size: clamp(20px, 2.2vw, 36px);
-  color: var(--ink);
-  background: var(--mustard);
-  white-space: nowrap;
-  padding: 12px 34px;
-  border-radius: 3px;
-  box-shadow: 7px 7px 0 var(--ink);
-  animation: ll-banner 2.5s forwards;
-  pointer-events: none;
-}
+
+
+
+
+
+
+
+
+
 @keyframes ll-banner { from { transform: translate(-50%, -50%) rotate(-8deg) scale(0.3); opacity: 0; } 12% { transform: translate(-50%, -50%) rotate(-1deg) scale(1.08); opacity: 1; } 20%, 80% { transform: translate(-50%, -50%) rotate(-2deg) scale(1); opacity: 1; } to { opacity: 0; transform: translate(-50%, -80%) rotate(-2deg); } }
 
-/* ---- layout guards: nothing stacks on anything ----
-   Desktop columns: left 10-230px (room, players, chat), right 360px (pot sign, feed, odd jobs, buttons).
-   The gap between them (centre calc(50vw - 75px)) holds the challenge bar, round banner, toasts, reconnect. */
-.ll-feed div:nth-last-child(n + 5) { display: none; }
-.ll-hud:has(.ll-broke:not([style*="none"])) .ll-feed { top: 212px; }
+
 /* a game panel is open: get the bottom HUD and feed out of its way */
 body:has(.tp-panel, .mp-panel, .hp-panel, .pk-panel) :is(.ll-chal, .ll-chat, .ll-br, .ll-emotes, .ll-feed) { display: none !important; }
 @media (max-height: 660px) {
   .ll-chal li { padding: 1px 0; }
   .ll-chal .ll-hint { display: none; }
-  .ll-feed div:nth-last-child(n + 4) { display: none; }
+
 }
 
 @media (max-width: 600px) {
-  .ll-wallet { min-width: 0; top: 8px; padding: 14px 22px 16px; }
-  .ll-money { font-size: 36px; }
-  .ll-wallet-top { font-size: 10px; letter-spacing: 0.5px; }
-  .ll-wallet { left: 10px; right: 10px; width: auto; }
-  .ll-broke { font-size: 11px; letter-spacing: 0; padding: 2px 6px; white-space: nowrap; }
-  .ll-floater { display: none; }
-  .ll-tl { top: 150px; width: 150px; }
-  .ll-hud:has(.ll-broke:not([style*="none"])) :is(.ll-tl, .ll-feed) { top: 188px; }
-  .ll-reconnect { left: 50%; top: 260px; }
-  .ll-room b { font-size: 17px; }
-  .ll-tl > .ll-panel:not(.ll-room) { display: none; }
-  .ll-feed { top: 150px; width: 200px; }
-  .ll-feed div:nth-last-child(n + 3) { display: none; }
-  .ll-feed div { font-size: 12px; }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
   .ll-chal { width: 200px; bottom: 66px; font-size: 12px; }
   .ll-chal .ll-hint { display: none; }
-  .ll-chat { width: calc(100vw - 20px - 230px); }
-  .ll-br { gap: 5px; }
+
+
   .ll-btn.ll-round { padding: 0 8px; font-size: 12px; }
-  .ll-title { font-size: 46px; }
+
   .ll-btn.ll-big { font-size: 20px; padding: 10px 22px; }
-  .ll-howto { font-size: 13px; }
-  .ll-card { padding: 22px 20px 16px; }
-  .ll-banner { left: 50%; top: 330px; font-size: 18px; padding: 8px 14px; }
-  .ll-stats b { font-size: 19px; }
+
+
+
+
 }
 .ll-chal li.ll-job-active { background: rgba(242, 182, 50, 0.18); margin: 0 -6px; padding: 3px 6px; border-radius: 3px; }
-.ll-job-obj { display: block; font-size: 11px; font-weight: 800; color: var(--cream); opacity: 0.9; margin-top: 1px; }
 
-.ll-savings { margin-top: 6px; font-size: 12px; font-weight: 900; letter-spacing: 0.5px; color: #ffb3cf; text-shadow: 1px 1px 0 var(--ink); }
-.ll-event {
-  margin-top: 6px; padding: 3px 8px; font-size: 12px; font-weight: 900; letter-spacing: 1px;
-  color: var(--ink); background: var(--mustard); border: 2px solid var(--ink); border-radius: 3px;
-  animation: ll-pulse 0.8s infinite alternate;
-}
+
+

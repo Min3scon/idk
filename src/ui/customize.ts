@@ -2,7 +2,8 @@
 
 import "./customize.css";
 import { AmbientLight, DirectionalLight, PerspectiveCamera, Scene, WebGLRenderer, Mesh, CircleGeometry, MeshBasicMaterial } from "three";
-import { ACCESSORIES, COLORS, HATS, OUTFITS } from "../../shared/cosmetics";
+import { COLORS, HATS } from "../../shared/cosmetics";
+import { BODIES, BOTTOMS, CLOTH_COLORS, EYES, GLASSES, HAIRS, HAIR_COLORS, MOUTHS, SHOES, SKINS, TOPS, randomLook, resolveLook } from "../../shared/look";
 import type { Look } from "../../shared/protocol";
 import { createAvatar } from "../avatar/avatar";
 import { achievementName, type AchievementsStore } from "../progress/achievements";
@@ -17,7 +18,22 @@ const ICONS: Record<string, string> = {
   shades: "🕶️", bowtie: "🎀", chain: "📿", monocle: "🧐",
 };
 
-type Tab = "color" | "hat" | "outfit" | "accessory";
+// Creator tabs: slot pickers (shared/look.ts) plus an optional colour row; "hat" keeps the unlockable HATS.
+type Slot = "body" | "eyes" | "mouth" | "hair" | "top" | "bottom" | "shoes" | "glasses";
+type ColorKey = "skin" | "top" | "bottom" | "hair";
+const SLOT_IDS: Record<Slot, readonly string[]> = { body: BODIES, eyes: EYES, mouth: MOUTHS, hair: HAIRS, top: TOPS, bottom: BOTTOMS, shoes: SHOES, glasses: GLASSES };
+const TABS = {
+  body: { label: "Body", slots: ["body"], color: "skin", colors: SKINS },
+  face: { label: "Face", slots: ["eyes", "mouth"] },
+  hair: { label: "Hair", slots: ["hair"], color: "hair", colors: HAIR_COLORS },
+  hat: { label: "Hat", slots: [] },
+  top: { label: "Top", slots: ["top"], color: "top", colors: CLOTH_COLORS },
+  bottom: { label: "Bottom", slots: ["bottom"], color: "bottom", colors: CLOTH_COLORS },
+  shoes: { label: "Shoes", slots: ["shoes", "glasses"] },
+} as const satisfies Record<string, { label: string; slots: readonly Slot[]; color?: ColorKey; colors?: readonly string[] }>;
+type Tab = keyof typeof TABS;
+const NAMES: Record<string, string> = { shiny: "Big shiny", gap: "Gap tooth", shirt: "Shirt + tie", flipflops: "Flip-flops", dress: "Dress shoes", suit: "Suit", none: "None" };
+const label = (id: string) => NAMES[id] ?? id[0].toUpperCase() + id.slice(1);
 
 export function openCustomizer(opts: {
   root: HTMLElement;
@@ -31,7 +47,7 @@ export function openCustomizer(opts: {
   onCancel?(): void;
 }): () => void {
   const look: Look = { ...opts.look };
-  let tab: Tab = "color";
+  let tab: Tab = "body";
   const el = document.createElement("div");
   el.className = "cz-overlay";
   el.innerHTML = `
@@ -43,8 +59,7 @@ export function openCustomizer(opts: {
           <input class="cz-name" maxlength="16" autocomplete="off" spellcheck="false" value="${esc(opts.name.slice(0, 16))}" />
         </label>
         <div class="cz-tabs">
-          <button data-tab="color">Colour</button><button data-tab="hat">Hat</button>
-          <button data-tab="outfit">Outfit</button><button data-tab="accessory">Extras</button>
+          ${Object.entries(TABS).map(([k, t]) => `<button data-tab="${k}">${t.label}</button>`).join("")}
         </div>
         <div class="cz-grid"></div>
         <div class="cz-actions">
@@ -132,16 +147,22 @@ export function openCustomizer(opts: {
   // ---- options ----
   function renderGrid() {
     el.querySelectorAll<HTMLButtonElement>(".cz-tabs button").forEach((b) => b.classList.toggle("cz-on", b.dataset.tab === tab));
-    if (tab === "color") {
-      grid.className = "cz-grid cz-colors";
-      grid.innerHTML = COLORS.map((c) => {
-        const locked = !isItemAvailable(c, opts.ach);
-        return `<button class="cz-tile cz-swatch${look.color === c ? " cz-sel" : ""}${locked ? " cz-locked" : ""}" data-v="${c}" style="background:${c}" aria-label="colour ${c}${locked ? " (locked)" : ""}" ${locked ? `disabled title="${esc(unlockHint(c, achievementName))}"` : ""}>${locked ? `<span class="cz-lock">🔒</span>` : ""}</button>`;
-      }).join("");
+    if (tab !== "hat") {
+      const t: { slots: readonly Slot[]; color?: ColorKey; colors?: readonly string[] } = TABS[tab];
+      const o = resolveLook(look);
+      const cur: Record<ColorKey, string> = { skin: o.skin, top: o.topColor, bottom: o.bottomColor, hair: o.hairColor };
+      const head = (h: string) => `<div class="cz-lbl" style="grid-column:1/-1;opacity:.7">${h}</div>`;
+      grid.className = "cz-grid";
+      grid.innerHTML = t.slots.map((s) => (t.slots.length > 1 ? head(label(s)) : "") + SLOT_IDS[s].map((id) =>
+        `<button class="cz-tile${o[s] === id ? " cz-sel" : ""}" data-slot="${s}" data-v="${id}"><span class="cz-lbl">${esc(label(id))}</span></button>`).join("")).join("")
+        + (t.color && t.colors ? head("Colour") + t.colors.map((c) => {
+          const locked = t.color === "skin" && (COLORS as readonly string[]).includes(c) && !isItemAvailable(c, opts.ach);
+          return `<button class="cz-tile cz-swatch${cur[t.color!] === c ? " cz-sel" : ""}${locked ? " cz-locked" : ""}" data-color="${t.color}" data-v="${c}" style="background:${c}" aria-label="colour ${c}" ${locked ? `disabled title="${esc(unlockHint(c, achievementName))}"` : ""}></button>`;
+        }).join("") : "");
       return;
     }
-    const list = tab === "hat" ? HATS : tab === "outfit" ? OUTFITS : ACCESSORIES;
-    const cur = look[tab];
+    const list = HATS;
+    const cur = look.hat;
     grid.className = "cz-grid";
     grid.innerHTML = list
       .map((it) => {
@@ -166,23 +187,18 @@ export function openCustomizer(opts: {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button.cz-tile");
     if (!b || b.disabled || !b.dataset.v) return;
     const v = b.dataset.v;
-    if (tab === "color") look.color = v;
-    else if (tab === "hat") look.hat = v as Look["hat"];
-    else if (tab === "outfit") look.outfit = v as Look["outfit"];
-    else look.accessory = v as Look["accessory"];
+    if (b.dataset.color) {
+      const o = resolveLook(look);
+      look.colors = { skin: o.skin, top: o.topColor, bottom: o.bottomColor, hair: o.hairColor, [b.dataset.color]: v };
+      if (b.dataset.color === "skin") look.color = v; // the old body colour still drives HUD dots
+    } else if (b.dataset.slot) (look as unknown as Record<string, string>)[b.dataset.slot] = v;
+    else look.hat = v as Look["hat"];
     changed();
   });
 
-  function pick<T extends { id: string }>(list: readonly T[]): T["id"] {
-    const ok = list.filter((i) => isItemAvailable(i.id, opts.ach));
-    return ok[Math.floor(Math.random() * ok.length)].id;
-  }
   el.querySelector(".cz-rand")!.addEventListener("click", () => {
-    const colors = COLORS.filter((c) => isItemAvailable(c, opts.ach));
-    look.color = colors[Math.floor(Math.random() * colors.length)];
-    look.hat = pick(HATS);
-    look.outfit = pick(OUTFITS);
-    look.accessory = pick(ACCESSORIES);
+    Object.assign(look, randomLook());
+    if ((COLORS as readonly string[]).includes(look.color) && !isItemAvailable(look.color, opts.ach)) look.color = look.colors!.skin = COLORS[0];
     avatar.emote("🎲");
     changed();
   });
@@ -218,7 +234,7 @@ export function openCustomizer(opts: {
     opts.onDone(n, l);
   }
   function onKey(e: KeyboardEvent) {
-    if (e.key === "Escape" && opts.onCancel) { close(); opts.onCancel(); }
+    if (e.key === "Escape" && opts.onCancel) { e.preventDefault(); close(); opts.onCancel(); } // handled: no pause menu too
   }
   window.addEventListener("keydown", onKey);
   doneBtn.addEventListener("click", finish);
