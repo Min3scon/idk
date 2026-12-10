@@ -3,6 +3,24 @@
 Newest first. Each: what, why, what else was considered. Made overnight on 2026-12-09 while Jack
 slept; he was asked these in chat with these defaults.
 
+## 0011 NPCs and traffic live on the host; every person has a life (ticket N2, supersedes 0001)
+Jack (playtest 2): "copy GTA 6 NPCs 1-to-1", "everything on the server: if he steals a car and the NPC gets annoyed,
+everyone sees it". Research: docs/research/gta6-npcs.md.
+- The host simulates the street crowd (shared/room/life.ts, ~22 people per player within 110 m, fewer at night) and
+  traffic (shared/room/traffic.ts, ~10 cars per player within 120 m); players standing together share them. Clients
+  draw them from snapshots with interpolation; no local walkers remain (the gag characters stay local decoration).
+- One NPC brain (shared/npc/sim.ts + life.ts): a person from a seed (job by district, uniform, temperament, ~5% armed,
+  cash), routines by the room clock, activities (phone, sitting, window shopping, chatting groups), witnesses flee,
+  cower, film or gawp, carjacked drivers chase / draw / cower / phone the police, armed people draw only when properly
+  provoked (never unprovoked). Interiors are peopled by purpose (patients in beds, worshippers, office workers...).
+- Drivers keep lanes, stop at lights on the room clock, indicate, queue, honk at people in the road, go round them;
+  an angry one shoves through. Gunfire makes them floor it; a timid one bails out.
+- Budget: brains near a player every 100 ms, far ones every 2nd / 4th tick; snapshots carry traffic as a flat number
+  list, far NPCs every other snapshot. Measured (shared/room/life.perf.ts, node): whole room tick 0.2 ms (1 player)
+  to 0.66 ms (8 players spread out, 97 NPCs + 36 cars); ~13 KB/s of snapshots per player.
+- Considered: keeping 0001 (cheap, but friends saw different crowds and the carjack victim was invented by one
+  client), deterministic clock-driven traffic (free sync but can't react to players).
+
 ## 0009 Jack's first playtest (21:20 UTC): polish over breadth
 - Main menu is Schedule 1-style from OUTSIDE the Lucky Rover (you standing beside it); the run starts with
   everyone standing outside, third person, never stuck in a seat (F always gets you out).
@@ -85,7 +103,7 @@ generate on the server, and it keeps the existing road-graph traffic code. Consi
 height and curved roads (looks nicer, but every system - cars, peds, colliders, camera - would need
 height and spline work; not doable well in one night).
 
-## 0001 Ambient is local, consequences are shared
+## 0001 Ambient is local, consequences are shared (superseded by 0011: the host simulates the crowd and traffic)
 Crowds and traffic are simulated per client as decoration. When a player touches one, it becomes a
 networked entity the host simulates. Police, goons, clerks, mission people and cars players used
 are always networked. Why: a P2P host is a browser; simulating a full crowd for 8 players there and

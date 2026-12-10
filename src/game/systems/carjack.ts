@@ -47,6 +47,7 @@ function promote(i: number, locked: boolean) {
   ctx.net.send({
     t: "car_promote", local: i, model: c.model, color: c.color, x: Math.round(c.x * 100) / 100, z: Math.round(c.z * 100) / 100,
     ry: Math.atan2(c.fx, c.fz), speed: c.v, occupied: !c.parked, ...(c.parked ? {} : { driverLook: look }), locked,
+    ...(c.tid >= 0 ? { tid: c.tid } : {}), // host traffic: the host knows the car and its driver
   });
 }
 

@@ -16,6 +16,8 @@ import type { SocialClientMsg, SocialServerMsg } from "./room/social";
 import type { CombatClientMsg, CombatPublic, CombatServerMsg } from "./room/combat";
 
 import type { NpcSnap, NpcsClientMsg, NpcsServerMsg } from "./room/npcs";
+import type { LifeClientMsg } from "./room/life";
+import type { TrafficInfo, TrafficServerMsg } from "./room/traffic";
 import type { LobbyClientMsg, LobbyServerMsg } from "./room/lobby";
 import type { InteriorsClientMsg, InteriorsServerMsg } from "./room/interiors";
 import type { InventoryClientMsg, InventoryServerMsg } from "./items";
@@ -42,6 +44,8 @@ export interface Look {
 export const ANIMS = [
   "idle", "walk", "sit", "cheer", "sad",
   "run", "drive", "aimPistol", "aimRifle", "aimMelee", "handsUp", "downed", "dead",
+  // NPC lives (N2): on the phone / filming, kneeling in prayer, chatting with gestures, lying asleep (hospital beds)
+  "phone", "pray", "chat", "sleep",
 ] as const;
 export type Anim = (typeof ANIMS)[number];
 
@@ -325,6 +329,7 @@ export type ClientMsg =
   | SocialClientMsg
   | CombatClientMsg
   | NpcsClientMsg
+  | LifeClientMsg
   | LobbyClientMsg
   | InteriorsClientMsg
   | InventoryClientMsg
@@ -335,7 +340,7 @@ export type ClientMsg =
 export type ServerMsg =
   | { t: "welcome"; you: string; state: RoomState; challenges: ChallengeInfo[]; serverTime: number }
   /** Per player: only players / cars near you (interest radius), positions to 0.01 m, angles to 0.01 rad. */
-  | { t: "snap"; serverTime: number; players: { id: string; x: number; z: number; ry: number; anim: Anim }[]; cars?: { id: string; x: number; z: number; ry: number; speed: number }[]; /** Dropped cash near you. */ pickups?: { id: string; x: number; z: number; amount: number }[]; npcs?: NpcSnap[]; /** Police helicopter near you (5+ stars). */ heli?: { x: number; z: number }[] }
+  | { t: "snap"; serverTime: number; players: { id: string; x: number; z: number; ry: number; anim: Anim }[]; cars?: { id: string; x: number; z: number; ry: number; speed: number }[]; /** Dropped cash near you. */ pickups?: { id: string; x: number; z: number; amount: number }[]; npcs?: NpcSnap[]; /** Host traffic near you: [id, x, z, ry, v, flags] per car (shared/room/traffic.ts); tinfo = model + colour the first time. */ traffic?: number[]; tinfo?: TrafficInfo[]; /** Police helicopter near you (5+ stars). */ heli?: { x: number; z: number }[] }
   | { t: "join"; player: PlayerPublic }
   | { t: "leave"; id: string }
   | { t: "player"; player: PlayerPublic } // profile/seat/connection changed
@@ -350,6 +355,7 @@ export type ServerMsg =
   | SocialServerMsg
   | CombatServerMsg
   | NpcsServerMsg
+  | TrafficServerMsg
   | InteriorsServerMsg
   | InventoryServerMsg
   | WantedServerMsg

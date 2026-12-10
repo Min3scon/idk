@@ -1,0 +1,69 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { buildRoadGraph } from "../roadgraph";
+import { lightNodes, lightStage, makeCar, placeCar, stepCar, type CarEvent, type Obstacle, type TCar } from "./traffic";
+import type { Temper } from "./life";
+
+const look = { color: "#5ad1ff", hat: "cap", outfit: "tee", accessory: "none" } as const;
+const car = (temper: Temper = "chill") => makeCar(1, "sedan", "#ffffff", { look, name: "Gary", person: { job: "office", temper, armed: false, cash: 10 } }, 10);
+function drive(c: TCar, g: ReturnType<typeof buildRoadGraph>, secs: number, o: { stage?: number; obs?: Obstacle[]; t0?: number } = {}) {
+  const lights = lightNodes(g), evs: CarEvent[] = [];
+  let seed = 3;
+  const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let t = o.t0 ?? 0; t < (o.t0 ?? 0) + secs * 1000; t += 100) { const e = stepCar(c, g, lights, o.stage ?? 0, [c], o.obs ?? [], 0.1, t, rng); if (e) evs.push(e); }
+  return evs;
+}
+const straight = () => buildRoadGraph([{ ax: 0, az: 0, bx: 0, bz: 400, width: 12 }]);
+
+test("lights run on the room clock: 8 s green, 2 s amber each way", () => {
+  assert.deepEqual([0, 7.9, 8, 9.9, 10, 17.9, 18, 19.9, 20].map(lightStage), [0, 0, 1, 1, 2, 2, 3, 3, 0]);
+});
+
+test("drivers keep to the right-hand lane and get up to speed", () => {
+  const g = straight(), c = car();
+  placeCar(c, g, 0, 0, 10);
+  drive(c, g, 5);
+  assert.ok(c.z > 40 && c.v > 8, `z ${c.z} v ${c.v}`);
+  assert.ok(Math.abs(c.x + 3) < 0.01, "right-hand lane, 3 m off the centre line");
+});
+
+test("a red light stops the car before the junction; green lets it through", () => {
+  const g = buildRoadGraph([{ ax: -100, az: 0, bx: 100, bz: 0, width: 16 }, { ax: 0, az: -100, bx: 0, bz: 100, width: 12 }]);
+  const e = g.edges.findIndex((E) => Math.abs(E.dx) < 0.1 && Math.min(g.nodes[E.a].z, g.nodes[E.b].z) < -50);
+  const d = g.nodes[g.edges[e].a].z < g.nodes[g.edges[e].b].z ? 0 : 1; // heading +z, towards the junction
+  const c = car();
+  placeCar(c, g, e, d, 40);
+  drive(c, g, 12, { stage: 0 }); // east-west green = north-south red
+  assert.ok(c.v < 0.1 && c.z < -6 && c.z > -16, `waits at the line, z ${c.z}`);
+  drive(c, g, 6, { stage: 2 });
+  assert.ok(c.z > 0, `goes on green, z ${c.z}`);
+});
+
+test("the indicator comes on before a turn", () => {
+  const g = buildRoadGraph([{ ax: 0, az: -100, bx: 0, bz: 0, width: 12 }, { ax: 0, az: 0, bx: 100, bz: 0, width: 12 }]);
+  const c = car();
+  placeCar(c, g, 0, g.nodes[g.edges[0].a].z < -50 ? 0 : 1, 30);
+  drive(c, g, 3);
+  assert.equal(c.ind, 0, "no indicator far from the corner");
+  drive(c, g, 4, { t0: 3000 });
+  assert.equal(c.ind, -1, "heading south and turning east is a left");
+});
+
+test("someone standing in the road: the driver stops, honks, then goes round them", () => {
+  const g = straight(), c = car("chill");
+  placeCar(c, g, 0, 0, 10);
+  const me: Obstacle = { id: "p1", x: -3, z: 40, r: 0.4, person: true, player: true };
+  const evs = drive(c, g, 14, { obs: [me] });
+  assert.ok(me.player);
+  assert.ok(evs.indexOf("honk") >= 0 && evs.indexOf("around") > evs.indexOf("honk"), JSON.stringify(evs));
+  assert.ok(c.z > 45, `went past, z ${c.z}`);
+  assert.ok(!evs.some((e) => typeof e === "object"), "never hit them");
+});
+
+test("an angry driver honks, then shoves through and runs you over", () => {
+  const g = straight(), c = car("grumpy");
+  placeCar(c, g, 0, 0, 10);
+  const evs = drive(c, g, 12, { obs: [{ id: "p1", x: -3, z: 40, r: 0.4, person: true, player: true }] });
+  const hit = evs.findIndex((e) => !!e && typeof e === "object" && e.hit === "p1");
+  assert.ok(evs.indexOf("honk") >= 0 && evs.indexOf("push") > evs.indexOf("honk") && hit > evs.indexOf("push"), JSON.stringify(evs));
+});
