@@ -39,7 +39,7 @@ export type HomesClientMsg =
 export type HomesServerMsg =
   /** You talked to the estate agent: open the listings. */
   | { t: "home"; ev: "agent" }
-  | { t: "home"; ev: "sleep"; votes: string[]; need: number }
+  | { t: "home"; ev: "sleep"; votes: string[]; ids: string[]; need: number }
   | { t: "home"; ev: "morning" };
 
 export interface GarageSlot { model: CarModel; color: string; /** Car id while it's out; null = in the garage. */ out: string | null }
@@ -51,6 +51,8 @@ export interface HomePub {
   items: ItemStack[];
   garage: GarageSlot[];
   furn: Placed[];
+  /** In state only: the owner's player id while they're here ("" when not). */
+  by?: string;
 }
 export interface HomesState { owned: Record<string, HomePub>; /** Names of everyone who wants to sleep. */ sleep: string[] }
 
@@ -94,11 +96,10 @@ export class HomesModule implements RoomModule {
   }
 
   state(): Partial<RoomState> {
-    return { homes: { owned: Object.fromEntries(this.owned), sleep: [...this.votes].map((id) => this.api.player(id)?.name ?? "?") } };
-  }
-
-  welcome(p: Player) {
-    return { homeKey: keyHash(p.pkey) };
+    const by = new Map<string, string>();
+    for (const p of this.api.players()) if (p.connected && !by.has(keyHash(p.pkey))) by.set(keyHash(p.pkey), p.id);
+    const owned = Object.fromEntries([...this.owned].map(([id, h]) => [id, { ...h, by: by.get(h.owner) ?? "" }]));
+    return { homes: { owned, sleep: [...this.votes].map((id) => this.api.player(id)?.name ?? "?") } };
   }
 
   onLeave(p: Player) {
@@ -318,7 +319,7 @@ export class HomesModule implements RoomModule {
   }
   private sleepNews() {
     const need = [...this.api.players()].filter((q) => q.connected).length;
-    this.send(null, { t: "home", ev: "sleep", votes: [...this.votes].map((id) => this.api.player(id)?.name ?? "?"), need });
+    this.send(null, { t: "home", ev: "sleep", votes: [...this.votes].map((id) => this.api.player(id)?.name ?? "?"), ids: [...this.votes], need });
     this.api.sendState();
   }
   private morning(crew: Player[]) {

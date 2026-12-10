@@ -32,7 +32,6 @@ type View = { kind: "agency" } | { kind: "card"; l: Listing } | { kind: "home"; 
 
 let ctx: GameCtx;
 let st: HomesState = { owned: {}, sleep: [] };
-let myKey = "";
 let mine: (() => void) | null = null;
 let view: View | null = null;
 let panel: HTMLDivElement, banner: HTMLDivElement, tvText: HTMLElement | null = null;
@@ -145,7 +144,7 @@ function renderCard(root: Element, l: Listing) {
 function renderHome(root: Element, l: Listing, tab: "stash" | "furnish") {
   const o = st.owned[l.id];
   if (!o) return hide();
-  const owner = o.owner === myKey;
+  const owner = o.by === ctx.net.myId;
   head(root, l.name, owner ? "Your place" : `${o.name}'s place. The crew's always welcome`);
   const tabs = el("div", "hh-filters", root);
   btn(tabs, "Stash", () => show({ kind: "home", l, tab: "stash" }), tab === "stash" ? "on" : "");
@@ -300,8 +299,8 @@ function garage() {
   for (const l of LISTINGS) {
     const o = st.owned[l.id];
     if (!o || Math.hypot(l.garage.x - me.x, l.garage.z - me.z) > 6) continue;
-    let car: { id: string; model: string } | null = null;
-    for (const c of ctx.net.state.cars) if (c.id !== RV_ID && !c.driver && !c.passengers.length && !c.wreck && Math.hypot(c.x - l.garage.x, c.z - l.garage.z) < GARAGE_R) car = c;
+    const v = ctx.world.vehicles, near = v.nearestCar(l.garage.x, l.garage.z), c = near && near.d < GARAGE_R ? v.state(near.id) : null;
+    const car = c && c.id !== RV_ID && !c.driver && !c.passengers.length && !c.wreck ? c : null;
     if (car) {
       const id = car.id;
       interactHooks.first = { label: `Put the ${carSpec(car.model)?.name ?? "car"} in the garage`, use: () => send({ t: "home_garage", listing: l.id, store: id }) };
@@ -335,7 +334,7 @@ export const homesSystem: System = {
     if (ctx.net) update();
   },
   onMessage(m) {
-    if (m.t === "welcome") { myKey = String((m as { homeKey?: unknown }).homeKey ?? ""); onState(m.state.homes); }
+    if (m.t === "welcome") onState(m.state.homes);
     else if (m.t === "state") onState(m.state.homes);
     else if (m.t !== "home") return;
     else if (m.ev === "agent") { show({ kind: "agency" }); playSound("click"); }
@@ -343,7 +342,7 @@ export const homesSystem: System = {
       banner.textContent = "";
       if (!m.votes.length) { banner.classList.remove("on"); return; }
       el("span", "", banner, `${m.votes.join(", ")} ${m.votes.length > 1 ? "want" : "wants"} to sleep till morning (${m.votes.length}/${m.need})`);
-      if (!m.votes.includes(ctx.profile.name)) btn(banner, "Sleep too", () => send({ t: "home_sleep", on: true }), "go");
+      if (!m.ids.includes(ctx.net.myId)) btn(banner, "Sleep too", () => send({ t: "home_sleep", on: true }), "go");
       banner.classList.add("on");
     } else if (m.ev === "morning") {
       banner.classList.remove("on");
