@@ -3,13 +3,21 @@
 Newest first. Each: what, why, what else was considered. Made overnight on 2026-12-09 while Jack
 slept; he was asked these in chat with these defaults.
 
-## 0016 The walk-in Rover and multiplayer cameras (ticket RV3, Jack's class playtest)
+## 0017 The walk-in Rover and multiplayer cameras (ticket RV3, Jack's class playtest)
 
 - 2026-12-10: the Lucky Rover is walked into, not sat in: no passenger seats. Crew inside stand and walk in the van's own frame (Player.aboard {x, z, ry} car-local; clients send rv_move, the host checks speed and walls and keeps the world spot at the van; snapshots carry aboard players car-local with rv: 1, drawn on the van's rolling body), so nobody slides or lags behind while it drives. Considered: the old separate Rover room (a realm far away) - gone; teleporting into a room broke the camera, the minimap and riding together.
 - 2026-12-10: the door is the side door (rv.glb has no back door): E or walking into it when the van is under 2 m/s; jumping out is always allowed, a small tumble above 4 m/s, never damage. The wheel: E (or F) at the front of the aisle takes it, F stands you up into the cabin behind it (stop first). The front passenger seat is a look out of the windscreen (E to sit, E to stand).
 - 2026-12-10: the awning and camp come out only after the van has stood parked with nobody at the wheel for 8 s (out at the start of a run), and roll up the moment someone takes the wheel; the side door is shut above 2 m/s.
 - 2026-12-10: cab riders sit at y 0.45 (faces show in the windscreen from outside); the cabin's over-cab bunk is squashed up to clear their heads; one steering wheel (VEH3's turnWheel).
 - 2026-12-10: cameras never show through walls: the outdoor boom stops 0.45 m off building boxes (the near plane's corners), also when you hug the wall; props that stick out at lens height (lamp heads, street-sign blades, tree canopies, palms, rocks, umbrellas) are upright cylinders over a height band; parked cars and crewmates stop it too; with no room behind you it rises over your head. Inside the Rover a tight over-shoulder boom runs down the aisle. Seated at a table the camera looks past the middle of the table over your head.
+
+## 0016 Cars: smooth, faster, stealable police cars (ticket VEH3, Jack's class playtest)
+- 2026-12-10: other players' cars are drawn 230 ms behind (was 130) from samples stamped with when the driver's car was there (driver clock + the smallest lag the host has seen); drivers send 20 Hz (was 12). Measured jitter seen by the other player fell about 10x (mean 37-40 mm -> 3.5 mm per frame). Considered: keep stamping with the snapshot time (that was the jerk), extrapolate more (overshoots on turns).
+- 2026-12-10: every car ~30% more top speed and accel (#27: Zoomer GT 39 m/s), brakes at least 14 m/s2, reverse at full accel to 45% of top; the Rover only +15% and 6000 kg. Police AI keeps its own 24 m/s cap (POL4 decides chase speed).
+- 2026-12-10: crashes count 40% of their energy as damage and one report takes at most 30% (a 13 m/s wall hit dents a sedan by ~11%); a burning car blows after 6 s (was 4).
+- 2026-12-10: police cars can be taken: a parked or roadblock cruiser, or one whose cop is at the wheel once it's under 4 m/s (the cop is pulled out). It becomes a stolen world car and a carjack the police see at once; H switches its siren and light bar for everyone (other cars still honk on H).
+- 2026-12-10: cars drive through posts thinner than 0.25 m radius (street signs, meters) instead of stopping dead; they don't fall over yet.
+- 2026-12-10: riders stay full size (Jack's earlier rule) and sink under low roofs; a dark underbody box between the wheels hides the hips and feet that showed below the sills.
 
 ## 0015 Potions are the main game: street selling, mixing, the empire (ticket EMP1, Jack's class playtest)
 - 2026-12-10: any stranger on the street can be offered the potion in your hand (E): a price or a free sample. They buy, haggle once (down to what they'd pay), refuse, are broke, call you weird, or (cops/army within 25 m, jumpy tempers) threaten to call the police, which gives light heat. Pay by temper (grumpy x0.8 .. shady x1.25), keenness 30-90% (+30% for a sample), richer districts +10% each, better quality +8% a tier. One answer per stranger for 90 s.

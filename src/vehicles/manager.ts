@@ -2,7 +2,7 @@
 // the car I drive (sends car_move at 12 Hz, crash energy as car_crash), wheel spin/steer, body roll, dust puffs,
 // honks, engine hum. Health comes from the host (CarState.hp): smoke and dents, fire at 0, a charred wreck after
 // the explosion. Alarms flash and honk; a carjack swings the driver's door open; a smashed window shatters.
-import { Color, DynamicDrawUsage, InstancedMesh, Matrix4, Object3D, Quaternion, Scene, SphereGeometry, Vector3 } from "three";
+import { BoxGeometry, Color, DynamicDrawUsage, InstancedMesh, Matrix4, Mesh, Object3D, Quaternion, Scene, SphereGeometry, Vector3 } from "three";
 import { CAR_HP } from "../../shared/combat/weapons";
 import { carSpec, type CarModel } from "../../shared/cars";
 import type { ClientMsg, CarState } from "../../shared/protocol";
@@ -12,6 +12,9 @@ import { toon } from "../world/materials";
 import { createCarMesh, type CarLightState, type CarMesh, type Quality } from "./models";
 import { createCarSim, type Bounds, type CarBody, type CarSim, type CollideFn } from "./physics";
 import type { DriveInput } from "./drive-input";
+import { smoothClock } from "../npc/net/interp";
+import { DRIVER_HANDS, makeSteeringWheel, turnWheel } from "./driver-pose";
+import type { Collider } from "../../shared/colliders";
 import { playSample } from "../audio/samples";
 import { playBonk, playHonk, startEngine, startSiren, type Engine } from "./sound";
 
@@ -30,8 +33,10 @@ const AVATAR_TOP = 1.6, ROOF_LINING = 0.08, HIPS = 0.25;
 /** A cap or hat sticks up this far over AVATAR_TOP: riders sit that much lower (not smaller) so it clears the roof. */
 const HAT = 0.14;
 
-const INTERP_DELAY = 130; // ms behind the server clock, like players
-const SEND_EVERY = 1 / 12;
+// Other drivers' cars are drawn this far behind the room clock (VEH3, like V2 traffic): samples come stamped with when the
+// car was there and arrive up to ~100 ms apart (snapshot rate), so 230 ms keeps two around the render time.
+const INTERP_DELAY = 230;
+const SEND_EVERY = 1 / 20;
 const BUF = 16;
 
 export type AddBody = (tag: number, x: number, z: number, ry: number, vx: number, vz: number, mass: number, length: number, width: number) => void;
@@ -55,14 +60,16 @@ export interface VehiclesOpts {
 
 export interface Vehicles {
   apply(car: CarState, gone?: boolean): void;
-  snap(serverTime: number, cars: { id: string; x: number; z: number; ry: number; speed: number }[]): void;
+  /** The host's full car list: apply each, remove any car not in it. */
+  sync(list: CarState[]): void;
+  snap(serverTime: number, cars: { id: string; x: number; z: number; ry: number; speed: number; at?: number }[]): void;
   honk(carId: string): void;
   update(dt: number, input?: DriveInput): void;
   myCar(): CarPose | null;
   nearestCar(x: number, z: number): { id: string; d: number } | null;
   carObject(id: string): Object3D | undefined;
   /** Where to draw a seated player: root position, facing, and avatar scale (small cars fit a smaller, lower rider). */
-  seatPosition(carId: string, playerId: string): { x: number; y: number; z: number; ry: number; scale: number } | null;
+  seatPosition(carId: string, playerId: string): { x: number; y: number; z: number; ry: number; scale: number; /** -1..1, + = right (driver only, else 0) */ steer: number; /** body lean out of the turn, for setLean */ lean: number } | null;
   /** Collision circles of every networked car within r of (x, z) (people on foot can't walk through cars). No allocation. */
   solids(x: number, z: number, r: number, add: (x: number, z: number, r: number) => void, skip?: string | null): void;
   /** Strongest wall hit of my car since the last call (m/s), for screen shake. */
@@ -87,7 +94,13 @@ interface Car {
   // visuals
   spin: number; steer: number; roll: number; pitch: number; prevRy: number; prevSpeed: number; puffT: number; damage: number;
   alarmT: number; smashed: boolean;
+  /** -1..1 share of full lock, + = right; the steering wheel everyone sees (null: the Rover has its own, software tier none) */
+  steerN: number; wheel: Mesh | null;
+  /** Dark underbody between the wheels: riders sunk under a low roof would show their hips below the sills (null: none) */
+  under: Mesh | null;
 }
+
+let underGeo: BoxGeometry | undefined, underMat: ReturnType<typeof toon> | undefined;
 
 const PUFFS = 64;
 /** Emergency models: siren lights while someone drives them (and the wail for the driver). */
@@ -96,12 +109,19 @@ const lit: CarLightState = {};
 
 export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpts): Vehicles {
   const cars = new Map<string, Car>();
-  const collide: CollideFn = opts.collide ?? townCollidersNear;
+  // Thin posts (street signs, meters: r < 0.25 m) don't stop a car dead, it drives through them (Q3 #11: the Rover got stuck on one).
+  const carOut: Collider[] = [];
+  const world: CollideFn = opts.collide ?? townCollidersNear;
+  const collide: CollideFn = (x, z, r) => {
+    carOut.length = 0;
+    for (const c of world(x, z, r)) if (c.kind !== "circle" || c.r >= 0.25) carOut.push(c);
+    return carOut;
+  };
   const bounds = opts.bounds ?? TOWN_BOUNDS;
   let sim: CarSim | null = null, simId: string | null = null;
-  let sendT = 0, lastSent = { x: Infinity, z: 0, ry: 0, speed: 0 };
+  let sendT = 0, lastSent = { x: Infinity, z: 0, ry: 0, speed: 0 }, rclock = 0;
   let engine: Engine | null = null, engineTried = false;
-  let siren: ReturnType<typeof startSiren> = null;
+  let siren: ReturnType<typeof startSiren> = null, sirenOn = false;
   let impactAcc = 0, bonkCooldown = 0, lastLocalHonk = 0, lights = false, crashKj = 0;
   const idle: DriveInput = { throttle: 0, steer: 0, brake: false, honk: false };
   // other cars my car can hit this frame (pooled)
@@ -154,8 +174,18 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
       state: st, mesh, model: st.model, color: st.color, x: st.x, z: st.z, ry: st.ry, speed: 0,
       bt: new Float64Array(BUF), bx: new Float64Array(BUF), bz: new Float64Array(BUF), bry: new Float64Array(BUF), bs: new Float64Array(BUF), bn: 0, bi: 0,
       spin: 0, steer: 0, roll: 0, pitch: 0, prevRy: st.ry, prevSpeed: 0, puffT: 0, damage: 0, alarmT: 0, smashed: false,
+      steerN: 0, wheel: st.model !== "rv" && quality !== "low" ? makeSteeringWheel() : null,
+      under: ROOF[st.model] && quality !== "low" ? new Mesh((underGeo ??= new BoxGeometry(1, 1, 1).translate(0, 0.5, 0)), (underMat ??= toon(0x15121c))) : null,
     };
     return c;
+  }
+  /** Where seat idx's rider stands in the car body's space (into _v); returns their avatar scale. */
+  function riderLocal(c: Car, idx: number): number {
+    const seats = c.mesh.seats, seat = seats[Math.min(idx, seats.length - 1)];
+    // The chunky avatars' seated heads stand 1.6 m over the root: under a roof sink the rider until the head clears it
+    const r = ROOF[c.model], scale = r ? Math.min(1, (r[0] - ROOF_LINING + r[1]) / AVATAR_TOP) : 1;
+    _v.set(seat.x, r ? Math.min(seat.y - HIPS, r[0] - ROOF_LINING - AVATAR_TOP * scale - HAT) : seat.y, seat.z);
+    return scale;
   }
   function removeCar(id: string) {
     const c = cars.get(id);
@@ -176,7 +206,7 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
   function dropSim() {
     sim = null; simId = null;
     engine?.stop(); engine = null; engineTried = false;
-    siren?.stop(); siren = null;
+    siren?.stop(); siren = null; sirenOn = false;
   }
 
   const listenerPos = () => opts.listener?.() ?? (sim ? { x: sim.x, z: sim.z } : null);
@@ -187,7 +217,7 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
     if (!force && !(ch > 0.005)) return;
     const r = (v: number) => Math.round(v * 1000) / 1000;
     lastSent = { x: sim.x, z: sim.z, ry: sim.ry, speed: sim.speed };
-    opts.send({ t: "car_move", x: r(sim.x), z: r(sim.z), ry: r(sim.ry), speed: r(Math.abs(sim.speed)) });
+    opts.send({ t: "car_move", x: r(sim.x), z: r(sim.z), ry: r(sim.ry), speed: r(Math.abs(sim.speed)), at: Math.round(performance.now()) });
   }
 
   function sample(c: Car, t: number) {
@@ -244,6 +274,19 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
     c.steer += (wantSteer - c.steer) * k;
     m.setWheelSpin(mine && sim ? sim.wheelSpeed : sp, dt);
     m.setSteer(-c.steer);
+    c.steerN = Math.max(-1, Math.min(1, (-c.steer * (1 + Math.abs(sp) / 11)) / 0.6)); // share of the lock the sim allows at this speed
+    if (c.wheel) {
+      if (c.wheel.parent !== m.bodyRoll) m.bodyRoll.add(c.wheel); // (again after the Blender car swaps in)
+      const s = riderLocal(c, 0);
+      c.wheel.position.set(_v.x, _v.y + DRIVER_HANDS.y * s, _v.z + DRIVER_HANDS.z * s);
+      c.wheel.scale.setScalar(s);
+      turnWheel(c.wheel, c.state.driver ? c.steerN : 0);
+    }
+    if (c.under && c.under.parent !== m.bodyRoll) {
+      m.bodyRoll.add(c.under);
+      c.under.scale.set(spec.width * 0.7, 0.4, spec.length * 0.45);
+      c.under.position.y = 0.03;
+    }
     // body roll (lean out of the turn) and pitch (squat on accel, dive on brake)
     const lat = yawRate * sp;
     const accel = dt > 0 ? (sp - c.prevSpeed) / dt : 0;
@@ -252,7 +295,7 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
     lit.head = lights || (alarm && Math.floor(performance.now() / 250) % 2 === 0);
     lit.brake = mine && sim ? sim.braking : Math.abs(sp) > 1 && accel * Math.sign(sp) < -4;
     lit.reverse = mine && sim ? sim.reversing : false;
-    lit.siren = SIRENS.has(c.model) && !!c.state.driver;
+    lit.siren = SIRENS.has(c.model) && !!c.state.driver && (c.state.driver.startsWith("n:") || !!c.state.siren);
     m.setLights(lit);
     const dmg = c.state.wreck ? 1 : mine && sim ? sim.damage : 1 - (c.state.hp ?? CAR_HP) / CAR_HP;
     if (dmg !== c.damage) m.setDamage(c.damage = dmg);
@@ -293,6 +336,10 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
   }
 
   const api: Vehicles = {
+    sync(list) {
+      for (const id of [...cars.keys()]) if (!list.some((c) => c.id === id)) api.apply(cars.get(id)!.state, true);
+      for (const st of list) api.apply(st);
+    },
     apply(st, gone) {
       if (gone) {
         if (simId === st.id) dropSim();
@@ -315,8 +362,11 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
       } else {
         if (simId === st.id) dropSim();
         if (!st.driver) {
-          // parked: sit where the server says (the last driver's final car_move)
-          c.x = st.x; c.z = st.z; c.ry = st.ry; c.speed = 0; c.bn = 0;
+          // parked: end where the server says (the last driver's final car_move), gliding there if we were drawing it behind
+          const l = (c.bi - 1 + BUF) % BUF;
+          if (c.bn > 0 && Math.abs(c.bx[l] - st.x) + Math.abs(c.bz[l] - st.z) < 0.05) c.bs[l] = 0; // already gliding there: stop, don't roll on
+          else if (c.bn > 0 && wasDriver) push(c, c.bt[l] + 1, st.x, st.z, st.ry, 0);
+          else { c.x = st.x; c.z = st.z; c.ry = st.ry; c.speed = 0; c.bn = 0; }
         } else if (wasDriver !== st.driver) c.bn = 0;
       }
     },
@@ -329,7 +379,7 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
           if (sim && Math.hypot(sim.x - s.x, sim.z - s.z) > 15) sim.reset(s.x, s.z, s.ry, 0);
           continue;
         }
-        push(c, serverTime, s.x, s.z, s.ry, s.speed);
+        push(c, s.at ?? serverTime, s.x, s.z, s.ry, s.speed);
       }
     },
     honk(carId) {
@@ -342,7 +392,8 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
     },
     update(dt, input) {
       dt = Math.min(dt, 0.1);
-      const now = opts.serverNow() - INTERP_DELAY;
+      // a render clock that runs at frame speed (the server clock estimate wobbles with every snapshot)
+      const now = (rclock = smoothClock(rclock, opts.serverNow() - INTERP_DELAY, dt * 1000));
       bonkCooldown -= dt;
       for (const [id, c] of cars) {
         if (id === simId && sim) {
@@ -363,7 +414,9 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
             if (sim.impact > 2.5 && bonkCooldown <= 0) { playBonk(sim.impact); bonkCooldown = 0.25; }
             if (sim.impact > 4) { const h = sim.spec.length / 2; for (let i = 0; i < 4; i++) puff(sim.x + Math.sin(sim.ry) * h * (Math.random() * 2 - 1), sim.z + Math.cos(sim.ry) * h * (Math.random() * 2 - 1), 0.4, 0.6, false); }
           }
-          if (inp.honk) { lastLocalHonk = performance.now(); playHonk(c.model, 1); opts.send({ t: "honk" }); }
+          // H: emergency cars switch their siren and light bar (everyone sees it), the rest honk
+          if (inp.honk && SIRENS.has(c.model)) { const on = !c.state.siren; c.state = { ...c.state, siren: on }; opts.send({ t: "car_siren", on }); }
+          else if (inp.honk) { lastLocalHonk = performance.now(); playHonk(c.model, 1); opts.send({ t: "honk" }); }
           sendT -= dt;
           if (sendT <= 0) {
             sendT += SEND_EVERY; if (sendT < 0) sendT = SEND_EVERY; sendMove(false);
@@ -371,12 +424,13 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
           }
           if (!engine && !engineTried) {
             engine = startEngine(c.model); engineTried = !!engine;
-            if (SIRENS.has(c.model)) siren = startSiren(c.model);
           }
           engine?.set(sim.speed, sim.spec.topSpeed, Math.abs(inp.throttle));
+          const wantSiren = !!c.state.siren && SIRENS.has(c.model);
+          if (wantSiren !== sirenOn) { sirenOn = wantSiren; siren?.stop(); siren = wantSiren ? startSiren(c.model) : null; }
           visuals(c, dt, true);
         } else {
-          if (c.state.driver && c.bn > 0) sample(c, now);
+          if (c.bn > 0) sample(c, now); // parked too: glide to where the last driver stopped
           else c.speed *= Math.exp(-6 * dt);
           visuals(c, dt, false);
         }
@@ -409,14 +463,10 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
       let idx = st.driver === playerId ? 0 : st.passengers.indexOf(playerId);
       if (idx < 0) return null;
       if (st.driver !== playerId) idx += 1;
-      const seats = c.mesh.seats, seat = seats[Math.min(idx, seats.length - 1)];
       c.mesh.root.updateMatrixWorld();
-      // The chunky avatars' seated heads stand 1.6 m over the root: under a roof sink the rider until the head clears it
-      const r = ROOF[c.model], scale = r ? Math.min(1, (r[0] - ROOF_LINING + r[1]) / AVATAR_TOP) : 1;
-      const y = r ? Math.min(seat.y - HIPS, r[0] - ROOF_LINING - AVATAR_TOP * scale - HAT) : seat.y;
-      _v.set(seat.x, y, seat.z);
+      const scale = riderLocal(c, idx);
       c.mesh.bodyRoll.localToWorld(_v);
-      return { x: _v.x, y: _v.y, z: _v.z, ry: c.ry, scale };
+      return { x: _v.x, y: _v.y, z: _v.z, ry: c.ry, scale, steer: idx === 0 ? c.steerN : 0, lean: Math.max(-0.35, Math.min(0.35, -c.roll * 2.5)) };
     },
     solids(x, z, r, add, skip) {
       for (const [id, c] of cars) {

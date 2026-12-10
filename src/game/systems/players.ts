@@ -12,6 +12,7 @@ import type { System } from "../system";
 import { npcHeld } from "./combat";
 import { peopleNear } from "./npcs";
 import { chooseAnim } from "../anim";
+import { driverPose } from "../../vehicles/driver-pose";
 import { cabinPose, cabinWalk, drawAboard, roverAboard, roverSitting, roverSolids, syncRover } from "./rover";
 import { doAct } from "./acts";
 
@@ -105,7 +106,8 @@ export const playersSystem: System = {
     myAvatar.root.scale.setScalar(mySeatPos ? mySeatPos.scale : 1);
     myAvatar.root.rotation.y = me.ry;
     if (cabin && !carId) drawAboard(myAvatar.root, cabin.x, cabin.z, cabin.ry, me.y, roverSitting());
-    myAvatar.setLean?.(ctx.challenge ? 0 : -me.lean);
+    if (mySeatPos) driverPose(myAvatar, mySeatPos.steer, mySeatPos.lean); // hands on the wheel, leaning out of the turn
+    else myAvatar.setLean?.(ctx.challenge ? 0 : -me.lean);
     myAvatar.setAirborne?.(ctx.challenge ? 0 : me.y);
     myAvatar.update(dt, me.speed);
 
@@ -143,8 +145,12 @@ export const playersSystem: System = {
       r.lastZ = z;
       const rp = playerById.get(rid);
       const rs = rp?.inCar ? vehicles.seatPosition(rp.inCar, rp.id) : null;
+      // In a car this client can't draw (yet): hide them rather than sit them in mid-air with no car (VEH3).
+      r.avatar.root.visible = !rp?.inCar || !!rs;
+      if (!rs) r.avatar.setLean?.(0);
       if (rs) {
         x = rs.x; z = rs.z; ry = rs.ry;
+        driverPose(r.avatar, rs.steer, rs.lean);
         const a = chooseAnim({ speed: 0, seat: vehicles.state(rp!.inCar!)?.driver === rid ? "driver" : "passenger" });
         if (r.anim !== a) { r.anim = a; r.avatar.setAnim(a); }
       }
@@ -219,7 +225,7 @@ export const playersSystem: System = {
           if ((r.buf[r.buf.length - 1]?.[4] ?? 0) !== rv) r.buf.length = 0; // stepped into or out of the Rover: new frame
           r.buf.push([m.serverTime, p.x, p.z, p.ry, rv]);
           if (r.buf.length > 12) r.buf.shift();
-          if (p.anim !== r.anim) {
+          if (p.anim !== r.anim && !playerById.get(p.id)?.inCar) { // in a car the seat picks the pose (no flip-flop)
             r.anim = p.anim;
             r.avatar.setAnim(p.anim);
           }

@@ -69,6 +69,8 @@ export const vehiclesSystem: System = {
     else if (m.t === "shot") ctx.world.townLife.traffic.panic(m.ox, m.oz, 35);
     else if (m.t === "boom") ctx.world.townLife.traffic.panic(m.x, m.z, 50);
     else if (m.t === "snap" && m.cars) vehicles.snap(m.serverTime, m.cars);
-    else if (m.t === "welcome") for (const c of m.state.cars ?? []) vehicles.apply(c);
+    // full car list (welcome, run state): add any car this client missed, drop ones the host no longer has
+    else if (m.t === "welcome") vehicles.sync(m.state.cars ?? []);
+    else if (m.t === "state" && m.state.cars) vehicles.sync(m.state.cars);
   },
 };

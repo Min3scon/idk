@@ -42,8 +42,8 @@ test("rv spec: the Lucky Rover is a free, slow, heavy, floaty 4-seater nobody ca
   assert.equal(rv.name, "Lucky Rover");
   assert.equal(rv.price, 0);
   assert.equal(rv.seats, 4);
-  assert.ok(rv.topSpeed <= 14, "slower than a sedan (16 m/s)");
-  assert.ok(rv.mass >= 4000, "heavier than the van (2200 kg)");
+  assert.ok(rv.topSpeed < carSpec("sedan")!.topSpeed - 4, "much slower than a sedan");
+  assert.ok(rv.mass >= 5000, "heavier than the van (2200 kg)");
   assert.ok(rv.grip < 0.95, "floatier than the van");
   assert.ok(rv.length > 8 && rv.width > 2.4, "the GLB is about 8.6 x 2.9 m");
 });
