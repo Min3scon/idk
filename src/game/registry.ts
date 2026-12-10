@@ -68,7 +68,7 @@ export const SYSTEMS: System[] = [
 ];
 
 /** Server messages fanned out to every system. */
-const MESSAGES: ServerMsg["t"][] = ["welcome", "rv_door", "join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error", "punch", "wake", "event", "grab", "release", "interact", "car", "car_promoted", "car_fx", "honk", "npc", "panic", "traffic", "shot", "hurt", "boom", "revived", "wasted", "held", "arsenal", "interior", "feed", "hand_over", "debt_cleared", "wanted", "busted", "escaped", "radio", "inventory", "act", "house", "shop", "potion_text", "potion_reply", "potion_fx", "home", "story", "curfew"];
+const MESSAGES: ServerMsg["t"][] = ["welcome", "rv_door", "join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error", "punch", "wake", "event", "grab", "release", "interact", "car", "car_promoted", "car_fx", "honk", "npc", "panic", "traffic", "shot", "hurt", "boom", "revived", "wasted", "held", "arsenal", "interior", "feed", "hand_over", "debt_cleared", "wanted", "busted", "escaped", "radio", "inventory", "act", "house", "shop", "potion_text", "potion_reply", "potion_fx", "potion_street", "home", "story", "curfew"];
 
 function modeOf(ctx: GameCtx): Mode {
   if (!ctx.net) return "menu";

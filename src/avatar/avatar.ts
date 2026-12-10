@@ -33,6 +33,7 @@ import { EMOTE_TRACKS, P, SHOT_TRACKS, addFlinch, addRecoil, poseFor, sampleTrac
 import { type HeldItem } from "./props";
 import { ACT_TRACKS, MIRROR_TRACKS, actEvents, actWeight, type ActEv, type ActProp, type ActTrack } from "./actions";
 import { ACT_PROP_PARTS } from "./act-props";
+import { createPotionLook, type PotionLook } from "./potion-look";
 import type { ActKind } from "../../shared/acts";
 import { avatarModelsReady, buildLook, loadAvatarModels } from "./look-parts";
 import { toon } from "../world/materials";
@@ -89,6 +90,8 @@ export interface Avatar {
   actCam(): number;
   /** Turn the head toward a world point for a few seconds (explosions, someone handing you cash). */
   glance(x: number, z: number, sec: number): void;
+  /** Potion look (EMP1): eye stickers, head size, tint, float / bounce / wobble; null = sober. */
+  setPotion?(p: PotionLook | null): void;
 }
 /** Anim event hooks: every avatar's act events (impact, glass, sparks, cash, click, door, whoosh, junk). Sounds attach here. */
 export const ACT_HOOKS = new Set<(e: ActEv, kind: ActKind, av: Avatar) => void>();
@@ -729,6 +732,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
   const tmp = new Float32Array(P.N);
   const pose = new Float32Array(P.N);
   let t = Math.random() * 10;
+  const potion = createPotionLook({ body, headG, eyes, skin: () => skin });
   let phase = 0;
   const pup = new Float32Array(4); // x,y,vx,vy
   let lastBodyY = 0;
@@ -1050,6 +1054,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     body.rotation.set(pose[P.BodyRX], pose[P.BodyRY], pose[P.BodyRZ] - lean);
     const sq = Math.max(0.6, pose[P.Squash] + stretch + sqOff);
     body.scale.set(1 / Math.sqrt(sq), sq, 1 / Math.sqrt(sq));
+    potion.apply(t, speed);
     pose[P.ArmLZ] += air * 0.9;
     pose[P.ArmRZ] -= air * 0.9;
     pose[P.LegL] += -air * 0.5;
@@ -1354,6 +1359,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     actKind: () => (act && actStop < 0 ? actK : null),
     actCam: () => (act ? (act.def.cam ?? 0) * actW : 0),
     glance(x: number, z: number, sec: number) { glX = x; glZ = z; glT = sec; },
+    setPotion: potion.set,
     hit() { hitT = 0; sqVel -= 2; },
     setKO(on: boolean) { if (on !== ko) { ko = on; koStarT = 0; if (on) endAct(); } },
     setCarrying(on: boolean) { carrying = on; },

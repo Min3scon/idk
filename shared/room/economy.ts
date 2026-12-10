@@ -1,28 +1,27 @@
-// The economy, Schedule 1 co-op style: every player has their own cash (on you) and bank (account) and
-// can give money to friends; the crew shares ONE loan-shark debt. Also the phase (lobby -> playing: no
-// rounds, targets or game over) and casino events. take/give (RoomApi) are the cash mutators for other
-// modules; otherwise only the owner's own messages and host rules move money.
+// The economy, Schedule 1 co-op style: every player has their own cash (on you) and can give it to friends; the
+// crew shares ONE bank account (anyone deposits or withdraws, every move logged and announced, ECO2) and ONE
+// loan-shark debt. Also the phase (lobby -> playing: no rounds, targets or game over) and casino events.
+// take/give (RoomApi) are the cash mutators for other modules; otherwise only players' own messages and host
+// rules move money.
 
 import type { ClientMsg, RoomState } from "../protocol";
 import { BANK } from "../layout";
 import { PLACES, isIndoors } from "../town";
 import { isEventActive, nextEventDelayMs, pickEvent, walletEffect, type CasinoEvent } from "../events";
-import { num, pub, quant, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
+import { num, pub, quant, strip, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
 import { timeOfDay, type ClockModule } from "./clock";
 import type { SettingsModule, SharkMode } from "./settings";
+import type { WantedModule } from "./wanted";
 
 export type EconomyClientMsg =
   | { t: "start" } // host: lobby -> playing
   /** Hand cash to a player within GIVE_RANGE. */
   | { t: "give_cash"; to: string; amount: number }
-  /** Bank to bank, by phone, from anywhere. */
-  | { t: "transfer"; to: string; amount: number }
-  /** Within ATM_RANGE of a cash machine. */
-  | { t: "atm"; action: "deposit" | "withdraw"; amount: number }
-  /** Legacy Piggy Bank panel (src/ui/bank-panel.ts): same as atm. */
-  | { t: "bank"; action: "deposit" | "withdraw"; amount: number }
-  /** From your cash, within DEBT_RANGE of the shark's office. */
-  | { t: "pay_debt"; amount: number }
+  /** The crew bank: deposit cash anywhere (phone; not while wanted unless at an ATM), withdraw within ATM_RANGE of
+   *  a cash machine. "atm" is the same message. */
+  | { t: "bank" | "atm"; action: "deposit" | "withdraw"; amount: number }
+  /** Pay Sal: from the crew bank (a wire, from anywhere) or from your cash (within DEBT_RANGE of his office). */
+  | { t: "pay_debt"; amount: number; from?: "bank" | "cash" }
   /** Grab dropped cash (snapshot pickups) within PICKUP_RANGE. */
   | { t: "pickup"; id: string };
 
@@ -58,6 +57,27 @@ export const BUSTED_LOSS = 0.3;
 export const PICKUP_MS = 60_000;
 export const PICKUP_RANGE = 2.5;
 const PICKUP_VIEW = 120;
+/** The crew bank keeps this many moves. */
+export const BANK_LOG = 30;
+
+/** One crew bank move: who, how much (always > 0), in game day + minute of the day. sal = paid Sal from the bank,
+ *  shark = his 06:00 collection. */
+export interface BankMove { who: string; n: number; k: "in" | "out" | "sal" | "shark"; day: number; min: number }
+
+const usd = (n: number) => "$" + Math.round(n).toLocaleString("en-US");
+/** "Lucas took $500 from the crew bank": the crew's announcement and the bank panel's log line. */
+export function moveText(m: BankMove): string {
+  const a = usd(m.n);
+  return m.k === "in" ? `${m.who} put ${a} in the crew bank` : m.k === "out" ? `${m.who} took ${a} from the crew bank`
+    : m.k === "sal" ? `${m.who} paid Sal ${a} from the crew bank` : `Sal collected ${a} from the crew bank`;
+}
+
+/** The crew bank's log, newest last. shortcut: read from the economy's save (state.saved, which every state message
+ *  already carries) rather than sending the same 30 moves twice per state; give it its own state field if saved goes. */
+export function bankLog(st: { saved?: Record<string, unknown> }): BankMove[] {
+  const log = (st.saved?.economy as { log?: unknown } | undefined)?.log;
+  return Array.isArray(log) ? (log as BankMove[]) : [];
+}
 
 // shortcut: a 53-bit non-crypto hash (cyrb53); good against casual copying of state.saved, not a determined attacker.
 /** Saved money is keyed by a hash of the player key: state.saved reaches every browser, raw keys must not. */
@@ -90,8 +110,14 @@ export class EconomyModule implements RoomModule {
   event: CasinoEvent | null = null;
   nextEventAt = 0;
   private lastEventKind: CasinoEvent["kind"] | undefined;
-  /** [cash, bank] by keyHash(pkey) of players not in the room (from a save, or removed). */
-  private ledger = new Map<string, [number, number]>();
+  /** The crew bank: one account for everyone. */
+  crewBank = 0;
+  /** Its last BANK_LOG moves, newest last. */
+  log: BankMove[] = [];
+  /** Cash by keyHash(pkey) of players not in the room (from a save, or removed). */
+  private ledger = new Map<string, number>();
+  /** Names by keyHash(pkey) of everyone who played this run (the save slot lists the crew). */
+  private names = new Map<string, string>();
   private pickups = new Map<string, { id: string; x: number; z: number; amount: number; until: number }>();
   private nextPickup = 1;
 
@@ -106,18 +132,20 @@ export class EconomyModule implements RoomModule {
     const k = p.pkey ? keyHash(p.pkey) : "";
     const saved = this.ledger.get(k);
     this.ledger.delete(k);
-    p.cash = saved ? saved[0] : START_CASH;
-    p.bank = saved ? saved[1] : 0;
+    p.cash = saved ?? START_CASH;
   }
 
   onLeave(p: Player) {
-    if (p.pkey) this.ledger.set(keyHash(p.pkey), [p.cash, p.bank]);
+    if (!p.pkey) return;
+    this.ledger.set(keyHash(p.pkey), p.cash);
+    this.names.set(keyHash(p.pkey), p.name);
   }
 
   saveRun() {
-    const money: Record<string, [number, number]> = Object.fromEntries(this.ledger);
-    for (const q of this.api.players()) if (q.pkey) money[keyHash(q.pkey)] = [q.cash, q.bank];
-    return { phase: this.phase, debt: this.debt, sharkHeat: this.sharkHeat, cleared: this.cleared, collectedDay: this.collectedDay, money };
+    const money: Record<string, number> = Object.fromEntries(this.ledger);
+    const crew: Record<string, string> = Object.fromEntries(this.names);
+    for (const q of this.api.players()) if (q.pkey) [money[keyHash(q.pkey)], crew[keyHash(q.pkey)]] = [q.cash, q.name];
+    return { phase: this.phase, debt: this.debt, sharkHeat: this.sharkHeat, cleared: this.cleared, collectedDay: this.collectedDay, money, crew, bank: this.crewBank, log: this.log };
   }
 
   /** Untrusted (a browser's storage or another peer): validate everything. Call before anyone joins. */
@@ -130,9 +158,25 @@ export class EconomyModule implements RoomModule {
     this.sharkHeat = n(d.sharkHeat, MAX_HEAT);
     this.cleared = d.cleared === true;
     this.collectedDay = n(d.collectedDay, 1e9);
+    // Saves from before the crew bank (no "bank") kept [cash, bank] per player: their banks merge into the crew bank.
+    const old = !num(d.bank);
+    let merged = 0;
     if (d.money && typeof d.money === "object") {
-      for (const [k, v] of Object.entries(d.money)) if (Array.isArray(v)) this.ledger.set(k, [n(v[0], 1e12), n(v[1], 1e12)]);
+      for (const [k, v] of Object.entries(d.money).slice(0, 256)) {
+        if (Array.isArray(v)) { this.ledger.set(k.slice(0, 64), n(v[0], 1e12)); if (old) merged += n(v[1], 1e12); }
+        else if (num(v)) this.ledger.set(k.slice(0, 64), n(v, 1e12));
+      }
     }
+    if (d.crew && typeof d.crew === "object") {
+      for (const [k, v] of Object.entries(d.crew).slice(0, 256)) { const s = strip(v, 16); if (s) this.names.set(k.slice(0, 64), s); }
+    }
+    this.crewBank = old ? Math.min(1e12, merged) : n(d.bank, 1e12);
+    const kinds = ["in", "out", "sal", "shark"];
+    this.log = Array.isArray(d.log) ? (d.log as unknown[]).slice(-BANK_LOG).flatMap((e) => {
+      const m = e as Record<string, unknown> | null, who = strip(m?.who, 16);
+      return m && who && kinds.includes(m.k as string) && num(m.n) && m.n >= 1 ? [{ who, n: n(m.n, 1e12), k: m.k as BankMove["k"], day: n(m.day, 1e9), min: n(m.min, 1439) }] : [];
+    }) : [];
+    if (old && merged) this.log = [{ who: "Old accounts", n: merged, k: "in", day: 1, min: 0 }];
     this.event = null;
     this.nextEventAt = this.api.now() + nextEventDelayMs(() => this.api.rng(), 1);
   }
@@ -174,7 +218,7 @@ export class EconomyModule implements RoomModule {
 
   state(full = false): Partial<RoomState> {
     return {
-      phase: this.phase, debt: this.debt, sharkHeat: this.sharkHeat, event: this.event,
+      phase: this.phase, debt: this.debt, sharkHeat: this.sharkHeat, event: this.event, crewBank: this.crewBank,
       // Legacy fields the HUD reads until it is rewired: harmless values.
       // money = MY cash: the welcome fills it in, wallet messages keep it; a broadcast must not reset it to 0
       ...(full ? { money: 0 } : {}), target: 0, round: this.phase === "playing" ? 1 : 0, roundEndsAt: 0, savings: 0, brokeMode: false,
@@ -189,10 +233,9 @@ export class EconomyModule implements RoomModule {
         else if (this.phase === "lobby") this.start();
         return true;
       case "give_cash": this.giveCash(p, msg.to, msg.amount); return true;
-      case "transfer": this.transfer(p, msg.to, msg.amount); return true;
       case "atm":
-      case "bank": this.atm(p, msg.action, msg.amount); return true;
-      case "pay_debt": this.payDebt(p, msg.amount); return true;
+      case "bank": this.bank(p, msg.action, msg.amount); return true;
+      case "pay_debt": this.payDebt(p, msg.amount, msg.from); return true;
       case "pickup": this.pickup(p, msg.id); return true;
     }
     return false;
@@ -237,44 +280,54 @@ export class EconomyModule implements RoomModule {
     this.changed(to, n, `from ${p.name}`);
   }
 
-  private transfer(p: Player, toId: unknown, amount: unknown) {
-    const to = typeof toId === "string" ? this.api.player(toId) : undefined;
-    const n = whole(amount);
-    if (!to || to === p || !n) return;
-    if (n > p.bank) return this.api.error(p.id, "Not enough in the bank");
-    p.bank -= n;
-    to.bank += n;
-    this.changed(p);
-    this.changed(to);
+  // ---- the crew bank ----
+
+  /** Log a crew bank move and tell the crew ("Lucas took $500 from the crew bank"). */
+  private moved(who: string, k: BankMove["k"], n: number, announce = true) {
+    const t = timeOfDay(this.api.mod<ClockModule>("clock").clock, this.api.now());
+    const m: BankMove = { who, n, k, day: t.day, min: t.hour * 60 + t.minute };
+    this.log.push(m);
+    if (this.log.length > BANK_LOG) this.log.splice(0, this.log.length - BANK_LOG);
+    if (announce) this.api.send(null, { t: "feed", text: moveText(m), kind: k === "shark" ? "danger" : "win" });
   }
 
-  private atm(p: Player, action: unknown, amount: unknown) {
-    if (!ATMS.some((a) => Math.hypot(p.x - a.x, p.z - a.z) <= ATM_RANGE)) return this.api.error(p.id, "Walk up to an ATM");
+  private bank(p: Player, action: unknown, amount: unknown) {
     const n = whole(amount);
-    if (!n) return;
-    if (action === "deposit") {
-      if (n > p.cash) return this.api.error(p.id, "Not enough cash");
-      p.cash -= n;
-      p.bank += n;
-      this.changed(p, -n, "deposit");
-    } else if (action === "withdraw") {
-      if (n > p.bank) return this.api.error(p.id, "Not enough in the bank");
-      p.bank -= n;
+    if (!n || (action !== "deposit" && action !== "withdraw")) return;
+    const atAtm = ATMS.some((a) => Math.hypot(p.x - a.x, p.z - a.z) <= ATM_RANGE);
+    if (action === "withdraw") {
+      if (!atAtm) return this.api.error(p.id, "Withdraw at an ATM");
+      if (n > this.crewBank) return this.api.error(p.id, "Not enough in the crew bank");
+      this.crewBank -= n;
       p.cash += n;
-      this.changed(p, n, "withdrawal");
+      this.moved(p.name, "out", n);
+      return this.changed(p, n, "crew bank withdrawal");
     }
+    // Banking by phone is how you keep cash safe from a bust: not while the police are on you (GTA's rule).
+    if (!atAtm && (this.api.mod<WantedModule>("wanted")?.stars?.(p.id) ?? 0) > 0) return this.api.error(p.id, "Lose the cops before you bank by phone");
+    if (n > p.cash) return this.api.error(p.id, "Not enough cash");
+    p.cash -= n;
+    this.crewBank += n;
+    this.moved(p.name, "in", n);
+    this.changed(p, -n, "crew bank deposit");
   }
 
   // ---- the shark ----
 
-  private payDebt(p: Player, amount: unknown) {
-    if (Math.hypot(p.x - SHARK_OFFICE.x, p.z - SHARK_OFFICE.z) > DEBT_RANGE) return this.api.error(p.id, "Walk into the shark's office");
+  private payDebt(p: Player, amount: unknown, from: unknown) {
+    const bank = from === "bank";
+    if (!bank && Math.hypot(p.x - SHARK_OFFICE.x, p.z - SHARK_OFFICE.z) > DEBT_RANGE) return this.api.error(p.id, "Walk into the shark's office");
     const n = Math.min(whole(amount), this.debt);
     if (!n) return;
-    if (n > p.cash) return this.api.error(p.id, "Not enough cash");
-    p.cash -= n;
+    if (n > (bank ? this.crewBank : p.cash)) return this.api.error(p.id, bank ? "Not enough in the crew bank" : "Not enough cash");
     this.debt -= n;
-    this.changed(p, -n, "paid the shark");
+    if (bank) {
+      this.crewBank -= n;
+      this.moved(p.name, "sal", n);
+    } else {
+      p.cash -= n;
+      this.changed(p, -n, "paid the shark");
+    }
     this.afterDebt();
   }
 
@@ -293,34 +346,44 @@ export class EconomyModule implements RoomModule {
     return t.hour >= COLLECT_HOUR ? t.day : t.day - 1;
   }
 
-  /** Morning collection: max($400, 4%) from banks, then cash, split evenly; a shortfall costs a fee and heat. */
+  /** Morning collection: max($400, 4%) from the crew bank, then cash split evenly; a shortfall costs a fee and heat. */
   private collect(now: number) {
     const day = this.collectDay(now);
     if (day <= this.collectedDay) return;
     this.collectedDay = day;
     if (this.debt <= 0 || this.api.mod<SettingsModule>("settings").settings.shark === "off") return;
     const due = Math.min(this.debt, Math.max(COLLECT_MIN, Math.ceil(this.debt * COLLECT_RATE)));
-    const crew = [...this.api.players()];
-    let left = due;
-    for (const field of ["bank", "cash"] as const) {
-      let payers = crew.filter((q) => q[field] > 0);
-      while (left > 0 && payers.length) {
-        const share = Math.ceil(left / payers.length);
-        for (const q of payers) {
-          const n = Math.min(share, q[field], left);
-          q[field] -= n;
-          left -= n;
-        }
-        payers = payers.filter((q) => q[field] > 0);
+    const crew = [...this.api.players()], had = crew.map((q) => q.cash);
+    const fromBank = Math.min(due, this.crewBank);
+    let left = due - fromBank;
+    this.crewBank -= fromBank;
+    if (fromBank) this.moved("Sal", "shark", fromBank, false); // the summary line below says it
+    let payers = crew.filter((q) => q.cash > 0);
+    while (left > 0 && payers.length) {
+      const share = Math.ceil(left / payers.length);
+      for (const q of payers) {
+        const n = Math.min(share, q.cash, left);
+        q.cash -= n;
+        left -= n;
       }
+      payers = payers.filter((q) => q.cash > 0);
     }
     const fee = Math.ceil(left * LATE_FEE);
     this.debt += fee - (due - left);
     this.sharkHeat = left > 0 ? Math.min(MAX_HEAT, this.sharkHeat + 1) : Math.max(0, this.sharkHeat - 1);
+    // Nobody's cash goes silently (Q3): each payer gets a wallet line, the crew one line saying who paid what and why.
+    const parts = fromBank ? [`${usd(fromBank)} from the crew bank`] : [];
+    crew.forEach((q, i) => {
+      const n = had[i] - q.cash;
+      if (!n) return;
+      parts.push(`${usd(n)} from ${q.name}`);
+      this.api.send(q.id, { t: "wallet", money: q.cash, delta: -n, by: q.id, reason: "Sal's 06:00 collection" });
+    });
     for (const q of crew) this.api.send(null, { t: "player", player: pub(q) });
+    const paid = parts.length ? ` (${parts.join(", ")})` : "";
     this.api.send(null, left > 0
-      ? { t: "feed", text: `The shark came for $${due} and got $${due - left}. +$${fee} late fee. He's sending people.`, kind: "danger" }
-      : { t: "feed", text: `The shark collected $${due}.`, kind: "info" });
+      ? { t: "feed", text: `Sal's 06:00 collection: he came for ${usd(due)} and got ${usd(due - left)}${paid}. +${usd(fee)} late fee. He's sending people.`, kind: "danger" }
+      : { t: "feed", text: `Sal's 06:00 collection: ${usd(due)}${paid}. Keep the crew bank topped up so he leaves your pockets alone.`, kind: "info" });
     this.afterDebt();
   }
 

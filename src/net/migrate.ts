@@ -8,7 +8,7 @@
 // What is NOT carried over: the current casino event, table hands in progress (bets already taken from the wallet are lost), players'
 // challenge cooldowns and per-round challenge counts, seats and positions. Player ids change too (the new
 // Room numbers players as they rejoin), which the UI already handles on "welcome".
-import type { RoomState } from "../../shared/protocol";
+import type { RoomState, ServerMsg } from "../../shared/protocol";
 import { START_CASH, keyHash } from "../../shared/room/economy";
 
 export interface RunSnapshot {
@@ -56,13 +56,68 @@ export function takeSnapshot(st: RoomState, serverNow: number, localNow: number)
 }
 
 // ---- save games: the host keeps the crew's progress in localStorage by room code ----
+// The title's "Continue crew" lists them (up to MAX_SLOTS); friends rejoin by room code and get their own money,
+// bag and goals back by player key, exactly as after a reload.
 
 export interface SaveStorage {
   getItem(k: string): string | null;
   setItem(k: string, v: string): void;
+  /** Browsers' localStorage has these; the slot list and delete need them. */
+  readonly length?: number;
+  key?(i: number): string | null;
+  removeItem?(k: string): void;
 }
 export const SAVE_PREFIX = "luckylobby.save.";
 export const SAVE_EVERY_MS = 30_000;
+/** Crews one browser keeps. New crew asks which to overwrite past this; a friend's copy never takes a new slot. */
+export const MAX_SLOTS = 3;
+
+/** One save game as the Continue list shows it. chapter: any module's saved `chapter` number (the story), else null. */
+export interface SaveSlot { code: string; at: number; crew: string[]; chapter: number | null; day: number; bank: number; debt: number }
+
+/** What a save holds, for its slot card. Untrusted data: defaults for anything odd. */
+export function slotInfo(code: string, m: Record<string, unknown>, at: number): SaveSlot {
+  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
+  const eco = (m.economy ?? {}) as { crew?: unknown; bank?: unknown; money?: unknown; debt?: unknown };
+  const crew = eco.crew && typeof eco.crew === "object" ? Object.values(eco.crew).filter((v): v is string => typeof v === "string").slice(0, 8) : [];
+  // before the crew bank (ECO2) every player had a bank: the restore sums them, so does the card
+  const old = eco.money && typeof eco.money === "object" ? Object.values(eco.money).reduce((s: number, v) => s + (Array.isArray(v) ? n(v[1]) : 0), 0) : 0;
+  const clock = (m.clock ?? {}) as { elapsed?: unknown; dayMs?: unknown };
+  const day = n(clock.dayMs) >= 60_000 ? Math.floor(n(clock.elapsed) / n(clock.dayMs)) + 1 : 1;
+  const story = Object.values(m).find((v) => !!v && typeof v === "object" && typeof (v as { chapter?: unknown }).chapter === "number") as { chapter: number } | undefined;
+  return { code, at, crew, chapter: story ? n(story.chapter) : null, day, bank: typeof eco.bank === "number" ? n(eco.bank) : old, debt: n(eco.debt) };
+}
+
+/** Every save game in this browser, last played first. */
+export function listSaves(storage: SaveStorage | null): SaveSlot[] {
+  const out: SaveSlot[] = [];
+  try {
+    for (let i = 0; storage?.key && i < (storage.length ?? 0); i++) {
+      const k = storage.key(i);
+      if (!k?.startsWith(SAVE_PREFIX)) continue;
+      const code = k.slice(SAVE_PREFIX.length), m = readSave(storage, code);
+      if (!m) continue;
+      const at = Number((JSON.parse(storage.getItem(k)!) as { at?: unknown }).at) || 0; // saves before "at" count as oldest
+      out.push(slotInfo(code, m, at));
+    }
+  } catch {
+    /* storage blocked */
+  }
+  return out.sort((a, b) => b.at - a.at);
+}
+
+export function deleteSave(storage: SaveStorage | null, code: string): void {
+  try {
+    storage?.removeItem?.(SAVE_PREFIX + code);
+  } catch {
+    /* storage blocked */
+  }
+}
+
+/** Big moments the host saves on at once (besides every 30 s and page hide): purchases, crew bank moves, brewing,
+ *  the debt paid, a story chapter done (announce it as a "big" feed). */
+export const bigMoment = (m: ServerMsg) =>
+  (m.t === "feed" && (m.kind === "big" || m.kind === "win")) || m.t === "debt_cleared" || (m.t === "wallet" && m.reason.startsWith("bought "));
 const PLAYER_KEY = "luckylobby.player";
 
 /** localStorage in a browser; null elsewhere (Node tests) or when blocked. */
@@ -119,7 +174,7 @@ export function readSave(storage: SaveStorage | null, code: string, pkey?: strin
 function adoptOldSolo(m: Record<string, unknown>, pkey: string): Record<string, unknown> {
   const old = `"${keyHash("local")}"`, mine = `"${keyHash(pkey)}"`;
   const money = (m.economy as { money?: Record<string, unknown> } | undefined)?.money;
-  const fresh = (w: unknown) => w === undefined || JSON.stringify(w) === `[${START_CASH},0]`;
+  const fresh = (w: unknown) => w === undefined || w === START_CASH || JSON.stringify(w) === `[${START_CASH},0]`; // [cash, bank] before ECO2
   if (pkey === "local" || !money?.[old.slice(1, -1)] || !fresh(money[mine.slice(1, -1)])) return m;
   return JSON.parse(JSON.stringify(m).split(old).map((part) => part.split(mine).join(old)).join(mine)) as Record<string, unknown>;
 }
@@ -131,40 +186,33 @@ export function keepSave(storage: SaveStorage | null, code: string, modules: Rec
   const elapsed = (m: Record<string, unknown> | null) => Number((m?.clock as { elapsed?: unknown } | undefined)?.elapsed) || 0;
   const old = readSave(storage, code);
   if (old && elapsed(old) > elapsed(modules)) return;
+  if (!old && listSaves(storage).length >= MAX_SLOTS) return; // a friend's crew never pushes out one of yours
   writeSave(storage, { code, save: () => modules }, now);
 }
 
-/** Room code of the most recently written save game (the title's Continue), or null. */
-export function latestSave(storage: (SaveStorage & { readonly length: number; key(i: number): string | null }) | null): string | null {
-  let best: string | null = null;
-  let bestAt = -1;
-  try {
-    for (let i = 0; storage && i < storage.length; i++) {
-      const k = storage.key(i);
-      if (!k?.startsWith(SAVE_PREFIX)) continue;
-      const code = k.slice(SAVE_PREFIX.length);
-      if (!readSave(storage, code)) continue;
-      const at = Number((JSON.parse(storage.getItem(k)!) as { at?: unknown }).at) || 0; // saves before "at" count as oldest
-      if (at > bestAt) [best, bestAt] = [code, at];
-    }
-  } catch {
-    /* storage blocked */
-  }
-  return best;
+/** Room code of the most recently written save game, or null. */
+export function latestSave(storage: SaveStorage | null): string | null {
+  return listSaves(storage)[0]?.code ?? null;
 }
 
-/** Host: save every 30 s and when the page is hidden or closed. Returns stop(). */
-export function autosave(storage: SaveStorage | null, room: Saveable): () => void {
-  if (!storage) return () => {};
+/** Host: save every 30 s, when the page is hidden or closed, and soon() after a big moment (see bigMoment). */
+export function autosave(storage: SaveStorage | null, room: Saveable): { stop(): void; soon(): void } {
+  if (!storage) return { stop: () => {}, soon: () => {} };
   const save = () => writeSave(storage, room);
   const iv = setInterval(save, SAVE_EVERY_MS);
   (iv as unknown as { unref?(): void }).unref?.();
+  let pending: ReturnType<typeof setTimeout> | null = null;
   globalThis.addEventListener?.("pagehide", save);
   globalThis.addEventListener?.("visibilitychange", save);
-  return () => {
-    clearInterval(iv);
-    globalThis.removeEventListener?.("pagehide", save);
-    globalThis.removeEventListener?.("visibilitychange", save);
+  return {
+    stop: () => {
+      clearInterval(iv);
+      if (pending) clearTimeout(pending);
+      globalThis.removeEventListener?.("pagehide", save);
+      globalThis.removeEventListener?.("visibilitychange", save);
+    },
+    // a buy or a bank move often comes in a burst (feed + wallet + state): one write a second later covers it
+    soon: () => void (pending ??= setTimeout(() => { pending = null; save(); }, 1000)),
   };
 }
 

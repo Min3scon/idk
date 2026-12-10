@@ -270,6 +270,14 @@
 .hm-item:hover, .hm-item:focus-visible, .hm-item:focus { outline: none; color: #f2b632; border-left-color: #f2b632; background: #2a1d45; }
 .hm-join { display: none; flex-wrap: wrap; gap: 8px; padding: 4px 0 10px 22px; }
 .hm-join.on { display: flex; }
+.hm-saves { display: none; flex-direction: column; gap: 2px; padding: 0 0 8px 14px; }
+.hm-saves.on { display: flex; }
+.hm-saves-h { padding: 6px 4px 6px 18px; color: #f2b632; font-size: 16px; }
+.hm-save { display: flex; align-items: center; gap: 6px; }
+.hm-save .hm-item { flex: 1; min-width: 0; padding-top: 8px; padding-bottom: 8px; }
+.hm-save .hm-item-t { font-size: 22px; }
+.hm-save .hm-item-s { font-size: 14px; }
+.hm-save .hm-small { margin-left: 0; flex: none; }
 .hm-input {
   flex: 1; min-width: 0; font: 800 18px var(--body); letter-spacing: 0.1em; padding: 10px 12px;
   color: #1b0f2e; background: #fff1d6; border: 2px solid #fff1d6; border-radius: 4px;
