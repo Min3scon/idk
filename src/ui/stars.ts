@@ -1,4 +1,4 @@
-// Wanted stars, top-right (ticket 13). C3: the WANTED moment (stars pop, red/blue screen-edge flash, a sting) and the
+// Wanted stars, top-right under the money stack (ticket 13; Z8: inside .hm-tr so they flow below "Crew debt" at any size). C3: the WANTED moment (stars pop, red/blue screen-edge flash, a sting) and the
 // "lose the cops" countdown bar under the stars while they search, with the hiding spot you're in.
 import { loadSettings } from "./settings";
 import { playSound } from "./sounds";
@@ -13,7 +13,7 @@ export function setStars(n: number, searching: boolean, ms = 0, hide = "") {
   if (!el) {
     el = document.createElement("div");
     el.className = "wanted-stars";
-    el.style.cssText = "position:fixed;top:72px;right:16px;z-index:30;pointer-events:none;text-align:right;font:900 30px system-ui,sans-serif;letter-spacing:2px;color:#ffd23f;text-shadow:0 2px 0 #1b0f2e,0 0 12px #ff3fbf";
+    el.style.cssText = "pointer-events:none;margin-top:2px;text-align:right;font:900 30px system-ui,sans-serif;letter-spacing:2px;color:#ffd23f;text-shadow:0 2px 0 #1b0f2e,0 0 12px #ff3fbf";
     el.innerHTML = `<div class="ws-row"></div><div class="ws-bar"><div></div></div><div class="ws-label"></div>`;
     row = el.querySelector(".ws-row")!; fill = el.querySelector(".ws-bar > div")!; label = el.querySelector(".ws-label")!;
     edge = document.createElement("div");
@@ -27,7 +27,8 @@ export function setStars(n: number, searching: boolean, ms = 0, hide = "") {
 @keyframes ll-edge{0%,50%{opacity:1;box-shadow:inset 0 0 90px 24px #ff2b4f}25%,75%{opacity:1;box-shadow:inset 0 0 90px 24px #2b6bff}100%{opacity:0;box-shadow:inset 0 0 90px 24px #2b6bff}}.wanted-edge.on{animation:ll-edge 1s linear}
 @keyframes ll-edge-calm{0%{opacity:1;box-shadow:inset 0 0 90px 24px #ff2b4f}100%{opacity:0;box-shadow:inset 0 0 90px 24px #ff2b4f}}.wanted-edge.calm{animation:ll-edge-calm 1.2s ease-out}`;
     document.head.append(style);
-    document.body.append(el, edge);
+    (document.querySelector(".hm-tr") ?? document.body).append(el); // the HUD's money stack (body only before the HUD exists)
+    document.body.append(edge);
   }
   if (n > shown) {
     restart(row, "pop");

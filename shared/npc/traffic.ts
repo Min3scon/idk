@@ -2,8 +2,10 @@
 // the same cars. Drivers keep to the right-hand lane, ease off before junctions, stop for red lights on the room
 // clock, indicate before they turn, queue behind cars, and when a person stands in front of them: wait, honk, then
 // go round through the other lane (an angry driver shoves through instead and runs you over; life.blockedDriver).
+// A player who steps out in front of a moving car is run over: drivers take REACT_MS to see you, and a car going
+// RUN_OVER_MIN+ whose front reaches you knocks you down (the host's combat hurts and ragdolls you on every screen).
 
-import { carSpec, type CarModel } from "../cars";
+import { carSpec, RUN_OVER_MIN, type CarModel } from "../cars";
 import type { Look } from "../protocol";
 import type { RoadGraph } from "../roadgraph";
 import { blockedDriver, type Person } from "./life";
@@ -29,6 +31,10 @@ export interface TCar {
   off: number; offT: number; aroundUntil: number;
   /** Next edge picked before the junction; ind = indicator (-1 left, 1 right, 0 off). */
   next: number; ind: number;
+  /** The next edge carries straight on (no slowing for the junction). */
+  straight: boolean;
+  /** When a player first stood in my path (0 = nobody), and when I last ran someone over. */
+  sawAt: number; hitAt: number;
   brake: boolean; stuck: number; honkAt: number; panicUntil: number; pushUntil: number; ghostUntil: number;
   /** Knocked by a crash: slides with (kvx, kvz) m/s until knockUntil, then eases back onto its lane. */
   knockUntil: number; kvx: number; kvz: number;
@@ -38,6 +44,10 @@ export interface Obstacle { id: string; x: number; z: number; r: number; person:
 export type CarEvent = "honk" | "around" | "push" | { hit: string } | null;
 
 export const PUSH_SPEED = 4;
+/** How long (ms) a driver takes to brake for a player in the road: step out closer than that and you're hit. */
+export const REACT_MS = 500;
+/** Mid-turn the heading sweeps over the corner's pavement: only people this close (m) ahead count. */
+const TURN_LOOK = 7;
 const LOOK = 16, lp = { x: 0, z: 0, fx: 0, fz: 0 };
 const startNode = (g: RoadGraph, e: number, d: number) => (d === 0 ? g.edges[e].a : g.edges[e].b);
 const endNode = (g: RoadGraph, e: number, d: number) => (d === 0 ? g.edges[e].b : g.edges[e].a);
@@ -57,12 +67,12 @@ export function makeCar(id: number, model: CarModel, color: string, driver: Driv
   return {
     id, model, color, len: carSpec(model)?.length ?? 4.2, driver, edge: 0, dir: 0, s: 0, turning: false, tu: 0, tLen: 1, nEdge: 0, nDir: 0,
     p0x: 0, p0z: 0, c1x: 0, c1z: 0, c2x: 0, c2z: 0, p1x: 0, p1z: 0, x: 0, z: 0, fx: 0, fz: 1, v: 0, vmax,
-    off: 0, offT: 0, aroundUntil: 0, next: -1, ind: 0, brake: false, stuck: 0, honkAt: 0, panicUntil: 0, pushUntil: 0, ghostUntil: 0, knockUntil: 0, kvx: 0, kvz: 0,
+    off: 0, offT: 0, aroundUntil: 0, next: -1, ind: 0, straight: false, sawAt: 0, hitAt: 0, brake: false, stuck: 0, honkAt: 0, panicUntil: 0, pushUntil: 0, ghostUntil: 0, knockUntil: 0, kvx: 0, kvz: 0,
   };
 }
 
 export function placeCar(c: TCar, g: RoadGraph, e: number, d: number, s: number) {
-  c.edge = e; c.dir = d; c.s = s; c.turning = false; c.next = -1; c.ind = 0; c.off = c.offT = 0;
+  c.edge = e; c.dir = d; c.s = s; c.turning = false; c.next = -1; c.ind = 0; c.straight = false; c.off = c.offT = 0;
   lane(g, e, d, s); c.x = lp.x; c.z = lp.z; c.fx = lp.fx; c.fz = lp.fz;
 }
 
@@ -78,6 +88,7 @@ function chooseNext(c: TCar, g: RoadGraph, rng: () => number) {
   }
   c.next = best;
   const E = g.edges[best], sg = E.a === node ? 1 : -1, cross = c.fx * E.dz * sg - c.fz * E.dx * sg;
+  c.straight = c.fx * E.dx * sg + c.fz * E.dz * sg > 0.9;
   c.ind = Math.abs(cross) < 0.3 ? 0 : cross > 0 ? 1 : -1;
 }
 
@@ -131,20 +142,25 @@ export function stepCar(c: TCar, g: RoadGraph, lights: Int16Array, stage: number
       if (gap < free) { free = gap; person = null; }
     }
   }
+  let sawPlayer = false;
   for (const o of obs) {
     const dx = o.x - c.x, dz = o.z - c.z;
     if (dx > LOOK || dx < -LOOK || dz > LOOK || dz < -LOOK) continue;
     const al = dx * c.fx + dz * c.fz, lat = dx * rx + dz * rz, w = 1.1 + o.r;
-    if (al <= 0 || lat > w || lat < -w) continue;
+    if (al <= 0 || lat > w || lat < -w || (c.turning && !c.straight && al > TURN_LOOK)) continue;
     const gap = al - c.len * 0.5 - 0.4 - o.r;
+    // my front reached a player: run over (0.3 m slack: the host sees players a little late)
+    if (o.player && c.v >= RUN_OVER_MIN && gap < -0.1 && Math.abs(lat) < (carSpec(c.model)?.width ?? 1.9) * 0.5 + o.r && now >= c.hitAt) { ev = { hit: o.id }; c.hitAt = now + 1000; }
     if (pushing && o.person) { if (o.player && gap < 0.3 && c.v > 1) { ev = { hit: o.id }; c.pushUntil = 0; c.stuck = 0; } continue; } // shoving through
+    if (o.player) { sawPlayer = true; c.sawAt ||= now; if (now - c.sawAt < REACT_MS) continue; } // not seen you yet
     if (gap < free) { free = gap; person = o.person ? o : null; }
   }
-  let target = c.turning ? Math.max(3.5, c.vmax * 0.45) : c.vmax, red = false;
+  if (!sawPlayer) c.sawAt = 0;
+  let target = c.turning && !c.straight ? Math.max(3.5, c.vmax * 0.45) : c.vmax, red = false;
   if (!c.turning) {
     const left = sMax(g, c.edge, c.dir) - c.s;
     if (left < 25 && c.next < 0) chooseNext(c, g, rng); // indicator on well before the turn
-    if (left < 10) target = Math.min(target, 4 + left * 0.6);
+    if (left < 10 && !c.straight) target = Math.min(target, 4 + left * 0.6);
     if (left < 16 && lights[endNode(g, c.edge, c.dir)] >= 0 && !panicking) {
       const ew = Math.abs(c.fx) > Math.abs(c.fz);
       const go = ew ? stage === 0 || (stage === 1 && left < 4) : stage === 2 || (stage === 3 && left < 4);
