@@ -3,7 +3,7 @@
 import type { Scene } from "three";
 import { carSpec } from "../../../shared/cars";
 import { DAY_MINUTES, START_HOUR } from "../../../shared/room/clock";
-import { isIndoors } from "../../../shared/town";
+import { isIndoors, townCollidersNear } from "../../../shared/town";
 import { createVehicles, type VehiclesOpts } from "../../vehicles/manager";
 import { createBank } from "../../world/bank";
 import { createCasino } from "../../world/casino";
@@ -42,6 +42,11 @@ export function buildWorld(scene: Scene, quality: "low" | "high", vehicleOpts: V
   // my car crashes into ambient traffic and parked cars too, and shoves them
   const vehicles = createVehicles(scene, quality, {
     ...vehicleOpts,
+    collide: (x, z, r) => {
+      const near = townCollidersNear(x, z, r);
+      for (const g of townLife.gagColliders) if (g.kind === "circle" && Math.hypot(g.x - x, g.z - z) < r + g.r) return [...near, g]; // only beside a street gag
+      return near;
+    },
     bodies: (x, z, r, add) => townLife.traffic.bodies(x, z, r, add),
     knock: (i, jx, jz, px, pz) => {
       // host traffic: the host knocks its own car (one message per car per 0.3 s of contact); local cars knock here
