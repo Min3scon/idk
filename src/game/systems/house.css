@@ -1,0 +1,28 @@
+/* The House (ticket 19): the shared-games card (top right inside the casino). Buttons reuse the machine panel's .mp-btn. */
+.hs-card { position: absolute; top: 76px; right: 12px; width: 268px; padding: 10px 12px; border-radius: 14px; background: rgba(18, 8, 24, .88); border: 2px solid #f2c230; color: #fff; font: 600 13px/1.35 system-ui, sans-serif; box-shadow: 0 6px 24px #0008; pointer-events: auto; z-index: 5; }
+.hs-card[hidden] { display: none; }
+.hs-h { font-weight: 900; letter-spacing: .04em; color: #3ff6ff; margin-top: 4px; display: flex; justify-content: space-between; }
+.hs-t { color: #ffd23f; }
+.hs-sub { opacity: .9; margin: 2px 0; }
+.hs-big { font: 900 30px/1.1 system-ui, sans-serif; text-align: center; margin: 2px 0; }
+.hs-up { color: #7dff5c; text-shadow: 0 0 12px #7dff5c88; }
+.hs-pop { color: #ff3d3d; font-size: 22px; }
+.hs-row { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+.hs-row .mp-btn { flex: 1 1 auto; padding: 5px 6px; }
+.hs-stakes .mp-btn.hs-on { outline: 2px solid #ffd23f; background: #5b2a86; }
+.hs-col { background: var(--c) !important; color: #fff; font-weight: 800; }
+.hs-jp { margin-top: 6px; text-align: center; font: 900 16px system-ui, sans-serif; color: #ffd23f; text-shadow: 0 0 10px #ffd23f66; }
+.hs-heat { text-align: center; color: #ff9a3d; font-weight: 900; animation: hs-pulse .6s ease-in-out infinite alternate; }
+@keyframes hs-pulse { from { transform: scale(1); } to { transform: scale(1.08); } }
+
+/* coin pusher + scratch cards in the machine panel */
+.mp-pusher { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.mp-lanes { display: flex; gap: 14px; font-size: 22px; }
+.mp-lane.mp-drop { animation: mp-drop .5s ease-in infinite; }
+@keyframes mp-drop { from { transform: translateY(-14px); opacity: .4; } to { transform: translateY(10px); opacity: 1; } }
+.mp-ledge { font-size: 22px; letter-spacing: -6px; padding: 4px 12px; border-bottom: 4px solid #c9a227; }
+.mp-ledge.mp-fall { animation: mp-fall .7s cubic-bezier(.3, 1.6, .5, 1); }
+@keyframes mp-fall { from { transform: translateY(-8px) scale(.8); } to { transform: none; } }
+.mp-scratch { display: grid; grid-template-columns: repeat(3, 44px); gap: 6px; justify-content: center; }
+.mp-cell { display: grid; place-items: center; height: 44px; font-size: 24px; border-radius: 8px; background: linear-gradient(135deg, #c0c0c8, #8d8d99); color: #2a2a33; font-weight: 800; }
+.mp-cell.mp-hit { background: #ffd23f; box-shadow: 0 0 12px #ffd23f; animation: mp-fall .5s ease-out; }

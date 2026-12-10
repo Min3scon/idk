@@ -17,7 +17,7 @@ import { formatClock, formatDelta, formatMoney } from "./format";
 import { createInventory, inv } from "./inventory";
 import { HEALTH_LOW, healthShown, weaponShown } from "./layout";
 import { findRoute, roadGraph, type RoadGraph, type Route } from "./gps";
-import { BLIP, GUN_BLIP, ICON, WEAPON_ICON, drawBlip, icon, svgIcon, type IconName } from "./icons";
+import { BLIP, GUN_BLIP, HOME_BG, ICON, WEAPON_ICON, drawBlip, homeBlips, icon, svgIcon, type IconName } from "./icons";
 import { districtName, drawWorld } from "./maplayer";
 import { project, type MapView } from "./mapview";
 
@@ -259,6 +259,10 @@ function build(ctx: GameCtx) {
       if (!s) continue;
       const b = BLIP[p.kind];
       drawBlip(g, s[0], s[1], 8, p.kind === "gun" ? GUN_BLIP : ICON[b.icon], b.bg, b.fg, p.kind === "gun");
+    }
+    for (const p of homeBlips) {
+      const s = at(p.x, p.z, true);
+      if (s) drawBlip(g, s[0], s[1], 9, ICON.house, HOME_BG, "#1b0f2e");
     }
     const net = ctx.net;
     if (net) {

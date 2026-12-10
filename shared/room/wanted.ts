@@ -6,6 +6,13 @@
 // stars while police are looking. Units (a car + its cops) come by star level; road following in shared/npc/cop.ts.
 
 import { CLOTH_COLORS, outfitSignature } from "../look";
+import { DOORS, SLOT_X0, slotOf } from "../interiors";
+
+/** A spot inside an interior (its building's slot far off the map) is that building's front door to the police. */
+export function street(x: number, z: number): { x: number; z: number } {
+  const d = x >= SLOT_X0 - 32 ? DOORS[slotOf(x, z)] : null;
+  return d ? { x: d.x, z: d.z } : { x, z };
+}
 import { PLACES, ROADS, onRoad, townBlocked } from "../town";
 import { carSpec, type CarModel } from "../cars";
 import { copLook, driveStep, onto, roadNet, type Drive, type RoadNet } from "../npc/cop";
@@ -13,6 +20,7 @@ import { npcName, steer, type Npc, type NpcWorld } from "../npc/sim";
 import { COMBAT_DEBUG, type CombatModule } from "./combat";
 import type { CarsModule } from "./cars";
 import type { EconomyModule } from "./economy";
+import type { InventoryModule } from "./inventory";
 import type { Crime, CrimeKind, NpcsModule } from "./npcs";
 import { clamp, num, quant, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
 import type { ClientMsg } from "../protocol";
@@ -72,6 +80,11 @@ export class WantedModule implements RoomModule {
   /** false = no police units come (tests of the star rules; a calm-room setting later). Cops already about still see you. */
   dispatch = true;
   private api!: RoomApi;
+
+  /** P1 hook for night pat-downs (21:00-05:00, Schedule 1's curfew): the contraband potion bottles p carries. */
+  searchable(playerId: string): number {
+    return this.api.mod<InventoryModule>("inventory")?.count(playerId, "potion") ?? 0;
+  }
   private heat = new Map<string, Heat>();
   private reported = new WeakSet<Crime>();
   private calls: Call[] = [];
@@ -99,6 +112,8 @@ export class WantedModule implements RoomModule {
 
   /** Any crime by player `by` at (x, z): whoever sees it (within 30 m, line of sight) may report it. */
   crime(c: Crime) { this.api.mod<NpcsModule>("npcs")?.crime(c); }
+  /** A burglar alarm (shops): the alarm company reports it, no witness needed. */
+  alarm(c: Crime) { this.report(c, 1); }
   stars(pid: string) { return this.heat.get(pid)?.stars ?? 0; }
   searching(pid: string) { return this.heat.get(pid)?.searching ?? false; }
   /** Set stars (debug); the police know where you are and what you look like. */
@@ -159,7 +174,7 @@ export class WantedModule implements RoomModule {
     const h = this.of(p.id), top = Math.max(h.stars, cap);
     h.heat = Math.min(Math.max(h.heat + w, min * 100), top * 100 + 99);
     this.spot(p, h, desc);
-    if (desc) { h.x = c.x; h.z = c.z; }
+    if (desc) ({ x: h.x, z: h.z } = street(c.x, c.z));
     this.setStars(p, h, Math.max(h.stars, Math.min(MAX_STARS, Math.floor(h.heat / 100))));
   }
 
@@ -180,7 +195,8 @@ export class WantedModule implements RoomModule {
   private changed(p: Player, h: Heat) { return outfitSignature(p.look) !== h.outfit || (!!p.inCar && this.carSig(p) !== h.car); }
 
   private spot(p: Player, h: Heat, desc?: { outfit: string; car: string }) {
-    h.x = p.x; h.z = p.z; h.seenAt = this.api.now();
+    ({ x: h.x, z: h.z } = street(p.x, p.z)); // inside a building: the police go to its front door
+    h.seenAt = this.api.now();
     h.outfit = desc?.outfit ?? outfitSignature(p.look);
     h.car = desc?.car ?? this.carSig(p);
   }

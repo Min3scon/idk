@@ -3,13 +3,14 @@
 // and leaving by the door. The host (shared/room/interiors.ts) decides; this only asks and shows.
 
 import { BoxGeometry, InstancedMesh, Matrix4, Quaternion, Vector3 } from "three";
-import { DOORS, ENTER_RANGE, SEARCH_MS, SEARCH_RANGE, interiorFor, type Container } from "../../../shared/interiors";
+import { DOORS, ENTER_RANGE, SEARCH_MS, SEARCH_RANGE, interiorFor, type Container, type Interior } from "../../../shared/interiors";
 import { timeOfDay } from "../../../shared/room/clock";
 import { lootedSound, playSample, searchSound } from "../../audio/samples";
 import { playSound } from "../../ui/sounds";
 import { toon } from "../../world/materials";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
+import { doAct } from "./acts";
 
 const VERB: Record<Container["kind"], string> = { drawer: "Search the drawers", register: "Empty the till", safe: "Crack the safe", jewels: "Grab the jewels", locker: "Search the locker" };
 const DOOR_VIEW = 70, MAX_DOORS = 96, CELL = 32;
@@ -21,6 +22,8 @@ let looted = new Set<string>();
 let fade: HTMLDivElement, bar: HTMLDivElement;
 let doorMesh: InstancedMesh;
 let doorsAt = { x: Infinity, z: Infinity };
+/** Homes (homes.ts) dress an owned interior with the crew's furniture before it's shown. */
+export const interiorHooks = { decorate: (it: Interior) => it };
 /** Main-thread ms of the last enter/exit (window.__ll.ctx reads it through stats). */
 export const interiorStats = { lastSwapMs: 0, inside: -1 };
 
@@ -73,6 +76,7 @@ function placeDoors() {
 }
 
 function enterDoor(i: number) {
+  doAct("openDoor");
   ctx.net.send({ t: "enter", building: i });
 }
 
@@ -90,7 +94,7 @@ function update(now: number) {
   } else if (searching) {
     const c = searching.c, k = (now - searching.start) / searching.ms;
     bar.firstElementChild!.setAttribute("style", `width:${Math.min(100, k * 100)}%`);
-    if (!input.down("interact") || Math.hypot(me.x - c.x, me.z - c.z) > SEARCH_RANGE) { searching = null; bar.style.display = "none"; }
+    if (!input.down("interact") || Math.hypot(me.x - c.x, me.z - c.z) > SEARCH_RANGE) { searching = null; bar.style.display = "none"; doAct("stop"); }
     else if (k >= 1) { ctx.net.send({ t: "search", container: c.id, done: true }); searching = null; bar.style.display = "none"; }
     return;
   } else {
@@ -138,7 +142,7 @@ export const interiorsSystem: System = {
     const { me, world } = ctx;
     switch (m.ev) {
       case "enter": {
-        const it = interiorFor(m.building);
+        const it = interiorHooks.decorate(interiorFor(m.building));
         looted = new Set(m.looted);
         blink(() => {
           world.interior.show(it, night());

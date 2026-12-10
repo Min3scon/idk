@@ -20,7 +20,7 @@ export const ITEM_PICKUP_MS = 5 * 60_000;
 const MAX_PICKUPS = 200;
 const PICKUP_VIEW = 120;
 /** Health a bite or a sip gives back. */
-export const FOOD_HP: Partial<Record<ItemId, number>> = { burger: 35, soda: 12 };
+export const FOOD_HP: Partial<Record<ItemId, number>> = { burger: 35, soda: 12, crisps: 10, pie: 50 };
 /** These fill the backpack before the hotbar (the hotbar is for things you hold). */
 const PACK_FIRST = new Set<ItemKind>(["ammo", "ingredient", "valuable", "key"]);
 /** What a robbed container holds besides its cash: [item, how many, chance]. */
@@ -206,6 +206,13 @@ export class InventoryModule implements RoomModule {
   inHand(pid: string): ItemStack | null {
     const b = this.bags.get(pid);
     return b && b.selected >= 0 ? b.slots[b.selected] : null;
+  }
+
+  /** Takes n from the stack in p's hand (a potion deal, P1): null (nothing taken) if they don't hold that many. */
+  takeHand(pid: string, n = 1): ItemStack | null {
+    const b = this.bags.get(pid), s = b && b.selected >= 0 ? takeFrom(b.slots, b.selected, n) : null;
+    if (s) this.changed(pid);
+    return s;
   }
 
   /** A robbed container (interiors.ts): rolls LOOT[kind]; whatever doesn't fit drops at their feet. */

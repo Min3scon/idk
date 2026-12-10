@@ -9,6 +9,7 @@ import { chaseCamera, resetChaseCamera } from "../../vehicles/camera";
 import { applyAimCamera } from "../../combat/aim";
 import { camPullSmoother, cameraCollide, collideBoxes } from "../../world/camera-collide";
 import type { GameCtx } from "../context";
+import { actFrame } from "./acts";
 import type { System } from "../system";
 
 let ctx: GameCtx;
@@ -23,6 +24,8 @@ function collide(head: Vector3, pos: Vector3, dt: number) {
 }
 /** Seconds left to swing the camera round to face the table you just sat at. */
 let seatTurn = 0;
+/** Smoothed framing for big action moments (smash, safe, carjack...): pull in, drop, swing to a 3/4 view. */
+let frame = 0;
 const ROOM = { ...FLOOR, top: 5.6 };
 const ARENA_BOX = { minX: ARENA.minX - 5, maxX: ARENA.maxX + 5, minZ: ARENA.minZ - 5, maxZ: ARENA.maxZ + 5, top: 30 };
 const OPEN_SKY = { minX: -1e4, maxX: 1e4, minZ: -1e4, maxZ: 1e4, top: 1e4 };
@@ -76,6 +79,10 @@ function placeCamera(dt: number) {
     dist = Math.max(dist, 3.2 + table.r);
   }
   if (!net) cam.yaw += dt * 0.06; // slow orbit behind the title screen
+  frame += (actFrame() - frame) * Math.min(1, dt * 4);
+  dist *= 1 - 0.3 * frame;
+  pitch += (0.22 - pitch) * 0.6 * frame;
+  const yaw = cam.yaw + 0.5 * frame;
   const k = cam.snap ? 1 : Math.min(1, dt * 10);
   cam.snap = false;
   camTarget.x += (px - camTarget.x) * k;
@@ -87,9 +94,9 @@ function placeCamera(dt: number) {
   const inside = ctx.world.interior.active;
   const outdoors = !challenge && !inside && !isIndoors(camTarget.x, camTarget.z);
   const b = challenge ? ARENA_BOX : inside ? ctx.world.interior.box : outdoors ? OPEN_SKY : ROOM;
-  const ox = Math.sin(cam.yaw) * Math.cos(pitch);
+  const ox = Math.sin(yaw) * Math.cos(pitch);
   const oy = Math.sin(pitch);
-  const oz = Math.cos(cam.yaw) * Math.cos(pitch);
+  const oz = Math.cos(yaw) * Math.cos(pitch);
   let d = dist;
   const m = 0.35;
   if (ox > 0) d = Math.min(d, (b.maxX - m - camTarget.x) / ox);

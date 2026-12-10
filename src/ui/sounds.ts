@@ -3,7 +3,7 @@
 
 import { playSample, preload, type SampleId } from "../audio/samples";
 
-export type SoundName = "click" | "chip" | "card" | "win" | "bigwin" | "lose" | "tick" | "alarm" | "spin" | "gameover" | "coin" | "flop" | "whoosh" | "punch" | "ko";
+export type SoundName = "click" | "chip" | "card" | "win" | "bigwin" | "lose" | "tick" | "alarm" | "spin" | "gameover" | "coin" | "flop" | "whoosh" | "punch" | "ko" | "trombone";
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
@@ -144,6 +144,9 @@ export function playSound(name: SoundName): void {
     case "flop":
       tone(300, t, 0.35, "triangle", 0.2, 90);
       noise(t + 0.05, 0.2, 0.12, 600, 100);
+      break;
+    case "trombone": // sad trombone: wah, wah, wah, waaaah
+      [196, 185, 175, 165].forEach((f, i) => tone(f, t + i * 0.4, i === 3 ? 1.1 : 0.34, "sawtooth", 0.07, i === 3 ? f * 0.93 : f * 0.98));
       break;
   }
 }

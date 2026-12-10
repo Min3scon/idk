@@ -72,6 +72,9 @@ export const RV_ROOM_SOLIDS: readonly Collider[] = [
   { kind: "box", minX: RX - 1.3 * S, maxX: RX - 0.7 * S, minZ: RZ - 3.4 * S, maxZ: RZ + 0.88 * S },
   { kind: "box", minX: RX - 1.3 * S, maxX: RX - 0.86 * S, minZ: RZ + 1.85 * S, maxZ: RZ + 2.45 * S },
 ];
+/** Where you stand to use the brew station (rv_interior.py brew_station at x -0.97 on the door-side counter). */
+export const RV_BREW = at(-0.45, 0.1);
+export const BREW_R = 1.6;
 export const inRvRoom = (x: number, z: number) => x >= RV_ROOM.minX - 0.5 && x <= RV_ROOM.maxX + 0.5 && z >= RV_ROOM.minZ - 0.5 && z <= RV_ROOM.maxZ + 0.5;
 /** Standing at the inside of the side door (E steps out). */
 export const realmDoor = (x: number, z: number) => Math.hypot(x - RV_REALM.door.x, z - RV_REALM.door.z) <= 1.2;

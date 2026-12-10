@@ -579,7 +579,7 @@ export type Shot = keyof typeof SHOT_DEFS;
 
 export interface Track { def: EmoteDef; loop: boolean; n: number; len: number; from: number; times: Float32Array; vals: Float32Array; mask: Uint8Array }
 
-function compile(def: EmoteDef, loop: boolean): Track {
+export function compile(def: EmoteDef, loop: boolean): Track {
   const keys = def.keys;
   const n = keys.length + (loop ? 1 : 0);
   const times = new Float32Array(n);

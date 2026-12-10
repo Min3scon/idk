@@ -9,7 +9,9 @@ import type { GameCtx } from "../game/context";
 import { playSample } from "../audio/samples";
 import { isMuted, playSound, setMuted } from "../ui/sounds";
 import { formatClock, formatMoney } from "./format";
-import { feed, hudFlags, hudHooks, subtitle } from "./hud";
+import { feed, hudFlags, hudHooks, setWaypoint, subtitle } from "./hud";
+import { AGENCY_BUILDING, AGENCY_NAME, GARAGE_MAX, LISTING_BY } from "../../shared/homes";
+import { DOORS } from "../../shared/interiors";
 import { icon, type IconName } from "./icons";
 
 export type ThreadKind = "customer" | "shark" | "crew" | "other";
@@ -52,7 +54,7 @@ let openFn = (_app?: string) => {};
 let closeFn = () => {};
 
 type Screen = { app: "home" } | { app: "messages" } | { app: "thread"; from: string } | { app: "contacts" } | { app: "call"; who: string; col: string; ico: IconName }
-  | { app: "bank"; to?: string } | { app: "camera" } | { app: "settings" } | { app: "jobs" };
+  | { app: "bank"; to?: string } | { app: "camera" } | { app: "settings" } | { app: "jobs" } | { app: "homes" };
 
 export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings(): void }) {
   const body = document.createElement("div");
@@ -143,6 +145,7 @@ export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings
           ["Bank", "cash", "#3f8f5a", () => go({ app: "bank" })],
           ["Camera", "camera", "#4b3a8a", () => { hudFlags.selfie = true; go({ app: "camera" }); }],
           ["Jobs", "bag", "#7a1730", () => go({ app: "jobs" })],
+          ["Homes", "house", "#c48bff", () => go({ app: "homes" })],
           ["Settings", "sliders", "#6c6488", () => go({ app: "settings" })],
         ];
         for (const [name, ico, col, fn] of apps) {
@@ -209,6 +212,26 @@ export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings
         h("b", "", c, at.who);
         h("span", "", c, note || "Calling...");
         button("hm-btn", "Hang up", c, back);
+        break;
+      }
+      case "homes": {
+        const list = bar("Homes", "#c48bff");
+        const owned = net()?.state.homes?.owned ?? {};
+        if (!Object.keys(owned).length) h("div", "hm-empty", list, "The crew doesn't own a home yet. The estate agent in Old Town sells houses, flats and apartments.");
+        for (const [id, o] of Object.entries(owned)) {
+          const l = LISTING_BY.get(id);
+          if (!l) continue;
+          const r = button("hm-row", "", list, () => { setWaypoint(l.door); close(); });
+          avatar(r, "house", "#f2b632");
+          const d = h("div", "", r);
+          h("b", "", d, l.name);
+          h("small", "", d, `${o.name}'s. Stash ${formatMoney(o.stash)}, ${o.garage.length}/${GARAGE_MAX} cars. Tap for GPS`);
+        }
+        const r = button("hm-row", "", list, () => { setWaypoint(DOORS[AGENCY_BUILDING]!); close(); });
+        avatar(r, "map", "#c48bff");
+        const d = h("div", "", r);
+        h("b", "", d, AGENCY_NAME);
+        h("small", "", d, "Estate agent: houses, flats, apartments. Tap for GPS");
         break;
       }
       case "bank": {

@@ -1,7 +1,8 @@
 // Blender-made models (assets-src/, docs/spec/assets.md): load GLBs, swap their materials for the shared
 // toon / glow / glass materials (colour comes from the COLOR_0 vertex colours), cache, clone.
-import type { Material, Mesh, Object3D } from "three";
+import { BufferAttribute, BufferGeometry, type Material, type Mesh, type Object3D } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { glow, toon } from "../world/materials";
 
 /** Every GLB in public/models as "<category>/<name>"; budget.test.ts keeps this in sync with the files. */
@@ -22,6 +23,15 @@ export const MODELS = [
   "car/putt_lod", "car/sedan_lod", "car/taxi_lod", "car/pickup_lod", "car/sports_lod", "car/limo_lod", "car/monster_lod",
   "car/hatchback_lod", "car/muscle_lod", "car/van_lod", "car/police_lod", "car/swat_lod", "car/ambulance_lod", "car/bus_lod",
   "car/truck_lod", "car/armoredVan_lod", "car/tank_lod", "car/lowrider_lod", "car/beachBuggy_lod",
+  "furniture/bed", "furniture/hbed", "furniture/bench", "furniture/desk", "furniture/bigdesk", "furniture/safe",
+  "furniture/cabinet", "furniture/dresser", "furniture/counter", "furniture/shelf", "furniture/bookshelf", "furniture/fridge",
+  "furniture/fridge_shop", "furniture/sofa", "furniture/armchair", "furniture/tv", "furniture/plant", "furniture/lamp",
+  "furniture/coffee", "furniture/dinette", "furniture/display", "furniture/wardrobe", "furniture/locker", "furniture/kitchen",
+  "furniture/stove", "furniture/booth", "furniture/jukebox", "furniture/pool", "furniture/toilet", "furniture/sink", "furniture/tub",
+  "furniture/gondola", "furniture/rack", "furniture/crate", "furniture/water", "furniture/piano", "furniture/altar",
+  "furniture/longtable", "furniture/barberchair", "furniture/mailbox", "furniture/cell", "furniture/pallet", "furniture/stairs",
+  "prop/lamp", "prop/hydrant", "prop/bench", "prop/tree", "prop/pine", "prop/palm", "prop/bush", "prop/dumpster", "prop/pump",
+  "prop/atm", "prop/fountain",
 ] as const;
 export type ModelName = (typeof MODELS)[number];
 export type MaterialKind = "toon" | "glow" | "glass";
@@ -49,7 +59,7 @@ export function load(name: ModelName): Promise<Object3D> {
     p = loader.loadAsync(`${import.meta.env.BASE_URL}models/${name}.glb`).then((gltf) => {
       gltf.scene.traverse((o) => {
         const m = o as Mesh;
-        if (m.isMesh) m.material = shared(materialKind((m.material as Material).name));
+        if (m.isMesh) m.material = shared(m.userData.kind = materialKind((m.material as Material).name));
       });
       ready.set(name, gltf.scene);
       return gltf.scene;
@@ -74,4 +84,48 @@ export function instance(name: ModelName): Object3D {
   const src = ready.get(name);
   if (!src) throw new Error(`model "${name}" is not loaded yet: preload it first`);
   return src.clone(true);
+}
+
+/** Float copy of the first n components of a (possibly quantized, normalized) attribute. */
+function floats(a: BufferAttribute, n: number): BufferAttribute {
+  const out = new Float32Array(a.count * n), get = [a.getX, a.getY, a.getZ];
+  for (let i = 0; i < a.count; i++) for (let j = 0; j < n; j++) out[i * n + j] = get[j].call(a, i);
+  return new BufferAttribute(out, n);
+}
+
+/** Nodes that code animates (a safe's door and dial, drawers): flat() leaves them out, movers() clones them. */
+export const MOVING = /^(door|dial|drawer)/;
+const moving = (o: Object3D | null): boolean => !!o && (MOVING.test(o.name) || moving(o.parent));
+
+/** Fresh copies of a loaded model's moving nodes (local transforms relative to the model origin). */
+export const movers = (name: ModelName): Object3D[] => (ready.get(name)?.children ?? []).filter((c) => MOVING.test(c.name)).map((c) => c.clone(true));
+
+/** Position of a named empty in a loaded model (e.g. "top": the height a furniture kind's h means). */
+export const anchor = (name: ModelName, node: string) => ready.get(name)?.getObjectByName(node)?.position;
+
+const flats = new Map<ModelName, Partial<Record<MaterialKind, BufferGeometry>>>();
+/** A loaded model flattened to one non-indexed geometry per material kind in model space (float position, normal and
+ *  3-component colour, like the town's merged parts): for merging into static batches or instancing many copies.
+ *  Undefined until the model has loaded. Cached: treat the geometries as read-only. */
+export function flat(name: ModelName): Partial<Record<MaterialKind, BufferGeometry>> | undefined {
+  const done = flats.get(name);
+  if (done) return done;
+  const src = ready.get(name);
+  if (!src) return undefined;
+  src.updateMatrixWorld(true);
+  const by: Partial<Record<MaterialKind, BufferGeometry[]>> = {};
+  src.traverse((o) => {
+    const m = o as Mesh;
+    if (!m.isMesh || moving(m)) return;
+    const g = new BufferGeometry(), a = m.geometry.attributes;
+    for (const [k, n] of [["position", 3], ["normal", 3], ["color", 3]] as const) g.setAttribute(k, floats(a[k] as BufferAttribute, n));
+    if (m.geometry.index) g.setIndex(m.geometry.index);
+    const flatG = g.index ? g.toNonIndexed() : g;
+    flatG.applyMatrix4(m.matrixWorld);
+    (by[m.userData.kind as MaterialKind] ??= []).push(flatG);
+  });
+  const out: Partial<Record<MaterialKind, BufferGeometry>> = {};
+  for (const k of Object.keys(by) as MaterialKind[]) out[k] = mergeGeometries(by[k]!)!;
+  flats.set(name, out);
+  return out;
 }

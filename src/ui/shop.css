@@ -1,0 +1,24 @@
+/* Shop counter panel (ticket 14): the showroom's ink card, sized for a till. Prefix sh-. */
+.sh-root { position: fixed; right: 24px; top: 50%; transform: translateY(-50%); z-index: 40; width: min(420px, calc(100vw - 20px)); max-height: calc(100vh - 40px); display: flex; flex-direction: column; background: #fff1d6; color: #1b0f2e; border: 4px solid #1b0f2e; border-radius: 12px; box-shadow: 6px 6px 0 #1b0f2e; font: 700 14px "Nunito", system-ui, sans-serif; pointer-events: auto; box-sizing: border-box; animation: sh-in 0.18s ease-out; }
+@keyframes sh-in { from { opacity: 0; transform: translate(24px, -50%); } }
+@media (prefers-reduced-motion: reduce) { .sh-root { animation: none; } }
+.sh-head { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px 0; }
+.sh-head div { flex: 1; }
+.sh-kicker { font-weight: 900; font-size: 11px; letter-spacing: 2px; text-transform: uppercase; opacity: 0.7; }
+.sh-head h2 { margin: 0; font: 400 24px/1.05 "Bowlby One", Impact, sans-serif; }
+.sh-x { font: 900 14px Nunito, system-ui; border: 3px solid #1b0f2e; background: #ff6b8b; color: #1b0f2e; border-radius: 6px; padding: 4px 12px; cursor: pointer; box-shadow: 2px 2px 0 #1b0f2e; }
+.sh-said { margin: 8px 14px; background: #fff; border: 3px solid #1b0f2e; border-radius: 12px; padding: 6px 10px; font-style: italic; box-shadow: 2px 2px 0 #1b0f2e; }
+.sh-wallet { margin: 0 14px 8px; display: flex; justify-content: space-between; align-items: baseline; background: #1b0f2e; color: #fff1d6; border-radius: 8px; padding: 4px 12px; font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; }
+.sh-wallet b { font: 400 24px "Bowlby One", Impact, sans-serif; color: #ffc83d; letter-spacing: 0; }
+.sh-list { overflow: auto; padding: 2px 14px 14px; display: flex; flex-direction: column; gap: 6px; }
+.sh-list h3 { margin: 8px 0 0; font: 400 15px "Bowlby One", Impact, sans-serif; }
+.sh-row { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 10px; background: #fff; border: 3px solid #1b0f2e; border-radius: 8px; padding: 6px 8px 6px 10px; }
+.sh-row:hover, .sh-row:focus-within { background: #ffe7a3; }
+.sh-name { font-weight: 900; font-size: 15px; }
+.sh-price { font: 400 20px "Bowlby One", Impact, sans-serif; white-space: nowrap; }
+.sh-row.poor .sh-price { color: #b3123c; }
+.sh-row button { font: 900 13px Nunito, system-ui; border: 3px solid #1b0f2e; border-radius: 6px; padding: 5px 12px; cursor: pointer; background: #ffc83d; box-shadow: 2px 2px 0 #1b0f2e; color: #1b0f2e; }
+.sh-row button.sell { background: #7ef0c8; }
+.sh-row button:disabled { opacity: 0.45; cursor: default; box-shadow: none; }
+.sh-empty { font-style: italic; opacity: 0.75; }
+.sh-hint { font-size: 12px; opacity: 0.75; }

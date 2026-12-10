@@ -37,6 +37,7 @@ export const SEARCH_SLACK_MS = 250;
 const NPC_OF: Record<Interior["spawns"][number]["role"], NpcKind> = { resident: "ped", clerk: "clerk", worker: "ped", guard: "cop" };
 
 import type { WantedModule } from "./wanted";
+import type { HomesModule } from "./homes";
 
 export class InteriorsModule implements RoomModule {
   name = "interiors";
@@ -87,16 +88,18 @@ export class InteriorsModule implements RoomModule {
     if (this.inside.has(p.id) || p.inCar || p.seat || p.carriedBy || p.carrying || p.challenge) return;
     const d = DOORS[b]!;
     if (Math.hypot(p.x - d.x, p.z - d.z) > ENTER_RANGE) return this.api.error(p.id, "Walk up to the door");
-    const it = interiorFor(b);
+    const it = interiorFor(b), homes = this.api.mod<HomesModule>("homes"), home = homes?.ownedAt(b) ?? false;
     this.inside.set(p.id, b);
     this.searching.delete(p.id);
     Object.assign(p, { realm: it.bounds, x: it.exit.x, z: it.exit.z, ry: Math.PI, lastMoveAt: this.api.now() });
-    this.send(p.id, { t: "interior", ev: "enter", building: b, x: it.exit.x, z: it.exit.z, looted: it.containers.filter((c) => this.empty(c.id)).map((c) => c.id) });
+    this.send(p.id, { t: "interior", ev: "enter", building: b, x: it.exit.x, z: it.exit.z, looted: it.containers.filter((c) => home || this.empty(c.id)).map((c) => c.id) });
     this.api.send(null, { t: "player", player: pub(p) });
     const night = this.time().night >= 0.5;
     // Shut for the night (nobody on an "always" shift): being in here is trespass.
-    if (night && !it.spawns.some((s) => s.when === "always")) this.wanted(p, "trespass", b);
-    this.populate(it, night);
+    if (night && !homes?.opens(p.id, b) && !it.spawns.some((s) => s.when === "always")) this.wanted(p, "trespass", b);
+    // a crew home: nobody else lives here now, and it's a safe spot (unseen, the police lose you)
+    if (home) this.api.mod<WantedModule>("wanted")?.hide?.(p.id);
+    else this.populate(it, night);
   }
 
   /** Residents and staff, once per visit: nobody is spawned while the last lot are still about. */
@@ -133,8 +136,11 @@ export class InteriorsModule implements RoomModule {
     this.leave(p);
   }
 
-  private leave(p: Player) {
-    const b = this.inside.get(p.id)!, d = DOORS[b]!;
+  /** Out of the interior: to its front door, or to `to` (a viewing elsewhere). */
+  leave(p: Player, to?: { x: number; z: number; ry: number }) {
+    const b = this.inside.get(p.id);
+    if (b === undefined) return;
+    const d = to ?? DOORS[b]!;
     this.inside.delete(p.id);
     this.searching.delete(p.id);
     Object.assign(p, { realm: null, x: d.x, z: d.z, ry: d.ry, lastMoveAt: this.api.now() });
@@ -152,6 +158,7 @@ export class InteriorsModule implements RoomModule {
     if (b === undefined || typeof id !== "string") return;
     const it = interiorFor(b), c = it.containers.find((k) => k.id === id);
     if (!c) return;
+    if (this.api.mod<HomesModule>("homes")?.ownedAt(b)) return this.api.error(p.id, "It's the crew's own place");
     if (Math.hypot(p.x - c.x, p.z - c.z) > SEARCH_RANGE) return this.api.error(p.id, "Get closer");
     if (this.empty(id)) return this.api.error(p.id, "Already cleaned out");
     const now = this.api.now(), ms = SEARCH_MS[c.kind];

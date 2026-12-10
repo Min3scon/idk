@@ -25,6 +25,7 @@ import { crewDown } from "./combat";
 import { inv } from "../../hud/inventory";
 import { ITEMS } from "../../../shared/items";
 import { GIVE_RANGE } from "../../../shared/room/economy";
+import { potionLabel, usePotions } from "./potions";
 
 let ctx: GameCtx;
 let nearBoard = false;
@@ -35,6 +36,8 @@ let nearExtra: World["extras"]["interactables"][number] | null = null;
 let nearTownGag: World["townLife"]["interactables"][number] | null = null;
 let dealershipUi: ReturnType<typeof openDealership> | null = null;
 let pick: ReturnType<typeof nearPickup> = null;
+/** Another system's E action that beats getting into a nearby car (homes: the garage). Set each frame. */
+export const interactHooks: { first: { label: string; use(): void } | null } = { first: null };
 /** A crewmate in reach to hand the item in my hand to. */
 let giveTo: { id: string; name: string } | null = null;
 let bankPanel: ReturnType<typeof openBankPanel> | null = null;
@@ -91,8 +94,10 @@ function findNear() {
   if (nearCar && nearCar.d > CAR_ENTER_RANGE) nearCar = null;
   const rv = roverAction();
   if (!label && rv && rv !== "drive" && !closeBoard) label = rv === "enter" ? "Go inside" : "Step outside";
+  if (!label && !panelTable && !challenge && !closeBoard) label = potionLabel();
   pick = !challenge && !panelTable && !closeBoard ? nearPickup() : null;
   if (!label && pick) label = pick.label;
+  if (!label && interactHooks.first && !panelTable && !challenge && !closeBoard) label = interactHooks.first.label;
   let fKey = false;
   if (!label && nearCar && !closeBoard) {
     fKey = nearCar.id === RV_ID && rv !== "drive"; // E at the Rover's doors, F boards from anywhere beside it
@@ -135,8 +140,10 @@ function interact() {
   if (ctx.myCarId()) return net.send({ t: "car_exit" });
   if (ctx.talking || ctx.closeBoard) return;
   if (!panelTable && !challenge && useRoverDoor()) return;
+  if (!panelTable && !challenge && !modalOpen && usePotions()) return;
   if (!nearTable && !nearBoard && !nearBank && inShowroom && !panelTable && !modalOpen && !challenge) return openShowroom();
   if (!nearTable && !nearBoard && !nearBank && !inShowroom && pick && !panelTable && !modalOpen && !challenge) return net.send({ t: "pickup", id: pick.id });
+  if (!nearTable && !nearBoard && !nearBank && !inShowroom && !pick && interactHooks.first && !panelTable && !modalOpen && !challenge) return interactHooks.first.use();
   if (!nearTable && !nearBoard && !nearBank && !nearExtra && nearTownGag && !nearCar && !panelTable && !modalOpen && !challenge) {
     playSound("click");
     return ctx.toast(nearTownGag.onUse());
