@@ -9,7 +9,7 @@ import type { HeldItem } from "./props";
 import { compile, type EmoteDef, type Track } from "./poses";
 
 export type ActEv = "impact" | "glass" | "sparks" | "cash" | "junk" | "click" | "door" | "whoosh";
-export type ActProp = HeldItem | "crowbar" | "burger" | "spoon" | "cash";
+export type ActProp = HeldItem | "crowbar" | "burger" | "spoon" | "cash" | "potion";
 export interface ActDef extends EmoteDef {
   loop?: boolean;
   /** [seconds, event]: fired once per pass (every cycle for events inside a loop) */
