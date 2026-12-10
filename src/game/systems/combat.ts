@@ -28,6 +28,8 @@ let ctx: GameCtx;
 let lastPunch = 0;
 let lastStruggle = 0;
 let koOverlay: HTMLDivElement;
+/** My knock-out came from a police taser (the punch was by an NPC: wanted.ts), so the overlay says so. */
+let tased = false;
 const npcKo = new Map<string, number>(); // npc id -> server time it wakes
 /** Holding any of these while carried wriggles you free. */
 const STRUGGLE: Action[] = ["jump", "moveForward", "moveBack", "moveLeft", "moveRight"];
@@ -519,6 +521,7 @@ function onPunch(m: Extract<ServerMsg, { t: "punch" }>) {
     me.vz += m.dz * 7;
     ctx.juice.shake(m.ko ? 0.6 : 0.3, m.ko ? 0.5 : 0.25);
     if (m.ko) {
+      tased = m.by.startsWith("n:");
       ctx.myKoUntil = m.koUntil;
       ctx.myAvatar.setKO(true);
       if (ctx.panelClose) ctx.panelClose();
@@ -561,7 +564,7 @@ function updateKO() {
   if (!ctx.knockedOut()) return;
   const left = Math.max(0, Math.ceil((ctx.myKoUntil - ctx.net.serverNow()) / 1000));
   koOverlay.style.display = "grid";
-  koOverlay.innerHTML = `<div>KNOCKED OUT<div style="font:800 18px Nunito,system-ui,sans-serif;margin-top:8px;text-shadow:2px 2px 0 #1b0f2e">Coming round in ${left}…</div></div>`;
+  koOverlay.innerHTML = `<div>${tased ? "TASED!" : "KNOCKED OUT"}<div style="font:800 18px Nunito,system-ui,sans-serif;margin-top:8px;text-shadow:2px 2px 0 #1b0f2e">${tased ? "Bzzzt! Wiggle free in" : "Coming round in"} ${left}…</div></div>`;
 }
 
 export const combatSystem: System = {
