@@ -34,6 +34,8 @@ export interface Npc extends NpcState {
   person?: Person;
   /** Pulled their weapon (armed and provoked): fights at gun range. */
   drawn?: boolean;
+  /** What they draw (default a pistol; shop clerks keep a shotgun under the counter). */
+  gun?: "pistol" | "shotgun";
   /** Walks over to look (film mood without the phone). */
   gawk?: boolean;
   /** Per player: times they hurt / robbed me, and what I remember of them. */

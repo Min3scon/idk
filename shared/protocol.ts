@@ -20,6 +20,7 @@ import type { LifeClientMsg } from "./room/life";
 import type { TrafficInfo, TrafficServerMsg } from "./room/traffic";
 import type { LobbyClientMsg, LobbyServerMsg } from "./room/lobby";
 import type { InteriorsClientMsg, InteriorsServerMsg } from "./room/interiors";
+import type { ShopsClientMsg, ShopsServerMsg } from "./room/shops";
 import type { InventoryClientMsg, InventoryServerMsg, ItemId } from "./items";
 import type { WantedClientMsg, WantedServerMsg } from "./room/wanted";
 import type { HouseClientMsg, HouseServerMsg, HouseState } from "./room/house";
@@ -340,6 +341,7 @@ export type ClientMsg =
   | LifeClientMsg
   | LobbyClientMsg
   | InteriorsClientMsg
+  | ShopsClientMsg
   | InventoryClientMsg
   | WantedClientMsg;
 
@@ -366,6 +368,7 @@ export type ServerMsg =
   | NpcsServerMsg
   | TrafficServerMsg
   | InteriorsServerMsg
+  | ShopsServerMsg
   | InventoryServerMsg
   | WantedServerMsg
   | LobbyServerMsg;
