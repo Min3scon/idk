@@ -4,8 +4,10 @@
 
 import * as THREE from "three";
 import { ITEMS, type ItemId } from "../../../shared/items";
-import { BASES, BATCH, CAULDRON_COST, EFFECTS, MAX_MIX, MIXINS, brewEffects, effectNames, fairPrice, supplyPrice, type BaseId, type EffectId, type PotionData } from "../../../shared/potions";
-import type { Look } from "../../../shared/protocol";
+import { BASES, BATCH, CAULDRON_COST, EFFECTS, MAX_MIX, MIXINS, brewEffects, effectNames, fairPrice, supplyPrice, type BaseId, type EffectId, type PotionData, type StreetOutcome } from "../../../shared/potions";
+import type { Avatar } from "../../avatar/avatar";
+import type { PotionLook } from "../../avatar/potion-look";
+import { npcAvatar, npcTalkTarget } from "./npcs";
 import { DEAL_R, type Order } from "../../../shared/room/potions";
 import { BREW_R, RV_BREW } from "../../../shared/rv";
 import { inv } from "../../hud/inventory";
@@ -25,6 +27,7 @@ let lab = labPower([]);
 let panel: HTMLElement | null = null;
 let dealFor: Order | null = null;
 let onReply: ((outcome: string, price: number, text: string) => void) | null = null;
+let onStreet: ((outcome: StreetOutcome, price: number, text: string) => void) | null = null;
 let waypoint: HTMLElement | null = null;
 const _v = new THREE.Vector3();
 const money = (n: number) => "$" + Math.round(n).toLocaleString("en-US");
@@ -34,20 +37,29 @@ const atStation = () => Math.hypot(ctx.me.x - RV_BREW.x, ctx.me.z - RV_BREW.z) <
 const orderHere = () => orders().find((o) => Math.hypot(o.x - ctx.me.x, o.z - ctx.me.z) <= DEAL_R - 0.5) ?? null;
 const potionsInHotbar = () => inv.state.slots.map((s, i) => ({ s, i })).filter(({ s, i }) => i < 8 && s?.id === "potion" && s.data);
 
+const held = () => { const s = inv.state.slots[inv.state.selected]; return s?.id === "potion" && s.data ? (s.data as PotionData) : null; };
+/** EMP1: the stranger in front of me I could offer the potion in my hand to. */
+function streetTarget() {
+  const t = held() ? npcTalkTarget() : null;
+  return t && (t.kind === "ped" || t.kind === "customer") && !orders().some((o) => o.npc === t.id) ? t : null;
+}
+
 /** The E prompt for interact.ts ("" = none). */
 export function potionLabel(): string {
   if (!ctx || panel || ctx.myCarId()) return "";
   if (atStation()) return "Brew potions";
   const o = orderHere();
-  return o ? (o.sample ? `Give ${o.name} a free sample` : `Sell to ${o.name}`) : "";
+  if (o) return o.sample ? `Give ${o.name} a free sample` : `Sell to ${o.name}`;
+  const t = streetTarget();
+  return t ? `Offer ${held()!.name} to ${t.name}` : "";
 }
 
-/** E: open the brew station or the deal. true = handled. */
+/** E: open the brew station, the deal or a street offer. true = handled. */
 export function usePotions(): boolean {
   if (!potionLabel()) return false;
-  const o = atStation() ? null : orderHere();
+  const o = atStation() ? null : orderHere(), t = o || atStation() ? null : streetTarget();
   lab = labPower([]);
-  open(o ? (el) => dealPanel(el, o) : brewPanel);
+  open(o ? (el) => dealPanel(el, o) : t ? (el) => streetPanel(el, t) : brewPanel);
   return true;
 }
 
@@ -69,6 +81,7 @@ function close() {
   panel = null;
   dealFor = null;
   onReply = null;
+  onStreet = null;
   ctx.closeBoard = null;
 }
 
@@ -209,6 +222,47 @@ function dealPanel(el: HTMLElement, o: Order) {
   draw();
 }
 
+// ---------------------------------------------------------------- street offers (EMP1)
+
+/** Offer the potion in hand to a stranger: a free sample or a price; they buy, haggle once, or say no (host decides). */
+function streetPanel(el: HTMLElement, t: { id: string; name: string }) {
+  let note = "", counter = 0, done = false;
+  const offer = (price: number, sample: boolean) => ctx.net.send({ t: "potion_offer", npc: t.id, price, sample });
+  const draw = () => {
+    if (!panel) return;
+    head(el, `OFFER TO ${esc(t.name.toUpperCase())}`);
+    const d = held();
+    const info = row(el, "");
+    if (!d) info.textContent = "Hold a potion (1-8) to offer it.";
+    else if (!done) {
+      info.innerHTML = `<b>${esc(d.name)}</b>: ${effectNames(d.effects)}. Fair price <b>${money(d.value)}</b>.<br><small>Strangers pay about fair: shady types more, grumpy ones less. Nobody likes a seller with cops around.</small>`;
+      const act = row(el, "");
+      button(act, "Free sample", () => offer(0, true), "#c48bff");
+      const input = document.createElement("input");
+      input.type = "number";
+      input.min = "0";
+      input.value = String(counter || d.value);
+      input.style.cssText = "font:900 16px Nunito;border:3px solid #1b0f2e;border-radius:6px;padding:3px 6px;width:80px;margin-left:8px";
+      input.onkeydown = (e) => e.stopPropagation();
+      act.append(" $", input);
+      button(act, "Sell 1", () => offer(Math.max(0, Math.round(+input.value || 0)), false), "#2bb3a3");
+      if (counter) button(act, `Take ${money(counter)}`, () => offer(counter, false), "#f2b632");
+    }
+    if (note) row(el, "").innerHTML = `<i>${esc(t.name)}: "${esc(note)}"</i>`;
+  };
+  onStreet = (outcome, price, text) => {
+    note = text;
+    counter = outcome === "haggle" ? price : 0;
+    if (outcome !== "haggle") {
+      done = true;
+      if (outcome === "buy" || outcome === "sample") { doAct("give"); playSound(outcome === "buy" ? "coin" : "click"); }
+      setTimeout(() => { if (onStreet) close(); }, 1800);
+    }
+    draw();
+  };
+  draw();
+}
+
 function updateWaypoint() {
   const o = orders()[0];
   if (!o || ctx.me.realm || ctx.net?.state.phase !== "playing") { waypoint?.remove(); waypoint = null; return; }
@@ -233,7 +287,7 @@ const BEAT: Record<EffectId, [string, string]> = {
   burps: ["✨", "*BURP*"], moonwalk: ["🕺", "hee-hee!"], zoomies: ["💨", "nyoooom!"], cold_feet: ["🥶", "brrr, my toes!"], toast: ["🍞", "...is that toast?"],
   rainbow: ["🌈", "fabulous."], floaty: ["🎈", "wheee!"], dragon: ["🔥", "RAWR!"], grumpy: ["😠", "hmph."], sneezy: ["🤧", "ACHOO!"],
 };
-interface Drunk { fx: EffectId[]; start: number; until: number; next: number; beat: number; x: number; z: number; glow?: THREE.Sprite; look?: Look }
+interface Drunk { fx: EffectId[]; start: number; until: number; next: number; beat: number; look: PotionLook; av: Avatar | null; glow?: THREE.Sprite }
 const drunk = new Map<string, Drunk>();
 let glowMat: THREE.SpriteMaterial | null = null;
 function glow() {
@@ -247,28 +301,41 @@ function glow() {
   g.fillRect(0, 0, 64, 64);
   return (glowMat = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
 }
-const lookOf = (id: string) => (id === ctx.net?.myId ? ctx.profile.look : ctx.net?.state.players.find((p) => p.id === id)?.look);
+/** A player's or a street person's avatar (whoever drank it). */
+const avatarFor = (id: string) => ctx.avatarOf(id) ?? npcAvatar(id) ?? null;
+
+/** How a brew shows on whoever drank it: red eyes unless an effect has its own, plus each effect's goofy look. */
+export function lookFor(fx: readonly EffectId[], mine: boolean): PotionLook {
+  const has = (e: EffectId) => fx.includes(e);
+  return {
+    eyes: has("glowing") ? "glow" : has("giggly") || has("floaty") || has("moonwalk") || has("squeaky") ? "spiral" : "red",
+    head: has("squeaky") ? 0.7 : has("toast") ? 1.35 : 1,
+    tint: has("glowing") ? 0xfff0a0 : has("cold_feet") ? 0x9fd8ff : has("dragon") ? 0xff9a8a : has("grumpy") ? 0xb8d08a : null,
+    rainbow: has("rainbow"),
+    float: has("floaty") ? 0.45 : 0,
+    bounce: has("bouncy") && !mine ? 0.45 : 0, // my own bounces are real jumps
+    wobble: has("giggly") || has("hiccups") ? 0.16 : 0.07,
+    shiver: has("cold_feet") ? 0.03 : 0,
+    moon: has("moonwalk"),
+  };
+}
 
 function sober(id: string, d: Drunk) {
   drunk.delete(id);
-  const av = ctx.avatarOf(id);
+  d.av?.setPotion?.(null);
   d.glow?.removeFromParent();
-  if (d.look && av) av.setLook(lookOf(id) ?? d.look);
   if (id === ctx.net?.myId) { ctx.me.fx = { jump: 1, gravity: 1, run: false }; setTrip(SOBER, false); setWorldRate(1); }
 }
 
-function drinkFx(dt: number, now: number) {
+function drinkFx(now: number) {
   for (const [id, d] of drunk) {
-    const av = ctx.avatarOf(id), mine = id === ctx.net?.myId, has = (e: EffectId) => d.fx.includes(e);
-    if (now > d.until || !av) { sober(id, d); continue; }
-    const r = av.root, t = now / 1000, moving = Math.hypot(r.position.x - d.x, r.position.z - d.z) > 0.5 * dt;
-    d.x = r.position.x; d.z = r.position.z;
-    // after the players system has posed the avatar for this frame
-    if (has("floaty")) r.position.y += 0.35 + Math.sin(t * 3) * 0.15;
-    if (has("bouncy") && !mine) r.position.y += Math.abs(Math.sin(t * 6)) * 0.45;
-    if (has("cold_feet")) r.position.x += Math.sin(t * 70) * 0.03;
-    if (has("moonwalk") && moving) r.rotation.y += Math.PI;
-    if (d.glow) d.glow.scale.setScalar(2.4 + Math.sin(t * 4) * 0.3);
+    if (now > d.until) { sober(id, d); continue; }
+    const av = avatarFor(id), mine = id === ctx.net?.myId;
+    if (av !== d.av) { d.av?.setPotion?.(null); d.av = av; av?.setPotion?.(d.look); } // NPC avatars are pooled: re-apply when one comes into view
+    if (d.glow) d.glow.visible = !!av;
+    if (!av) continue;
+    const r = av.root, t = now / 1000;
+    if (d.glow) { d.glow.position.set(r.position.x, r.position.y + 1, r.position.z); d.glow.scale.setScalar(2.4 + Math.sin(t * 4) * 0.3); }
     if (mine) {
       const tp = tripAt(d.fx, t, (now - d.start) / 1000, (d.until - now) / 1000);
       setTrip(tp, ctx.lowPower || ctx.software || ctx.settings.quality === "low");
@@ -276,13 +343,12 @@ function drinkFx(dt: number, now: number) {
       ctx.me.fx.time = tp.slow;
       ctx.me.fx.steer = tp.steer;
     }
-    if (has("rainbow") && d.look && Math.floor(t / 0.8) !== Math.floor((t - dt) / 0.8)) av.setLook({ ...d.look, colors: { ...d.look.colors, hair: `hsl(${Math.floor(t / 0.8) * 47 % 360},90%,60%)` } as Look["colors"] });
     if (now < d.next) continue;
     d.next = now + 2400;
     const e = d.fx[d.beat++ % d.fx.length];
     av.emote(BEAT[e][0]);
     av.say(BEAT[e][1]);
-    if (e === "burps") ctx.world.effects.confetti(r.position.clone().setY(r.position.y + 1.8));
+    if (e === "burps" || e === "glowing" || e === "rainbow") ctx.world.effects.confetti(r.position.clone().setY(r.position.y + 1.8)); // sparkles
     if (mine && (e === "bouncy" || e === "hiccups")) ctx.me.jump();
     if (mine && e === "sneezy") { ctx.me.vx -= Math.sin(ctx.me.ry) * 5; ctx.me.vz -= Math.cos(ctx.me.ry) * 5; }
   }
@@ -291,16 +357,13 @@ function drinkFx(dt: number, now: number) {
 function onDrink(m: { id: string; fx: EffectId[]; ms: number }) {
   const old = drunk.get(m.id);
   if (old) sober(m.id, old);
-  const av = ctx.avatarOf(m.id), look = lookOf(m.id);
-  if (!av) return;
-  const d: Drunk = { fx: m.fx, start: performance.now(), until: performance.now() + Math.min(m.ms, 60_000), next: 0, beat: 0, x: av.root.position.x, z: av.root.position.z, look: m.fx.includes("rainbow") ? look : undefined };
-  if (m.fx.includes("glowing")) {
-    d.glow = new THREE.Sprite(glow());
-    d.glow.position.y = 1.0;
-    av.root.add(d.glow);
-  }
-  if (m.id === ctx.net?.myId) ctx.me.fx = { jump: m.fx.includes("bouncy") ? 1.6 : 1, gravity: m.fx.includes("floaty") ? 0.3 : 1, run: m.fx.includes("zoomies") };
+  const now = performance.now(), mine = m.id === ctx.net?.myId;
+  const d: Drunk = { fx: m.fx, start: now, until: now + Math.min(m.ms, 60_000), next: now + 900, beat: 0, look: lookFor(m.fx, mine), av: null };
+  if (m.fx.includes("glowing")) { d.glow = new THREE.Sprite(glow()); ctx.scene.add(d.glow); }
+  if (mine) ctx.me.fx = { jump: m.fx.includes("bouncy") ? 1.6 : 1, gravity: m.fx.includes("floaty") ? 0.3 : 1, run: m.fx.includes("zoomies") };
   drunk.set(m.id, d);
+  const at = avatarFor(m.id)?.root.position;
+  if (at) ctx.world.effects.confetti(at.clone().setY(at.y + 1.9)); // the kick-in sparkle
 }
 
 export const potionsSystem: System = {
@@ -308,12 +371,13 @@ export const potionsSystem: System = {
   init(c) { ctx = c; brewingHook.open = (l) => { lab = labPower(ctx.net.state.homes?.owned[l.id]?.furn.map((f) => f.kind) ?? []); open(brewPanel); }; }, // a home's brewing corner works like the Rover's
   update(_dt, now) {
     if (Math.floor(now / 250) !== Math.floor((now - 17) / 250)) updateWaypoint();
-    if (drunk.size) drinkFx(_dt, now);
+    if (drunk.size) drinkFx(now);
   },
   onMessage(m) {
     if (m.t === "potion_text") phone.messages.push({ from: m.from, text: m.text, kind: "customer" });
     else if (m.t === "potion_fx") onDrink(m);
     else if (m.t === "welcome") for (const [id, d] of drunk) sober(id, d);
     else if (m.t === "potion_reply") { if (onReply) onReply(m.outcome, m.price, m.text); else ctx.toast(m.text); }
+    else if (m.t === "potion_street") { if (onStreet) onStreet(m.outcome, m.price, m.text); else ctx.toast(m.text); }
   },
 };

@@ -3,6 +3,7 @@
 // harmless (fizzy pop with silly side effects, no real substances). Play money only.
 
 import type { ItemId } from "./items";
+import type { Look } from "./protocol";
 
 /** Silly side effects; pct is the value multiplier in percent (Schedule 1: +10..+60, a few duds at 0). */
 export const EFFECTS = {
@@ -92,6 +93,10 @@ export interface Customer {
   next: number;
   /** Player id they text (the last one who dealt with them). */
   contact: string;
+  /** EMP1: met on the street: they keep that look (and name) when they come to meet you. */
+  look?: Look;
+  /** The street NPC they were (not saved). */
+  npc?: string;
 }
 
 /** A customer orders every ORDER_MS x (1.6 - loyalty): 6.4 min when new, 2.4 min when devoted. */
@@ -134,3 +139,65 @@ export function cleanPotionName(name: string | null | undefined): string | undef
   if (ROOTS.some((r) => squashed.includes(r)) || low.split(/[^a-z]+/).some((w) => WORDS.has(w))) return undefined;
   return name;
 }
+
+// ---------------------------------------------------------------- street selling (EMP1)
+// Walk up to anyone on the street with a potion in hand and offer it (Schedule 1's walk-up deal). Strangers react by
+// temperament; buyers drink it on the spot (everyone sees the effect) and a happy one saves your number.
+
+export type StreetOutcome = "buy" | "sample" | "haggle" | "refuse" | "broke" | "weird" | "cops";
+/** How much of a bottle's fair price a stranger pays, by temperament (shady types love a bargain bottle). */
+export const STREET_PAY: Record<string, number> = { chill: 1, chatty: 1.1, shady: 1.25, brave: 1, nervous: 0.85, grumpy: 0.8 };
+/** How keen a stranger is to try one at all (a free sample is easier). */
+export const STREET_KEEN: Record<string, number> = { chill: 0.7, chatty: 0.8, shady: 0.9, brave: 0.6, nervous: 0.4, grumpy: 0.3 };
+export const SAMPLE_KEEN = 0.3;
+/** Spending money a stranger has for a bottle on top of their pocket cash. */
+export const STREET_FLOAT = 25;
+/** A cop this close makes strangers jumpy: the nervous, grumpy and brave threaten to call them. */
+export const COP_NEAR = 25;
+/** The temperaments that call the police (when one is near) or call you weird (when they say no). */
+const SNITCH = new Set(["nervous", "grumpy", "brave"]);
+
+/** A stranger's answer to an offer of one bottle. countered = they already haggled once (the next too-high offer walks). */
+export function streetReply(
+  who: { temper: string; cash: number }, offer: { price: number; value: number; sample: boolean; effects: number; rich?: number },
+  cops: boolean, countered: boolean, rng: () => number,
+): { kind: StreetOutcome; price?: number } {
+  if (cops) return SNITCH.has(who.temper) ? { kind: "cops" } : { kind: "refuse" };
+  if (!countered) { // a haggle already means they want one
+    const keen = (STREET_KEEN[who.temper] ?? 0.6) + (offer.sample ? SAMPLE_KEEN : 0) + 0.04 * Math.min(offer.effects, 5);
+    if (rng() >= keen) return { kind: SNITCH.has(who.temper) && rng() < 0.6 ? "weird" : "refuse" };
+  }
+  if (offer.sample) return { kind: "sample" };
+  const max = Math.floor(Math.min(offer.value * (STREET_PAY[who.temper] ?? 1) * (offer.rich ?? 1), who.cash + STREET_FLOAT));
+  if (offer.price <= max) return { kind: "buy" };
+  if (max < offer.value * 0.5) return { kind: "broke" };
+  if (!countered && offer.price <= max * 1.4) return { kind: "haggle", price: Math.max(1, max) };
+  return { kind: "refuse" };
+}
+
+/** What strangers say back (school-safe: potions, fizz, buzz). */
+export const STREET_LINES: Record<StreetOutcome, readonly string[]> = {
+  buy: ["Ooh, go on then!", "Deal! Bottoms up!", "Fizzy! I'm in.", "My doctor said no. My doctor isn't here."],
+  sample: ["Free? Don't mind if I do!", "A freebie? Cheers!", "Ooh, what does it do? Never mind, I'll find out."],
+  haggle: ["Bit steep. How about less?", "For that? Come on, knock a bit off.", "I've got some cash, but not THAT much."],
+  refuse: ["No thanks, I'm good.", "Not today, pal.", "I don't drink mystery fizz.", "Hard pass."],
+  broke: ["I've only got bus fare, sorry.", "Ask me on payday.", "My wallet is full of receipts and sadness."],
+  weird: ["Why are you selling potions on the street? Weirdo.", "Back off, potion person!", "Did you brew that in a van?", "Ew. No."],
+  cops: ["There's a cop RIGHT there. I'm telling!", "Officer! This one's selling fizz!", "Keep walking or I'm calling the police!"],
+};
+/** What a drinker says the moment it kicks in. */
+export const DRANK_LINES = ["Whoa. WHOA.", "My eyes feel tingly!", "This is the good stuff!", "I can hear colours!", "Fizzy fizzy fizzy!", "I feel... bubbly."];
+
+// ---------------------------------------------------------------- crew rank (EMP1)
+/** Reputation ranks: each opens more districts for regulars, dealer slots and the lab helper. */
+export const RANKS = [
+  { name: "Fizz Kid", rep: 0, districts: 1, dealers: 0, helper: false },
+  { name: "Corner Brewer", rep: 60, districts: 2, dealers: 1, helper: false },
+  { name: "Potion Peddler", rep: 200, districts: 3, dealers: 1, helper: true },
+  { name: "Bottle Boss", rep: 500, districts: 4, dealers: 2, helper: true },
+  { name: "Fizz Baron", rep: 1000, districts: 6, dealers: 3, helper: true },
+  { name: "Brew Tycoon", rep: 2000, districts: 8, dealers: 4, helper: true },
+] as const;
+export const rankOf = (rep: number) => { let i = 0; while (i + 1 < RANKS.length && rep >= RANKS[i + 1].rep) i++; return i; };
+/** Rep for a sale: a point per $10 (at least 1). */
+export const repFor = (cash: number) => Math.max(1, Math.round(cash / 10));
