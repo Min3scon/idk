@@ -132,6 +132,7 @@ export class PotionsModule implements RoomModule {
     const fx = Array.isArray(s.data?.effects) ? (s.data.effects as unknown[]).filter(isEffect) : [];
     this.api.send(p.id, { t: "feed", text: `You drink the ${typeof s.data?.name === "string" ? s.data.name : "potion"}: ${fx.length ? effectNames(fx) : "nothing happens"}!`, kind: "info" });
     if (fx.length) this.api.send(null, { t: "potion_fx", id: p.id, fx, ms: 20_000 });
+    if (fx.length) this.api.mod<LifeModule>("life")?.tipsy.set(p.id, this.api.now() + 20_000); // people notice (talk lines)
     return true;
   }
 

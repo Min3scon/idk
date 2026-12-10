@@ -91,3 +91,21 @@ test("stuck behind a parked car: the driver pulls out round it instead of ghosti
   assert.ok(evs.includes("around"));
   assert.ok(c.offT < 0 && c.ghostUntil === 0);
 });
+
+test("V2: stepping out right in front of a moving car gets you run over; standing far ahead makes it stop", () => {
+  const g = straight(), c = car();
+  placeCar(c, g, 0, 0, 10);
+  drive(c, g, 5); // cruising at ~10 m/s up the right lane (x = -3)
+  const me: Obstacle = { id: "p1", x: -3, z: c.z + 6, r: 0.4, person: true, player: true };
+  const evs = drive(c, g, 2, { obs: [me], t0: 5000 });
+  assert.ok(evs.some((e) => typeof e === "object" && e?.hit === "p1"), `hit: ${JSON.stringify(evs)}`);
+  assert.equal(evs.filter((e) => typeof e === "object").length, 1, "once, not every tick");
+
+  const c2 = car();
+  placeCar(c2, g, 0, 0, 10);
+  drive(c2, g, 5);
+  const far: Obstacle = { id: "p2", x: -3, z: c2.z + 15, r: 0.4, person: true, player: true };
+  const evs2 = drive(c2, g, 4, { obs: [far], t0: 5000 });
+  assert.ok(!evs2.some((e) => typeof e === "object"), `no hit: ${JSON.stringify(evs2)}`);
+  assert.ok(c2.v < 0.3 && c2.z < far.z, `stops short, z ${c2.z} v ${c2.v}`);
+});

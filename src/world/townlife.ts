@@ -1,6 +1,6 @@
 // Town life: ambient traffic, townsfolk, special characters and street gags for the open town outside the casino.
 // Pure client-side decoration (cosmetic only, no money). Deterministic from a seed, so it looks similar for everyone.
-// Draw calls at low quality: traffic 4 + townsfolk 5 + statics 2 + signs 1 + fountain drops 1 + speech bubble 1 = 14.
+// Draw calls at low quality: traffic 1 per car model in view + townsfolk 5 + statics 2 + signs 1 + fountain drops 1 + speech bubble 1 = 14.
 // update() allocates nothing; everything is culled / recycled by distance from the viewer.
 import { CanvasTexture, Group, Mesh, Scene, Sprite, SpriteMaterial } from "three";
 import { overlaps, type Collider } from "../../shared/colliders";
