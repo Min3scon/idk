@@ -20,12 +20,13 @@ const COPY: Record<GoalId, { text: string; key: string; hint: string }> = {
   rob: { text: "Rob a shop", key: "E", hint: "Buy a weapon at the gun shop (M: map). Hold it at a shop's till, press E" },
   brew: { text: "Brew a potion", key: "E", hint: "Press E at the brew station inside the Rover" },
   sell: { text: "Sell a potion", key: "P", hint: "Buyers text your phone (press P). Meet them, press E to sell" },
-  sal: { text: "Pay Sal back", key: "E", hint: "The crew owes $25,000. Press E at Sal's office to pay" },
+  sal: { text: "Pay Sal back", key: "E", hint: "The crew owes $25,000. Phone (P) > Crew bank > Pay Sal" },
 };
 
 let ctx: GameCtx;
 let shown: GoalId | null | undefined;
 let pin: { x: number; z: number } | null = null;
+let doneBits = 0;
 
 function target(g: GoalId): { x: number; z: number } | null {
   const { me } = ctx;
@@ -58,12 +59,14 @@ export const objectivesSystem: System = {
   name: "objectives",
   init(c) { ctx = c; },
   onMessage(m) {
-    if (m.t === "objective") show(m.done);
+    if (m.t === "objective") show((doneBits = m.done));
     else if (m.t === "welcome") {
       shown = undefined;
+      doneBits = 0;
       if (m.state.phase === "playing" && m.you !== m.state.hostId) {
-        // Joined a run that's already going: no film, so Sal says hello himself.
+        // Joined a run that's already going: no film, so Sal says hello himself (not to a crewmate back for more).
         setTimeout(() => {
+          if (doneBits) return;
           const text = "New face. Your crew owes me $25,000 and now so do you. Bring it to my office. Tick tock.";
           phone.messages.push({ from: "Sal", text, kind: "shark" });
           subtitle("Big Sal", text, 7000);

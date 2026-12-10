@@ -11,7 +11,7 @@ import { openCustomizer } from "../../ui/customize";
 import { closeOverlays } from "./hud";
 import { openCredits, openLobby, openPauseMenu, openSettings, openTitleScreen, type LobbyView } from "../../ui/menu";
 import { connectLocal } from "../../net/local";
-import { latestSave } from "../../net/migrate";
+import { MAX_SLOTS, deleteSave, listSaves, localSaves } from "../../net/migrate";
 import { playFilm } from "./cutscene";
 import { showWaypoint } from "./rover";
 import { loadSettings } from "../../ui/settings";
@@ -175,15 +175,20 @@ export function showStart() {
     if (ctx.profile.name) void join();
     else customize(true);
   };
-  let last: string | null = null;
-  try { last = latestSave(localStorage); } catch { /* storage blocked */ }
+  const saves = localSaves();
+  const fresh = (alone: boolean) => (overwrite: string | null) => {
+    if (overwrite) deleteSave(saves, overwrite);
+    go(null, alone);
+  };
   const closeTitle = openTitleScreen(ctx.uiRoot, {
     version: "0.5",
-    continueCode: last,
-    onContinue: () => last && go(last, false), // hosts the saved room (as a reload does), so friends can still join
-    onHost: () => go(null, false),
+    slots: listSaves(saves),
+    maxSlots: MAX_SLOTS,
+    onContinue: (code) => go(code, false), // hosts the saved room (as a reload does), so friends can rejoin by its code
+    onDelete: (code) => deleteSave(saves, code),
+    onHost: fresh(false),
     onJoin: (code) => go(code, false),
-    onSolo: () => go(null, true),
+    onSolo: fresh(true),
     onCustomize: () => {
       closeTitle();
       ctx.modalOpen = false;
@@ -249,7 +254,7 @@ function onWallet(m: Extract<ServerMsg, { t: "wallet" }>) {
   const who = m.by ? ctx.avatarOf(m.by) : undefined;
   if (who && m.delta > 0) {
     ctx.world.effects.coinBurst(who.root.position.clone().setY(2), Math.min(60, 8 + Math.round(m.delta / 25)));
-    if (m.delta >= 1000) ctx.world.effects.confetti(who.root.position.clone().setY(2.5));
+    if (m.delta >= 1000 && !/bank/i.test(m.reason)) ctx.world.effects.confetti(who.root.position.clone().setY(2.5));
   }
   // Money moments: a pop for every change, a full celebration (or an OOF) for big ones.
   const isStake = /bet|ante|stake|call|bank/i.test(m.reason);
@@ -263,6 +268,7 @@ function onWallet(m: Extract<ServerMsg, { t: "wallet" }>) {
     }
   }
   juice.moneyPop(m.delta, sx, sy);
+  if (/bank/i.test(m.reason)) return; // a crew bank move is no win or loss: the pop and the coin are enough
   // Casino events get the HUD's own plate (one amount, queued past menus); big screens never cover a menu.
   const big = loadSettings().winScreens && !ctx.modalOpen && !EVENT_NAMES.has(m.reason);
   if (m.delta >= 500 && big) juice.bigWin(m.delta, m.reason);

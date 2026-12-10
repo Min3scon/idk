@@ -2,7 +2,7 @@
 // phone.messages.push({ from, text, kind }) (works before the phone is built; unread ones badge the app and hit the feed).
 
 import { BODY_EMOTES, type EmoteId } from "../../shared/protocol";
-import { COLLECT_HOUR, COLLECT_MIN, COLLECT_RATE } from "../../shared/room/economy";
+import { ATMS, ATM_RANGE, COLLECT_HOUR, COLLECT_MIN, COLLECT_RATE, DEBT_RANGE, SHARK_OFFICE, bankLog, moveText } from "../../shared/room/economy";
 import { timeOfDay } from "../../shared/room/clock";
 import { MECHANIC_FEE } from "../../shared/room/cars";
 import type { GameCtx } from "../game/context";
@@ -54,7 +54,7 @@ let openFn = (_app?: string) => {};
 let closeFn = () => {};
 
 type Screen = { app: "home" } | { app: "messages" } | { app: "thread"; from: string } | { app: "contacts" } | { app: "call"; who: string; col: string; ico: IconName }
-  | { app: "bank"; to?: string } | { app: "camera" } | { app: "settings" } | { app: "jobs" } | { app: "homes" };
+  | { app: "bank" } | { app: "camera" } | { app: "settings" } | { app: "jobs" } | { app: "homes" };
 
 export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings(): void }) {
   const body = document.createElement("div");
@@ -82,7 +82,7 @@ export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings
     phoneOpen: () => open,
     shark: (debt) => phone.messages.push({
       from: "Sal", kind: "shark",
-      text: `Collection at 0${COLLECT_HOUR}:00. I take ${Math.round(COLLECT_RATE * 100)}% of the ${formatMoney(debt)} you owe, at least ${formatMoney(COLLECT_MIN)}, out of the bank. Don't make me send the boys.`,
+      text: `Collection at 0${COLLECT_HOUR}:00. I take ${Math.round(COLLECT_RATE * 100)}% of the ${formatMoney(debt)} you owe, at least ${formatMoney(COLLECT_MIN)}, out of the crew bank, then your pockets. Don't make me send the boys.`,
     }),
   });
 
@@ -142,7 +142,7 @@ export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings
           ["Messages", "bubble", "#2bb3a3", () => go({ app: "messages" })],
           ["Map", "map", "#e0a21f", () => { close(); hooks.openMap(); }],
           ["Contacts", "phone", "#ff3d7f", () => go({ app: "contacts" })],
-          ["Bank", "cash", "#3f8f5a", () => go({ app: "bank" })],
+          ["Crew bank", "cash", "#3f8f5a", () => go({ app: "bank" })],
           ["Camera", "camera", "#4b3a8a", () => { hudFlags.selfie = true; go({ app: "camera" }); }],
           ["Jobs", "bag", "#7a1730", () => go({ app: "jobs" })],
           ["Homes", "house", "#c48bff", () => go({ app: "homes" })],
@@ -200,7 +200,7 @@ export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings
         row("Dent Doctor", `Mechanic. Brings a crew car to you, ${formatMoney(MECHANIC_FEE)}`, "car", "#2bb3a3", () => call("Dent Doctor", "#2bb3a3", "car"));
         row("Sal", net()?.state.debt ? `Loan shark. You owe ${formatMoney(net().state.debt)}` : "Loan shark. Paid off", "fin", KIND_COL.shark, () => call("Sal", KIND_COL.shark, "fin"));
         if (crew.length) h("div", "hm-sec", list, "Crew");
-        for (const p of crew) row(p.name, p.connected ? "Tap to send money" : "Offline", "person", p.look.color, () => go({ app: "bank", to: p.id }));
+        for (const p of crew) row(p.name, p.connected ? "Online. Hand cash over face to face" : "Offline", "person", p.look.color, () => go({ app: "bank" }));
         if (net()) row("Invite a friend", `Room ${net().state.code}. Tap to copy the link`, "person", "#f2b632", () => {
           navigator.clipboard?.writeText(location.href).then(() => feed("Invite link copied. Send it to a friend.", "info"), () => feed(`Invite: ${location.href}`, "info"));
         });
@@ -235,39 +235,50 @@ export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings
         break;
       }
       case "bank": {
-        const list = bar("Bank", "#3f8f5a");
+        // ECO2: one crew bank. Deposit anywhere, withdraw at an ATM (the server checks both), pay Sal by wire;
+        // cash pays Sal in person at his office. Every move is logged for the whole crew.
+        const st = net().state, cash = me?.cash ?? 0, { x, z } = ctx.me;
+        const atAtm = ATMS.some((a) => Math.hypot(x - a.x, z - a.z) <= ATM_RANGE);
+        const atSal = Math.hypot(x - SHARK_OFFICE.x, z - SHARK_OFFICE.z) <= DEBT_RANGE;
+        const list = bar(atAtm ? "Crew bank · ATM" : "Crew bank", "#3f8f5a");
         const big = h("div", "hm-big", list);
-        h("small", "", big, "Account balance");
-        h("b", "", big, formatMoney(me?.bank ?? 0));
+        h("small", "", big, "Crew bank, shared by everyone");
+        h("b", "", big, formatMoney(st.crewBank ?? 0));
         const kv = (k: string, v: string, bad = false) => { const r = h("div", bad ? "hm-kv bad" : "hm-kv", list); h("span", "", r, k); h("b", "", r, v); };
-        kv("Cash on you", formatMoney(me?.cash ?? 0));
-        if (net()?.state.debt) kv("Crew debt", formatMoney(net().state.debt), true);
-        h("div", "hm-sec", list, "Send to a crewmate");
-        if (!crew.length) { h("div", "hm-empty", list, "Nobody else is in your crew right now."); break; }
+        kv("Cash on you", formatMoney(cash));
+        if (st.debt) kv("Crew debt", formatMoney(st.debt), true);
         const f = h("div", "hm-form", list);
-        const who = h("div", "hm-chips", f);
-        let to = at.to ?? (crew.length === 1 ? crew[0].id : "");
-        for (const p of crew) {
-          const b = button(`hm-btn alt${p.id === to ? " sel" : ""}`, p.name, who, () => { (at as { to?: string }).to = p.id; render(); });
-          b.setAttribute("aria-pressed", String(p.id === to));
-        }
         const amount = h("input", "", f);
         amount.type = "number"; amount.min = "1"; amount.step = "1"; amount.placeholder = "Amount";
         amount.setAttribute("aria-label", "Amount");
         const chips = h("div", "hm-chips", f);
         for (const v of [100, 500, 1000]) button("hm-btn alt", formatMoney(v), chips, () => { amount.value = String(v); });
-        const send = button("hm-btn go", "Send", f, () => {
+        button("hm-btn alt", "All cash", chips, () => { amount.value = String(cash); });
+        const ask = (have: number, what: string) => {
           const n = Math.floor(Number(amount.value));
-          const name = crew.find((p) => p.id === to)?.name;
-          if (!to || !name) { note = "Pick who gets it."; return render(); }
-          if (!(n > 0)) { note = "Type an amount."; return render(); }
-          if (n > (me?.bank ?? 0)) { note = `You only have ${formatMoney(me?.bank ?? 0)} in the bank.`; return render(); }
-          net().send({ t: "transfer", to, amount: n });
-          note = `Sent ${formatMoney(n)} to ${name}.`;
-          render();
-        });
-        send.disabled = !to;
-        h("div", "hm-note", list, note);
+          if (!(n > 0)) { note = "Type an amount."; render(); return 0; }
+          if (n > have) { note = `${what} only has ${formatMoney(have)}.`; render(); return 0; }
+          return n;
+        };
+        const send = (m: Parameters<ReturnType<typeof net>["send"]>[0]) => { net().send(m); note = ""; amount.value = ""; };
+        const acts = h("div", "hm-chips", f);
+        button("hm-btn go", "Deposit", acts, () => { const n = ask(cash, "Your pocket"); if (n) send({ t: "bank", action: "deposit", amount: n }); });
+        if (atAtm) button("hm-btn go", "Withdraw", acts, () => { const n = ask(st.crewBank, "The crew bank"); if (n) send({ t: "bank", action: "withdraw", amount: n }); });
+        if (st.debt > 0) {
+          button("hm-btn alt", "Pay Sal", acts, () => { const n = ask(st.crewBank, "The crew bank"); if (n) send({ t: "pay_debt", amount: n, from: "bank" }); });
+          if (atSal) button("hm-btn alt", "Pay Sal in cash", acts, () => { const n = ask(cash, "Your pocket"); if (n) send({ t: "pay_debt", amount: n, from: "cash" }); });
+        }
+        h("div", "hm-note", list, note || (atAtm ? "" : "Withdraw at any ATM."));
+        h("div", "hm-sec", list, "Last moves");
+        const log = bankLog(st);
+        if (!log.length) h("div", "hm-empty", list, "No moves yet. Whatever goes in here, the whole crew can use.");
+        for (let i = log.length - 1; i >= 0; i--) {
+          const m = log[i], r = h("div", "hm-row", list), d = h("div", "", r);
+          avatar(r, m.k === "in" ? "cash" : m.k === "out" ? "bag" : "fin", m.k === "in" ? "#3f8f5a" : m.k === "out" ? "#e0a21f" : KIND_COL.shark);
+          r.append(d);
+          h("b", "", d, moveText(m));
+          h("small", "", d, `Day ${m.day}, ${formatClock(Math.floor(m.min / 60), m.min % 60)}`);
+        }
         break;
       }
       case "camera": {
@@ -379,6 +390,8 @@ export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings
   openFn = openPhone;
   closeFn = close;
   refresh = () => { if (open && (at.app === "messages" || at.app === "thread" || at.app === "home")) render(); };
+  /** The crew bank moved (state): redraw its app, unless you're typing an amount. */
+  const bankChanged = () => { if (open && at.app === "bank" && !typing()) render(); };
 
   const typing = () => { const a = document.activeElement; return !!a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA"); };
   window.addEventListener("keydown", (e) => {
@@ -388,6 +401,7 @@ export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings
   let lastMinute = "";
   return {
     get open() { return open; },
+    bankChanged,
     toggle() { if (typing()) return; open ? close() : openPhone(); },
     close,
     update() {

@@ -1,0 +1,39 @@
+name: Feedback
+description: Tell us what you think of Lucky Lobby
+title: "[Feedback] "
+labels: ["feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for playing! Anything helps, even one line.
+  - type: dropdown
+    id: rating
+    attributes:
+      label: How fun is it?
+      options: ["5 - Loved it", "4 - Good", "3 - Okay", "2 - Meh", "1 - Not fun"]
+    validations:
+      required: true
+  - type: checkboxes
+    id: played
+    attributes:
+      label: What did you play?
+      options:
+        - label: Casino games (blackjack, roulette, poker, slots...)
+        - label: Jobs / challenges
+        - label: The town, cars or dealership
+        - label: With friends (multiplayer)
+  - type: textarea
+    id: liked
+    attributes:
+      label: What did you like?
+  - type: textarea
+    id: improve
+    attributes:
+      label: What should we change or add?
+    validations:
+      required: true
+  - type: dropdown
+    id: device
+    attributes:
+      label: Device
+      options: ["PC / laptop", "Phone", "Tablet"]
