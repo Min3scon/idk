@@ -26,8 +26,9 @@ function bounceOut(x: number) {
   return 7.5625 * (x -= 2.625 / 2.75) * x + 0.984375;
 }
 
-/** ta = seconds since this anim was entered (for anticipation / one-shot beats); aim = camera pitch (+ up). */
-export function poseFor(anim: Anim, t: number, ph: number, spd: number, ta: number, out: Float32Array, aim = 0) {
+/** ta = seconds since this anim was entered (for anticipation / one-shot beats); aim = camera pitch (+ up); steer = the
+ *  wheel a driver holds, -1..1 (+ = right, see vehicles/driver-pose.ts). */
+export function poseFor(anim: Anim, t: number, ph: number, spd: number, ta: number, out: Float32Array, aim = 0, steer = 0) {
   out.fill(0);
   out[P.Squash] = 1;
   switch (anim) {
@@ -152,18 +153,20 @@ export function poseFor(anim: Anim, t: number, ph: number, spd: number, ta: numb
       break;
     }
     case "drive": {
-      // seated, both mitts on an invisible wheel, constantly over-steering
-      const w = Math.sin(t * 1.7) * 0.25 + Math.sin(t * 5.3) * 0.08;
+      // seated, both mitts on the wheel: turning right the left hand climbs and the right drops, the head looks into
+      // the turn; a little fidget on top so a straight road still looks alive
+      const w = Math.sin(t * 1.7) * 0.05 + Math.sin(t * 5.3) * 0.02, s = Math.max(-1, Math.min(1, steer)) + w;
       out[P.BodyY] = -0.02 + Math.abs(Math.sin(t * 9)) * 0.012;
       out[P.BodyRX] = -0.06;
-      out[P.BodyRZ] = w * 0.15;
+      out[P.BodyRZ] = -s * 0.06;
       out[P.LegL] = -1.45 + Math.max(0, Math.sin(t * 3)) * 0.1;
       out[P.LegR] = -1.45;
-      out[P.ArmLX] = -1.25 + w * 0.5;
-      out[P.ArmRX] = -1.25 - w * 0.5;
-      out[P.ArmLZ] = -0.35;
-      out[P.ArmRZ] = 0.35;
-      out[P.HeadRZ] = -w * 0.3;
+      out[P.ArmLX] = -1.25 - s * 0.45;
+      out[P.ArmRX] = -1.25 + s * 0.45;
+      out[P.ArmLZ] = -0.35 + s * 0.12;
+      out[P.ArmRZ] = 0.35 + s * 0.12;
+      out[P.HeadRZ] = -s * 0.1;
+      out[P.HeadRY] = -s * 0.3;
       out[P.HeadRX] = -0.05;
       out[P.Squash] = 1 + Math.sin(t * 18) * 0.01;
       break;
