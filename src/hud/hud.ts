@@ -53,7 +53,7 @@ export const subtitle = (who: string, text: string, ms?: number) => api?.subtitl
 export const setPrompt = (text: string | null, key = "E", progress = -1) => api?.prompt(text, key, progress);
 /** The running job's objective, top-left under the stars (null = no job). */
 export const setObjective = (text: string | null) => api?.objective(text);
-export type Goal = { n: number; of: number; text: string; key: string; hint: string };
+export type Goal = { n: number; of: number; text: string; key: string; hint: string; /** Replaces "GOAL n/of" (the story: "CHAPTER 2 · 3/6"). */ head?: string };
 /** The starter goal panel under the stars (null = all done); done = the last one was just ticked off. */
 export const setGoal = (g: Goal | null, done = false) => api?.goal(g, done);
 /** A money moment big enough to notice: title, signed amount and why (Lucky Penny, the Tax Man...). */
@@ -402,7 +402,7 @@ function build(ctx: GameCtx) {
     goal(g: Goal | null, done: boolean) {
       goalOn = !!g;
       if (g) {
-        setText(goalHead, `GOAL ${g.n}/${g.of}`);
+        setText(goalHead, g.head ?? `GOAL ${g.n}/${g.of}`);
         setText(goalKey, g.key);
         setText(goalText, g.text);
         setText(goalHint, g.hint);

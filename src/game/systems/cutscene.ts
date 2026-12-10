@@ -1,11 +1,14 @@
 // The opening film (ticket C1, src/cutscene/film.ts) played over the live game at the run start. cutsceneSystem runs
 // after the camera and the Rover, so it can read where gameplay put the camera (the last shot lands there) and then
 // replace it, and before the world, which streams and lights the shot. cutsceneSplitSystem runs after the world and
-// draws Big Sal's half of the split-screen phone call into the right of the frame.
+// draws Big Sal's half of the split-screen phone call into the right of the frame. ST1: the story's scenes between
+// chapters (src/cutscene/scenes.ts) play through the same system: playScene / stopScene.
 import { type Mesh, type MeshToonMaterial, Object3D, Vector3 } from "three";
 import { setVolumes } from "../../audio/music";
 import { createFilm, type Film } from "../../cutscene/film";
 import { closeScore, openScore } from "../../cutscene/score";
+import { createStoryScene, type StoryScene } from "../../cutscene/scenes";
+import type { SceneId } from "../../../shared/story";
 import type { V3 } from "../../cutscene/timeline";
 import { loadSettings } from "../../ui/settings";
 import type { GameCtx } from "../context";
@@ -13,7 +16,7 @@ import type { System } from "../system";
 import { film as view, setTime } from "./world";
 
 let ctx: GameCtx;
-let film: Film | null = null;
+let film: Film | StoryScene | null = null;
 let onDone: (() => void) | null = null;
 let space = false, paused = false, split = false;
 let rovers: { o: Object3D; was: boolean }[] = [];
@@ -58,6 +61,37 @@ export function playFilm(done: () => void): void {
   if (ctx.params.has("debug")) Object.assign(window, { __film: { seek: (t: number) => film?.seek(t), pause: (p: boolean) => (paused = p), t: () => film?.player.t, shots: () => film?.shots.map((x) => [x.at, x.name]), who: () => film?.who(), again: () => { if (!film) playFilm(done); } } });
 }
 
+/** Crew names and looks, you first (you star). */
+function cast() {
+  const net = ctx.net, players = net.state.players.filter((p) => p.connected);
+  const me = players.find((p) => p.id === net.myId);
+  const crew = [...(me ? [me] : []), ...players.filter((p) => p !== me)].map((p) => ({ name: p.name, look: p.look }));
+  if (!crew.length) crew.push({ name: ctx.profile.name, look: ctx.profile.look });
+  return crew;
+}
+
+/** A story scene for the whole crew, starting ago seconds in (it started on the host). The host ends it (stopScene). */
+export function playScene(id: SceneId, ago: number, h: { votes(): [number, number]; vote(): void }, done: () => void): void {
+  if (film) end();
+  rovers = [];
+  ctx.scene.traverse((o) => { if (o.name === "lucky-rover") rovers.push({ o, was: o.visible }); });
+  openScore();
+  const s = loadSettings();
+  setVolumes(s.masterVolume, 0, s.sfxVolume);
+  const sc = createStoryScene(id, { scene: ctx.scene, quality: ctx.quality, uiRoot: ctx.uiRoot, crew: cast(), onVote: h.vote, votes: h.votes });
+  sc.seek(ago);
+  film = sc;
+  warmed = true;
+  onDone = done;
+  view.on = true;
+  space = paused = false;
+  addEventListener("keydown", onKey, true);
+  addEventListener("keyup", onKey, true);
+}
+/** The host says the scene is over (it ran out or the crew voted to skip). */
+export function stopScene(): void { if (film && !("salCam" in film)) end(); }
+export const filmOn = () => !!film;
+
 function end() {
   if (!film) return;
   film.dispose();
@@ -97,7 +131,7 @@ export const cutsceneSystem: System = {
     cam.getWorldDirection(dir);
     game.pos = [p.x, p.y, p.z];
     game.look = [p.x + dir.x * 6, p.y + dir.y * 6, p.z + dir.z * 6];
-    if (!warmed && film.player.t > 0.05) { warmed = true; warm(film); }
+    if (!warmed && film.player.t > 0.05 && "salCam" in film) { warmed = true; warm(film); }
     const state = film.update(paused ? 0 : dt, space, cam, game);
     const f = film.frame;
     view.x = f.focus.x;
@@ -121,7 +155,7 @@ export const cutsceneSplitSystem: System = {
     if (!film || k <= 0) return resetSplit();
     split = true;
     const r = ctx.renderer, w = innerWidth, h = innerHeight, cut = Math.round(w - (w / 2) * k);
-    const sal = film.salCam;
+    const sal = (film as Film).salCam;
     if (sal.aspect !== w / 2 / h) { sal.aspect = w / 2 / h; sal.updateProjectionMatrix(); }
     r.setScissorTest(true);
     ctx.world.town.setOutside(false); // the casino's lights and haze for the booth...

@@ -314,6 +314,7 @@ export class StoryModule implements RoomModule {
       case "mix": if (this.api.mod<PotionsModule>("potions")?.recipes.some((r) => r.mix.length >= 2)) this.hit("mix"); break;
       case "cauldron": if ((this.api.mod<PotionsModule>("potions")?.cauldron ?? 0) >= 1) this.hit("cauldron"); break;
       case "rope": if (crew.some((p) => inHighLimit(p.x, p.z))) this.hit("rope"); break;
+      case "nana": if (crew.some((p) => p.seat?.table === "bj-2")) this.hit("nana"); break;
       case "sit_high": if (crew.some((p) => p.seat && TABLES.find((s) => s.id === p.seat!.table)?.zone === "high")) this.hit("sit_high"); break;
     }
   }

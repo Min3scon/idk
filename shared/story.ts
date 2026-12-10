@@ -55,7 +55,7 @@ export const STASH_BUILDING = 662;
 
 const place = (id: string, out = 3): P2 & { ry: number } => {
   const p = PLACES.find((q) => q.id === id) ?? PLACES[0];
-  return { x: p.door.x + Math.cos(p.ry) * out, z: p.door.z - Math.sin(p.ry) * out, ry: p.ry };
+  return { x: p.door.x + Math.sin(p.ry) * out, z: p.door.z + Math.cos(p.ry) * out, ry: p.ry }; // out of the door (ry = the way it faces)
 };
 const table = (id: string): P2 => { const t = TABLES.find((s) => s.id === id) ?? TABLES[0]; return { x: t.x, z: t.z }; };
 const MOTEL = { x: PAD.x - 20, z: PAD.z + 100 - 9 }; // the Dusty Rest's doors face the car park (-z)
@@ -90,7 +90,7 @@ export const CHAPTERS: Chapter[] = [
     title: "Fortune Bay", where: "Fortune Bay", scene: "ch2",
     recap: "In Fortune Bay, Nana Dot from The House took the crew under her wing: customers, a stolen car, a robbed shop, the first chase, and Sal got paid.",
     missions: [
-      { id: "nana", title: "Meet Nana Dot at blackjack table 2", key: "E", hint: "In The House: talk to Nana Dot at her table (E)", ev: "nana", at: table("bj-2"),
+      { id: "nana", title: "Meet Nana Dot at blackjack table 2", key: "E", hint: "In The House: sit down at Nana Dot's blackjack table (E)", ev: "nana", at: table("bj-2"),
         from: NANA, text: "You made it! Come and see me at The House. Table two. I'm the one knitting.",
         done: [NANA, "Old Town is thirsty and I'm too old to carry crates. You brew, I'll make introductions. Mint?"] },
       { id: "sell", title: "Sell potions to city customers", key: "P", hint: "Customers text you (P). Meet them, hold the potion, press E", ev: "sell", n: 3, scale: true, at: "order",
@@ -128,14 +128,14 @@ export const CHAPTERS: Chapter[] = [
     recap: "Chad Momentum's Team Momentum tried to take the town. The crew knocked out his coaches, raided his stash and sat Chad down on the docks. He talked: the Owner backs everyone.",
     missions: [
       { id: "coaches", title: "Knock out Team Momentum's coaches", key: "LMB", hint: "Downtown, by Milk & Regret: punch (left click) the teal coaches", ev: "ko_coach", n: 3, at: downtown,
-        cast: [0, 1, 2].map((i) => ({ who: "coach" as const, x: downtown.x + (i - 1) * 2.2 * Math.cos(downtown.ry), z: downtown.z - (i - 1) * 2.2 * Math.sin(downtown.ry), ry: downtown.ry + Math.PI / 2 })),
+        cast: [0, 1, 2].map((i) => ({ who: "coach" as const, x: downtown.x + (i - 1) * 2.4 * Math.cos(downtown.ry), z: downtown.z - (i - 1) * 2.4 * Math.sin(downtown.ry), ry: downtown.ry })),
         from: NANA, text: "Chad's coaches are pushing Mindset Fizz on our customers. Go and have a word. A firm word." },
       { id: "winback", title: "Win your customers back", key: "P", hint: "Customers text you (P). Sell to them", ev: "sell", n: 4, scale: true, at: "order",
         from: NANA, text: "Remind this town what real fizz tastes like." },
       { id: "stash", title: "Raid Team Momentum's stash house", key: "E", hint: "Get into the house in the suburbs and search anything (E)", ev: "loot_stash", at: { x: stash.x, z: stash.z },
         from: NANA, text: "Their stock sits in a house in the suburbs. It would be a shame if it went missing." },
       { id: "chad", title: "Showdown: knock out Chad Momentum", key: "LMB", hint: "At the docks by Pop Inn. Knockouts only", ev: "ko_chad", at: docks,
-        cast: [{ who: "chad", x: docks.x, z: docks.z, ry: docks.ry }, { who: "coach", x: docks.x + 2, z: docks.z + 1.5, ry: docks.ry }, { who: "coach", x: docks.x - 2, z: docks.z + 1.5, ry: docks.ry }],
+        cast: [{ who: "chad", x: docks.x, z: docks.z, ry: docks.ry }, ...[-1, 1].map((k) => ({ who: "coach" as const, x: docks.x + k * 2.2 * Math.cos(docks.ry) - 1.2 * Math.sin(docks.ry), z: docks.z - k * 2.2 * Math.sin(docks.ry) - 1.2 * Math.cos(docks.ry), ry: docks.ry }))],
         from: CHAD, text: "You want to talk business? Docks. Bring your A-game. I bring my A-game every day. It's called MINDSET." },
       { id: "talk", title: "Make Chad talk", key: "E", hint: "Talk to Chad (E) while he's down", ev: "chad_talk", at: docks,
         cast: [{ who: "chad", x: docks.x, z: docks.z, ry: docks.ry }],

@@ -56,7 +56,7 @@ const HWY = (() => {
 const TOW_S0 = 130, TOW_V = 24, TOW_GAP = 9.5;
 
 // ------------------------------------------------------------------ the cast
-const SAL: Look = {
+export const SAL: Look = {
   color: "#f1b98a", hat: "none", outfit: "suit", accessory: "none", body: "round", eyes: "sleepy", mouth: "smirk", hair: "quiff",
   top: "suit", bottom: "suit", shoes: "dress", glasses: "shades", colors: { skin: "#f1b98a", top: "#6b3fa0", bottom: "#6b3fa0", hair: "#1d1a22" },
 } as Look;
