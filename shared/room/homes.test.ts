@@ -284,3 +284,17 @@ test("the brewing corner of an owned home brews like the Rover; every home spot 
     for (const [k, v] of Object.entries(h)) for (const [k2, v2] of Object.entries(h)) if (k !== k2) assert.ok(Math.hypot(v.at.x - v2.at.x, v.at.z - v2.at.z) > 0.3, `${l.id} ${k}/${k2} stand on the same spot`);
   }
 });
+
+test("the agency's staff is the agent: no second worker stands at the desk and steals 'Talk to'", () => {
+  const s = setup(), ann = s.join("Ann", "a");
+  const it = interiorFor(AGENCY_BUILDING), door = DOORS[AGENCY_BUILDING]!;
+  s.at(ann, door.x, door.z);
+  ann.send({ t: "enter", building: AGENCY_BUILDING } as ClientMsg);
+  s.advance(1000);
+  const npcs = s.mod<{ npcs: Map<string, { name: string; x: number; z: number }> }>("npcs").npcs;
+  for (const w of it.spawns.filter((sp) => sp.role === "worker")) {
+    const there = [...npcs.values()].filter((n) => Math.hypot(n.x - w.x, n.z - w.z) < 0.5);
+    assert.deepEqual(there.map((n) => n.name), [], "the desk spawn is left to the estate agent");
+  }
+  assert.ok([...npcs.values()].some((n) => n.name === "Penny Lane"), "the agent is in");
+});
