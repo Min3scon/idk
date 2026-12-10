@@ -25,6 +25,7 @@ import { crewDown } from "./combat";
 import { inv } from "../../hud/inventory";
 import { ITEMS } from "../../../shared/items";
 import { GIVE_RANGE } from "../../../shared/room/economy";
+import { potionLabel, usePotions } from "./potions";
 
 let ctx: GameCtx;
 let nearBoard = false;
@@ -91,6 +92,7 @@ function findNear() {
   if (nearCar && nearCar.d > CAR_ENTER_RANGE) nearCar = null;
   const rv = roverAction();
   if (!label && rv && rv !== "drive" && !closeBoard) label = rv === "enter" ? "Go inside" : "Step outside";
+  if (!label && !panelTable && !challenge && !closeBoard) label = potionLabel();
   pick = !challenge && !panelTable && !closeBoard ? nearPickup() : null;
   if (!label && pick) label = pick.label;
   let fKey = false;
@@ -135,6 +137,7 @@ function interact() {
   if (ctx.myCarId()) return net.send({ t: "car_exit" });
   if (ctx.talking || ctx.closeBoard) return;
   if (!panelTable && !challenge && useRoverDoor()) return;
+  if (!panelTable && !challenge && !modalOpen && usePotions()) return;
   if (!nearTable && !nearBoard && !nearBank && inShowroom && !panelTable && !modalOpen && !challenge) return openShowroom();
   if (!nearTable && !nearBoard && !nearBank && !inShowroom && pick && !panelTable && !modalOpen && !challenge) return net.send({ t: "pickup", id: pick.id });
   if (!nearTable && !nearBoard && !nearBank && !nearExtra && nearTownGag && !nearCar && !panelTable && !modalOpen && !challenge) {
