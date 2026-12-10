@@ -49,9 +49,11 @@ function dealerLabel(): string {
 }
 const held = () => { const s = inv.state.slots[inv.state.selected]; return s?.id === "potion" && s.data ? (s.data as PotionData) : null; };
 /** EMP1: the stranger in front of me I could offer the potion in my hand to. */
+/** Strangers who gave their final answer (host's STREET_NO_MS): no Offer prompt for them. */
+const answered = new Map<string, number>();
 function streetTarget() {
   const t = held() ? npcTalkTarget() : null;
-  return t && (t.kind === "ped" || t.kind === "customer") && !orders().some((o) => o.npc === t.id) ? t : null;
+  return t && (t.kind === "ped" || t.kind === "customer") && !orders().some((o) => o.npc === t.id) && !((answered.get(t.id) ?? 0) > performance.now()) ? t : null;
 }
 
 /** The E prompt for interact.ts ("" = none). */
@@ -414,6 +416,6 @@ export const potionsSystem: System = {
     else if (m.t === "potion_fx") onDrink(m);
     else if (m.t === "welcome") for (const [id, d] of drunk) sober(id, d);
     else if (m.t === "potion_reply") { if (onReply) onReply(m.outcome, m.price, m.text); else ctx.toast(m.text); }
-    else if (m.t === "potion_street") { if (onStreet) onStreet(m.outcome, m.price, m.text); else ctx.toast(m.text); }
+    else if (m.t === "potion_street") { if (m.outcome !== "haggle") answered.set(m.npc, performance.now() + 90_000); if (onStreet) onStreet(m.outcome, m.price, m.text); else ctx.toast(m.text); }
   },
 };
