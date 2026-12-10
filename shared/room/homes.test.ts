@@ -101,3 +101,83 @@ test("chip-in: crewmates pledge, the pledges pay first and the buyer covers the 
   ben.p.cash = 500;
   assert.equal(s.homes.pledged(l.id), 0);
 });
+
+/** Ann owns the cheapest house and is standing inside it. */
+function owner() {
+  const s = setup(), ann = s.join("Ann", "a"), ben = s.join("Ben", "b");
+  const l = cheapest("house");
+  s.at(ann, l.door.x, l.door.z);
+  ann.p.cash = l.price;
+  ann.send({ t: "home_buy", listing: l.id });
+  ann.send({ t: "enter", building: l.building });
+  return { ...s, ann, ben, l };
+}
+
+test("an owned home is the crew's safe spot: walking in hides you from the police, and nobody's robbed or trespassing", () => {
+  const s = owner();
+  assert.deepEqual(s.hidden, [s.ann.id]);
+  s.at(s.ben, s.l.door.x, s.l.door.z);
+  s.advance(12 * 60_000); // night
+  s.ben.send({ t: "enter", building: s.l.building });
+  assert.deepEqual(s.hidden, [s.ann.id, s.ben.id]);
+  assert.deepEqual(s.crimes, []);
+});
+
+test("stash: anyone in the crew puts cash and items in, only the owner takes them out, and dying doesn't touch it", () => {
+  const s = owner();
+  const inv = s.mod<{ add(pid: string, id: string, n: number): number; count(pid: string, id: string): number }>("inventory");
+  s.ann.p.cash = 500;
+  s.ann.send({ t: "home_stash", listing: s.l.id, cash: 400 });
+  assert.equal(s.homes.home(s.l.id)?.stash, 400);
+  assert.equal(s.ann.p.cash, 100);
+  s.ann.send({ t: "home_stash", listing: s.l.id, cash: 1000 }); // more than she has
+  assert.equal(s.homes.home(s.l.id)?.stash, 400);
+  s.mod<{ wasted(pid: string): void }>("economy").wasted(s.ann.id);
+  assert.equal(s.homes.home(s.l.id)?.stash, 400);
+  // Ben, outside: can't reach the stash; inside: can add, can't take
+  s.ben.p.cash = 50;
+  s.ben.send({ t: "home_stash", listing: s.l.id, cash: 50 });
+  assert.equal(s.homes.home(s.l.id)?.stash, 400);
+  s.at(s.ben, s.l.door.x, s.l.door.z);
+  s.ben.send({ t: "enter", building: s.l.building });
+  s.ben.send({ t: "home_stash", listing: s.l.id, cash: 50 });
+  s.ben.send({ t: "home_stash", listing: s.l.id, cash: -450 });
+  assert.equal(s.homes.home(s.l.id)?.stash, 450);
+  assert.equal(s.ben.p.cash, 0);
+  const before = s.ann.p.cash;
+  s.ann.send({ t: "home_stash", listing: s.l.id, cash: -450 });
+  assert.equal(s.homes.home(s.l.id)?.stash, 0);
+  assert.equal(s.ann.p.cash, before + 450);
+  // items: the stack in your hands goes in; taking it back puts it in your pockets
+  inv.add(s.ann.id, "burger", 3);
+  s.ann.send({ t: "inv_select", slot: 0 });
+  s.ann.send({ t: "home_stash", listing: s.l.id, put: true });
+  assert.equal(inv.count(s.ann.id, "burger"), 0);
+  assert.deepEqual(s.homes.home(s.l.id)?.items.map((i) => [i.id, i.n]), [["burger", 3]]);
+  s.ben.send({ t: "home_stash", listing: s.l.id, take: 0 });
+  assert.equal(s.homes.home(s.l.id)?.items.length, 1);
+  s.ann.send({ t: "home_stash", listing: s.l.id, take: 0 });
+  assert.equal(inv.count(s.ann.id, "burger"), 3);
+  assert.equal(s.homes.home(s.l.id)?.items.length, 0);
+});
+
+test("ownership is saved and restored (junk in the save is ignored), and the owner is known again by their player key", () => {
+  const s = owner();
+  s.ann.p.cash = 300;
+  s.ann.send({ t: "home_stash", listing: s.l.id, cash: 300 });
+  const saved = JSON.parse(JSON.stringify(s.homes.saveRun()));
+  const t = setup();
+  t.homes.restoreRun({ owned: { nope: { owner: "x", name: "Z" }, [cheapest("flat").id]: { owner: 5 }, ...saved.owned } });
+  assert.equal(t.homes.home(cheapest("flat").id), undefined);
+  assert.equal(t.homes.home(s.l.id)?.name, "Ann");
+  assert.equal(t.homes.home(s.l.id)?.stash, 300);
+  const junk = setup();
+  junk.homes.restoreRun({ owned: { [s.l.id]: { owner: "k", name: "Q", stash: -5, items: [{ id: "nope", n: 1 }, { id: "burger", n: 2.5 }], garage: [{ model: "tank9" }], furn: "x" } } });
+  assert.deepEqual(junk.homes.home(s.l.id), { owner: "k", name: "Q", stash: 0, items: [], garage: [], furn: [] });
+  const ann = t.join("Ann", "a");
+  t.at(ann, s.l.door.x, s.l.door.z);
+  ann.send({ t: "enter", building: s.l.building });
+  ann.send({ t: "home_stash", listing: s.l.id, cash: -300 });
+  assert.equal(ann.p.cash >= 300, true);
+  assert.equal(t.homes.home(s.l.id)?.stash, 0);
+});

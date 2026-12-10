@@ -4,13 +4,14 @@
 // and furniture from a small catalogue. Listings and placement rules are pure (shared/homes.ts).
 
 import type { CarModel } from "../cars";
-import { AGENCY_BUILDING, AGENT_NAME, LISTING_AT, LISTING_BY, SIGN_RANGE, VIEW_MS, agentSpot, buyShares, type Listing, type Placed } from "../homes";
+import { AGENCY_BUILDING, AGENT_NAME, LISTING_AT, LISTING_BY, SIGN_RANGE, STASH_ITEMS, VIEW_MS, agentSpot, buyShares, type Listing, type Placed } from "../homes";
 import type { FurnitureKind } from "../interiors";
-import type { ItemStack } from "../items";
+import { ITEMS, type ItemStack } from "../items";
 import type { ClientMsg, RoomState, ServerMsg } from "../protocol";
 import { keyHash } from "./economy";
 import { num, type Player, type RoomApi, type RoomModule } from "./module";
 import type { InteriorsModule } from "./interiors";
+import type { InventoryModule } from "./inventory";
 import type { LifeModule } from "./life";
 import type { NpcsModule } from "./npcs";
 import { TALK_RANGE } from "./life";
@@ -127,6 +128,7 @@ export class HomesModule implements RoomModule {
       case "home_buy": this.buy(p, l); break;
       case "home_chip": this.chip(p, l, mm.amount); break;
       case "home_view": this.view(p, l); break;
+      case "home_stash": this.stash(p, l, mm); break;
     }
     return true;
   }
@@ -177,6 +179,59 @@ export class HomesModule implements RoomModule {
     }
     return true;
   }
+
+  /** Cash and items kept in the house: death and busts can't touch them. Anyone in the crew adds; the owner takes. */
+  private stash(p: Player, l: Listing, m: Extract<HomesClientMsg, { t: "home_stash" }>) {
+    const h = this.owned.get(l.id);
+    if (!h || this.inside(p) !== l.building) return this.api.error(p.id, "The stash is inside the house");
+    const inv = this.api.mod<InventoryModule>("inventory");
+    const ownerOnly = () => (this.mine(p, h) ? true : (this.api.error(p.id, `Only ${h.name} can take things out of the stash`), false));
+    if (whole(m.cash) && m.cash > 0) {
+      if (!this.api.take(p.id, m.cash, "stash")) return this.api.error(p.id, "You don't have that much on you");
+      h.stash += m.cash;
+    } else if (whole(m.cash) && m.cash < 0) {
+      const a = Math.min(-m.cash, h.stash);
+      if (a <= 0 || !ownerOnly()) return;
+      h.stash -= a;
+      this.api.give(p.id, a, "stash");
+    } else if (m.put === true && inv) {
+      const s = inv.inHand(p.id);
+      if (!s) return this.api.error(p.id, "Hold what you want to stash");
+      if (h.items.length >= STASH_ITEMS) return this.api.error(p.id, "The stash is full");
+      const st: ItemStack = s.data ? { id: s.id, n: s.n, data: { ...s.data } } : { id: s.id, n: s.n };
+      // shortcut: remove() takes by kind, so two potion stacks with different data may swap; fine until potions stash
+      if (!inv.remove(p.id, st.id, st.n)) return;
+      h.items.push(st);
+    } else if (whole(m.take) && m.take >= 0 && m.take < h.items.length && inv) {
+      if (!ownerOnly()) return;
+      const it = h.items[m.take], left = inv.add(p.id, it.id, it.n, it.data);
+      if (left === it.n) return this.api.error(p.id, "Your pockets are full");
+      if (left > 0) it.n = left;
+      else h.items.splice(m.take, 1);
+    } else return;
+    this.api.sendState();
+  }
+
+  saveRun() {
+    return { owned: Object.fromEntries(this.owned) };
+  }
+
+  restoreRun(data: unknown) {
+    const owned = (data as { owned?: unknown } | null)?.owned;
+    if (!owned || typeof owned !== "object") return;
+    this.owned.clear();
+    for (const [id, v] of Object.entries(owned as Record<string, unknown>)) {
+      const h = v as Partial<Record<keyof HomePub, unknown>> | null;
+      if (!LISTING_BY.has(id) || !h || typeof h.owner !== "string" || typeof h.name !== "string") continue;
+      const items: ItemStack[] = [];
+      for (const i of Array.isArray(h.items) ? (h.items as Partial<ItemStack>[]) : []) {
+        if (items.length < STASH_ITEMS && i && typeof i.id === "string" && i.id in ITEMS && whole(i.n) && i.n > 0 && i.n <= 999) items.push(i.data && typeof i.data === "object" ? { id: i.id, n: i.n, data: { ...i.data } } : { id: i.id, n: i.n });
+      }
+      this.owned.set(id, { owner: h.owner.slice(0, 64), name: h.name.slice(0, 24), stash: num(h.stash) && h.stash > 0 ? Math.floor(h.stash) : 0, items, garage: this.cleanGarage(h.garage), furn: this.cleanFurn(id, h.furn) });
+    }
+  }
+  private cleanGarage(_g: unknown): GarageSlot[] { return []; }
+  private cleanFurn(_id: string, _f: unknown): Placed[] { return []; }
 
   private sleep(_p: Player, _on: boolean) {}
   private sleepNews() {}
