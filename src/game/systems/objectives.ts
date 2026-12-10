@@ -26,6 +26,7 @@ const COPY: Record<GoalId, { text: string; key: string; hint: string }> = {
 let ctx: GameCtx;
 let shown: GoalId | null | undefined;
 let pin: { x: number; z: number } | null = null;
+let doneBits = 0;
 
 function target(g: GoalId): { x: number; z: number } | null {
   const { me } = ctx;
@@ -58,12 +59,14 @@ export const objectivesSystem: System = {
   name: "objectives",
   init(c) { ctx = c; },
   onMessage(m) {
-    if (m.t === "objective") show(m.done);
+    if (m.t === "objective") show((doneBits = m.done));
     else if (m.t === "welcome") {
       shown = undefined;
+      doneBits = 0;
       if (m.state.phase === "playing" && m.you !== m.state.hostId) {
-        // Joined a run that's already going: no film, so Sal says hello himself.
+        // Joined a run that's already going: no film, so Sal says hello himself (not to a crewmate back for more).
         setTimeout(() => {
+          if (doneBits) return;
           const text = "New face. Your crew owes me $25,000 and now so do you. Bring it to my office. Tick tock.";
           phone.messages.push({ from: "Sal", text, kind: "shark" });
           subtitle("Big Sal", text, 7000);

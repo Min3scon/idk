@@ -253,7 +253,7 @@ export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings
         amount.setAttribute("aria-label", "Amount");
         const chips = h("div", "hm-chips", f);
         for (const v of [100, 500, 1000]) button("hm-btn alt", formatMoney(v), chips, () => { amount.value = String(v); });
-        button("hm-btn alt", "All my cash", chips, () => { amount.value = String(cash); });
+        button("hm-btn alt", "All cash", chips, () => { amount.value = String(cash); });
         const ask = (have: number, what: string) => {
           const n = Math.floor(Number(amount.value));
           if (!(n > 0)) { note = "Type an amount."; render(); return 0; }
@@ -265,10 +265,10 @@ export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings
         button("hm-btn go", "Deposit", acts, () => { const n = ask(cash, "Your pocket"); if (n) send({ t: "bank", action: "deposit", amount: n }); });
         if (atAtm) button("hm-btn go", "Withdraw", acts, () => { const n = ask(st.crewBank, "The crew bank"); if (n) send({ t: "bank", action: "withdraw", amount: n }); });
         if (st.debt > 0) {
-          button("hm-btn alt", "Pay Sal from the bank", acts, () => { const n = ask(st.crewBank, "The crew bank"); if (n) send({ t: "pay_debt", amount: n, from: "bank" }); });
+          button("hm-btn alt", "Pay Sal", acts, () => { const n = ask(st.crewBank, "The crew bank"); if (n) send({ t: "pay_debt", amount: n, from: "bank" }); });
           if (atSal) button("hm-btn alt", "Pay Sal in cash", acts, () => { const n = ask(cash, "Your pocket"); if (n) send({ t: "pay_debt", amount: n, from: "cash" }); });
         }
-        h("div", "hm-note", list, note || (atAtm ? "" : "Withdraw at any ATM. Deposits work anywhere, but not with the cops on you."));
+        h("div", "hm-note", list, note || (atAtm ? "" : "Withdraw at any ATM."));
         h("div", "hm-sec", list, "Last moves");
         const log = bankLog(st);
         if (!log.length) h("div", "hm-empty", list, "No moves yet. Whatever goes in here, the whole crew can use.");

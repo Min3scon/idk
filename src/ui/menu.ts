@@ -108,17 +108,17 @@ export function openTitleScreen(root: HTMLElement, opts: TitleOpts): Close {
   const menu = h("div", "hm-menu");
   // Continue crew: the save slots (crew, chapter, day, crew bank, last played), each with Delete. New crew or Solo
   // with every slot used shows the same list to pick one to overwrite. Delete and overwrite both ask twice.
-  const slots = h("div", "hm-slots");
+  const slots = h("div", "hm-saves");
   let saves = [...opts.slots];
   let pending: ((overwrite: string | null) => void) | null = null;
   const showSlots = (then: typeof pending) => {
     pending = then;
     slots.textContent = "";
-    if (then) slots.append(h("div", "hm-slots-h", `All ${opts.maxSlots} save slots are used. Pick a crew to replace:`));
+    if (then) slots.append(h("div", "hm-saves-h", `All ${opts.maxSlots} save slots are used. Pick a crew to replace:`));
     for (const s of saves) {
-      const row = h("div", "hm-slot");
+      const row = h("div", "hm-save");
       let armed = false;
-      const card = item(crewNames(s), [s.chapter !== null && `Chapter ${s.chapter}`, `Day ${s.day}`, `Crew bank ${money(s.bank)}`, ago(s.at)].filter(Boolean).join(" · "), () => {
+      const card = item(crewNames(s), [s.chapter !== null && `Chapter ${s.chapter}`, `Day ${s.day}`, `Crew bank ${money(s.bank)}`, ago(s.at), `Room ${s.code}`].filter(Boolean).join(" · "), () => {
         if (!pending) return opts.onContinue(s.code);
         if (!armed) { armed = true; card.querySelector(".hm-item-t")!.textContent = `Replace ${crewNames(s)}? Click again`; return; }
         pending(s.code);

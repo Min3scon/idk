@@ -165,7 +165,7 @@ body #prompt.on, body #prompt:active { transform: translateX(-50%); }
 .hm-btn.alt:hover, .hm-btn.alt.sel { background: var(--mustard); }
 .hm-btn:disabled { opacity: 0.45; cursor: default; }
 .hm-btn.go { background: var(--teal); color: var(--ink); }
-.hm-note { padding: 4px 18px; font-size: var(--t-xs); font-weight: 800; color: #5b4d75; min-height: 16px; }
+.hm-phone .hm-note { margin: 0; line-height: 1.3; padding: 4px 18px; font-size: var(--t-xs); font-weight: 800; color: #5b4d75; min-height: 16px; } /* menu.css has a lobby .hm-note */
 .hm-emotes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 6px 12px; }
 .hm-emotes .hm-btn { padding: 9px 6px; font-size: 13px; }
 .hm-switch { margin-left: auto; width: 40px; height: 24px; border-radius: 12px; background: #c9bba0; position: relative; flex: none; transition: background-color 0.12s ease-out; }
