@@ -11,8 +11,11 @@ import { nearestHighway } from "../../shared/terrain";
 import { PLACES, RV_SPOT, districtOf, nearestRoad } from "../../shared/town";
 import type { ServerMsg } from "../../shared/protocol";
 import type { GameCtx } from "../game/context";
-import { playSound } from "../ui/sounds";
+import { CHALLENGE_NAMES } from "../../shared/layout";
+import { announce, playSound } from "../ui/sounds";
 import { formatClock, formatDelta, formatMoney } from "./format";
+import { createInventory, inv } from "./inventory";
+import { HEALTH_LOW, healthShown, weaponShown } from "./layout";
 import { findRoute, roadGraph, type RoadGraph, type Route } from "./gps";
 import { BLIP, GUN_BLIP, ICON, WEAPON_ICON, drawBlip, icon, svgIcon, type IconName } from "./icons";
 import { districtName, drawWorld } from "./maplayer";
@@ -47,9 +50,26 @@ let api: ReturnType<typeof build> | null = null;
 export const feed = (text: string, kind: FeedKind = "info") => api?.feed(text, kind);
 export const subtitle = (who: string, text: string, ms?: number) => api?.subtitle(who, text, ms);
 export const setPrompt = (text: string | null, key = "E", progress = -1) => api?.prompt(text, key, progress);
+/** The running job's objective, top-left under the stars (null = no job). */
+export const setObjective = (text: string | null) => api?.objective(text);
+/** Esc closes the backpack before the pause menu opens. */
+export const closeBackpack = () => (inv.open ? (api?.inv.close(), true) : false);
 /** F1, selfie mode and the big map hide the HUD. */
 export const hudFlags = { off: false, selfie: false, overlay: false };
 
+export const getHud = () => api;
+/** Dev (__ll.hudDemo): every on-foot widget at once, for screenshots and the overlap check. */
+export function hudDemo() {
+  setStars(3);
+  setVitals(ext.hp === 62 ? 58 : 62, 40); // a fresh hit each call, so the health bar shows
+  setWeapon("pistol", ext.mag === 9 ? 8 : 9, 48, false);
+  setObjective("Get the vault code from the manager's office");
+  feed("Charlie handed you $120", "money");
+  feed("A cop saw that. Lie low.", "crime");
+  api?.chat("Lucas", "meet at the Rover, bring the crowbar");
+  subtitle("Sal", "Tick tock. Collection's at five.", 8000);
+  setPrompt("Rob the till", "E", 0.4);
+}
 export function createGameHud(ctx: GameCtx) {
   api = build(ctx);
   return api;
@@ -68,10 +88,19 @@ function build(ctx: GameCtx) {
   const root = el("div", "hm", document.body);
   const world = el("div", "hm-world", root); // hidden by F1 / selfie / menus
 
+  // top left: wanted stars, the job objective, connection trouble
+  const tl = el("div", "hm-tl", world);
+  const stars = el("div", "hm-stars", tl);
+  stars.dataset.zone = "stars";
+  const starEls = Array.from({ length: 5 }, () => { const s = icon("star"); stars.append(s); return s; });
+  const objective = el("div", "hm-obj", tl);
+  objective.dataset.zone = "objective";
+  const reconnect = el("div", "hm-obj hm-warn", tl, "Lost you for a sec. Reconnecting...");
+  reconnect.dataset.zone = "reconnect";
+
   // top right
   const tr = el("div", "hm-tr", world);
-  const stars = el("div", "hm-stars", tr);
-  const starEls = Array.from({ length: 5 }, () => { const s = icon("star"); stars.append(s); return s; });
+  tr.dataset.zone = "money";
   const cashRow = el("div", "hm-cash", tr);
   const delta = el("span", "hm-delta", cashRow);
   const cash = el("span", "", cashRow, "$0");
@@ -84,6 +113,7 @@ function build(ctx: GameCtx) {
 
   // bottom left
   const box = el("div", "hm-mapbox", world);
+  box.dataset.zone = "minimap";
   const mini = el("canvas", "hm-mini", box);
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   mini.width = mini.height = 200 * dpr;
@@ -92,11 +122,24 @@ function build(ctx: GameCtx) {
   const clockDay = el("span", "", clock);
   const clockTime = el("b", "", clock);
   const street = el("div", "hm-street", world);
+  street.dataset.zone = "street";
   const streetName = el("b", "", street);
   const streetArea = el("span", "", street);
 
+  // bottom centre: hotbar, then the health bar above it (hidden until it matters)
+  const invUi = createInventory(ctx, world, root);
+  const health = el("div", "hm-health", world);
+  health.dataset.zone = "health";
+  const hpTrack = el("div", "hm-hp", health);
+  const hpGhost = el("i", "ghost", hpTrack);
+  const hpFill = el("i", "fill", hpTrack);
+  const hpArmour = el("i", "armour", hpTrack);
+  const hpLabel = el("span", "", health);
+  let shownHp = 100, hurtAt = -1e9, weapActiveAt = -1e9;
+
   // bottom right
   const weap = el("div", "hm-weapon", world);
+  weap.dataset.zone = "weapon";
   let weapIcon: SVGSVGElement = svgIcon(WEAPON_ICON.fists, "", true);
   weap.append(weapIcon);
   const ammo = el("div", "hm-ammo", weap);
@@ -105,13 +148,35 @@ function build(ctx: GameCtx) {
 
   // prompt, feed, subtitles
   const prompt = el("div", "hm-prompt", root);
+  prompt.dataset.zone = "prompt";
   const promptKey = el("span", "hm-key", prompt);
   const promptText = el("span", "", prompt);
   const promptProg = el("div", "hm-prog", prompt);
   const promptBar = el("i", "", promptProg);
-  const feedBox = el("div", "hm-feed", root);
+  // left column above the minimap: the feed, then crew chat (Enter / T opens a line that fades)
+  const left = el("div", "hm-left", root);
+  left.dataset.zone = "feed";
+  const feedBox = el("div", "hm-feed", left);
+  const chatLog = el("div", "hm-chat", left);
+  const chatIn = el("input", "hm-chat-in", left);
+  chatIn.maxLength = 120;
+  chatIn.placeholder = "Say something to the crew...";
+  const stop = (e: Event) => e.stopPropagation();
+  chatIn.addEventListener("keyup", stop);
+  chatIn.addEventListener("keypress", stop);
+  const closeChat = () => { chatIn.value = ""; chatIn.blur(); left.classList.remove("typing"); };
+  chatIn.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Enter") {
+      const text = chatIn.value.trim();
+      if (text) ctx.net?.send({ t: "chat", text });
+      closeChat();
+    } else if (e.key === "Escape") closeChat();
+  });
+  chatIn.addEventListener("blur", () => left.classList.remove("typing"));
   const sub = el("div", "hm-sub", root);
-  let subUntil = 0;
+  sub.dataset.zone = "subtitles";
+  let subUntil = 0, objText = "";
 
   const view: MapView = { cx: 0, cz: 0, scale: 1.15, yaw: 0 };
 
@@ -131,6 +196,15 @@ function build(ctx: GameCtx) {
     setTimeout(() => d.remove(), 5700);
   }
 
+  function chatPush(name: string, text: string) {
+    const d = el("div", "", chatLog);
+    el("b", "", d, `${name}: `);
+    d.append(text.replace(EMOJI, ""));
+    while (chatLog.children.length > 5) chatLog.firstElementChild?.remove();
+    setTimeout(() => d.classList.add("gone"), 12000);
+    setTimeout(() => d.remove(), 12500);
+  }
+
   function me() {
     return ctx.net?.state.players.find((p) => p.id === ctx.net.myId);
   }
@@ -140,25 +214,11 @@ function build(ctx: GameCtx) {
   function drawMini(now: number) {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, 200, 200);
-    // vitals ring: health up the left half, armour up the right, both from the bottom
+    // ink rim (health moved to the bar above the hotbar: hidden until it matters)
     g.beginPath();
-    g.arc(C, C, 97, 0, Math.PI * 2);
+    g.arc(C, C, 92, 0, Math.PI * 2);
     g.fillStyle = "#1b0f2e";
     g.fill();
-    g.lineWidth = 7;
-    g.lineCap = "round";
-    const half = Math.PI - 0.24;
-    const ring = (from: number, span: number, ccw: boolean, col: string) => {
-      g.beginPath();
-      g.arc(C, C, 91, from, ccw ? from - span : from + span, ccw);
-      g.strokeStyle = col;
-      g.stroke();
-    };
-    ring(Math.PI / 2 + 0.12, half, false, "rgba(255,241,214,.14)");
-    ring(Math.PI / 2 - 0.12, half, true, "rgba(255,241,214,.14)");
-    const hp = Math.max(0, Math.min(100, ext.hp)), ar = Math.max(0, Math.min(100, ext.armour));
-    if (hp > 0) ring(Math.PI / 2 + 0.12, (half * hp) / 100, false, hp <= 25 ? "#ff3d7f" : "#5fe08a");
-    if (ar > 0) ring(Math.PI / 2 - 0.12, (half * ar) / 100, true, "#4fb8ff");
 
     g.save();
     g.beginPath();
@@ -307,6 +367,13 @@ function build(ctx: GameCtx) {
 
   return {
     root,
+    inv: invUi,
+    chat: chatPush,
+    objective(text: string | null) {
+      objText = text ?? "";
+      if (text) setText(objective, text);
+      objective.classList.toggle("on", !!text);
+    },
     feed: feedPush,
     subtitle(who: string, text: string, ms = 3500) {
       if (!ctx.settings.subtitles) return;
@@ -332,6 +399,13 @@ function build(ctx: GameCtx) {
       const net = ctx.net;
       if (!net) return;
       const nameOf = (id: string | null) => (id === net.myId ? "You" : net.state.players.find((p) => p.id === id)?.name ?? "Someone");
+      invUi.onMessage(m);
+      if (m.t === "chat") chatPush(m.name, m.text);
+      else if (m.t === "challenge_result") feedPush(`${m.by ? nameOf(m.by) : "The house"}: ${CHALLENGE_NAMES[m.kind]} ${Math.round(m.score * 100)}%, ${m.reward > 0 ? "+" : ""}${formatMoney(m.reward)}`, m.reward > 0 ? "money" : "bad");
+      if (m.t === "wallet" && m.delta >= 1000) {
+        playSound("bigwin");
+        announce(["Jackpot, baby!", "Big money!", "The house is weeping!"][Math.floor(Math.random() * 3)]);
+      }
       if (m.t === "snap" && m.npcs) {
         const t = performance.now();
         for (const n of m.npcs) {
@@ -355,12 +429,22 @@ function build(ctx: GameCtx) {
     },
     update(dt: number, now: number) {
       const net = ctx.net;
-      const hidden = !net || ctx.mode === "menu" || hudFlags.off || hudFlags.overlay || (ctx.modalOpen && !hudFlags.selfie && !phoneLike());
+      const typing = document.activeElement === chatIn;
+      const hidden = !net || ctx.mode === "menu" || net.state.phase !== "playing" || hudFlags.off || hudFlags.overlay || (ctx.modalOpen && !hudFlags.selfie && !phoneLike() && !inv.open && !typing);
       root.classList.toggle("off", hidden);
       root.classList.toggle("selfie", hudFlags.selfie);
-      feedBox.style.display = hudFlags.off || hudFlags.selfie || hudFlags.overlay ? "none" : "";
+      root.classList.toggle("phone-open", phoneLike());
+      root.classList.toggle("driving", ctx.mode === "driving" || ctx.mode === "seated");
+      left.classList.toggle("off", hudFlags.off || hudFlags.selfie || hudFlags.overlay || hidden);
       if (sub.classList.contains("on") && now > subUntil) sub.classList.remove("on");
       if (!net) return;
+      reconnect.classList.toggle("on", net.status === "reconnecting");
+      objective.classList.toggle("on", !!objText && !hidden);
+      if (!hidden && !typing && !ctx.modalOpen && ctx.input.pressed("chat")) {
+        left.classList.add("typing");
+        ctx.input.releaseMouse();
+        chatIn.focus();
+      }
       updateRoute(now);
       const driving = ctx.mode === "driving";
       ribbon.visible = driving && !!route && !hidden;
@@ -393,8 +477,20 @@ function build(ctx: GameCtx) {
         lastStars = sk;
         starEls.forEach((e, i) => e.classList.toggle("on", i < n));
         stars.classList.toggle("search", searching && n > 0);
-        stars.style.display = n > 0 ? "" : "none";
+        stars.classList.toggle("on", n > 0);
       }
+
+      // health: Schedule 1 bar above the hotbar, only when it matters; the fill eases, a ghost trails behind
+      const hp = Math.max(0, Math.min(100, ext.hp));
+      if (hp < shownHp) { hurtAt = now; health.classList.remove("hit"); void health.offsetWidth; health.classList.add("hit"); }
+      if (hp !== shownHp) {
+        shownHp = hp;
+        hpFill.style.transform = hpGhost.style.transform = `scaleX(${hp / 100})`;
+        setText(hpLabel, `${Math.ceil(hp)} / 100`);
+      }
+      hpArmour.style.transform = `scaleX(${Math.max(0, Math.min(100, ext.armour)) / 100})`;
+      health.classList.toggle("on", healthShown({ hp, hurtAt, now, open: inv.open, always: false }));
+      health.classList.toggle("low", hp < HEALTH_LOW);
 
       // clock + a shark reminder the hour before collection
       const t = timeOfDay(s.clock, net.serverNow());
@@ -408,9 +504,11 @@ function build(ctx: GameCtx) {
       // weapon
       const w = WEAPON[ext.weapon];
       const wk = `${ext.weapon}|${ext.mag}|${ext.reserve}|${ext.reloading}`;
+      if (ctx.combat?.aim) weapActiveAt = now;
+      weap.classList.toggle("on", weaponShown({ armed: ext.weapon !== "fists", activeAt: weapActiveAt, now }));
       if (wk !== lastWeapKey) {
+        if (lastWeapKey) weapActiveAt = now; // drew, fired or reloaded
         lastWeapKey = wk;
-        weap.style.display = ext.weapon === "fists" ? "none" : "";
         const ni = svgIcon(WEAPON_ICON[ext.weapon], "", true);
         weapIcon.replaceWith(ni);
         weapIcon = ni;

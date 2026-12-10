@@ -12,6 +12,7 @@ import { toon } from "../world/materials";
 import { createCarMesh, type CarLightState, type CarMesh, type Quality } from "./models";
 import { createCarSim, type Bounds, type CarBody, type CarSim, type CollideFn } from "./physics";
 import type { DriveInput } from "./drive-input";
+import { playSample } from "../audio/samples";
 import { playBonk, playHonk, startEngine, startSiren, type Engine } from "./sound";
 
 /** Outer roof height (m) over the seats, measured from the car GLBs (B1). Not listed: open top or roof well clear. */
@@ -432,14 +433,14 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
       const fx = Math.sin(c.ry), fz = Math.cos(c.ry), sx = fz * side * spec.width * 0.5, sz = -fx * side * spec.width * 0.5;
       if (kind === "smash") {
         for (let i = 0; i < 6; i++) puff(c.x + sx + (Math.random() - 0.5) * 0.8, c.z + sz + (Math.random() - 0.5) * 0.8, 0.18, 0.5, glassCol, 1.1 + Math.random() * 0.4);
-        playBonk(5);
+        if (!playSample("glass_smash")) playBonk(5);
         return;
       }
       // jack: the driver's door flies open and swings back, the car rocks
       doorCar?.mesh.setDoor(doorIx, 0);
       doorCar = c; doorT = 0; doorIx = side > 0 ? 0 : 1;
       c.roll += side * 0.12;
-      playBonk(3);
+      if (!playSample("car_door")) playBonk(3);
     },
     dispose() {
       dropSim();

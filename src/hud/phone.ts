@@ -6,6 +6,7 @@ import { COLLECT_HOUR, COLLECT_MIN, COLLECT_RATE } from "../../shared/room/econo
 import { timeOfDay } from "../../shared/room/clock";
 import { MECHANIC_FEE } from "../../shared/room/cars";
 import type { GameCtx } from "../game/context";
+import { playSample } from "../audio/samples";
 import { isMuted, playSound, setMuted } from "../ui/sounds";
 import { formatClock, formatMoney } from "./format";
 import { feed, hudFlags, hudHooks, subtitle } from "./hud";
@@ -35,7 +36,7 @@ export const phone = {
         t.unread++;
         if (!isOpen()) {
           feed(`${m.from}: ${m.text.length > 70 ? m.text.slice(0, 68) + "..." : m.text}`, "msg");
-          playSound("click");
+          if (!playSample("phone_buzz")) playSound("click");
         }
       }
       refresh();
@@ -197,6 +198,9 @@ export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings
         row("Sal", net()?.state.debt ? `Loan shark. You owe ${formatMoney(net().state.debt)}` : "Loan shark. Paid off", "fin", KIND_COL.shark, () => call("Sal", KIND_COL.shark, "fin"));
         if (crew.length) h("div", "hm-sec", list, "Crew");
         for (const p of crew) row(p.name, p.connected ? "Tap to send money" : "Offline", "person", p.look.color, () => go({ app: "bank", to: p.id }));
+        if (net()) row("Invite a friend", `Room ${net().state.code}. Tap to copy the link`, "person", "#f2b632", () => {
+          navigator.clipboard?.writeText(location.href).then(() => feed("Invite link copied. Send it to a friend.", "info"), () => feed(`Invite: ${location.href}`, "info"));
+        });
         break;
       }
       case "call": {

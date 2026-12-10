@@ -1,7 +1,9 @@
 // Car sounds, synthesised with WebAudio (own small context; src/ui/sounds.ts owns the UI sounds).
 // Honks are goofy and different per model; the engine hum is for the car I drive only and stays quiet.
 import { carSpec, type CarModel } from "../../shared/cars";
-import { isMuted } from "../ui/sounds";
+import { engineClassOf, engineRate } from "../audio/logic";
+import { playSample, startLoop, type LoopHandle, type SampleId } from "../audio/samples";
+import { getSfxVolume, isMuted } from "../ui/sounds";
 
 let ctx: AudioContext | null = null;
 let out: GainNode | null = null;
@@ -29,6 +31,9 @@ if (typeof window !== "undefined") {
   // contexts may only start after a gesture
   for (const ev of ["pointerdown", "keydown", "touchend"] as const) window.addEventListener(ev, () => { ensure(); }, { capture: true, passive: true });
 }
+
+/** The sfx slider applies here too (this file has its own AudioContext). */
+function applyVol() { if (out) out.gain.value = 0.5 * getSfxVolume(); }
 
 function note(freq: number, at: number, dur: number, type: OscillatorType, vol: number, bend = 1, detune = 0) {
   if (!ctx || !out) return;
@@ -111,6 +116,7 @@ export function playHonk(model: CarModel, vol = 1): void {
   if (isMuted() || vol <= 0.01) return;
   const c = ensure();
   if (!c) return;
+  applyVol();
   const h = HONKS[model], t = c.currentTime + 0.01;
   for (const [freqs, at, dur] of h.blasts) for (const f of freqs) note(f, t + at, dur, h.type, h.vol * vol, h.bend ?? 1, (Math.random() - 0.5) * 12);
 }
@@ -120,7 +126,9 @@ export function playBonk(strength: number): void {
   if (isMuted()) return;
   const c = ensure();
   if (!c || !out || !noise) return;
+  applyVol();
   const v = Math.min(1, strength / 12), t = c.currentTime + 0.005;
+  if (playSample(strength > 7 ? "car_crash" : "car_bonk", { vol: 0.4 + v * 0.6 })) return;
   note(140 - v * 50, t, 0.18, "sine", 0.25 * v + 0.05, 0.5);
   const src = c.createBufferSource(), f = c.createBiquadFilter(), gn = c.createGain();
   src.buffer = noise;
@@ -154,10 +162,15 @@ export function startEngine(model: CarModel): Engine | null {
   gn.gain.value = 0;
   o1.connect(f); o2.connect(f); f.connect(gn); gn.connect(out);
   o1.start(); o2.start();
-  let stopped = false;
+  let stopped = false, loop: LoopHandle | null = null;
+  const loopId: SampleId = ({ civ: "engine_civ", emg: "engine_emg", mil: "engine_mil" } as const)[engineClassOf(cls)];
   return {
     set(speed, top, throttle) {
       if (stopped || !ctx) return;
+      applyVol();
+      // recorded engine under the synth hum: starts once its file has loaded, pitch follows speed per class
+      loop ??= startLoop(loopId);
+      loop?.set(engineRate(speed, top, engineClassOf(cls)), 0.35 + throttle * 0.4 + Math.min(1, Math.abs(speed) / Math.max(1, top)) * 0.25);
       const k = Math.min(1.2, Math.abs(speed) / Math.max(1, top));
       // fake gear changes: pitch climbs then dips a little at each "shift"
       const gear = Math.min(gears - 1, Math.floor(k * gears));
@@ -171,6 +184,7 @@ export function startEngine(model: CarModel): Engine | null {
     stop() {
       if (stopped || !ctx) return;
       stopped = true;
+      loop?.stop();
       const now = ctx.currentTime;
       gn.gain.setTargetAtTime(0, now, 0.06);
       o1.stop(now + 0.4); o2.stop(now + 0.4);

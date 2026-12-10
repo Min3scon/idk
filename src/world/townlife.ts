@@ -133,7 +133,9 @@ export function createTownLife(scene: Scene, quality: "low" | "high", seed = 7, 
   const r = rng(seed);
   const traffic = createTraffic(graph, Math.round((hi ? 20 : 12) * density), rng(seed * 31 + 1), hi, home, quality);
   const peds = createPeds({
-    graph, roads: ROADS, count: Math.round((hi ? 40 : 26) * density), rand: rng(seed * 17 + 3), castShadow: hi, home,
+    // No local walkers any more: the street crowd is real networked people from the host (ADR 0011); the gag
+    // characters (preacher, vendor, busker...) stay here.
+    graph, roads: ROADS, count: 0, rand: rng(seed * 17 + 3), castShadow: hi, home,
     blocked: (x, z) => blocked(x, z, 0.4), specials, groups, stat,
   });
   const gags = createGags(gagSpots, stat, glowP);

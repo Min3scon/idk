@@ -4,6 +4,7 @@
 // window (the host rolls for the alarm). The ambient car is held still until the host answers.
 import { CAR_ENTER_RANGE } from "../../../shared/cars";
 import { HATS, OUTFITS } from "../../../shared/cosmetics";
+import { playSample } from "../../audio/samples";
 import { isIndoors } from "../../../shared/town";
 import type { Look } from "../../../shared/protocol";
 import type { GameCtx } from "../context";
@@ -46,6 +47,7 @@ function promote(i: number, locked: boolean) {
   ctx.net.send({
     t: "car_promote", local: i, model: c.model, color: c.color, x: Math.round(c.x * 100) / 100, z: Math.round(c.z * 100) / 100,
     ry: Math.atan2(c.fx, c.fz), speed: c.v, occupied: !c.parked, ...(c.parked ? {} : { driverLook: look }), locked,
+    ...(c.tid >= 0 ? { tid: c.tid } : {}), // host traffic: the host knows the car and its driver
   });
 }
 
@@ -64,12 +66,13 @@ export const carjackSystem: System = {
     const held = ctx.input.down("enterVehicle") || ctx.input.down("interact");
     if (smashing !== target || !held || ctx.knockedOut()) { smashing = -1; return; }
     smashT += dt;
-    if ((elbowT -= dt) <= 0) { elbowT = 0.5; ctx.myAvatar.punch(); } // elbow the glass
-    if (smashT >= SMASH_S) { const i = smashing; smashing = -1; promote(i, true); }
+    if ((elbowT -= dt) <= 0) { elbowT = 0.5; ctx.myAvatar.punch(); playSample("punch", { vol: 0.4, rate: 1.3 }); } // elbow the glass
+    if (smashT >= SMASH_S) { const i = smashing; smashing = -1; playSample("glass_smash"); promote(i, true); }
   },
   onMessage(m) {
     if (m.t === "car_promoted") {
       traffic().release(m.local);
+      if (pending === m.local) playSample("car_door");
       if (pending === m.local) pending = -1;
     }
   },

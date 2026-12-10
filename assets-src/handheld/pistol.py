@@ -25,4 +25,4 @@ for f in (0.03, 0.045, 0.06):
 node("pistol", parts)
 empty("grip")
 empty("muzzle", (0, -0.30, 0.10))
-result = finish("handheld", "pistol", view=(1.0, -0.3, 0.45))
+result = gate("handheld", "pistol", 800, need=("grip",), view=(1.0, -0.3, 0.45))

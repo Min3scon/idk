@@ -209,7 +209,7 @@ type BoolKey = { [K in keyof Settings]: Settings[K] extends boolean ? K : never 
 
 const ACTION_LABELS: Record<Action, string> = {
   moveForward: "Move forward", moveBack: "Move back", moveLeft: "Move left", moveRight: "Move right", sprint: "Sprint", jump: "Jump",
-  interact: "Interact", enterVehicle: "Enter / exit vehicle", attack: "Attack", aim: "Aim", reload: "Reload", weaponWheel: "Weapon wheel",
+  interact: "Interact", enterVehicle: "Enter / exit vehicle", attack: "Attack", aim: "Aim", reload: "Reload", backpack: "Backpack",
   emoteWheel: "Emote wheel", map: "Map", phone: "Phone", horn: "Horn", handbrake: "Handbrake", handsUp: "Hands up", lookBehind: "Look behind",
   chat: "Chat", pause: "Pause", grab: "Pick up / throw",
 };
@@ -464,44 +464,80 @@ export interface PauseOpts {
   onLeave(): void;
   onHover?(): void;
   roomCode: string;
+  /** Solo runs have no crew to invite. */
+  solo?: boolean;
+  crew: { name: string; color: string; host: boolean; you: boolean; online: boolean }[];
 }
 
+/** Pause: a right-hand panel like the title screen. Two tabs: Menu, and Crew (who you're playing with + invite). */
 export function openPauseMenu(root: HTMLElement, opts: PauseOpts): Close {
-  const el = h("div", "lm-screen lm-dim lm-pause-wrap");
-  const card = h("div", "lm-card lm-pause");
+  const el = h("div", "lm-screen hm-pause-wrap");
+  const card = h("div", "hm-panel hm-pause");
   card.setAttribute("role", "dialog");
-  card.setAttribute("aria-label", "Menu");
-  const title = h("div", "lm-card-title", "TAKING A BREATHER");
-  const joke = h("div", "lm-joke", "The casino doesn't stop for you. Your friends are still playing.");
-  const code = h("div", "lm-code");
-  code.append(h("span", "", "ROOM"), h("b", "", opts.roomCode));
-  const list = h("div", "lm-menu lm-menu-tight");
+  card.setAttribute("aria-label", "Paused");
+  const tabs = h("div", "hm-tabs");
+  tabs.setAttribute("role", "tablist");
+  const pages = { menu: h("div", "hm-page lm-menu hm-menu"), crew: h("div", "hm-page hm-crew-page") };
+  const show = (t: keyof typeof pages) => {
+    for (const [k, p] of Object.entries(pages)) p.classList.toggle("on", k === t);
+    tabs.querySelectorAll("button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === t)));
+  };
+  for (const [t, label] of [["menu", "Paused"], ["crew", `Crew · ${opts.crew.filter((c) => c.online).length}`]] as const) {
+    const b = h("button", "hm-tab lm-nav", label);
+    b.type = "button";
+    b.dataset.tab = t;
+    b.setAttribute("role", "tab");
+    b.addEventListener("click", () => show(t));
+    tabs.append(b);
+  }
   let leaveArmed = false;
-  const leave = button("LEAVE CASINO", "lm-danger", () => {
+  const leave = item("Leave", "Back to the title. Your crew keeps playing.", () => {
     if (!leaveArmed) {
       leaveArmed = true;
-      leave.textContent = "REALLY LEAVE?";
+      leave.querySelector(".hm-item-t")!.textContent = "Really leave?";
       return;
     }
     opts.onLeave();
   }, opts.onHover);
-  list.append(
-    button("RESUME", "lm-primary", () => opts.onResume(), opts.onHover),
-    button("INVITE FRIENDS", "", () => opts.onInvite(), opts.onHover),
-    button("SETTINGS", "", () => opts.onSettings(), opts.onHover),
-    button("ACHIEVEMENTS", "", () => opts.onAchievements(), opts.onHover),
+  leave.classList.add("hm-danger");
+  pages.menu.append(
+    item("Resume", "Back into it.", () => opts.onResume(), opts.onHover),
+    item("Settings", "Controls, graphics, sound.", () => opts.onSettings(), opts.onHover),
+    item("Achievements", "What you've pulled off so far.", () => opts.onAchievements(), opts.onHover),
     leave,
   );
-  card.append(title, joke, code, list);
+  const list = h("ul", "hm-crew");
+  for (const c of opts.crew) {
+    const li = h("li", c.online ? "on" : "");
+    const dot = h("i");
+    dot.style.background = c.color;
+    li.append(dot, h("span", "hm-name", c.name), h("span", "hm-tag", [c.you && "you", c.host && "host", !c.online && "offline"].filter(Boolean).join(" · ")));
+    list.append(li);
+  }
+  const code = h("div", "hm-code");
+  code.append(h("span", "", "Room"), h("b", "", opts.roomCode));
+  const copy = h("button", "hm-small lm-nav", "Copy invite link");
+  copy.type = "button";
+  copy.addEventListener("click", () => { opts.onInvite(); copy.textContent = "Copied"; });
+  code.append(copy);
+  pages.crew.append(list, opts.solo ? h("p", "hm-note", "Solo run: nobody else can join this one. Host a crew from the title to play with friends.") : code);
+  card.append(logo(), tabs, pages.menu, pages.crew);
   el.appendChild(card);
   el.addEventListener("pointerdown", (e) => {
     if (e.target === el) opts.onResume();
   });
+  show("menu");
   const close = mount(root, el);
-  (list.firstElementChild as HTMLElement).focus();
+  (pages.menu.firstElementChild as HTMLElement).focus();
   const onKey = (e: KeyboardEvent) => {
     if (!isTop(el)) return;
-    navKeys(list, e);
+    if ((e.target as HTMLElement).classList?.contains("hm-tab") && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      const t = (e.target as HTMLElement).dataset.tab === "menu" ? "crew" : "menu";
+      show(t);
+      (tabs.querySelector(`[data-tab="${t}"]`) as HTMLElement).focus();
+      return;
+    }
+    navKeys(card, e);
   };
   addEventListener("keydown", onKey);
   return () => {
@@ -519,13 +555,14 @@ export function openCredits(root: HTMLElement, onClose: () => void): Close {
   card.setAttribute("aria-label", "Credits");
   card.appendChild(h("div", "lm-card-title", "CREDITS"));
   const lines: [string, string][] = [
-    ["A game by", "Jack"],
+    ["House Money", "A game by Jack (Min3scon)"],
     ["Play-testers", "Lucas and Charlie"],
     ["3D models", "Made in Blender"],
     ["Multiplayer", "PeerJS (MIT License)"],
     ["Display font", "Bowlby One (SIL Open Font License)"],
     ["Body font", "Nunito (SIL Open Font License)"],
     ["3D engine", "three.js (MIT License)"],
+    ["Built with", "Vite (MIT License)"],
     ["Chickens", "Unpaid, furious"],
   ];
   const dl = h("dl", "lm-credit-list");

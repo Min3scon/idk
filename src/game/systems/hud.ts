@@ -2,7 +2,7 @@
 // messages to them. Runs before the camera so selfie mode can turn it.
 
 import { createBigMap } from "../../hud/bigmap";
-import { createGameHud, feed, hudFlags, subtitle } from "../../hud/hud";
+import { closeBackpack, createGameHud, feed, hudFlags, subtitle } from "../../hud/hud";
 import { createPhone, phone } from "../../hud/phone";
 import { announceHooks } from "../../ui/sounds";
 import type { GameCtx } from "../context";
@@ -19,6 +19,7 @@ let wasSelfie = false;
 export function closeOverlays(): boolean {
   if (map?.open) return map.hide(), true;
   if (ph?.open) return ph.close(), true;
+  if (closeBackpack()) return true;
   return false;
 }
 

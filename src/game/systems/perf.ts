@@ -6,6 +6,26 @@ import type { Action } from "../../input";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
 import { setTime, setTimeScale } from "./world";
+import { findOverlaps } from "../../hud/layout";
+import { getHud, hudDemo } from "../../hud/hud";
+
+/** Every HUD widget carries data-zone; menus, shop and table panels are listed by class. */
+const ZONES = "[data-zone], .hm-panel, .lm-card, .tp-panel, .mp-panel, .hp-panel, .pk-panel, .hm-phone.on, .ll-screen > *";
+/** Pairs of visible HUD / UI boxes that intersect (must be empty at every size and state). */
+function uiOverlaps() {
+  const boxes = [...document.querySelectorAll<HTMLElement>(ZONES)]
+    .filter((e) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+    .map((e) => {
+      const r = e.getBoundingClientRect();
+      return { name: e.dataset.zone ?? e.className.split(" ")[0], left: r.left, top: r.top, right: r.right, bottom: r.bottom, e };
+    })
+    .filter((b) => b.right > b.left && b.bottom > b.top && b.right > 0 && b.bottom > 0 && b.left < innerWidth && b.top < innerHeight);
+  // a box inside another (phone inside the HUD root, card inside a screen) is nesting, not overlap
+  return findOverlaps(boxes).filter(([a, b]) => {
+    const ea = boxes.find((x) => x.name === a)!.e, eb = boxes.find((x) => x.name === b)!.e;
+    return !ea.contains(eb) && !eb.contains(ea);
+  });
+}
 
 let ctx: GameCtx;
 let debug = false;
@@ -103,6 +123,10 @@ function installTestHook() {
       input.keyUp(code);
     },
     stats,
+    uiOverlaps,
+    /** Dev: drive the hotbar / backpack with a fake inventory until the host inventory (I1) exists. */
+    fakeInventory: () => getHud()?.inv.fake(),
+    hudDemo,
     setTime,
     timeScale: setTimeScale,
     // Names older browser checks used.
@@ -115,7 +139,7 @@ function installTestHook() {
     get cam() { return ctx.cam; },
     get ko() { return ctx.myKoUntil; },
     /** Debug weapon grant (host must have ?debug=1): give("pistol"), give("armour"). */
-    give(item: string) { ctx.net.send({ t: "debug_give", item: item as never }); },
+    give(item: string, n?: number) { ctx.net.send({ t: "debug_give", item: item as never, n }); },
     /** Wanted (host ?debug=1 for stars): stars(6), strip() to boxers, outfit({top: "suit"}) or outfit() for my own clothes. */
     ...wantedDebug,
   };
@@ -129,7 +153,9 @@ export const perfSystem: System = {
     pixelRatio = maxRatio();
     ctx.renderer.setPixelRatio(pixelRatio);
     fpsEl = document.createElement("div");
-    fpsEl.style.cssText = "position:fixed;left:8px;bottom:56px;z-index:30;font:700 12px ui-monospace,monospace;color:#fff1d6;background:#1b0f2ecc;padding:3px 6px;pointer-events:none;display:none";
+    fpsEl.className = "hm-fps"; // under the minimap, the one spot no HUD zone uses (hud.css)
+    fpsEl.dataset.zone = "fps";
+    fpsEl.style.display = "none";
     document.body.append(fpsEl);
     applySettings();
     ctx.bus.on("settings", applySettings);

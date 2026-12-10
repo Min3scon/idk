@@ -8,8 +8,11 @@ import { DOORS, ENTER_RANGE, SEARCH_MS, SEARCH_RANGE, interiorFor, type Interior
 import { TOWN_BUILDINGS } from "../town";
 import { pub, type Player, type RoomApi, type RoomModule } from "./module";
 import { timeOfDay, type ClockModule } from "./clock";
+import type { InventoryModule } from "./inventory";
 import type { NpcsModule } from "./npcs";
 import type { NpcKind } from "../npc/sim";
+import { interiorCrowd } from "../npc/life";
+import type { LifeModule } from "./life";
 
 export type InteriorsClientMsg =
   /** At a building's front door (within ENTER_RANGE). */
@@ -106,7 +109,17 @@ export class InteriorsModule implements RoomModule {
       const n = npcs.spawn(it.kind === "police" && s.role === "worker" ? "cop" : NPC_OF[s.role], s.x, s.z, { ry: s.ry });
       if (!n) continue;
       n.until = Infinity; // stay put (the city's walk brain doesn't know about interior walls)
-      if (s.when === "night") n.anim = "downed"; // asleep in bed
+      n.mood = "busy";
+      if (s.when === "night") { n.anim = "sleep"; n.y = 0.6; n.x -= Math.sin(s.ry) * 0.75; n.z -= Math.cos(s.ry) * 0.75; } // asleep in bed
+      ids.push(n.id);
+    }
+    // Everyone else the place is for (patients, worshippers, office workers, shoppers, drinkers), each in uniform.
+    const life = this.api.mod<LifeModule>("life");
+    if (life) for (const o of interiorCrowd(it, night, () => this.api.rng())) {
+      const n = life.person(o.x, o.z, o.ry, { job: o.job, ambient: false, seed: it.seed * 131 + ids.length });
+      if (!n) break;
+      n.mood = "busy"; n.anim = o.anim; n.until = Infinity;
+      if (o.y) n.y = o.y;
       ids.push(n.id);
     }
     this.people.set(it.building, ids);
@@ -156,6 +169,7 @@ export class InteriorsModule implements RoomModule {
     this.searching.delete(p.id);
     this.looted.set(id, this.time().day);
     this.api.give(p.id, c.loot, `robbed ${it.name}`);
+    this.api.mod<InventoryModule>("inventory")?.loot(p, c.kind);
     this.send(null, { t: "interior", ev: "looted", id, by: p.id, amount: c.loot });
     this.api.mod<NpcsModule>("npcs")?.crime({ kind: "rob", x: c.x, z: c.z, by: p.id });
     this.wanted(p, "burglary", b);

@@ -3,6 +3,44 @@
 Newest first. Each: what, why, what else was considered. Made overnight on 2026-12-09 while Jack
 slept; he was asked these in chat with these defaults.
 
+## 0012 Inventory rules (ticket I1)
+- **Death keeps your items.** Getting wasted already drops 10% of your cash where you fell and getting busted
+  costs 30%; the backpack (weapons, ammo, loot, potions) stays with you, like GTA V and Schedule 1. Losing a
+  whole haul to one bad fight is not fun in a goofy co-op game. Considered: dropping the backpack as a pickup
+  (GTA Online-style) or confiscating weapons on a bust; revisit if death feels free.
+- **Empty hands by default.** Selected slot -1 = nothing in hand (no fists widget); 1-8 or the mouse wheel pick
+  a hotbar slot and the same key again puts it away. A gun you pick up is only in your hand if it lands in the selected slot.
+- **Tab / I = backpack.** The GTA weapon wheel is gone: weapons are hotbar items. Considered keeping the wheel on
+  Tab and the backpack on I only; one way to pick weapons is simpler.
+- **The inventory owns weapons and ammo.** The gun in the selected slot is the gun in hand; its loaded rounds live
+  in the item (a dropped or handed-over gun keeps them), its reserve is the ammo items you carry.
+- **No drop hotkey.** G is already pick up / throw a person; drag an item out of the backpack to drop it.
+  Give = stand next to a crewmate with the item in hand and press E.
+
+## 0011 NPCs and traffic live on the host; every person has a life (ticket N2, supersedes 0001)
+Jack (playtest 2): "copy GTA 6 NPCs 1-to-1", "everything on the server: if he steals a car and the NPC gets annoyed,
+everyone sees it". Research: docs/research/gta6-npcs.md.
+- The host simulates the street crowd (shared/room/life.ts, ~22 people per player within 110 m, fewer at night) and
+  traffic (shared/room/traffic.ts, ~10 cars per player within 120 m); players standing together share them. Clients
+  draw them from snapshots with interpolation; no local walkers remain (the gag characters stay local decoration).
+- One NPC brain (shared/npc/sim.ts + life.ts): a person from a seed (job by district, uniform, temperament, ~5% armed,
+  cash), routines by the room clock, activities (phone, sitting, window shopping, chatting groups), witnesses flee,
+  cower, film or gawp, carjacked drivers chase / draw / cower / phone the police, armed people draw only when properly
+  provoked (never unprovoked). Interiors are peopled by purpose (patients in beds, worshippers, office workers...).
+- Drivers keep lanes, stop at lights on the room clock, indicate, queue, honk at people in the road, go round them;
+  an angry one shoves through. Gunfire makes them floor it; a timid one bails out.
+- Budget: brains near a player every 100 ms, far ones every 2nd / 4th tick; snapshots carry traffic as a flat number
+  list, far NPCs every other snapshot. Measured (shared/room/life.perf.ts, node): whole room tick 0.2 ms (1 player)
+  to 0.66 ms (8 players spread out, 97 NPCs + 36 cars); ~13 KB/s of snapshots per player.
+- Considered: keeping 0001 (cheap, but friends saw different crowds and the carjack victim was invented by one
+  client), deterministic clock-driven traffic (free sync but can't react to players).
+
+## 0010 The casino is called The House (2026-12-09)
+
+Jack: the game is House Money; nothing is called Lucky Lobby any more. The casino in Fortune Bay is
+**The House** ("the house always wins"). The van stays the Lucky Rover. Old localStorage keys keep the
+`luckylobby.` prefix so saves and settings survive.
+
 ## 0009 Jack's first playtest (21:20 UTC): polish over breadth
 - Main menu is Schedule 1-style from OUTSIDE the Lucky Rover (you standing beside it); the run starts with
   everyone standing outside, third person, never stuck in a seat (F always gets you out).
@@ -85,16 +123,10 @@ generate on the server, and it keeps the existing road-graph traffic code. Consi
 height and curved roads (looks nicer, but every system - cars, peds, colliders, camera - would need
 height and spline work; not doable well in one night).
 
-## 0001 Ambient is local, consequences are shared
+## 0001 Ambient is local, consequences are shared (superseded by 0011: the host simulates the crowd and traffic)
 Crowds and traffic are simulated per client as decoration. When a player touches one, it becomes a
 networked entity the host simulates. Police, goons, clerks, mission people and cars players used
 are always networked. Why: a P2P host is a browser; simulating a full crowd for 8 players there and
 syncing it would cost the frame rate we need, while everything players actually interact with is
 still the same on every screen. Considered: host-simulates-everything (true sync of every ped,
 heavy), fully local NPCs (friends would see different victims and police).
-
-## 0010 The casino is called The House (2026-12-09)
-
-Jack: the game is House Money; nothing is called Lucky Lobby any more. The casino in Fortune Bay is
-**The House** ("the house always wins"). The van stays the Lucky Rover. Old localStorage keys keep the
-`luckylobby.` prefix so saves and settings survive.

@@ -27,4 +27,4 @@ parts = [
 node("rifle", parts)
 empty("grip")
 empty("muzzle", (0, -0.67, Z))
-result = finish("handheld", "rifle", view=(1.0, -0.3, 0.45))
+result = gate("handheld", "rifle", 800, need=("grip",), view=(1.0, -0.3, 0.45))
