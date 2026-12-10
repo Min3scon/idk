@@ -3,6 +3,7 @@ import "./menu.css";
 import { ACTIONS, type Action } from "../input";
 import { loadSettings, onSettingsChange, saveSettings, type Settings } from "./settings";
 import { PRESETS, conflicts, keyLabel, rebind, resetBindings } from "./settings-logic";
+import type { SaveSlot } from "../net/migrate";
 
 type Close = () => void;
 
@@ -60,13 +61,16 @@ function button(label: string, cls: string, onClick: () => void, onHover?: () =>
 /* ------------------------------------------------------------------ title */
 
 export interface TitleOpts {
-  /** Play: host a new crew (friends join with your code). */
-  onHost(): void;
+  /** New crew: host one (friends join with your code). overwrite: the slot's room code to delete first. */
+  onHost(overwrite: string | null): void;
   onJoin(code: string): void;
-  onSolo(): void;
-  /** Room code of the newest save game: shows Continue. */
-  continueCode?: string | null;
-  onContinue?(): void;
+  onSolo(overwrite: string | null): void;
+  /** Save games, last played first: "Continue crew" lists them. */
+  slots: SaveSlot[];
+  /** New crew / Solo ask which slot to overwrite once this many are used. */
+  maxSlots: number;
+  onContinue(code: string): void;
+  onDelete(code: string): void;
   onCustomize(): void;
   onSettings(): void;
   onCredits(): void;
@@ -92,9 +96,53 @@ function item(title: string, sub: string, onClick: () => void, onHover?: () => v
   return b;
 }
 
+const money = (n: number) => "$" + Math.round(n).toLocaleString("en-US");
+function ago(at: number): string {
+  const m = Math.max(0, Math.round((Date.now() - at) / 60_000));
+  return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
+}
+const crewNames = (s: SaveSlot) => (s.crew.length ? s.crew.slice(0, 3).join(", ") + (s.crew.length > 3 ? ` +${s.crew.length - 3}` : "") : "Your crew");
+
 export function openTitleScreen(root: HTMLElement, opts: TitleOpts): Close {
   const el = h("div", "hm-panel hm-title");
   const menu = h("div", "hm-menu");
+  // Continue crew: the save slots (crew, chapter, day, crew bank, last played), each with Delete. New crew or Solo
+  // with every slot used shows the same list to pick one to overwrite. Delete and overwrite both ask twice.
+  const slots = h("div", "hm-slots");
+  let saves = [...opts.slots];
+  let pending: ((overwrite: string | null) => void) | null = null;
+  const showSlots = (then: typeof pending) => {
+    pending = then;
+    slots.textContent = "";
+    if (then) slots.append(h("div", "hm-slots-h", `All ${opts.maxSlots} save slots are used. Pick a crew to replace:`));
+    for (const s of saves) {
+      const row = h("div", "hm-slot");
+      let armed = false;
+      const card = item(crewNames(s), [s.chapter !== null && `Chapter ${s.chapter}`, `Day ${s.day}`, `Crew bank ${money(s.bank)}`, ago(s.at)].filter(Boolean).join(" · "), () => {
+        if (!pending) return opts.onContinue(s.code);
+        if (!armed) { armed = true; card.querySelector(".hm-item-t")!.textContent = `Replace ${crewNames(s)}? Click again`; return; }
+        pending(s.code);
+      }, opts.onHover);
+      card.title = `Room ${s.code}`;
+      let delArmed = false;
+      const del = h("button", "hm-small lm-nav", "Delete");
+      del.type = "button";
+      del.setAttribute("aria-label", `Delete the save of ${crewNames(s)}`);
+      del.addEventListener("click", () => {
+        if (!delArmed) { delArmed = true; del.textContent = "Really?"; return; }
+        opts.onDelete(s.code);
+        saves = saves.filter((x) => x !== s);
+        if (pending && saves.length < opts.maxSlots) return pending(null); // a slot is free now: go on
+        row.remove();
+        if (!saves.length) { cont?.remove(); slots.remove(); play.focus(); }
+      });
+      row.append(card, del);
+      slots.append(row);
+    }
+    slots.classList.add("on");
+    (slots.querySelector(".hm-item") as HTMLElement | null)?.focus();
+  };
+  const newCrew = (go: (overwrite: string | null) => void) => (saves.length >= opts.maxSlots ? showSlots(go) : go(null));
   const join = h("form", "hm-join");
   const input = h("input", "hm-input lm-nav");
   input.maxLength = 8;
@@ -119,16 +167,19 @@ export function openTitleScreen(root: HTMLElement, opts: TitleOpts): Close {
     }
     opts.onJoin(input.value);
   });
-  const play = item("Play", "Host a crew. Friends join with your code.", () => opts.onHost(), opts.onHover);
+  const play = item("New crew", "Host a crew. Friends join with your code.", () => newCrew(opts.onHost), opts.onHover);
   const joinBtn = item("Join", "Got a code from a friend?", () => {
     join.classList.toggle("on");
     if (join.classList.contains("on")) input.focus();
   }, opts.onHover);
-  const cont = opts.continueCode ? item("Continue", `Back to room ${opts.continueCode}: your cash, home and cars.`, () => opts.onContinue?.(), opts.onHover) : null;
-  if (cont) menu.append(cont);
+  const cont = saves.length ? item("Continue crew", saves.length === 1 ? `${crewNames(saves[0])}, day ${saves[0].day}. Friends rejoin with the code.` : `${saves.length} saved crews. Friends rejoin with the code.`, () => {
+    if (slots.classList.contains("on") && !pending) return slots.classList.remove("on");
+    showSlots(null);
+  }, opts.onHover) : null;
+  if (cont) menu.append(cont, slots);
   menu.append(
     play, joinBtn, join,
-    item("Solo", "Just you, the Rover and a lot of debt.", () => opts.onSolo(), opts.onHover),
+    item("Solo", "Just you, the Rover and a lot of debt.", () => newCrew(opts.onSolo), opts.onHover),
     item("Character", "Change your look and name.", () => opts.onCustomize(), opts.onHover),
     item("Settings", "Controls, graphics, sound.", () => opts.onSettings(), opts.onHover),
     item("Credits", "Who to blame.", () => opts.onCredits(), opts.onHover),
@@ -143,6 +194,12 @@ export function openTitleScreen(root: HTMLElement, opts: TitleOpts): Close {
     if (e.key === "Escape" && join.classList.contains("on")) {
       join.classList.remove("on");
       joinBtn.focus();
+      return;
+    }
+    if (e.key === "Escape" && slots.classList.contains("on")) {
+      slots.classList.remove("on");
+      pending = null;
+      (cont ?? play).focus();
       return;
     }
     if (document.activeElement === input && (e.key === "ArrowLeft" || e.key === "ArrowRight")) return;

@@ -11,7 +11,7 @@ import { openCustomizer } from "../../ui/customize";
 import { closeOverlays } from "./hud";
 import { openCredits, openLobby, openPauseMenu, openSettings, openTitleScreen, type LobbyView } from "../../ui/menu";
 import { connectLocal } from "../../net/local";
-import { latestSave } from "../../net/migrate";
+import { MAX_SLOTS, deleteSave, listSaves, localSaves } from "../../net/migrate";
 import { playFilm } from "./cutscene";
 import { showWaypoint } from "./rover";
 import { loadSettings } from "../../ui/settings";
@@ -175,15 +175,20 @@ export function showStart() {
     if (ctx.profile.name) void join();
     else customize(true);
   };
-  let last: string | null = null;
-  try { last = latestSave(localStorage); } catch { /* storage blocked */ }
+  const saves = localSaves();
+  const fresh = (alone: boolean) => (overwrite: string | null) => {
+    if (overwrite) deleteSave(saves, overwrite);
+    go(null, alone);
+  };
   const closeTitle = openTitleScreen(ctx.uiRoot, {
     version: "0.5",
-    continueCode: last,
-    onContinue: () => last && go(last, false), // hosts the saved room (as a reload does), so friends can still join
-    onHost: () => go(null, false),
+    slots: listSaves(saves),
+    maxSlots: MAX_SLOTS,
+    onContinue: (code) => go(code, false), // hosts the saved room (as a reload does), so friends can rejoin by its code
+    onDelete: (code) => deleteSave(saves, code),
+    onHost: fresh(false),
     onJoin: (code) => go(code, false),
-    onSolo: () => go(null, true),
+    onSolo: fresh(true),
     onCustomize: () => {
       closeTitle();
       ctx.modalOpen = false;
