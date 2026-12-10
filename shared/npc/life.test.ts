@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { normalizeLook } from "../look";
-import { blockedDriver, dress, interiorCrowd, jacked, nextAct, personFor, planAt, provoked, talkLine, witness, JOBS, type Person } from "./life";
+import { blockedDriver, dress, interiorCrowd, jacked, nextAct, personFor, planAt, provoked, witness, JOBS, type Person } from "./life";
 import { interiorFor, DOORS } from "../interiors";
 
 const seq = (...v: number[]) => { let i = 0; return () => v[i++ % v.length]; };
@@ -76,12 +76,6 @@ test("a driver blocked by someone in the road waits, honks, then goes round (an 
   assert.equal(blockedDriver("grumpy", 6), "push");
 });
 
-test("talk: lines fit the job and remember what you did", () => {
-  const l = talkLine(P({ job: "doctor" }), null, 10, seq(0));
-  assert.ok(l.length > 3);
-  assert.match(talkLine(P(), "jacked", 10, seq(0)), /car/i);
-  assert.notEqual(talkLine(P(), "hurt", 10, seq(0)), talkLine(P(), null, 10, seq(0)));
-});
 
 test("interiors are peopled for their purpose: patients in hospital beds, praying in the chapel", () => {
   const find = (k: string) => DOORS.findIndex((d, i) => d && interiorFor(i).kind === k);

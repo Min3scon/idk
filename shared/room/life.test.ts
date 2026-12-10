@@ -7,6 +7,7 @@ import { LIFE_R, PEDS_PER_PLAYER, type LifeModule } from "./life";
 import { sMax } from "../npc/traffic";
 import { TRAFFIC_PER_PLAYER, TRAFFIC_R, type TrafficModule } from "./traffic";
 import type { NpcsModule } from "./npcs";
+import type { CombatModule } from "./combat";
 
 const look: Look = { color: "#5ad1ff", hat: "cap", outfit: "tee", accessory: "none" };
 const join = (name: string, key: string): Extract<ClientMsg, { t: "join" }> => ({ t: "join", room: "ABCD", name, look, level: 1, key });
@@ -113,4 +114,25 @@ test("a player's car crashing into host traffic knocks that car (drivers only, n
   fresh.traffic.restoreRun(saved);
   fresh.traffic.restoreRun({ cars: [99999, 0, 5, 0, "#fff", 9, 0, 7, 5, 0, "#fff", 9] }); // bad edge / dir dropped
   assert.ok(fresh.traffic.count() >= s.traffic.count(), `restored ${fresh.traffic.count()} of ${s.traffic.count()}`);
+});
+
+test("talking while you're downed: they notice; talk again and they don't repeat themselves", async () => {
+  const { LINES, fill } = await import("../npc/talk");
+  const s = setup();
+  s.advance(8000);
+  const me = s.players.get(s.a)! as unknown as Parameters<CombatModule["damage"]>[0], n = s.npcs.get([...s.life.ambient][0])!;
+  const combat = (s.room as unknown as { modules: { name: string }[] }).modules.find((m) => m.name === "combat") as CombatModule;
+  combat.damage(me, 999, null, "fists");
+  assert.ok(combat.isDowned(s.a));
+  const says = () => s.sent.filter((m) => m.msg.t === "npc" && m.msg.ev === "say").map((m) => (m.msg as { text: string }).text);
+  const downed = new Set([...LINES.ctx.downed, ...LINES.ctx.downedRude, ...LINES.ctx.downedMedic].map((t) => fill(t, { hour: 12, name: "Ann" })));
+  for (let i = 0; i < 4; i++) {
+    Object.assign(me, { x: n.x + 1, z: n.z });
+    s.room.handle(s.a, { t: "npc_talk", id: n.id });
+    s.advance(1300);
+  }
+  const heard = says();
+  assert.equal(heard.length, 4);
+  assert.ok(heard.every((l) => downed.has(l)), heard.join(" | "));
+  assert.equal(new Set(heard).size, 4, "no repeats");
 });
