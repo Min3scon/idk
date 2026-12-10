@@ -68,7 +68,8 @@ const MSGS = new Set<string>(["buy_car", "sell_car", "car_enter", "car_exit", "c
 /** Phone: what the mechanic charges (cash) to bring a parked crew car to the road next to you. */
 export const MECHANIC_FEE = 50;
 
-type Car = CarState & { speed: number; lastMoveAt: number; seenAt: number; burnAt: number; wreckAt: number; crashAt: number };
+/** bought: from the dealership (saved with the run; garage cars go home with the house instead). */
+type Car = CarState & { speed: number; lastMoveAt: number; seenAt: number; burnAt: number; wreckAt: number; crashAt: number; bought?: boolean };
 
 export function carPub(c: CarState): CarState {
   const o: CarState = { id: c.id, model: c.model, color: c.color, x: c.x, z: c.z, ry: c.ry, driver: c.driver, passengers: [...c.passengers] };
@@ -115,6 +116,34 @@ export class CarsModule implements RoomModule {
 
   onJoin(p: Player) {
     p.lastHonk = 0;
+  }
+
+  /** Reload / host migration: the Rover where the crew left it (heading, hp, wreck) and the dealership cars. */
+  saveRun() {
+    const keep = (c: Car) => ({ model: c.model, color: c.color, x: c.x, z: c.z, ry: c.ry, hp: c.hp, wreck: !!c.wreck });
+    return { rv: keep(this.rv()), bought: [...this.cars.values()].filter((c) => c.bought).map(keep) };
+  }
+
+  /** Untrusted (sessionStorage / a crewmate's save): bad numbers, unknown or unbuyable models are dropped. Nobody is in a car after. */
+  restoreRun(data: unknown) {
+    const d = (data && typeof data === "object" ? data : {}) as { rv?: unknown; bought?: unknown };
+    const now = this.api.now(), B = TOWN_BOUNDS;
+    const put = (car: Car, v: unknown, maxHp: number) => {
+      const o = v as Partial<Record<keyof CarState, unknown>> | null;
+      if (!o || typeof o !== "object" || !num(o.x) || !num(o.z) || !num(o.ry)) return false;
+      const hp = num(o.hp) ? clamp(o.hp, 0, maxHp) : maxHp, wreck = o.wreck === true || hp === 0;
+      Object.assign(car, { x: clamp(o.x, B.minX, B.maxX), z: clamp(o.z, B.minZ, B.maxZ), ry: o.ry % (Math.PI * 2), hp: wreck ? 0 : hp, wreck, wreckAt: now, speed: 0, driver: null, passengers: [], lastMoveAt: now });
+      return true;
+    };
+    put(this.rv(), d.rv, carSpec("rv")!.hp);
+    for (const v of Array.isArray(d.bought) ? d.bought.slice(0, MAX_CARS - 1) : []) {
+      const spec = carSpec(String((v as { model?: unknown } | null)?.model));
+      if (!spec || spec.price <= 0) continue;
+      const color = String((v as { color?: unknown }).color);
+      const car = this.add({ model: spec.model, color: spec.colors.includes(color) ? color : spec.colors[0], x: 0, z: 0, ry: 0, driver: null, passengers: [], owner: "crew", bought: true, speed: 0, lastMoveAt: now });
+      if (!put(car, v, CAR_HP)) this.cars.delete(car.id);
+      else if (!car.wreck && car.hp === CAR_HP) delete car.hp; // as bought: a full bar
+    }
   }
 
   onLeave(p: Player) {
@@ -378,7 +407,7 @@ export class CarsModule implements RoomModule {
         const used = new Set([...this.cars.values()].map((c) => `${c.x.toFixed(1)},${c.z.toFixed(1)}`));
         const slot = DEALERSHIP.lot.find((l) => !used.has(`${l.x.toFixed(1)},${l.z.toFixed(1)}`)) ?? DEALERSHIP.lot[0];
         if (!this.api.take(p.id, spec.price, `bought a ${spec.name}`)) return err("Not enough cash");
-        const car = this.add({ model: spec.model, color, x: slot.x, z: slot.z, ry: slot.ry, driver: null, passengers: [], owner: "crew", speed: 0, lastMoveAt: now });
+        const car = this.add({ model: spec.model, color, x: slot.x, z: slot.z, ry: slot.ry, driver: null, passengers: [], owner: "crew", bought: true, speed: 0, lastMoveAt: now });
         this.api.send(null, { t: "car", car: carPub(car) });
         this.api.send(null, { t: "feed", text: `${p.name} bought a ${spec.name} for the team!`, kind: "big" });
         this.api.sendState();
