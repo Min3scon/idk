@@ -59,7 +59,7 @@ export interface TownBuilding {
 export type PropKind =
   | "tree" | "pine" | "palm" | "bush" | "lamp" | "hydrant" | "bench" | "container" | "dumpster" | "umbrella"
   | "lifeguard" | "pump" | "canopyPost" | "rock" | "billboard" | "fountain" | "bandstand" | "valet" | "pylon" | "column"
-  | "crane" | "watertower" | "atm";
+  | "crane" | "watertower" | "atm" | "cone" | "meter" | "fence" | "sign" | "phonebox";
 export interface TownProp { kind: PropKind; x: number; z: number; ry: number; s: number; color?: number }
 
 export type AreaKind = "lawn" | "park" | "path" | "sand" | "lot" | "parking" | "plaza" | "yard" | "pond" | "carpet" | "dirt" | "boardwalk";
@@ -280,6 +280,13 @@ export function generateTown(seed: number = CITY_SEED): TownData {
       case "lifeguard": colliders.push(box(x - 1.2, x + 1.2, z - 1.2, z + 1.2)); break;
       case "valet": colliders.push(box(x - 0.5, x + 0.5, z - 0.4, z + 0.4)); break;
       case "billboard": colliders.push(circle(x - 4 * Math.cos(ry), z + 4 * Math.sin(ry), 0.4), circle(x + 4 * Math.cos(ry), z - 4 * Math.sin(ry), 0.4)); break;
+      case "cone": colliders.push(circle(x, z, 0.22)); break;
+      case "meter": case "sign": colliders.push(circle(x, z, 0.12)); break;
+      case "phonebox": colliders.push(box(x - 0.55, x + 0.55, z - 0.55, z + 0.55)); break;
+      case "fence": { // a 2.3 m panel along its local x
+        const alongX = Math.abs(Math.cos(ry)) > 0.5, hx = alongX ? 1.2 : 0.15, hz = alongX ? 0.15 : 1.2;
+        colliders.push(box(x - hx, x + hx, z - hz, z + hz)); break;
+      }
       default: break;
     }
   }
@@ -752,23 +759,36 @@ export function generateTown(seed: number = CITY_SEED): TownData {
       if (at > -o.width && at < len + o.width && cross >= lo - r.width && cross <= hi + r.width) junctions.push(at, o.width / 2 + SIDEWALK_W + 3);
     }
     const off = r.width / 2 + 0.7, ry = Math.atan2(ux, uz);
+    const place = (kind: PropKind, along: number, side: number) => {
+      for (let q = 0; q < junctions.length; q += 2) if (Math.abs(along - junctions[q]) < junctions[q + 1]) return;
+      const x = r.ax + ux * along + nx * off * side, z = r.az + uz * along + nz * off * side;
+      if (Math.abs(x) < 8 && z > 25 && z < 60) return; // the casino doors
+      const dist = districtOf(x, z);
+      if (kind === "tree") {
+        if (dist === "downtown" || dist === "industrial" || dist === "casino") return;
+        kind = dist === "strip" || dist === "beach" ? "palm" : dist === "hills" || dist === "outskirts" ? "pine" : "tree";
+      }
+      if ((kind === "bench" || kind === "meter" || kind === "phonebox") && dist !== "strip" && dist !== "oldtown" && dist !== "downtown") return;
+      if ((kind === "cone" || kind === "fence") && (dist === "casino" || dist === "strip" || dist === "beach" || dist === "hills" || dist === "outskirts")) return;
+      const face = ry + (side > 0 ? -Math.PI / 2 : Math.PI / 2); // turned to the pavement
+      addProp(kind, x, z, kind === "bench" || kind === "meter" || kind === "phonebox" ? face : kind === "fence" ? face + Math.PI : ry, 1);
+    };
     for (const side of [1, -1]) for (let s = 15, k = 0; s < len - 5; s += 30, k++) {
-      const place = (kind: PropKind, along: number) => {
-        for (let q = 0; q < junctions.length; q += 2) if (Math.abs(along - junctions[q]) < junctions[q + 1]) return;
-        const x = r.ax + ux * along + nx * off * side, z = r.az + uz * along + nz * off * side;
-        if (Math.abs(x) < 8 && z > 25 && z < 60) return; // the casino doors
-        const dist = districtOf(x, z);
-        if (kind === "tree") {
-          if (dist === "downtown" || dist === "industrial" || dist === "casino") return;
-          kind = dist === "strip" || dist === "beach" ? "palm" : dist === "hills" || dist === "outskirts" ? "pine" : "tree";
-        }
-        if (kind === "bench" && dist !== "strip" && dist !== "oldtown" && dist !== "downtown") return;
-        addProp(kind, x, z, kind === "bench" ? ry + (side > 0 ? -Math.PI / 2 : Math.PI / 2) : ry, 1);
-      };
-      place("lamp", s);
-      if (k % 3 === 1) place("hydrant", s + 5);
-      place("tree", s + 15);
-      if (k % 4 === 2) place("bench", s + 9);
+      place("lamp", s, side);
+      if (k % 3 === 1) place("hydrant", s + 5, side);
+      place("tree", s + 15, side);
+      if (k % 4 === 2) place("bench", s + 9, side);
+      // ticket A6: parking meters and the odd phone box in town, road works (a fence panel between two cones) elsewhere
+      if (k % 2 === 0) place("meter", s + 22, side);
+      if (k % 5 === 3) place("phonebox", s + 26.5, side);
+      if (k % 6 === 3) { place("cone", s + 4.4, side); place("fence", s + 7, side); place("cone", s + 9.6, side); }
+    }
+    // a street sign at the kerb before each junction, clear of the 30 m furniture rhythm above
+    const busy = (a: number) => { const u = (((a - 15) % 30) + 30) % 30; return (u > 3.4 && u < 10.8) || [0, 15, 22, 26.5, 30].some((o) => Math.abs(u - o) < 1.4); };
+    for (let q = 0; q < junctions.length; q += 2) {
+      let a = junctions[q] - junctions[q + 1] - 1;
+      for (let i = 0; i < 6 && busy(a); i++) a -= 1.5;
+      if (a > 3 && !busy(a)) place("sign", a, 1);
     }
   }
 

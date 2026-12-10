@@ -241,6 +241,16 @@ def p_fire_escape():
             *[rod((sx * 1.1, 0.02, -0.7), (sx * 1.1, -0.9, 0.01), r=0.03, color="ink", seg=4, over=0.01) for sx in (-1, 1)]]
 
 
+def p_fire_escape_lod():
+    """Far LOD of fire_escape (town.ts draws it past ~50 m, also on the far box buildings): the platform, a rail bar on two
+    posts and one sloped stair slab down to the platform below."""
+    run, ang = math.hypot(1.75, 3.23) + 0.06, math.degrees(math.atan2(3.23, 1.75))
+    return [box((2.6, 1.04, 0.07), (0, -0.5, 0.035), "ink", bevel=0.0),
+            box((2.6, 0.05, 0.1), (0, -0.995, 0.97), "ink", bevel=0.0),
+            *[box((0.05, 0.05, 0.98), (x, -0.995, 0.5), "ink", bevel=0.0) for x in (-1.275, 1.275)],
+            box((run, 0.5, 0.05), (0.425, -0.5, -1.6), "ink", bevel=0.0, rot=(0, -ang, 0))]
+
+
 def p_balcony():
     return [box((2.4, 0.97, 0.14), (0, -0.465, 0.07), WHITE, bevel=0.0),
             box((2.4, 0.05, 0.05), (0, -0.91, 1.0), "ink", bevel=0.0),
@@ -354,7 +364,7 @@ PIECES = {  # name: (builder, triangle budget)
     "shop": (p_shop, 160), "shopdoor": (p_shopdoor, 260), "blank": (p_blank, 60), "garage": (p_garage, 200),
     "corner": (p_corner, 40), "parapet_cap": (p_parapet_cap, 40), "parapet": (p_parapet, 60),
     "awning": (p_awning, 160), "porch": (p_porch, 400), "gable": (p_gable, 100), "hip": (p_hip, 40),
-    "chimney": (p_chimney, 110), "ac": (p_ac, 220), "tank": (p_tank, 400), "fire_escape": (p_fire_escape, 700),
+    "chimney": (p_chimney, 110), "ac": (p_ac, 220), "tank": (p_tank, 400), "fire_escape": (p_fire_escape, 700), "fire_escape_lod": (p_fire_escape_lod, 100),
     "balcony": (p_balcony, 220), "column": (p_column, 200), "portico": (p_portico, 60),
     "rollup": (p_rollup, 400), "steeple": (p_steeple, 300), "canopy": (p_canopy, 400), "trailer": (p_trailer, 1000),
     "cross": (p_cross, 160), "lightbar": (p_lightbar, 160), "forsale": (p_forsale, 700),
