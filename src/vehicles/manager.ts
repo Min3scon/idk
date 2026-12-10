@@ -6,6 +6,7 @@ import { Color, DynamicDrawUsage, InstancedMesh, Matrix4, Object3D, Quaternion, 
 import { CAR_HP } from "../../shared/combat/weapons";
 import { carSpec, type CarModel } from "../../shared/cars";
 import type { ClientMsg, CarState } from "../../shared/protocol";
+import { groundY } from "../../shared/terrain";
 import { TOWN_BOUNDS, townCollidersNear } from "../../shared/town";
 import { toon } from "../world/materials";
 import { createCarMesh, type CarLightState, type CarMesh, type Quality } from "./models";
@@ -114,7 +115,7 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
   let pNext = 0;
   const _m = new Matrix4(), _q = new Quaternion(), _v = new Vector3(), _s = new Vector3();
   const skidCol = new Color(0x8a8f98), dustCol = new Color(0xd8c7a3), fireCol = new Color(0xff7a1a), sootCol = new Color(0x2b2830), glassCol = new Color(0xcff4ff);
-  function puff(x: number, z: number, size: number, life: number, skid: boolean | Color, y = 0.2) {
+  function puff(x: number, z: number, size: number, life: number, skid: boolean | Color, y = groundY(x, z) + 0.2) {
     const i = pNext; pNext = (pNext + 1) % PUFFS;
     pAge[i] = 0; pLife[i] = life; pX[i] = x; pY[i] = y; pZ[i] = z; pVy[i] = 0.6 + Math.random() * 0.6; pS[i] = size;
     puffMesh.setColorAt(i, skid === true ? skidCol : skid === false ? dustCol : skid);
@@ -216,8 +217,11 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
   function visuals(c: Car, dt: number, mine: boolean) {
     const spec = carSpec(c.model)!;
     const m = c.mesh;
-    m.root.position.set(c.x, 0, c.z);
-    m.root.rotation.y = c.ry;
+    // sit on the ground, pitched and rolled to the slope under the wheels
+    const fx = Math.sin(c.ry), fz = Math.cos(c.ry), hl = spec.length * 0.4, hw = spec.width * 0.4;
+    m.root.position.set(c.x, groundY(c.x, c.z), c.z);
+    m.root.rotation.set(-Math.atan2(groundY(c.x + fx * hl, c.z + fz * hl) - groundY(c.x - fx * hl, c.z - fz * hl), 2 * hl), c.ry,
+      Math.atan2(groundY(c.x + fz * hw, c.z - fx * hw) - groundY(c.x - fz * hw, c.z + fx * hw), 2 * hw), "YXZ");
     // signed speed: snaps carry |speed|; guess direction from motion for remote cars
     const sp = mine && sim ? sim.speed : c.speed;
     let dRy = c.ry - c.prevRy;
