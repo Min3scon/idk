@@ -3,7 +3,7 @@
 
 import { playSample, preload, type SampleId } from "../audio/samples";
 
-export type SoundName = "click" | "chip" | "card" | "win" | "bigwin" | "lose" | "tick" | "alarm" | "spin" | "gameover" | "coin" | "flop" | "whoosh" | "punch" | "ko" | "trombone";
+export type SoundName = "click" | "chip" | "card" | "win" | "bigwin" | "lose" | "tick" | "alarm" | "spin" | "gameover" | "coin" | "flop" | "whoosh" | "punch" | "ko" | "trombone" | "wanted";
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
@@ -117,6 +117,11 @@ export function playSound(name: SoundName): void {
       tone(1319, t, 0.08, "square", 0.07);
       tone(1760, t + 0.07, 0.25, "triangle", 0.18);
       noise(t + 0.06, 0.18, 0.06, 9000, 5000, "highpass");
+      break;
+    case "wanted": // the WANTED sting: two brassy stabs and a siren whoop
+      tone(196, t, 0.16, "sawtooth", 0.14);
+      tone(147, t + 0.17, 0.34, "sawtooth", 0.16);
+      tone(620, t + 0.22, 0.4, "square", 0.05, 1150);
       break;
     case "alarm":
       for (let i = 0; i < 4; i++) {
