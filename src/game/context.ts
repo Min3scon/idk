@@ -119,9 +119,40 @@ export interface GameCtx {
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
+/** The browser draws WebGL on the CPU (hardware acceleration off, or Chrome gave up on the GPU after a crash): ~1 fps. */
+function softwareGpu(): boolean {
+  try {
+    const gl = document.createElement("canvas").getContext("webgl2", { failIfMajorPerformanceCaveat: true });
+    if (!gl) return true;
+    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+    const name = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : "";
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return /swiftshader|llvmpipe|software|basic render/i.test(name);
+  } catch {
+    return false;
+  }
+}
+
+function warnSoftwareGpu() {
+  const d = document.createElement("div");
+  d.setAttribute("role", "alert");
+  d.style.cssText = "position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:99999;max-width:560px;padding:12px 16px;" +
+    "background:#1b1030;color:#ffe9a8;border:2px solid #ffcf3f;border-radius:12px;font:600 15px/1.4 system-ui,sans-serif;box-shadow:0 6px 24px #0008";
+  d.innerHTML = "Your browser isn't using your graphics card, so the game will run very slowly. " +
+    "In Chrome or Edge: Settings → System → turn on <b>Use graphics acceleration when available</b>, then restart the browser. ";
+  const ok = document.createElement("button");
+  ok.textContent = "OK";
+  ok.style.cssText = "margin-left:8px;padding:2px 12px;border-radius:8px;border:0;background:#ffcf3f;color:#1b1030;font-weight:800;cursor:pointer";
+  ok.onclick = () => d.remove();
+  d.append(ok);
+  document.body.append(d);
+}
+
 export function createGameCtx(): GameCtx {
   const params = new URLSearchParams(location.search);
-  const lowPower = params.get("q") === "low" || (params.get("q") !== "high" && (matchMedia("(pointer: coarse)").matches || navigator.hardwareConcurrency <= 4));
+  const slowGpu = params.get("q") !== "high" && softwareGpu();
+  if (slowGpu) warnSoftwareGpu();
+  const lowPower = slowGpu || params.get("q") === "low" || (params.get("q") !== "high" && (matchMedia("(pointer: coarse)").matches || navigator.hardwareConcurrency <= 4));
   const quality = lowPower ? "low" : "high";
   const profile = loadProfile();
   // Achievements + lucky chips + owned cosmetics (permanent, between runs). Drop any look item this browser doesn't own.
