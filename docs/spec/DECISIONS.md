@@ -3,6 +3,23 @@
 Newest first. Each: what, why, what else was considered. Made overnight on 2026-12-09 while Jack
 slept; he was asked these in chat with these defaults.
 
+## 0013 Fortune Bay is an island; runs start in the desert (ticket W2)
+Jack (playtest 2): "not a square", real hills and mountains; then "you start the game outside, in an abandoned
+desert ... hop into the RV ... and drive back to the main city. Exactly Schedule 1."
+- **One shared height function.** shared/terrain.ts builds an 8 m height grid at load (deterministic, ~0.3 s, host and
+  client agree); `groundY(x, z)` is where feet and wheels go (bilinear, never below the water line, 0 off the grid,
+  so interiors at x 3800+ are unaffected). Gameplay stays 2D: positions are x/z, `y` stays "height above ground"
+  and renderers add groundY. Cars pitch and roll to the slope; no slope physics (arcade).
+- **The city keeps its flat basin (y 0) and its grid; the island grows round it**: a desert lobe in the west (dunes,
+  mesas, cacti), a mountain range across the north (Jackpot Peak ~400 m, snow), hills, Lake Lucky, beaches. The desert
+  camp pad is flat at y 0 too, so the city generator's buildings and the Rover camp scene need no heights.
+- **Highways are separate from the city streets**: `HIGHWAYS` (any-angle pieces, graded into the terrain, max 22%)
+  join `ROADS` (axis-aligned city grid, unchanged) at their first point. GPS routes over both; ambient traffic and
+  walkers stay on `ROADS` for now. Sea and lake edges are wall colliders (`WATER_BOXES`).
+- **RV_SPOT is the Dustbowl camp** (about 1.3 km of winding Dustbowl Hwy, ~2 min in the Rover, to the city's west
+  edge); Shady Acres stays a trailer park in town. Considered: a flat bigger square, hills inside the city (every
+  building and street would need heights; later, if wanted).
+
 ## 0012 Inventory rules (ticket I1)
 - **Death keeps your items.** Getting wasted already drops 10% of your cash where you fell and getting busted
   costs 30%; the backpack (weapons, ammo, loot, potions) stays with you, like GTA V and Schedule 1. Losing a

@@ -5,10 +5,10 @@ import { PLACES, ROADS, RV_SPOT, TOWN_BOUNDS as B } from "../../shared/town";
 import type { GameCtx } from "../game/context";
 import { getRoute, getWaypoint, hudFlags, setWaypoint } from "./hud";
 import { BLIP, GUN_BLIP, ICON, drawBlip } from "./icons";
-import { MAP_COL, cityLayer, districtLabels } from "./maplayer";
+import { MAP_COL, districtLabels, drawWorld } from "./maplayer";
 import { project, unproject, type MapView } from "./mapview";
 
-const MIN = 0.3, MAX = 3;
+const MIN = 0.12, MAX = 3;
 // Everyday places show at any zoom; houses for sale and ATMs once you zoom in.
 const MINOR = new Set(["atm", "house"]);
 
@@ -24,7 +24,7 @@ export function createBigMap(ctx: GameCtx, onClose: () => void) {
   const view: MapView = { cx: 0, cz: 0, scale: 0.4, yaw: 0 };
   let open = false, dirty = true, w = 0, h = 0, dpr = 1;
   let drag: { x: number; y: number; cx: number; cz: number; moved: boolean } | null = null;
-  const layer = cityLayer();
+
 
   function resize() {
     dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -52,7 +52,7 @@ export function createBigMap(ctx: GameCtx, onClose: () => void) {
     g.translate(w / 2, h / 2);
     g.scale(view.scale, view.scale);
     g.translate(-view.cx, -view.cz);
-    g.drawImage(layer, B.minX, B.minZ, layer.width, layer.height);
+    drawWorld(g);
     if (view.scale > 1) {
       // crisp roads over the 1 px/m layer when zoomed in
       g.lineCap = "square";

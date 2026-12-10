@@ -1,6 +1,7 @@
 // Third-person chase camera for driving: sits behind and above the car, lags a little on turns,
 // pulls back and widens the FOV with speed. mouseYaw (rad) orbits around the car (look around).
 import type { PerspectiveCamera } from "three";
+import { groundY } from "../../shared/terrain";
 
 interface ChaseState { yaw: number; dist: number; fov: number; baseFov: number; x: number; y: number; z: number; init: boolean }
 const states = new WeakMap<PerspectiveCamera, ChaseState>();
@@ -26,7 +27,7 @@ export function chaseCamera(camera: PerspectiveCamera, target: ChaseTarget, dt: 
   const size = Math.max(0.7, carLength / 4.3);
   const wantDist = (5.2 + Math.min(speed, 32) * 0.13) * size + 1;
   s.dist += (wantDist - s.dist) * k(3);
-  const height = 2.3 * size + 0.6 + Math.min(speed, 32) * 0.03;
+  const gy = groundY(target.x, target.z), height = gy + 2.3 * size + 0.6 + Math.min(speed, 32) * 0.03;
   const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
   const cx = target.x - fx * s.dist, cz = target.z - fz * s.dist;
 
@@ -34,10 +35,10 @@ export function chaseCamera(camera: PerspectiveCamera, target: ChaseTarget, dt: 
   // follow position firmly (no rubber-band at high speed), smooth only the height
   const kp = k(14);
   s.x += (cx - s.x) * kp; s.z += (cz - s.z) * kp; s.y += (height - s.y) * k(4);
-  camera.position.set(s.x, s.y, s.z);
+  camera.position.set(s.x, Math.max(s.y, groundY(s.x, s.z) + 1), s.z); // over a crest: never under the hill
   // look a bit ahead of the car so you see where you're going
   const lead = 2 + Math.min(speed, 30) * 0.12;
-  camera.lookAt(target.x + Math.sin(target.ry) * lead, 1.1 * size, target.z + Math.cos(target.ry) * lead);
+  camera.lookAt(target.x + Math.sin(target.ry) * lead, gy + 1.1 * size, target.z + Math.cos(target.ry) * lead);
 
   const wantFov = s.baseFov + Math.min(speed, 30) * 0.4;
   if (Math.abs(wantFov - camera.fov) > 0.01) {

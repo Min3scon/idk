@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { findRoute, roadGraph } from "./gps";
+import { nearestHighway } from "../../shared/terrain";
 import { PLACES, RV_SPOT, onRoad, type RoadSeg } from "../../shared/town";
 
 const road = (ax: number, az: number, bx: number, bz: number, width = 12): RoadSeg => ({ ax, az, bx, bz, width, name: "" });
@@ -30,11 +31,19 @@ test("a side street that stops at the kerb of a main road still joins it", () =>
   assert.equal(r.length, 70 + 60);
 });
 
-test("Fortune Bay: every place can be routed to from the Lucky Rover, on roads", () => {
+test("Fortune Bay: every place can be routed to from the Lucky Rover in the desert, on roads and highways", () => {
   const g = roadGraph();
+  const onAny = (x: number, z: number) => { const h = nearestHighway(x, z); return onRoad(x, z) || h.dist <= h.road.width / 2 + 0.01; };
   for (const p of PLACES) {
     const r = findRoute(g, RV_SPOT.x, RV_SPOT.z, p.door.x, p.door.z);
     assert.ok(r, `no route to ${p.name}`);
-    for (const [x, z] of r.points) assert.ok(onRoad(x, z), `${p.name}: ${x},${z} off road`);
+    for (const [x, z] of r.points) assert.ok(onAny(x, z), `${p.name}: ${x},${z} off road`);
+    assert.ok(Math.hypot(r.points[0][0] - RV_SPOT.x, r.points[0][1] - RV_SPOT.z) < 200, `${p.name}: starts on a desert road`);
   }
+});
+
+test("a highway piece at an angle joins the street its end lies on", () => {
+  const g = roadGraph([road(0, 0, 0, 100), road(0, 50, -30, 90, 10), road(-30, 90, -60, 100, 10)]);
+  const r = findRoute(g, 0, 5, -60, 100)!;
+  assert.deepEqual(r.points, [[0, 5], [0, 50], [-30, 90], [-60, 100]]);
 });
