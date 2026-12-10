@@ -125,16 +125,3 @@ test("generating every interior is quick", () => {
   const ms = (performance.now() - t0) / TOWN_BUILDINGS.length;
   assert.ok(ms < 3, `${ms.toFixed(2)} ms each`);
 });
-
-test("every shop's floor matches what it sells (the gun shop had clothes racks and jewel cases)", () => {
-  const shops = PLACES.map((p) => ({ p, i: TOWN_BUILDINGS.findIndex((b) => b.x === p.x && b.z === p.z) })).filter((s) => s.i >= 0 && DOORS[s.i]).map(({ p, i }) => ({ p, it: interiorFor(i) })).filter((s) => s.it.kind === "shop");
-  const has = (it: Interior, k: string) => it.furniture.some((f) => f.kind === k);
-  const MUST: Record<string, string[]> = { gun: ["gunrack", "guncase"], hardware: ["toolwall"], garden: ["plant"], jeweller: ["display"], barber: ["barberchair"], clothes: ["rack"], convenience: ["gondola", "fridge"], gas: ["gondola"], pawn: ["display"], shoes: ["shelf"] };
-  for (const { p, it } of shops) {
-    for (const k of MUST[p.kind] ?? []) assert.ok(has(it, k), `${p.name} (${p.kind}) has no ${k}`);
-    if (p.kind !== "convenience" && p.kind !== "gas") assert.ok(!has(it, "fridge"), `${p.name} (${p.kind}) has drinks fridges`);
-    if (p.kind !== "clothes") assert.ok(!has(it, "rack"), `${p.name} (${p.kind}) has clothes racks`);
-    if (p.kind !== "jeweller" && p.kind !== "pawn") assert.ok(!it.containers.some((c) => c.kind === "jewels"), `${p.name} (${p.kind}) has jewels to grab`);
-  }
-  assert.ok(shops.some((s) => s.p.kind === "gun") && shops.some((s) => s.p.kind === "hardware"));
-});

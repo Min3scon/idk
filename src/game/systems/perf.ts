@@ -6,11 +6,11 @@ import type { Action } from "../../input";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
 import { setTime, setTimeScale } from "./world";
-import { findOverlaps } from "../../hud/layout";
+import { PANELS, findOverlaps } from "../../hud/layout";
 import { getHud, hudDemo } from "../../hud/hud";
 
 /** Every HUD widget carries data-zone; menus, shop and table panels are listed by class. */
-const ZONES = "[data-zone], .hm-panel, .lm-card, .tp-panel, .mp-panel, .hp-panel, .pk-panel, .hm-phone.on, .ll-screen > *";
+const ZONES = `[data-zone], .ll-screen > *, ${PANELS}`;
 /** Pairs of visible HUD / UI boxes that intersect (must be empty at every size and state). */
 function uiOverlaps() {
   const boxes = [...document.querySelectorAll<HTMLElement>(ZONES)]

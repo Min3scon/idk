@@ -21,7 +21,7 @@ export type FurnitureKind =
   | "rug" | "sofa" | "armchair" | "tv" | "shelf" | "bookshelf" | "plant" | "lamp" | "dresser" | "coffee" | "kitchen" | "stove"
   | "fridge" | "dinette" | "bed" | "wardrobe" | "tub" | "toilet" | "sink" | "bench" | "mailbox" | "desk" | "bigdesk" | "safe"
   | "counter" | "gondola" | "display" | "rack" | "crate" | "pallet" | "booth" | "jukebox" | "pool" | "cell" | "hbed"
-  | "cabinet" | "stairs" | "barberchair" | "water" | "longtable" | "piano" | "locker" | "gunrack" | "guncase" | "toolwall";
+  | "cabinet" | "stairs" | "barberchair" | "water" | "longtable" | "piano" | "locker";
 export type ContainerKind = "drawer" | "register" | "safe" | "jewels" | "locker";
 
 export interface Room extends Rect { kind: RoomKind }
@@ -169,15 +169,11 @@ const RECIPES: Record<RoomKind, Recipe> = {
 /** Shop floors per place kind. */
 const SHOPS: Partial<Record<PlaceKind, Recipe>> = {
   jeweller: { wall: [TILL, ["display", 1.6, 0.6, 1], ["display", 1.6, 0.6, 1], PLANT, LAMP], grid: ["display", 1.6, 0.7, 1, 1.2, 6], rug: true },
-  // toy blasters on wall racks and in glass cases (school-safe: chunky, bright, orange tips); nothing to grab but the till
-  gun: { wall: [TILL, ["gunrack", 2.4, 0.35, 2.2], ["gunrack", 2.4, 0.35, 2.2], ["gunrack", 2.4, 0.35, 2.2], PLANT], grid: ["guncase", 1.8, 0.8, 1, 1.3, 4] },
+  gun: { wall: [TILL, ["rack", 2.4, 0.4, 2], ["rack", 2.4, 0.4, 2], ["display", 1.6, 0.6, 1], PLANT], grid: ["display", 1.6, 0.7, 1, 1.2, 4] },
   clothes: { wall: [TILL, ["shelf", 2.4, 0.5, 1.9], ["shelf", 2.4, 0.5, 1.9], LAMP, PLANT], grid: ["rack", 1.8, 0.6, 1.5, 1.2, 8], rug: true },
   barber: { wall: [TILL, ["barberchair", 0.9, 1.1, 1], ["barberchair", 0.9, 1.1, 1], ["barberchair", 0.9, 1.1, 1], ["bench", 1.8, 0.5, 0.5], PLANT] },
 };
-SHOPS.shoes = { ...SHOPS.clothes!, grid: ["bench", 1.6, 0.5, 0.5, 1.2, 6] }; // shelves of shoes, benches to try them on
-SHOPS.pawn = { wall: [TILL, ["display", 1.6, 0.6, 1], ["tv", 1.5, 0.5, 1.2], ["shelf", 2.4, 0.6, 1.9], ["shelf", 2.4, 0.6, 1.9], PLANT], grid: ["display", 1.6, 0.7, 1, 1.2, 3] };
-SHOPS.hardware = { wall: [TILL, ["toolwall", 2.4, 0.35, 2.2], ["toolwall", 2.4, 0.35, 2.2], ["shelf", 2.4, 0.6, 1.9], ["crate", 1, 1, 0.9], PLANT], grid: ["gondola", 3, 0.9, 1.5, 1.3, 6] };
-SHOPS.garden = { wall: [TILL, ["plant", 0.9, 0.9, 1.6], ["shelf", 2.4, 0.6, 1.9], ["plant", 0.9, 0.9, 1.6], ["crate", 1, 1, 0.9], ["plant", 0.9, 0.9, 1.6]], grid: ["plant", 0.9, 0.9, 1.3, 1, 12] };
+SHOPS.shoes = SHOPS.clothes;
 
 const LOOT: Record<ContainerKind, [number, number]> = { drawer: [15, 60], locker: [20, 90], register: [60, 220], jewels: [150, 500], safe: [300, 1200] };
 const RICH: Partial<Record<InteriorKind, number>> = { mansion: 2.5, bank: 4, trailer: 0.4, office: 1.3 };
@@ -270,7 +266,6 @@ export function generateInterior(i: number): Interior {
     const place2 = (it: WallItem, side: number): boolean => {
       const [fk, len, dep, h, , gap = 0] = it, ns = side % 2 === 0;
       if (side === tillSide) return false;
-      if (side === 2 && room === rooms[0] && h > 1.3) return false; // the camera looks in over the front wall: nothing tall against it
       const a = ns ? R.minX : R.minZ + band[0] + 0.7, e = ns ? R.maxX : R.maxZ - band[2] - 0.7;
       if (e - a < len) return false;
       const reach = gap + dep;

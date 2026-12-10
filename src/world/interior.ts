@@ -284,23 +284,6 @@ function furnish(f: Furniture, tp: Parts, gp: Parts, s: Style) {
     }
     case "gondola": P(RB, 0xf5f0e6, 0, 0, 0, w, 0.12, d); P(BX, 0xd8d0c0, 0, 0, 0, w - 0.1, h, 0.08); for (let y = 0.15; y < h - 0.1; y += 0.45) for (const side of [-1, 1]) { P(BX, 0xf5f0e6, 0, y, side * d / 4, w, 0.04, d / 2 - 0.04); for (let x = -w / 2 + 0.15; x < w / 2 - 0.1; x += 0.22) P(BX, bright(), x, y + 0.04, side * d / 4, 0.16, 0.24, d / 2 - 0.15); } break;
     case "display": P(RB, 0x2a2a3a, 0, 0, 0, w, 0.8, d); P(BX, 0xbfe6ff, 0, 0.8, 0, w - 0.06, 0.22, d - 0.06, true); for (let k = 0; k < 4; k++) P(SP, k % 2 ? 0xf2c230 : 0x3ff6ff, -w / 2 + 0.25 + k * (w - 0.5) / 3, 0.82, 0, 0.12, 0.08, 0.12, true); break;
-    case "gunrack": case "toolwall": { // a pegboard of chunky toy blasters (orange safety tips) or of hammers and wrenches
-      const z = -d / 2 + 0.16, gun = f.kind === "gunrack";
-      P(RB, gun ? 0x2a3a5a : 0xc89050, 0, 0.25, -d / 2 + 0.05, w, h - 0.25, 0.1);
-      P(BX, gun ? 0xff8c1a : 0x3fc6c0, 0, h - 0.18, -d / 2 + 0.11, w - 0.2, 0.08, 0.03, true);
-      for (const y of [0.75, 1.3, 1.85]) for (let x = -w / 2 + 0.35; x < w / 2 - 0.25; x += 0.55) {
-        const col = bright();
-        if (gun) { P(RB, col, x, y, z, 0.36, 0.14, 0.09); P(BX, 0xfff6e6, x + 0.24, y + 0.04, z, 0.14, 0.07, 0.07); P(BX, 0xff8c1a, x + 0.33, y + 0.035, z, 0.05, 0.08, 0.08); P(RB, 0x2a2a30, x - 0.1, y - 0.15, z, 0.09, 0.17, 0.08); }
-        else if (r() < 0.5) { P(BX, wood, x, y - 0.2, z, 0.05, 0.36, 0.05); P(RB, 0x888890, x, y + 0.12, z, 0.22, 0.08, 0.08); }
-        else { P(BX, col, x, y - 0.2, z, 0.06, 0.22, 0.05); P(BX, 0x888890, x, y, z, 0.04, 0.24, 0.04); P(RB, 0x888890, x, y + 0.14, z, 0.12, 0.08, 0.04); }
-      }
-      break;
-    }
-    case "guncase": // a glass-sided counter with toy blasters lying on top
-      P(RB, 0x2a2a3a, 0, 0, 0, w, 0.8, d); P(BX, 0xfff6e6, 0, 0.8, 0, w, 0.04, d);
-      for (const c of [-1, 1]) P(BX, 0xbfe6ff, 0, 0.84, c * (d / 2 - 0.01), w, 0.16, 0.02, true);
-      for (let x = -w / 2 + 0.35; x < w / 2 - 0.2; x += 0.5) { P(RB, bright(), x, 0.84, 0, 0.34, 0.07, 0.13); P(BX, 0xff8c1a, x + 0.2, 0.845, -0.02, 0.06, 0.06, 0.06); }
-      break;
     case "crate": P(RB, 0xc89050, 0, 0, 0, w, h, d); for (const y of [0.25, 0.65]) P(BX, 0x8a5a2a, 0, y * h, 0, w + 0.02, 0.08, d + 0.02); break;
     case "pallet": {
       for (const a of [-1, 1]) for (const c of [-1, 1]) P(BX, 0xff8c1a, a * (w / 2 - 0.05), 0, c * (d / 2 - 0.05), 0.1, h, 0.1);
