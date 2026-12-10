@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ambienceMix, distGain, engineRate, pickVariant, surfaceFor } from "./logic";
+import { ambienceMix, distGain, engineRate, pickVariant, surfaceAt } from "./logic";
+import { ROADS, isIndoors } from "../../shared/town";
+import { RV_ROOM } from "../../shared/rv";
 
 test("pickVariant never repeats the last one and stays in range", () => {
   for (let n = 2; n <= 5; n++) for (let last = -1; last < n; last++) for (let r = 0; r < 1; r += 0.05) {
@@ -26,9 +28,17 @@ test("ambience follows district and time of day", () => {
   assert.equal(ambienceMix("hills", 0, true).birds, 0);
   assert.ok(ambienceMix("casino", 0, true).crowd > 0);
 });
-test("footstep surface", () => {
-  assert.equal(surfaceFor("casino", false), "carpet");
-  assert.equal(surfaceFor("downtown", true), "wood");
-  assert.equal(surfaceFor("hills", false), "grass");
-  assert.equal(surfaceFor("strip", false), "concrete");
+test("footstep surface from where you stand: sand, road, grass, floors inside, metal in the Rover", () => {
+  const r = ROADS[0], mid = [(r.ax + r.bx) / 2, (r.az + r.bz) / 2] as const;
+  assert.equal(surfaceAt(mid[0], mid[1], null), "concrete", "a town road");
+  assert.equal(surfaceAt(-2000, 200, null), "sand", "the desert");
+  assert.equal(surfaceAt(-300, 1000, null), "sand", "the beach");
+  assert.equal(surfaceAt(300, -800, null), "grass", "the hills");
+  assert.ok(isIndoors(0, -20));
+  assert.equal(surfaceAt(0, -20, null), "carpet", "the casino floor");
+  assert.equal(surfaceAt((RV_ROOM.minX + RV_ROOM.maxX) / 2, (RV_ROOM.minZ + RV_ROOM.maxZ) / 2, null), "metal", "inside the Rover");
+  assert.equal(surfaceAt(4100, 4100, "shop"), "tile");
+  assert.equal(surfaceAt(4100, 4100, "hospital"), "tile");
+  assert.equal(surfaceAt(4100, 4100, "house"), "wood");
+  assert.equal(surfaceAt(4100, 4100, "warehouse"), "concrete");
 });

@@ -3,10 +3,12 @@
 import { setChannelVolumes } from "../../audio/mix";
 import { installUiHooks } from "../../audio/ui-hooks";
 import { updateAmbience } from "../../audio/ambience";
-import { surfaceFor } from "../../audio/logic";
+import { surfaceAt } from "../../audio/logic";
 import { footstep, setMusicIntensity, setVolumes, startMusic } from "../../audio/music";
 import { playSample } from "../../audio/samples";
 import { districtOf, isIndoors } from "../../../shared/town";
+import { interiorFor } from "../../../shared/interiors";
+import { interiorStats } from "./interiors";
 import { daylightAt } from "../../world/daylight";
 import { currentHour } from "./world";
 import type { Settings } from "../../ui/settings";
@@ -51,7 +53,8 @@ export const audioSystem: System = {
     const ph = me.stepPhase;
     const district = districtOf(me.x, me.z), indoors = !!me.realm || isIndoors(me.x, me.z);
     if (me.speed > 0.5 && me.grounded && ((lastStepPhase < 0.5 && ph >= 0.5) || ph < lastStepPhase)) {
-      if (!playSample(`step_${surfaceFor(district, indoors)}`)) footstep();
+      const room = me.realm && interiorStats.inside >= 0 ? interiorFor(interiorStats.inside).kind : null;
+      if (!playSample(`step_${surfaceAt(me.x, me.z, room)}`)) footstep();
     }
     updateAmbience(dt, district, daylightAt(currentHour).lamps, indoors);
     lastStepPhase = ph;

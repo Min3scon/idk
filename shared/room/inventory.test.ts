@@ -135,6 +135,28 @@ test("use: food heals (not at full health), potions go through the P1 hook, a us
   assert.equal(s.inv.count(s.a, "potion"), 0);
 });
 
+
+test("eating heals by food type and says how much; at full health you're not hungry", () => {
+  const s = setup();
+  const combat = s.mod<CombatModule>("combat");
+  const hp = () => s.of("arsenal").filter((x) => x.hp !== undefined).pop()!.hp;
+  const eat = (id: "burger" | "pie" | "crisps" | "soda" | "grog") => {
+    s.advance(10_000);
+    combat.damage(s.pl(s.a), 90, null, "fists"); // down to 10
+    s.inv.add(s.a, id, 1);
+    const before = hp();
+    s.room.handle(s.a, { t: "inv_use", slot: 0 });
+    return hp() - before;
+  };
+  const got: Record<string, number> = {};
+  for (const id of ["crisps", "soda", "grog", "burger", "pie"] as const) {
+    got[id] = eat(id);
+    combat.heal(s.a, 100);
+  }
+  assert.deepEqual(got, { crisps: 15, soda: 20, grog: 25, burger: 40, pie: 60 });
+  const feed = s.of("feed").map((f) => f.text).filter((t) => /Pie/i.test(t)).pop() ?? "";
+  assert.match(feed, /\+60/);
+});
 test("combat ammo comes from the inventory: the gun in hand fires, reloads spend ammo items, a dropped gun can't fire", () => {
   const s = setup();
   s.room.handle(s.a, { t: "debug_give", item: "pistol" });

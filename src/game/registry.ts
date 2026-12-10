@@ -1,5 +1,6 @@
 // The frame loop and the ordered system list. Adding a feature = one import + one entry in SYSTEMS.
 
+import { renderTrip } from "../fx/trip";
 import type { ServerMsg } from "../../shared/protocol";
 import type { GameCtx, Mode } from "./context";
 import type { System } from "./system";
@@ -116,7 +117,7 @@ export function startGame(ctx: GameCtx): void {
     ctx.juice.update(rawDt);
     if (++shadowFrame % (ctx.settings.shadows === "low" ? 6 : 3) === 0) ctx.renderer.shadowMap.needsUpdate = true;
     const tr = prof && performance.now();
-    ctx.renderer.render(ctx.scene, ctx.camera);
+    renderTrip(ctx.renderer, ctx.scene, ctx.camera); // plain render when sober
     if (prof) profAdd("render", performance.now() - tr!);
     requestAnimationFrame(frame);
   };

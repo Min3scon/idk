@@ -15,6 +15,8 @@ import type { GameCtx } from "../context";
 import type { System } from "../system";
 import { brewingHook } from "./homes";
 import { doAct } from "./acts";
+import { SOBER, setTrip, tripAt } from "../../fx/trip";
+import { setWorldRate } from "../../audio/samples";
 
 let ctx: GameCtx;
 let panel: HTMLElement | null = null;
@@ -227,7 +229,7 @@ const BEAT: Record<EffectId, [string, string]> = {
   burps: ["✨", "*BURP*"], moonwalk: ["🕺", "hee-hee!"], zoomies: ["💨", "nyoooom!"], cold_feet: ["🥶", "brrr, my toes!"], toast: ["🍞", "...is that toast?"],
   rainbow: ["🌈", "fabulous."], floaty: ["🎈", "wheee!"], dragon: ["🔥", "RAWR!"], grumpy: ["😠", "hmph."], sneezy: ["🤧", "ACHOO!"],
 };
-interface Drunk { fx: EffectId[]; until: number; next: number; beat: number; x: number; z: number; glow?: THREE.Sprite; look?: Look }
+interface Drunk { fx: EffectId[]; start: number; until: number; next: number; beat: number; x: number; z: number; glow?: THREE.Sprite; look?: Look }
 const drunk = new Map<string, Drunk>();
 let glowMat: THREE.SpriteMaterial | null = null;
 function glow() {
@@ -248,7 +250,7 @@ function sober(id: string, d: Drunk) {
   const av = ctx.avatarOf(id);
   d.glow?.removeFromParent();
   if (d.look && av) av.setLook(lookOf(id) ?? d.look);
-  if (id === ctx.net?.myId) ctx.me.fx = { jump: 1, gravity: 1, run: false };
+  if (id === ctx.net?.myId) { ctx.me.fx = { jump: 1, gravity: 1, run: false }; setTrip(SOBER, false); setWorldRate(1); }
 }
 
 function drinkFx(dt: number, now: number) {
@@ -263,6 +265,13 @@ function drinkFx(dt: number, now: number) {
     if (has("cold_feet")) r.position.x += Math.sin(t * 70) * 0.03;
     if (has("moonwalk") && moving) r.rotation.y += Math.PI;
     if (d.glow) d.glow.scale.setScalar(2.4 + Math.sin(t * 4) * 0.3);
+    if (mine) {
+      const tp = tripAt(d.fx, t, (now - d.start) / 1000, (d.until - now) / 1000);
+      setTrip(tp, ctx.lowPower || ctx.software || ctx.settings.quality === "low");
+      setWorldRate(tp.pitch);
+      ctx.me.fx.time = tp.slow;
+      ctx.me.fx.steer = tp.steer;
+    }
     if (has("rainbow") && d.look && Math.floor(t / 0.8) !== Math.floor((t - dt) / 0.8)) av.setLook({ ...d.look, colors: { ...d.look.colors, hair: `hsl(${Math.floor(t / 0.8) * 47 % 360},90%,60%)` } as Look["colors"] });
     if (now < d.next) continue;
     d.next = now + 2400;
@@ -280,7 +289,7 @@ function onDrink(m: { id: string; fx: EffectId[]; ms: number }) {
   if (old) sober(m.id, old);
   const av = ctx.avatarOf(m.id), look = lookOf(m.id);
   if (!av) return;
-  const d: Drunk = { fx: m.fx, until: performance.now() + Math.min(m.ms, 60_000), next: 0, beat: 0, x: av.root.position.x, z: av.root.position.z, look: m.fx.includes("rainbow") ? look : undefined };
+  const d: Drunk = { fx: m.fx, start: performance.now(), until: performance.now() + Math.min(m.ms, 60_000), next: 0, beat: 0, x: av.root.position.x, z: av.root.position.z, look: m.fx.includes("rainbow") ? look : undefined };
   if (m.fx.includes("glowing")) {
     d.glow = new THREE.Sprite(glow());
     d.glow.position.y = 1.0;
