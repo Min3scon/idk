@@ -8,7 +8,8 @@ import { BufferAttribute, BufferGeometry, Mesh, MeshBasicMaterial, type Scene } 
 import { WEAPON, type WeaponId } from "../../shared/combat/weapons";
 import { timeOfDay } from "../../shared/room/clock";
 import { nearestHighway } from "../../shared/terrain";
-import { PLACES, RV_SPOT, districtOf, nearestRoad } from "../../shared/town";
+import { PLACES, RV_SPOT, districtOf, isIndoors, nearestRoad } from "../../shared/town";
+import { RV_ROOM } from "../../shared/rv";
 import type { ServerMsg } from "../../shared/protocol";
 import type { GameCtx } from "../game/context";
 import { CHALLENGE_NAMES } from "../../shared/layout";
@@ -52,6 +53,11 @@ export const subtitle = (who: string, text: string, ms?: number) => api?.subtitl
 export const setPrompt = (text: string | null, key = "E", progress = -1) => api?.prompt(text, key, progress);
 /** The running job's objective, top-left under the stars (null = no job). */
 export const setObjective = (text: string | null) => api?.objective(text);
+export type Goal = { n: number; of: number; text: string; key: string; hint: string };
+/** The starter goal panel under the stars (null = all done); done = the last one was just ticked off. */
+export const setGoal = (g: Goal | null, done = false) => api?.goal(g, done);
+/** A money moment big enough to notice: title, signed amount and why (Lucky Penny, the Tax Man...). */
+export const moneyMoment = (title: string, amount: number, why: string) => api?.moment(title, amount, why);
 /** Esc closes the backpack before the pause menu opens. */
 export const closeBackpack = () => (inv.open ? (api?.inv.close(), true) : false);
 /** F1, selfie mode and the big map hide the HUD. */
@@ -97,6 +103,18 @@ function build(ctx: GameCtx) {
   objective.dataset.zone = "objective";
   const reconnect = el("div", "hm-obj hm-warn", tl, "Lost you for a sec. Reconnecting...");
   reconnect.dataset.zone = "reconnect";
+  const goal = el("div", "hm-goal", tl);
+  goal.dataset.zone = "goal";
+  const goalHead = el("small", "", goal);
+  const goalRow = el("div", "", goal);
+  const goalKey = el("span", "hm-key", goalRow);
+  const goalText = el("b", "", goalRow);
+  const goalHint = el("span", "", goal);
+  let goalOn = false;
+  // top centre: money moments (Lucky Penny, the Tax Man)
+  const moment = el("div", "hm-moment", world);
+  moment.dataset.zone = "moment";
+  let momentUntil = 0, lastEvent: { name: string; blurb: string } | null = null;
 
   // top right
   const tr = el("div", "hm-tr", world);
@@ -182,6 +200,7 @@ function build(ctx: GameCtx) {
 
   const cops = new Map<string, { x: number; z: number; t: number }>();
   const copIds = new Set<string>();
+  let lastRealm: unknown = null;
   let miniAcc = 1, streetAcc = 1, shownCash = NaN, lastDeltaAt = 0, lastKey = "", lastWeapKey = "", lastStars = "";
   let lastReminderDay = 0;
 
@@ -378,6 +397,25 @@ function build(ctx: GameCtx) {
       if (text) setText(objective, text);
       objective.classList.toggle("on", !!text);
     },
+    goal(g: Goal | null, done: boolean) {
+      goalOn = !!g;
+      if (g) {
+        setText(goalHead, `GOAL ${g.n}/${g.of}`);
+        setText(goalKey, g.key);
+        setText(goalText, g.text);
+        setText(goalHint, g.hint);
+      }
+      if (done) { goal.classList.remove("ding"); void goal.offsetWidth; goal.classList.add("ding"); }
+    },
+    moment(title: string, amount: number, why: string) {
+      moment.textContent = "";
+      el("small", "", moment, title);
+      el("b", amount >= 0 ? "up" : "down", moment, formatDelta(amount));
+      el("span", "", moment, why);
+      moment.classList.add("on");
+      momentUntil = performance.now() + 5500;
+      playSound(amount >= 0 ? "bigwin" : "trombone");
+    },
     feed: feedPush,
     subtitle(who: string, text: string, ms = 3500) {
       if (!ctx.settings.subtitles) return;
@@ -405,6 +443,8 @@ function build(ctx: GameCtx) {
       const nameOf = (id: string | null) => (id === net.myId ? "You" : net.state.players.find((p) => p.id === id)?.name ?? "Someone");
       invUi.onMessage(m);
       if (m.t === "chat") chatPush(m.name, m.text);
+      if (m.t === "event" && m.event) lastEvent = { name: m.event.name, blurb: m.event.blurb };
+      if (m.t === "wallet" && m.delta && lastEvent && m.reason === lastEvent.name) api?.moment(lastEvent.name, m.delta, lastEvent.blurb);
       else if (m.t === "challenge_result") feedPush(`${m.by ? nameOf(m.by) : "The house"}: ${CHALLENGE_NAMES[m.kind]} ${Math.round(m.score * 100)}%, ${m.reward > 0 ? "+" : ""}${formatMoney(m.reward)}`, m.reward > 0 ? "money" : "bad");
       if (m.t === "wallet" && m.delta >= 1000) {
         playSound("bigwin");
@@ -444,6 +484,8 @@ function build(ctx: GameCtx) {
       if (!net) return;
       reconnect.classList.toggle("on", net.status === "reconnecting");
       objective.classList.toggle("on", !!objText && !hidden);
+      goal.classList.toggle("on", goalOn && !hidden);
+      if (moment.classList.contains("on") && now > momentUntil) moment.classList.remove("on");
       if (!hidden && !typing && !ctx.modalOpen && ctx.input.pressed("chat")) {
         left.classList.add("typing");
         ctx.input.releaseMouse();
@@ -522,11 +564,13 @@ function build(ctx: GameCtx) {
       }
 
       // street + district (2 Hz)
+      if (ctx.me.realm !== lastRealm) { lastRealm = ctx.me.realm; streetAcc = 1; } // arriving somewhere: say so at once
       if ((streetAcc += dt) > 0.5) {
         streetAcc = 0;
-        const c = nearestRoad(ctx.me.x, ctx.me.z), h = nearestHighway(ctx.me.x, ctx.me.z), r = h.dist < c.dist ? h : c;
-        setText(streetName, r.dist < r.road.width / 2 + 8 ? r.road.name : "");
-        setText(streetArea, districtName(districtOf(ctx.me.x, ctx.me.z)));
+        const { x, z, realm } = ctx.me, inside = realm ? (realm.bounds === RV_ROOM ? "Lucky Rover" : ctx.world.interior.active?.name ?? "Indoors") : isIndoors(x, z) ? "The House" : "";
+        const c = nearestRoad(x, z), h = nearestHighway(x, z), r = h.dist < c.dist ? h : c, d = districtOf(x, z);
+        setText(streetName, inside || (r.dist < r.road.width / 2 + 8 ? r.road.name : ""));
+        setText(streetArea, inside ? "" : districtName(d === "casino" ? "strip" : d)); // "Casino" only inside its doors
       }
 
       // minimap at 15 Hz, zoomed out while driving

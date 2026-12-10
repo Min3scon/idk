@@ -29,6 +29,7 @@ import { actsSystem } from "./systems/acts";
 import { pickupsSystem } from "./systems/pickups";
 import { cutsceneSplitSystem, cutsceneSystem } from "./systems/cutscene";
 import { potionsSystem } from "./systems/potions";
+import { objectivesSystem } from "./systems/objectives";
 
 /** Run order each frame. Movement owners (challenges, vehicles, players) before the camera; world modules after it. */
 export const SYSTEMS: System[] = [
@@ -43,6 +44,7 @@ export const SYSTEMS: System[] = [
   carjackSystem,
   pickupsSystem,
   potionsSystem,
+  objectivesSystem,
   interactSystem,
   homesSystem, // before interiors: the FOR SALE sign takes E at a door that's for sale
   shopsSystem, // before interiors: at a staffed counter, E is "Shop" / "Rob", not "Empty the till"

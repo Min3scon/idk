@@ -108,3 +108,33 @@ export function findRoute(g: RoadGraph, fx: number, fz: number, tx: number, tz: 
   }
   return { points: points.reverse(), length: Math.round(cost[E] * 1000) / 1000 };
 }
+
+/** Nearest point of a polyline to (x, z): segment index and how far along it (0..1). */
+function nearestOn(pts: readonly [number, number][], x: number, z: number): [number, number] {
+  let best = Infinity, bi = 0, bt = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [ax, az] = pts[i], dx = pts[i + 1][0] - ax, dz = pts[i + 1][1] - az, l2 = dx * dx + dz * dz || 1;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)), ex = ax + dx * t - x, ez = az + dz * t - z;
+    if (ex * ex + ez * ez < best) { best = ex * ex + ez * ez; bi = i; bt = t; }
+  }
+  return [bi, bt];
+}
+
+/** The point `ahead` metres down the route from the nearest point to (x, z): where the waypoint arrow aims. */
+export function lookAhead(pts: readonly [number, number][], x: number, z: number, ahead: number): [number, number] {
+  let [i, t] = nearestOn(pts, x, z);
+  for (; i < pts.length - 1; i++, t = 0) {
+    const [ax, az] = pts[i], [bx, bz] = pts[i + 1], len = Math.hypot(bx - ax, bz - az), left = len * (1 - t);
+    if (ahead <= left) { const k = t + ahead / (len || 1); return [ax + (bx - ax) * k, az + (bz - az) * k]; }
+    ahead -= left;
+  }
+  return [...pts[pts.length - 1]] as [number, number];
+}
+
+/** Metres left along the route from the nearest point to (x, z). */
+export function routeLeft(pts: readonly [number, number][], x: number, z: number): number {
+  const [i, t] = nearestOn(pts, x, z);
+  let d = 0;
+  for (let k = i; k < pts.length - 1; k++) d += Math.hypot(pts[k + 1][0] - pts[k][0], pts[k + 1][1] - pts[k][1]) * (k === i ? 1 - t : 1);
+  return d;
+}
