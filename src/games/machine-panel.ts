@@ -2,11 +2,11 @@
 import "./machine-panel.css";
 import type { MachineGame, MachineTable } from "../../shared/protocol";
 import { CRASH_MAX, CRASH_MIN, PLINKO_ROWS, PLINKO_SLOTS, SLOT_SYMBOLS, WHEEL_SEGMENTS } from "../../shared/protocol";
-import { ANIM_MS, COINFLIP_MULT, CRASH_EDGE, crashFlightMs, crashShown, CUPS_MULT, diceMultiplier, diceWinChance, highLowMultiplier, MIN_BET } from "../../shared/tables/machines";
+import { ANIM_MS, COINFLIP_MULT, CRASH_EDGE, crashFlightMs, crashShown, CUPS_MULT, diceMultiplier, diceWinChance, highLowMultiplier, MIN_BET, PUSHER_PRIZES, SCRATCH_PAYS, SCRATCH_SYMBOLS } from "../../shared/tables/machines";
 import type { Net } from "../net/types";
 
 const CHIPS = [10, 50, 100, 250, 500];
-const TITLES: Record<MachineGame, string> = { slots: "Lucky Slots", coinflip: "Coin Flip", wheel: "Prize Wheel", highlow: "High-Low", dice: "Lucky Dice", plinko: "Plonko", crash: "Rocket Cashout", cups: "Shell Shuffle" };
+const TITLES: Record<MachineGame, string> = { slots: "Lucky Slots", coinflip: "Coin Flip", wheel: "Prize Wheel", highlow: "High-Low", dice: "Lucky Dice", plinko: "Plonko", crash: "Rocket Cashout", cups: "Shell Shuffle", pusher: "Coin Pusher", scratch: "Scratch Cards" };
 const CRASH_STEPS = [1.2, 1.5, 2, 3, 5, 10].filter((v) => v >= CRASH_MIN && v <= CRASH_MAX);
 const CARD = ["", "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"];
 const DIE = ["", "⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
@@ -93,6 +93,18 @@ export function openMachinePanel(root: HTMLElement, tableId: string, net: Net): 
       case "crash":
       case "cups":
         return newGameHtml(t, spinning);
+      case "pusher": {
+        const p = d?.game === "pusher" ? d : null, lane = p ? p.lane : 2, pay = !spinning && p ? PUSHER_PRIZES[p.prize] : -1;
+        const lanes = [0, 1, 2, 3, 4].map((i) => `<span class="mp-lane${i === lane && spinning ? " mp-drop" : ""}">${i === lane && p ? "🪙" : "·"}</span>`).join("");
+        const pile = "🪙".repeat(pay > 0 ? Math.min(14, Math.ceil(pay * 2)) : 1);
+        return `<div class="mp-pusher"><div class="mp-lanes">${lanes}</div><div class="mp-ledge${pay > 0 ? " mp-fall" : ""}">${pile}</div></div><div class="mp-sub">${spinning ? "Shove... shove..." : p ? (pay > 0 ? `Knocked off <b>${mult(pay)}</b>!` : "Teetering... nothing fell") : "Drop a coin, shove the pile off the ledge"}</div>`;
+      }
+      case "scratch": {
+        const s = d?.game === "scratch" ? d : null, el = t.last ? net.serverNow() - t.last.at : 1e9;
+        const shown = spinning ? Math.floor((el / ANIM_MS.scratch) * 10) : 9;
+        const cells = (s?.cells ?? [0, 0, 0, 0, 0, 0, 0, 0, 0]).map((c, i) => `<span class="mp-cell${s && i < shown && c === s.win ? " mp-hit" : ""}">${s && i < shown ? SCRATCH_SYMBOLS[c] : "?"}</span>`).join("");
+        return `<div class="mp-scratch">${cells}</div><div class="mp-sub">${!s ? "Three of a kind wins" : spinning ? "Scratch, scratch..." : s.win >= 0 ? `Three ${SCRATCH_SYMBOLS[s.win]}: <b>${mult(SCRATCH_PAYS[s.win])}</b>!` : "No luck. Fancy another?"}</div>`;
+      }
     }
   }
   function newGameHtml(t: MachineTable, spinning: boolean): string {
@@ -138,6 +150,10 @@ export function openMachinePanel(root: HTMLElement, tableId: string, net: Net): 
         const hi = highLowMultiplier(t.card, "higher"), lo = highLowMultiplier(t.card, "lower");
         return `<button class="mp-btn mp-big mp-go" data-act="play" data-choice="higher"${hi > 0 ? dis : " disabled"}>Higher ${hi > 0 ? mult(hi) : ""}</button><button class="mp-btn mp-big mp-red" data-act="play" data-choice="lower"${lo > 0 ? dis : " disabled"}>Lower ${lo > 0 ? mult(lo) : ""}</button><span class="mp-dim">Tie loses · Space = best odds</span>`;
       }
+      case "pusher":
+        return `<button class="mp-btn mp-go mp-big" data-act="play"${dis}>Drop a coin ${kbd}</button><span class="mp-dim">The big pile pays ×${PUSHER_PRIZES[PUSHER_PRIZES.length - 1]}</span>`;
+      case "scratch":
+        return `<button class="mp-btn mp-go mp-big" data-act="play"${dis}>Buy a card ${kbd}</button><span class="mp-dim">Three 7s pay ×${SCRATCH_PAYS[SCRATCH_PAYS.length - 1]}</span>`;
       case "plinko":
         return `<button class="mp-btn mp-go mp-big" data-act="play"${dis}>Drop chip ${kbd}</button><span class="mp-dim">Edges pay ×${PLINKO_SLOTS[0]}</span>`;
       case "crash": {

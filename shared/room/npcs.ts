@@ -210,10 +210,10 @@ export class NpcsModule implements RoomModule {
   private shoot(n: Npc, pid: string) {
     const v = this.api.player(pid);
     if (!v || v.inCar) return;
-    const dx = v.x - n.x, dz = v.z - n.z, d = Math.hypot(dx, dz) || 1, hit = this.api.rng() < (d < 6 ? 0.55 : 0.3);
+    const dx = v.x - n.x, dz = v.z - n.z, d = Math.hypot(dx, dz) || 1, hit = this.api.rng() < (d < 6 ? 0.55 : 0.3), gun = n.gun ?? "pistol";
     const ex = hit ? v.x : v.x + (this.api.rng() - 0.5) * 3, ez = hit ? v.z : v.z + (this.api.rng() - 0.5) * 3;
-    this.api.send(null, { t: "shot", by: n.id, weapon: "pistol", ox: quant(n.x), oy: 1.4, oz: quant(n.z), ex: quant(ex), ey: 1, ez: quant(ez), hit });
-    if (hit) this.api.mod<CombatModule>("combat")?.damage(v, WEAPON.pistol.damage, null, "pistol", "body", dx / d, dz / d);
+    this.api.send(null, { t: "shot", by: n.id, weapon: gun, ox: quant(n.x), oy: 1.4, oz: quant(n.z), ex: quant(ex), ey: 1, ez: quant(ez), hit });
+    if (hit) this.api.mod<CombatModule>("combat")?.damage(v, gun === "shotgun" ? WEAPON.shotgun.damage * 3 : WEAPON.pistol.damage, null, gun, "body", dx / d, dz / d); // shotgun: ~3 of 8 pellets land
   }
 
   remove(id: string) {

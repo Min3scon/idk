@@ -11,6 +11,7 @@ import { combatSystem } from "./systems/combat";
 import { controlsSystem } from "./systems/controls";
 import { interactSystem } from "./systems/interact";
 import { interiorsSystem } from "./systems/interiors";
+import { shopsSystem } from "./systems/shops";
 import { menusSystem } from "./systems/menus";
 import { npcSystem } from "./systems/npc";
 import { npcsSystem } from "./systems/npcs";
@@ -22,6 +23,7 @@ import { wantedSystem } from "./systems/wanted";
 import { worldSystem } from "./systems/world";
 import { hudSystem } from "./systems/hud";
 import { roverSystem } from "./systems/rover";
+import { houseSystem } from "./systems/house";
 import { actsSystem } from "./systems/acts";
 import { pickupsSystem } from "./systems/pickups";
 import { potionsSystem } from "./systems/potions";
@@ -40,8 +42,10 @@ export const SYSTEMS: System[] = [
   pickupsSystem,
   potionsSystem,
   interactSystem,
+  shopsSystem, // before interiors: at a staffed counter, E is "Shop" / "Rob", not "Empty the till"
   interiorsSystem,
   tablesSystem,
+  houseSystem,
   menusSystem,
   hudSystem,
   audioSystem,
@@ -53,7 +57,7 @@ export const SYSTEMS: System[] = [
 ];
 
 /** Server messages fanned out to every system. */
-const MESSAGES: ServerMsg["t"][] = ["welcome", "rv_door", "join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error", "punch", "wake", "event", "grab", "release", "interact", "car", "car_promoted", "car_fx", "honk", "npc", "panic", "traffic", "shot", "hurt", "boom", "revived", "wasted", "held", "arsenal", "interior", "feed", "hand_over", "debt_cleared", "wanted", "busted", "inventory", "act", "potion_text", "potion_reply"];
+const MESSAGES: ServerMsg["t"][] = ["welcome", "rv_door", "join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error", "punch", "wake", "event", "grab", "release", "interact", "car", "car_promoted", "car_fx", "honk", "npc", "panic", "traffic", "shot", "hurt", "boom", "revived", "wasted", "held", "arsenal", "interior", "feed", "hand_over", "debt_cleared", "wanted", "busted", "inventory", "act", "house", "shop", "potion_text", "potion_reply"];
 
 function modeOf(ctx: GameCtx): Mode {
   if (!ctx.net) return "menu";

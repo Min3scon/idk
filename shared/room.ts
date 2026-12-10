@@ -22,8 +22,10 @@ import { NpcsModule } from "./room/npcs";
 import { LobbyModule } from "./room/lobby";
 import { InteriorsModule } from "./room/interiors";
 import { InventoryModule } from "./room/inventory";
+import { ShopsModule } from "./room/shops";
 import { WantedModule } from "./room/wanted";
 import { LifeModule } from "./room/life";
+import { HouseModule } from "./room/house";
 import { TrafficModule } from "./room/traffic";
 import { PotionsModule } from "./room/potions";
 
@@ -79,7 +81,9 @@ export class Room {
       new InteriorsModule(),
       new WantedModule(),
       new InventoryModule(), // before economy: it takes the "pickup" messages for dropped items
+      new ShopsModule(),
       new LifeModule(),
+      new HouseModule(),
       new TrafficModule(),
       new PotionsModule(),
       this.economy,

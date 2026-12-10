@@ -128,7 +128,9 @@ function deal(s: S, oid: string, price: number, name = "Giggle Pop") {
   const o = s.orders().find((x) => x.id === oid)!;
   s.put(s.a, o.x, o.z);
   s.hold(s.a, name);
+  const before = s.sent.length;
   s.send(s.a, { t: "potion_deal", order: oid, price });
+  assert.deepEqual(s.sent.slice(before).filter((x) => x.msg.t === "error").map((x) => x.msg), [], "no refusal");
   return s.of("potion_reply", s.a).pop()!;
 }
 /** A regular: the first starter after a liked sample, then tuned for clean numbers. */
@@ -206,7 +208,7 @@ test("loyalty: a devoted customer takes a 60% markup, orders every 2.4 min, and 
   for (let k = 0; k < 40 && s.pots.customers.length < 5; k++) {
     s.advance(c.next - s.now() + 1000);
     const o = orderOf(s, c.id)!;
-    if (s.potions(s.a).filter((p) => p!.data!.name === "Giggle Pop").reduce((n, p) => n + p!.n, 0) < 3) s.inv.add(s.a, "potion", 10, GIGGLE);
+    if ((s.potions(s.a).find((p) => p!.data!.name === "Giggle Pop")?.n ?? 0) < 3) s.inv.add(s.a, "potion", 10, GIGGLE);
     assert.equal(deal(s, o.id, Math.floor(42 * 1.6 * o.qty)).outcome, "accept", "$42 + 60%");
     assert.equal(c.next - s.now(), 144_000);
   }

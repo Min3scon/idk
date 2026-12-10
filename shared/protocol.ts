@@ -20,9 +20,11 @@ import type { LifeClientMsg } from "./room/life";
 import type { TrafficInfo, TrafficServerMsg } from "./room/traffic";
 import type { LobbyClientMsg, LobbyServerMsg } from "./room/lobby";
 import type { InteriorsClientMsg, InteriorsServerMsg } from "./room/interiors";
+import type { ShopsClientMsg, ShopsServerMsg } from "./room/shops";
 import type { InventoryClientMsg, InventoryServerMsg, ItemId } from "./items";
 import type { WantedClientMsg, WantedServerMsg } from "./room/wanted";
 import type { PotionsClientMsg, PotionsPublic, PotionsServerMsg } from "./room/potions";
+import type { HouseClientMsg, HouseServerMsg, HouseState } from "./room/house";
 
 export interface Look {
   /** Body colour, CSS hex like "#5ad1ff". */
@@ -172,7 +174,7 @@ export interface RouletteTable {
   deadline: number;
 }
 
-export type MachineGame = "slots" | "coinflip" | "wheel" | "highlow" | "dice" | "plinko" | "crash" | "cups";
+export type MachineGame = "slots" | "coinflip" | "wheel" | "highlow" | "dice" | "plinko" | "crash" | "cups" | "pusher" | "scratch";
 
 /** Result of one play on a quick machine game. */
 export type MachineDetail =
@@ -186,7 +188,11 @@ export type MachineDetail =
   /** crash: where the rocket blew up (>= 1, 2 decimals); target: the player's cash-out multiplier. */
   | { game: "crash"; crash: number; target: number }
   /** Cups by position 0..2 (left..right). start: ball position before the shuffle; swaps: indices into CUPS_SWAPS (cosmetic). */
-  | { game: "cups"; start: number; swaps: number[]; ball: number; pick: number };
+  | { game: "cups"; start: number; swaps: number[]; ball: number; pick: number }
+  /** Coin pusher (The House): prize = index into PUSHER_PRIZES; lane 0..4 where the coin dropped (cosmetic). */
+  | { game: "pusher"; prize: number; lane: number }
+  /** Scratch card at the bar: 9 indices into SCRATCH_SYMBOLS; win = the tripled symbol or -1. */
+  | { game: "scratch"; cells: number[]; win: number };
 
 /** Quick games one player plays at a time (others can watch). Seats: 1 (slots, coinflip, highlow, dice) or 4 (wheel: everyone bets on the same spin? no: each seat plays in turn). */
 export interface MachineTable {
@@ -314,6 +320,8 @@ export interface RoomState {
   /** The potion hustle (shared/room/potions.ts): open orders, the recipe book, cauldron level, customer count. */
   potions?: PotionsPublic;
   combat?: CombatPublic;
+  /** The House: shared jackpot, Rocket Rover, the big wheel, heaters (shared/room/house.ts). */
+  house?: HouseState;
 }
 
 // ---- client -> server ----
@@ -324,6 +332,7 @@ export type ClientMsg =
   | { t: "profile"; name: string; look: Look; level: number }
   // Feature messages live beside their room module (shared/room/*.ts): one line each.
   | TablesClientMsg
+  | HouseClientMsg
   | EconomyClientMsg
   | SettingsClientMsg
   | ChallengesClientMsg
@@ -335,6 +344,7 @@ export type ClientMsg =
   | LifeClientMsg
   | LobbyClientMsg
   | InteriorsClientMsg
+  | ShopsClientMsg
   | InventoryClientMsg
   | WantedClientMsg
   | PotionsClientMsg;
@@ -352,6 +362,7 @@ export type ServerMsg =
   | { t: "feed"; text: string; kind: "win" | "big" | "loss" | "info" | "danger" }
   | { t: "error"; msg: string }
   | TablesServerMsg
+  | HouseServerMsg
   | EconomyServerMsg
   | ChallengesServerMsg
   | CarsServerMsg
@@ -361,6 +372,7 @@ export type ServerMsg =
   | NpcsServerMsg
   | TrafficServerMsg
   | InteriorsServerMsg
+  | ShopsServerMsg
   | InventoryServerMsg
   | WantedServerMsg
   | PotionsServerMsg
