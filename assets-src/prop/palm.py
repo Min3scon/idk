@@ -21,3 +21,4 @@ parts.append(ball(0.32, top, 0x6A4A2A, seg=6, rings=4))
 fronds += [ball(0.13, (top[0] + 0.22 * math.cos(math.radians(a)), top[1] + 0.22 * math.sin(math.radians(a)), top[2] - 0.28), "brown", seg=6, rings=4) for a in (30, 150, 270)]
 node("palm", parts, extra=fronds)
 result = gate("prop", "palm", 600)
+result["lod"] = lod("prop", "palm", 70)

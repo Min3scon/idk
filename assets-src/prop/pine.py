@@ -12,3 +12,4 @@ parts = [cyl(0.2, 1.6, (0, 0, 0.8), "darkwood", seg=6),
          cyl(0.95, 1.6, (0, 0, 4.0), 0x1F5A3A, seg=8, r2=0.0)]
 node("pine", parts)
 result = gate("prop", "pine", 600)
+result["lod"] = lod("prop", "pine", 40)

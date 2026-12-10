@@ -825,3 +825,47 @@ def sheet(names, out_name, per_row=2, step=2):
     im.save()
     bpy.data.images.remove(im)
     return out
+
+
+# ---------------------------------------------------------------- street-prop helpers (ticket A6)
+
+def stripes(ob, n, color, mat="toon"):
+    """Every other of n wedges around Z (a lathe's segments) gets colour + material: umbrella panels."""
+    k = MATS.index(mat)
+    odd = lambda c: int((math.atan2(c.y - ob.location.y, c.x - ob.location.x) % (2 * math.pi)) / (2 * math.pi / n) + 1e-4) % 2 == 1
+    for p in ob.data.polygons:
+        if odd(p.center):
+            p.material_index = k
+    return paint(ob, color, lambda c, nrm: odd(c))
+
+
+def lod(cat, name, target):
+    """Far LOD: every mesh node joined into one copy, collapse-decimated towards `target` triangles with materials and
+    vertex colours kept -> public/models/<cat>/<name>_lod.glb (+ previews). Removes the full model from the scene
+    (run it after gate()). Returns (tris, kb)."""
+    src = [o for o in bpy.data.objects if o.type == "MESH"]
+    cps = []
+    for o in src:
+        c = o.copy()
+        c.data = o.data.copy()
+        c.modifiers.clear()
+        bpy.context.scene.collection.objects.link(c)
+        cps.append(c)
+    with bpy.context.temp_override(active_object=cps[0], object=cps[0], selected_objects=cps, selected_editable_objects=cps):
+        bpy.ops.object.join()
+    ob = cps[0]
+    for o in src:
+        bpy.data.objects.remove(o)
+    tris = lambda: sum(len(p.vertices) - 2 for p in ob.data.polygons)
+    for _ in range(4):
+        if tris() <= target * 1.1:
+            break
+        mod(ob, "DECIMATE", decimate_type="COLLAPSE", ratio=max(0.02, target / tris()), use_collapse_triangulate=True)
+    clean(ob, recalc=True)
+    me = ob.data
+    me.shade_smooth()
+    me.set_sharp_from_angle(angle=math.radians(40))
+    ob.name = me.name = name + "_lod"
+    path = export(cat, name + "_lod")
+    preview(name + "_lod")
+    return tris(), round(os.path.getsize(path) / 1024, 1)

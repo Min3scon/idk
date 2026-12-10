@@ -16,3 +16,4 @@ parts = [lathe([(0.0, 0.0), (4.2, 0.0), (4.25, 0.55), (4.1, 0.7), (3.85, 0.7), (
          ball(0.55, (0, 0, 2.75), 0x7FE8FF, "glow", seg=8, rings=5, scale=(1, 1, 1.4))]
 node("fountain", parts)
 result = gate("prop", "fountain", 600)
+result["lod"] = lod("prop", "fountain", 100)
