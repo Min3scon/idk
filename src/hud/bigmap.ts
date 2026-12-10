@@ -4,7 +4,7 @@
 import { PLACES, ROADS, RV_SPOT, TOWN_BOUNDS as B } from "../../shared/town";
 import type { GameCtx } from "../game/context";
 import { getRoute, getWaypoint, hudFlags, setWaypoint } from "./hud";
-import { BLIP, GUN_BLIP, ICON, drawBlip } from "./icons";
+import { BLIP, GUN_BLIP, HOME_BG, ICON, drawBlip, homeBlips } from "./icons";
 import { MAP_COL, districtLabels, drawWorld } from "./maplayer";
 import { project, unproject, type MapView } from "./mapview";
 
@@ -91,6 +91,10 @@ export function createBigMap(ctx: GameCtx, onClose: () => void) {
       const b = BLIP[p.kind];
       drawBlip(g, x, y, 9, p.kind === "gun" ? GUN_BLIP : ICON[b.icon], b.bg, b.fg, p.kind === "gun");
       if (view.scale >= 1.4) label(p.name, x, y + 19, "800 12px Nunito, sans-serif", "#fff1d6");
+    }
+    for (const p of homeBlips) {
+      const [x, y] = toScreen(p.x, p.z);
+      drawBlip(g, x, y, 11, ICON.house, HOME_BG, "#1b0f2e");
     }
     const [rx, ry] = toScreen(RV_SPOT.x, RV_SPOT.z);
     drawBlip(g, rx, ry, 11, ICON.rover, "#f2b632", "#1b0f2e");

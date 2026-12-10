@@ -167,6 +167,15 @@ export class CombatModule implements RoomModule {
   }
 
   /** Food and potions (inventory uses): false when down or already at full health. */
+  /** Put on fresh body armour (gun shops): false if what you wear is still full. */
+  wear(pid: string): boolean {
+    const p = this.api.player(pid), f = this.f.get(pid);
+    if (!p || !f || f.armour >= MAX_ARMOUR) return false;
+    f.armour = MAX_ARMOUR;
+    this.sendArsenal(p);
+    return true;
+  }
+
   heal(pid: string, n: number): boolean {
     const p = this.api.player(pid), f = this.f.get(pid);
     if (!p || !f || f.downedUntil || f.hp >= MAX_HP) return false;
