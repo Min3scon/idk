@@ -108,6 +108,7 @@ export class HomesModule implements RoomModule {
   }
 
   onLeave(p: Player) {
+    this.mark(p);
     for (const m of this.pledges.values()) m.delete(p.id);
     if (this.votes.delete(p.id)) this.sleepNews();
   }
@@ -236,10 +237,6 @@ export class HomesModule implements RoomModule {
     const l = home && LISTING_BY.get(home[0]);
     if (l) Object.assign(p, { x: l.door.x + Math.sin(l.door.ry) * 2.5, z: l.door.z + Math.cos(l.door.ry) * 2.5, ry: l.door.ry });
     else if (w) Object.assign(p, { x: w[0], z: w[1] });
-  }
-
-  onLeave(p: Player) {
-    this.mark(p);
   }
 
   saveRun() {
