@@ -11,25 +11,37 @@ import { createAvatar, type Avatar } from "../../avatar/avatar";
 import { createPuffs } from "../../npc/net/puffs";
 import { createTrack, pushSample, sampleAt } from "../../npc/net/interp";
 import type { PedInfo } from "../../world/townlife-peds";
+import { oof, yelp } from "../../audio/voices";
 import { playSound } from "../../ui/sounds";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
 
-const MAX_AVATARS = 32, LOD_DIST = 60, LOD_STEP = 1 / 15, STALE_MS = 1500, POOF_MS = 8000, RENDER_DELAY = 130;
+// Weak PCs draw fewer, closer people (each avatar is a handful of draw calls); the host sends up to 160 m.
+const LOD_DIST = 45, LOD_STEP = 1 / 15, STALE_MS = 1500, POOF_MS = 8000, RENDER_DELAY = 130;
 const HAT_IDS = ["cap", "beanie", "cowboy", "tophat", "none"] as const;
 
-interface View { info: NpcState; track: Float64Array; av: Avatar | null; lastSnap: number; lastX: number; lastZ: number; acc: number; deadAt: number; anim: Anim | "" }
+interface View { info: NpcState; track: Float64Array; av: Avatar | null; lastSnap: number; lastX: number; lastZ: number; acc: number; deadAt: number; anim: Anim | ""; y: number }
 
 let ctx: GameCtx;
 let puffs: ReturnType<typeof createPuffs>;
 const views = new Map<string, View>();
 const pool: Avatar[] = [];
-let active = 0;
+let active = 0, maxAvatars = 26, drawR = 70;
+let talkId: string | null = null;
+
+/** "Talk to <name>" when someone networked is right in front of me, else "". */
+export function npcTalkLabel(): string { return talkId ? `Talk to ${views.get(talkId)?.info.name ?? "them"}` : ""; }
+/** E on them: they stop, face you and answer (host: shared/room/life.ts). true = there was someone. */
+export function talkNpc(): boolean {
+  if (!talkId) return false;
+  ctx.net.send({ t: "npc_talk", id: talkId });
+  return true;
+}
 const pos = { x: 0, z: 0, ry: 0 };
 const ped: PedInfo = { x: 0, z: 0, ry: 0, shirt: 0, hat: 0 };
 
 function acquire(v: View) {
-  if (v.av || active >= MAX_AVATARS) return;
+  if (v.av || active >= maxAvatars) return;
   const pooled = pool.pop();
   const av = pooled ?? createAvatar(v.info.look, ctx.quality);
   if (pooled) av.setLook(v.info.look);
@@ -42,6 +54,7 @@ function acquire(v: View) {
 function release(v: View) {
   if (!v.av) return;
   v.av.setKO(false);
+  v.av.setHeld(null);
   v.av.getUp();
   ctx.scene.remove(v.av.root);
   pool.push(v.av);
@@ -134,12 +147,12 @@ function onEvent(m: Extract<ServerMsg, { t: "npc" }>) {
       }
       av.flinch(Math.atan2(-m.dx, -m.dz) - av.root.rotation.y);
       puffs.puff(at.x - m.dx * 0.3, 1.3, at.z - m.dz * 0.3, 0.25, 5);
-      if (Math.hypot(at.x - ctx.me.x, at.z - ctx.me.z) < 14) playSound("punch");
+      if (Math.hypot(at.x - ctx.me.x, at.z - ctx.me.z) < 14) { playSound("punch"); yelp(Math.hypot(at.x - ctx.me.x, at.z - ctx.me.z)); }
       return;
     case "ko":
       v.info.mood = "ko";
       av?.setKO(true);
-      if (at && Math.hypot(at.x - ctx.me.x, at.z - ctx.me.z) < 14) playSound("ko");
+      if (at && Math.hypot(at.x - ctx.me.x, at.z - ctx.me.z) < 14) { playSound("ko"); oof(Math.hypot(at.x - ctx.me.x, at.z - ctx.me.z)); }
       return;
     case "wake": v.info.mood = "flee"; v.anim = ""; av?.setKO(false); av?.getUp(); return;
     case "die":
@@ -158,11 +171,12 @@ function onSnap(m: Extract<ServerMsg, { t: "snap" }>) {
     let v = views.get(e.id);
     if (!v) {
       if (!e.full) continue;
-      v = { info: e.full, track: createTrack(), av: null, lastSnap: 0, lastX: e.x, lastZ: e.z, acc: 0, deadAt: e.full.mood === "dead" ? performance.now() : 0, anim: "" };
+      v = { info: e.full, track: createTrack(), av: null, lastSnap: 0, lastX: e.x, lastZ: e.z, acc: 0, deadAt: e.full.mood === "dead" ? performance.now() : 0, anim: "", y: 0 };
       views.set(e.id, v);
     } else if (e.full) v.info = e.full;
     pushSample(v.track, m.serverTime, e.x, e.z, e.ry);
     v.info.anim = e.anim;
+    v.y = e.y ?? 0;
     v.lastSnap = m.serverTime;
   }
 }
@@ -172,36 +186,48 @@ export const npcsSystem: System = {
   init(c) {
     ctx = c;
     puffs = createPuffs(c.scene);
+    if (c.quality === "high") { maxAvatars = 40; drawR = 95; }
   },
   update(dt, now) {
     puffs.update(dt);
     if (!ctx.net) return;
     const st = ctx.net.serverNow(), renderTime = st - RENDER_DELAY, me = ctx.me;
-    for (const v of views.values()) {
+    ctx.world.townLife.traffic.renderAt = renderTime;
+    const fx = Math.sin(me.ry), fz = Math.cos(me.ry);
+    let talkD = 2.6;
+    talkId = null;
+    for (const [id, v] of views) {
       if (st - v.lastSnap > STALE_MS) { release(v); continue; } // out of my view
       if (v.deadAt && now - v.deadAt > POOF_MS) {
         if (v.av) { const p = v.av.root.position; puffs.puff(p.x, 0.6, p.z, 0.6, 10); release(v); }
         continue; // poofed; the host sends "gone" a little later
       }
+      v.acc += dt;
+      sampleAt(v.track, renderTime, pos);
+      const d = Math.hypot(pos.x - me.x, pos.z - me.z);
+      if (d > drawR) { release(v); continue; } // beyond the fog: no avatar
       acquire(v);
       const av = v.av;
       if (!av) continue;
-      v.acc += dt;
-      const far = Math.hypot(av.root.position.x - me.x, av.root.position.z - me.z) > LOD_DIST;
-      if (far && v.acc < LOD_STEP) continue;
-      sampleAt(v.track, renderTime, pos);
+      const mood = v.info.mood;
+      if (d < talkD && mood !== "ko" && mood !== "dead" && mood !== "fight" && !ctx.myCarId() && inFront(pos.x - me.x, pos.z - me.z, d, fx, fz)) { talkD = d; talkId = id; }
+      if (d > LOD_DIST && v.acc < LOD_STEP) continue;
       const speed = Math.hypot(pos.x - v.lastX, pos.z - v.lastZ) / Math.max(v.acc, 0.001);
       v.lastX = pos.x; v.lastZ = pos.z;
-      const mood = v.info.mood;
-      if (mood !== "ko" && mood !== "dead" && v.info.anim !== v.anim) { v.anim = v.info.anim; av.setAnim(v.info.anim); }
+      if (mood !== "ko" && mood !== "dead" && v.info.anim !== v.anim) {
+        v.anim = v.info.anim;
+        av.setAnim(v.info.anim);
+        av.setHeld(v.anim === "aimPistol" ? "pistol" : v.anim === "phone" ? "phone" : null); // drawn gun / phone out
+      }
       // A body stays where it fell (placed once if it was already down when it came into view).
-      if (mood !== "dead" || !v.anim) { av.root.position.set(pos.x, 0, pos.z); av.root.rotation.y = pos.ry; if (mood === "dead") v.anim = "dead"; }
+      if (mood !== "dead" || !v.anim) { av.root.position.set(pos.x, v.y, pos.z); av.root.rotation.y = pos.ry; if (mood === "dead") v.anim = "dead"; }
       av.update(v.acc, speed);
       v.acc = 0;
     }
   },
   onMessage(m) {
-    if (m.t === "snap") onSnap(m);
+    if (m.t === "snap") { onSnap(m); if (m.traffic) ctx.world.townLife.traffic.sync(m.serverTime, m.traffic, m.tinfo); }
+    else if (m.t === "traffic") ctx.world.townLife.traffic.honk(m.id);
     else if (m.t === "npc") onEvent(m);
     else if (m.t === "panic") { ctx.world.townLife.peds.panic(m.x, m.z, m.r); ctx.world.townLife.traffic.panic(m.x, m.z, m.r); }
     else if (m.t === "welcome") { for (const v of views.values()) release(v); views.clear(); } // fresh host: start over

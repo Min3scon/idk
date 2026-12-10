@@ -12,10 +12,10 @@
 import type { Collider } from "../colliders";
 import { CASINO_SHELL, DEALERSHIP, PLACES, TOWN_BUILDINGS, townBlocked, type Place, type PlaceKind, type Rect, type TownBuilding } from "../town";
 
-export type InteriorKind = "house" | "apartment" | "office" | "shop" | "warehouse" | "diner" | "bar" | "bank" | "police" | "hospital" | "mansion" | "trailer";
+export type InteriorKind = "house" | "apartment" | "office" | "shop" | "warehouse" | "diner" | "bar" | "bank" | "police" | "hospital" | "mansion" | "trailer" | "chapel";
 export type RoomKind =
   | "living" | "kitchen" | "bedroom" | "bath" | "hall" | "open" | "boss" | "breakroom" | "shopfloor" | "stock" | "storage"
-  | "dining" | "barroom" | "lobby" | "vault" | "cells" | "ward" | "study" | "diningroom";
+  | "dining" | "barroom" | "lobby" | "vault" | "cells" | "ward" | "study" | "diningroom" | "nave";
 /** Furniture is drawn by kind (src/world/interior.ts), later swappable for Blender GLBs named furniture/<kind>. */
 export type FurnitureKind =
   | "rug" | "sofa" | "armchair" | "tv" | "shelf" | "bookshelf" | "plant" | "lamp" | "dresser" | "coffee" | "kitchen" | "stove"
@@ -109,7 +109,8 @@ function kindOf(b: TownBuilding, p: Place | undefined): InteriorKind {
     default: return "shop";
   }
   switch (b.style) {
-    case "tower": case "office": case "chapel": return "office";
+    case "chapel": return "chapel";
+    case "tower": case "office": return "office";
     case "shop": case "pawn": case "gas": return "shop";
     case "apartment": case "hotel": case "motel": return "apartment";
     case "house": case "shack": return "house";
@@ -132,6 +133,7 @@ const PLANS: Record<InteriorKind, Plan> = {
   bank: { main: "lobby", back: ["vault", "boss"], front: 0.6, rows: false, h: 4, label: "Bank" },
   police: { main: "lobby", back: ["open", "cells", "boss", "cells"], front: 0.5, rows: true, h: 3.4, label: "Police Station" },
   hospital: { main: "lobby", back: ["ward", "ward", "open", "ward"], front: 0.45, rows: true, h: 3.4, label: "Hospital" },
+  chapel: { main: "nave", back: ["boss"], front: 0.8, rows: false, h: 5, label: "Chapel" },
 };
 
 // [kind, along the wall, depth, height, only this side (0 N, 1 E, 2 S, 3 W), gap to the wall]
@@ -159,6 +161,7 @@ const RECIPES: Record<RoomKind, Recipe> = {
   lobby: { wall: [["counter", 5, 0.8, 1.1, 3, 1.3], ["bench", 1.8, 0.5, 0.5], ["plant", 0.8, 0.8, 1.6], ["plant", 0.8, 0.8, 1.6], ["water", 0.5, 0.5, 1.3]], rug: true },
   vault: { wall: [["safe", 1, 0.9, 1.4], ["safe", 1, 0.9, 1.4], ["locker", 2, 0.5, 2], ["locker", 2, 0.5, 2], ["safe", 1, 0.9, 1.4]] },
   cells: { wall: [["cell", 2.6, 2, 2.4, 0], ["bench", 1.6, 0.5, 0.5], ["locker", 1.6, 0.5, 1.9]] },
+  nave: { wall: [["longtable", 3, 0.9, 1, 0], ["piano", 1.6, 0.7, 1.2], ["plant", 0.8, 0.8, 1.6], ["plant", 0.8, 0.8, 1.6], LAMP, LAMP], grid: ["bench", 3, 0.6, 0.5, 0.9, 12] },
   ward: { wall: [["hbed", 1, 2.1, 0.75, 0], ["hbed", 1, 2.1, 0.75, 0], ["hbed", 1, 2.1, 0.75, 0], ["cabinet", 0.9, 0.5, 1.4], PLANT] },
   study: { wall: [["bookshelf", 1.6, 0.45, 2.2], ["bookshelf", 1.6, 0.45, 2.2], ["safe", 0.8, 0.8, 1], ["armchair", 0.9, 0.9, 0.85], ["plant", 0.7, 0.7, 1.4]], grid: ["bigdesk", 2, 1.7, 0.8, 1, 1], rug: true },
   diningroom: { wall: [["cabinet", 1.6, 0.5, 1], ["plant", 0.8, 0.8, 1.5], ["piano", 1.6, 0.7, 1.1], LAMP], grid: ["longtable", 3.2, 1.9, 0.78, 1, 1], rug: true },

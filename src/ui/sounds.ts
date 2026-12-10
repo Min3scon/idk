@@ -1,6 +1,8 @@
 // All sounds are synthesised with WebAudio: no files to load.
 // The AudioContext is created on the first user gesture (browsers block audio before that).
 
+import { playSample, preload, type SampleId } from "../audio/samples";
+
 export type SoundName = "click" | "chip" | "card" | "win" | "bigwin" | "lose" | "tick" | "alarm" | "spin" | "gameover" | "coin" | "flop" | "whoosh" | "punch" | "ko";
 
 let ctx: AudioContext | null = null;
@@ -30,7 +32,9 @@ function ensure() {
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   }
   if (ctx.state === "suspended") void ctx.resume();
+  if (!warmed) { warmed = true; preload(["ui_click", "step_concrete", "step_grass", "punch", "whoosh", "cash", "card", "chip", "door_open", "car_door", "car_bonk"]); }
 }
+let warmed = false;
 
 if (typeof window !== "undefined") {
   for (const ev of ["pointerdown", "keydown", "touchend"] as const) window.addEventListener(ev, ensure, { capture: true, passive: true });
@@ -67,8 +71,13 @@ function noise(at: number, dur: number, vol: number, fFrom: number, fTo: number,
   s.stop(at + dur + 0.02);
 }
 
+/** Which recorded sample (public/sfx) backs each synth sound; the synth voice stays as the fallback until it has loaded. */
+export const SAMPLE_FOR: Partial<Record<SoundName, SampleId>> = { click: "ui_click", chip: "chip", card: "card", win: "win", bigwin: "bigwin", lose: "lose", tick: "wheel_tick", coin: "cash", flop: "thud", whoosh: "whoosh", punch: "punch", ko: "punch_heavy" };
+
 export function playSound(name: SoundName): void {
   if (muted || !ctx) return;
+  const smp = SAMPLE_FOR[name];
+  if (smp && playSample(smp)) { if (name === "bigwin") playSample("cash", { delay: 0.25 }); return; }
   const t = ctx.currentTime + 0.01;
   switch (name) {
     case "click":
@@ -153,6 +162,7 @@ export function setMuted(m: boolean): void {
 export const isMuted = () => muted;
 
 let volScale = 1;
+export const getSfxVolume = () => volScale;
 /** Sound-effect volume from settings (master × sfx, 0..1). */
 export function setSfxVolume(v: number): void {
   volScale = v;

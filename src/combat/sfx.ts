@@ -2,6 +2,7 @@
 // quieter and duller with distance. Nodes are created per shot (Web Audio nodes are one-shot by design).
 
 import type { WeaponId } from "../../shared/combat/weapons";
+import { playSample } from "../audio/samples";
 import { sfxBus } from "../ui/sounds";
 
 interface Voice { cut: number; len: number; vol: number; f0: number; thump: number }
@@ -63,22 +64,26 @@ export function gunSound(w: WeaponId, dist: number) {
   if (!v) return;
   const k = fall(dist);
   burst(v.cut * (dist > 40 ? 0.45 : 1), v.len * (1 + dist / 80), v.vol * k, v.f0, v.thump * k);
+  if (dist < 10 && w !== "launcher") playSample("shell", { delay: 0.3 + Math.random() * 0.15, vol: w === "shotgun" ? 1.4 : 1 });
 }
 
 export function boomSound(dist: number) {
   const k = fall(dist * 0.6);
+  if (playSample("explosion", { dist: dist * 0.6, rate: 0.9 })) return;
   burst(600, 0.9, 1.1 * k, 70, 1.2 * k);
   // Firework crackle.
   for (let i = 0; i < 6; i++) burst(6000, 0.05, 0.35 * k, 0, 0, 0.18 + i * 0.07 + Math.random() * 0.05, "highpass");
 }
 
 export function reloadSound() {
+  if (playSample("reload_a")) { playSample("reload_b", { delay: 0.35 }); return; }
   tone(900, 0.04, 0.12);
   tone(520, 0.05, 0.14, 0.25);
   tone(1200, 0.03, 0.12, 0.45);
 }
 
 export function emptySound() {
+  if (playSample("empty")) return;
   tone(1500, 0.025, 0.1, 0, "triangle");
 }
 
