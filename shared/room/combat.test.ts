@@ -63,6 +63,7 @@ test("the host rejects impossible shots", () => {
   later(); s.put(s.a, 381.5, -110); s.put(s.b, 381.5, -35); s.shoot({ weapon: "rifle", dx: 0, dz: 1 });
   assert.equal(s.of("hurt").length, 0, "through a building");
   s.put(s.a, 0, -512); s.put(s.b, 10, -512);
+  s.room.handle(s.a, { t: "inv_select", slot: 0 }); // back to the pistol
   later(); for (let i = 0; i < 6; i++) s.shoot();
   assert.equal(s.of("hurt").length, 3, "fire rate: a burst of 3 is forgiven, the rest are dropped");
 });

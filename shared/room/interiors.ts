@@ -8,6 +8,7 @@ import { DOORS, ENTER_RANGE, SEARCH_MS, SEARCH_RANGE, interiorFor, type Interior
 import { TOWN_BUILDINGS } from "../town";
 import { pub, type Player, type RoomApi, type RoomModule } from "./module";
 import { timeOfDay, type ClockModule } from "./clock";
+import type { InventoryModule } from "./inventory";
 import type { NpcsModule } from "./npcs";
 import type { NpcKind } from "../npc/sim";
 
@@ -156,6 +157,7 @@ export class InteriorsModule implements RoomModule {
     this.searching.delete(p.id);
     this.looted.set(id, this.time().day);
     this.api.give(p.id, c.loot, `robbed ${it.name}`);
+    this.api.mod<InventoryModule>("inventory")?.loot(p, c.kind);
     this.send(null, { t: "interior", ev: "looted", id, by: p.id, amount: c.loot });
     this.api.mod<NpcsModule>("npcs")?.crime({ kind: "rob", x: c.x, z: c.z, by: p.id });
     this.wanted(p, "burglary", b);
