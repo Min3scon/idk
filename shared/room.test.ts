@@ -467,6 +467,12 @@ test("shark: collects max($400, 4%) at 06:00 from the crew bank first, then cash
   const st = s.last("state")!.state;
   assert.deepEqual([st.debt, st.sharkHeat], [24_000, 0]);
   assert.deepEqual(s.eco().log.map((m) => [m.who, m.n, m.k]), [["Sal", 800, "shark"]], "the bank part is in the log");
+  // Nothing silent: each pocket gets a wallet line, the crew one line naming every part.
+  assert.deepEqual([s.last("wallet", a), s.last("wallet", b)], [
+    { t: "wallet", money: 200, delta: -100, by: a, reason: "Sal's 06:00 collection" },
+    { t: "wallet", money: 200, delta: -100, by: b, reason: "Sal's 06:00 collection" },
+  ]);
+  assert.equal(s.last("feed")!.text, "Sal's 06:00 collection: $1,000 ($800 from the crew bank, $100 from Alice, $100 from Bob). Keep the crew bank topped up so he leaves your pockets alone.");
   s.advance(60_000); // 07:00: once a day
   assert.equal(s.last("state")!.state.debt, 24_000);
 });

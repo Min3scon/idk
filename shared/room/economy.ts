@@ -283,12 +283,12 @@ export class EconomyModule implements RoomModule {
   // ---- the crew bank ----
 
   /** Log a crew bank move and tell the crew ("Lucas took $500 from the crew bank"). */
-  private moved(who: string, k: BankMove["k"], n: number) {
+  private moved(who: string, k: BankMove["k"], n: number, announce = true) {
     const t = timeOfDay(this.api.mod<ClockModule>("clock").clock, this.api.now());
     const m: BankMove = { who, n, k, day: t.day, min: t.hour * 60 + t.minute };
     this.log.push(m);
     if (this.log.length > BANK_LOG) this.log.splice(0, this.log.length - BANK_LOG);
-    this.api.send(null, { t: "feed", text: moveText(m), kind: k === "shark" ? "danger" : "win" });
+    if (announce) this.api.send(null, { t: "feed", text: moveText(m), kind: k === "shark" ? "danger" : "win" });
   }
 
   private bank(p: Player, action: unknown, amount: unknown) {
@@ -353,11 +353,11 @@ export class EconomyModule implements RoomModule {
     this.collectedDay = day;
     if (this.debt <= 0 || this.api.mod<SettingsModule>("settings").settings.shark === "off") return;
     const due = Math.min(this.debt, Math.max(COLLECT_MIN, Math.ceil(this.debt * COLLECT_RATE)));
-    const crew = [...this.api.players()];
+    const crew = [...this.api.players()], had = crew.map((q) => q.cash);
     const fromBank = Math.min(due, this.crewBank);
     let left = due - fromBank;
     this.crewBank -= fromBank;
-    if (fromBank) this.moved("Sal", "shark", fromBank);
+    if (fromBank) this.moved("Sal", "shark", fromBank, false); // the summary line below says it
     let payers = crew.filter((q) => q.cash > 0);
     while (left > 0 && payers.length) {
       const share = Math.ceil(left / payers.length);
@@ -371,10 +371,19 @@ export class EconomyModule implements RoomModule {
     const fee = Math.ceil(left * LATE_FEE);
     this.debt += fee - (due - left);
     this.sharkHeat = left > 0 ? Math.min(MAX_HEAT, this.sharkHeat + 1) : Math.max(0, this.sharkHeat - 1);
+    // Nobody's cash goes silently (Q3): each payer gets a wallet line, the crew one line saying who paid what and why.
+    const parts = fromBank ? [`${usd(fromBank)} from the crew bank`] : [];
+    crew.forEach((q, i) => {
+      const n = had[i] - q.cash;
+      if (!n) return;
+      parts.push(`${usd(n)} from ${q.name}`);
+      this.api.send(q.id, { t: "wallet", money: q.cash, delta: -n, by: q.id, reason: "Sal's 06:00 collection" });
+    });
     for (const q of crew) this.api.send(null, { t: "player", player: pub(q) });
+    const paid = parts.length ? ` (${parts.join(", ")})` : "";
     this.api.send(null, left > 0
-      ? { t: "feed", text: `The shark came for $${due} and got $${due - left}. +$${fee} late fee. He's sending people.`, kind: "danger" }
-      : { t: "feed", text: `The shark collected $${due}.`, kind: "info" });
+      ? { t: "feed", text: `Sal's 06:00 collection: he came for ${usd(due)} and got ${usd(due - left)}${paid}. +${usd(fee)} late fee. He's sending people.`, kind: "danger" }
+      : { t: "feed", text: `Sal's 06:00 collection: ${usd(due)}${paid}. Keep the crew bank topped up so he leaves your pockets alone.`, kind: "info" });
     this.afterDebt();
   }
 
