@@ -4,7 +4,7 @@
 
 import * as THREE from "three";
 import { ITEMS, type ItemId } from "../../../shared/items";
-import { BASES, BATCH, CAULDRON_COST, EFFECTS, MAX_MIX, MIXINS, brewEffects, effectNames, fairPrice, supplyPrice, type BaseId, type EffectId, type PotionData, type StreetOutcome } from "../../../shared/potions";
+import { BASES, BATCH, BOTTLES, CAULDRON_COST, EFFECTS, FANCY_COST, FANCY_PCT, MAX_MIX, MIXINS, QUALITY, autoName, brewEffects, brewQuality, effectNames, fairPrice, isPremium, recipeKey, stars, supplyPrice, type BaseId, type EffectId, type PotionData, type StreetOutcome } from "../../../shared/potions";
 import type { Avatar } from "../../avatar/avatar";
 import type { PotionLook } from "../../avatar/potion-look";
 import { npcAvatar, npcTalkTarget } from "./npcs";
@@ -16,7 +16,7 @@ import { playSound } from "../../ui/sounds";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
 import { brewingHook } from "./homes";
-import { labPower } from "../../../shared/lab";
+import { isLab, labPower } from "../../../shared/lab";
 import { doAct } from "./acts";
 import { SOBER, setTrip, tripAt } from "../../fx/trip";
 import { setWorldRate } from "../../audio/samples";
@@ -24,6 +24,8 @@ import { setWorldRate } from "../../audio/samples";
 let ctx: GameCtx;
 /** The home lab the brew panel is open at (H2); the Rover has none. */
 let lab = labPower([]);
+/** Lab pieces there (quality: 2+ a tier, 4+ two). */
+let gear = 0;
 let panel: HTMLElement | null = null;
 let dealFor: Order | null = null;
 let onReply: ((outcome: string, price: number, text: string) => void) | null = null;
@@ -59,6 +61,7 @@ export function usePotions(): boolean {
   if (!potionLabel()) return false;
   const o = atStation() ? null : orderHere(), t = o || atStation() ? null : streetTarget();
   lab = labPower([]);
+  gear = 0;
   open(o ? (el) => dealPanel(el, o) : t ? (el) => streetPanel(el, t) : brewPanel);
   return true;
 }
@@ -112,18 +115,21 @@ function brewPanel(el: HTMLElement) {
   let base: BaseId = "fizz";
   let mix: ItemId[] = [];
   let name = "";
+  let color: string = BOTTLES[0];
+  let fancy = false;
   const have = (id: ItemId) => inv.state.slots.reduce((n, s) => n + (s?.id === id ? s.n : 0), 0);
   const draw = () => {
     if (!panel) return;
-    head(el, "BREW STATION");
+    const recipes = ctx.net.state.potions?.recipes ?? [];
+    head(el, "MIXING STATION");
     const b = row(el, "1. BASE");
     for (const k of Object.keys(BASES) as BaseId[]) button(b, `${BASES[k].name} <small>${money(BASES[k].cost)}</small>`, () => { base = k; draw(); }, k === base ? "#2bb3a3" : "#fff");
-    const m = row(el, `2. MIX-INS (${mix.length}/${MAX_MIX}) - click to drop in; + orders one (delivery)`);
+    const m = row(el, `2. MIX-INS (${mix.length}/${MAX_MIX}) - click to drop in, in order: each one can change what's already in; + orders one (delivery)`);
     for (const id of Object.keys(MIXINS) as ItemId[]) {
       const n = have(id) - mix.filter((x) => x === id).length;
       const wrap = document.createElement("span");
       wrap.style.cssText = "display:inline-block;white-space:nowrap";
-      button(wrap, `${ITEMS[id].name} <small>x${n}</small>`, () => { if (n > 0 && mix.length < MAX_MIX) { mix.push(id); draw(); } }, n > 0 ? "#fff" : "#ddd");
+      button(wrap, `${ITEMS[id].name}${isPremium(id) ? " ★" : ""} <small>x${n}</small>`, () => { if (n > 0 && mix.length < MAX_MIX) { mix.push(id); draw(); } }, n > 0 ? "#fff" : "#ddd");
       button(wrap, `+ ${money(supplyPrice(ITEMS[id].value))}`, () => { ctx.net.send({ t: "potion_buy", item: id, n: 1 }); setTimeout(draw, 400); }, "#c48bff");
       m.append(wrap);
     }
@@ -131,25 +137,36 @@ function brewPanel(el: HTMLElement) {
     pot.append(BASES[base].name);
     mix.forEach((id, i) => button(pot, ITEMS[id].name, () => { mix.splice(i, 1); draw(); }, "#ffe9a8"));
     const fx = brewEffects(base, mix), bottles = BATCH[ctx.net.state.potions?.cauldron ?? 0] + lab.bottles;
+    const known = recipes.find((r) => recipeKey(r.base, r.mix) === recipeKey(base, mix)), auto = known?.name ?? autoName(base, mix, fx);
+    const qLo = brewQuality(lab.minQ, gear, mix), qHi = brewQuality(1, gear, mix);
+    const value = Math.round(fairPrice(base, fx) * (1 + lab.value + (fancy ? FANCY_PCT / 100 : 0)));
     const r = row(el, "");
-    r.innerHTML = `<b>Effects:</b> ${effectNames(fx)}<br><b>Fair price:</b> ${money(Math.round(fairPrice(base, fx) * (1 + lab.value)))} a bottle - ${bottles}+ bottles${lab.bottles || lab.value ? " (home lab)" : ""}<br>` +
-      `<small>${fx.map((e) => `${EFFECTS[e].name} +${EFFECTS[e].pct}%`).join(" · ")}</small>`;
-    const recipes = ctx.net.state.potions?.recipes ?? [];
+    r.innerHTML = `<b style="font:900 17px 'Bowlby One',system-ui">${esc(auto)}</b>${!known && mix.length ? ` <span style="background:#ff4f8b;color:#fff;border-radius:4px;padding:1px 6px;font-size:11px">NEW RECIPE</span>` : ""}<br>` +
+      `<b>Effects:</b> ${effectNames(fx)}<br><small>${fx.map((e) => `${EFFECTS[e].name} +${EFFECTS[e].pct}%`).join(" · ")}</small><br>` +
+      `<b>Fair price:</b> ${money(value)} a bottle - ${bottles}+ bottles${lab.bottles || lab.value ? " (home lab)" : ""}<br>` +
+      `<b>Quality:</b> ${QUALITY[qLo]}${qHi > qLo ? ` to ${QUALITY[qHi]}` : ""} ${stars(qHi)} <small>(stir well; home lab gear and ★ mix-ins add a tier; picky regulars pay more for better)</small>`;
     if (recipes.length) {
-      const rb = row(el, "RECIPE BOOK");
-      for (const rc of recipes) button(rb, esc(rc.name), () => { base = rc.base; mix = [...rc.mix]; name = rc.name; draw(); }, "#fff");
+      const rb = row(el, "CREW RECIPE BOOK");
+      for (const rc of recipes) button(rb, `${esc(rc.name)} <small>${rc.effects ? effectNames(rc.effects) : ""}${rc.by ? ` · ${esc(rc.by)}` : ""}</small>`, () => { base = rc.base; mix = [...rc.mix]; name = rc.name; draw(); }, "#fff");
     }
-    const n = row(el, "3. NAME IT");
+    const bt = row(el, "3. BOTTLES");
+    for (const c of BOTTLES) {
+      const sw = button(bt, "&nbsp;", () => { color = c; draw(); }, c);
+      sw.style.width = "28px";
+      if (c === color) sw.style.outline = "3px solid #1b0f2e";
+    }
+    button(bt, `${fancy ? "✔ " : ""}Fancy bottles <small>+${money(FANCY_COST)} each, +${FANCY_PCT}% value</small>`, () => { fancy = !fancy; draw(); }, fancy ? "#2bb3a3" : "#fff");
+    const n = row(el, "4. NAME IT (or keep the crew name)");
     const input = document.createElement("input");
     input.maxLength = 24;
-    input.placeholder = "Captain Burp's Fizz";
-    input.value = name;
+    input.placeholder = auto;
+    input.value = name === auto ? "" : name;
     input.style.cssText = "font:700 14px Nunito;border:3px solid #1b0f2e;border-radius:6px;padding:3px 6px;width:220px";
     input.oninput = () => { name = input.value; };
     input.onkeydown = (e) => { if (e.key === "Escape") input.blur(); else e.stopPropagation(); }; // typing never moves you; Escape still closes the panel
     n.append(input);
     button(n, "Stir & heat!", () => stir(el, (q) => {
-      ctx.net.send({ t: "potion_brew", base, mix, name: name.trim() || `${BASES[base].name} Potion`, q });
+      ctx.net.send({ t: "potion_brew", base, mix, name: name.trim(), q, color, fancy });
       doAct("brew");
       close();
     }), "#2bb3a3");
@@ -193,7 +210,7 @@ function dealPanel(el: HTMLElement, o: Order) {
     const list = row(el, "");
     for (const { s, i } of potionsInHotbar()) {
       const d = s!.data as PotionData;
-      button(list, `${esc(d.name)} x${s!.n} <small>${money(d.value)}</small>`, () => { ctx.net.send({ t: "inv_select", slot: i }); setTimeout(draw, 250); }, i === inv.state.selected ? "#2bb3a3" : "#fff");
+      button(list, `${esc(d.name)} x${s!.n} <small>${money(d.value)}${d.q !== undefined ? " " + stars(d.q) : ""}</small>`, () => { ctx.net.send({ t: "inv_select", slot: i }); setTimeout(draw, 250); }, i === inv.state.selected ? "#2bb3a3" : "#fff");
     }
     if (!list.childElementCount) list.textContent = "No potions in your hotbar. Brew some in the Rover.";
     const hand = inv.state.slots[inv.state.selected], d = hand?.id === "potion" ? (hand.data as PotionData) : null;
@@ -368,7 +385,7 @@ function onDrink(m: { id: string; fx: EffectId[]; ms: number }) {
 
 export const potionsSystem: System = {
   name: "potions",
-  init(c) { ctx = c; brewingHook.open = (l) => { lab = labPower(ctx.net.state.homes?.owned[l.id]?.furn.map((f) => f.kind) ?? []); open(brewPanel); }; }, // a home's brewing corner works like the Rover's
+  init(c) { ctx = c; brewingHook.open = (l) => { const kinds = ctx.net.state.homes?.owned[l.id]?.furn.map((f) => f.kind) ?? []; lab = labPower(kinds); gear = new Set(kinds.filter(isLab)).size; open(brewPanel); }; }, // a home's brewing corner works like the Rover's
   update(_dt, now) {
     if (Math.floor(now / 250) !== Math.floor((now - 17) / 250)) updateWaypoint();
     if (drunk.size) drinkFx(now);
