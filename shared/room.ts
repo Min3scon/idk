@@ -28,6 +28,7 @@ import { WantedModule } from "./room/wanted";
 import { LifeModule } from "./room/life";
 import { HouseModule } from "./room/house";
 import { TrafficModule } from "./room/traffic";
+import { CurfewModule } from "./room/curfew";
 import { PotionsModule } from "./room/potions";
 import { ObjectivesModule } from "./room/objectives";
 
@@ -89,6 +90,7 @@ export class Room {
       new HouseModule(),
       new TrafficModule(),
       new PotionsModule(),
+      new CurfewModule(), // H2: after wanted, inventory and interiors
       new ObjectivesModule(),
       this.economy,
     ];

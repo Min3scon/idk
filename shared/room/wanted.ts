@@ -121,7 +121,7 @@ const police = (n: Npc) => n.kind === "cop" || n.kind === "army";
 const up = (n: Npc) => n.mood !== "ko" && n.mood !== "dead";
 
 /** Nothing solid between a and b (sampled every 2 m). */
-function clearLine(ax: number, az: number, bx: number, bz: number) {
+export function clearLine(ax: number, az: number, bx: number, bz: number) {
   const d = Math.hypot(bx - ax, bz - az), steps = Math.floor(d / 2);
   for (let i = 1; i < steps; i++) if (townBlocked(ax + ((bx - ax) * i) / steps, az + ((bz - az) * i) / steps, 0.05)) return false;
   return true;

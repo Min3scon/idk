@@ -328,11 +328,11 @@ export class HomesModule implements RoomModule {
       const c = typeof m.kind === "string" ? CATALOGUE_BY.get(m.kind) : undefined, piece = { kind: m.kind!, x: m.x!, z: m.z!, q: m.q! };
       if (!c) return;
       if (h.furn.length >= FURN_MAX) return this.api.error(p.id, "That's enough furniture for one home");
-      const lab = isLab(piece.kind);
-      if (lab && !inv.has(p.id, piece.kind)) return this.api.error(p.id, `Buy a ${c.name} at the hardware store first`);
+      const lab = isLab(piece.kind) ? piece.kind : null;
+      if (lab && !inv.has(p.id, lab)) return this.api.error(p.id, `Buy a ${c.name} at the hardware store first`);
       if (lab && h.furn.some((f) => f.kind === piece.kind)) return this.api.error(p.id, `There's already a ${c.name} here`);
       if (!canPlace(interiorFor(l.building), h.furn, piece)) return this.api.error(p.id, "It doesn't fit there");
-      if (lab) inv.remove(p.id, piece.kind, 1);
+      if (lab) inv.remove(p.id, lab, 1);
       else if (!this.api.take(p.id, c.price, `bought a ${c.name}`)) return this.api.error(p.id, `A ${c.name} costs ${money(c.price)}`);
       h.furn.push(piece);
     }

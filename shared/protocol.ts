@@ -27,6 +27,7 @@ import type { PotionsClientMsg, PotionsPublic, PotionsServerMsg } from "./room/p
 import type { ObjectivesServerMsg } from "./room/objectives";
 import type { HouseClientMsg, HouseServerMsg, HouseState } from "./room/house";
 import type { HomesClientMsg, HomesServerMsg, HomesState } from "./room/homes";
+import type { CurfewServerMsg } from "./room/curfew";
 
 export interface Look {
   /** Body colour, CSS hex like "#5ad1ff". */
@@ -383,6 +384,7 @@ export type ServerMsg =
   | WantedServerMsg
   | HomesServerMsg
   | PotionsServerMsg
+  | CurfewServerMsg
   | ObjectivesServerMsg
   | LobbyServerMsg;
 
