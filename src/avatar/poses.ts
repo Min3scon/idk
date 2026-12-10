@@ -293,10 +293,10 @@ export function poseFor(anim: Anim, t: number, ph: number, spd: number, ta: numb
     case "sneak": {
       // cartoon burglar tiptoe: crouched and leaning in, hands up like paws, high knees, eyes darting
       const a = Math.min(1, spd * 0.6), s = Math.sin(ph), c = Math.abs(Math.cos(ph));
-      out[P.BodyY] = -0.16 + c * 0.05 * a;
-      out[P.BodyRX] = 0.32;
+      out[P.BodyY] = -0.24 + c * 0.05 * a;
+      out[P.BodyRX] = 0.42;
       out[P.BodyRZ] = s * 0.08 * a;
-      out[P.Squash] = 0.94 + c * 0.03 * a;
+      out[P.Squash] = 0.9 + c * 0.03 * a;
       out[P.LegL] = -Math.max(0, s) * 0.8 * a + 0.15;
       out[P.LegR] = -Math.max(0, -s) * 0.8 * a + 0.15;
       out[P.ArmLX] = -1.1 + s * 0.15 * a; out[P.ArmRX] = -1.1 - s * 0.15 * a;

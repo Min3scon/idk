@@ -61,6 +61,7 @@ function open(m: Extract<ServerMsg, { t: "rob"; ev: "round" }>) {
     const it = document.createElement("span");
     it.className = "rob-item";
     it.style.left = `${c * BAR_W}px`;
+    it.style.width = `${BAR_W / m.zones.length - 6}px`;
     const l = m.loot[i], path = l.id === "cash" ? null : ITEM_ICON[ITEMS[l.id].icon];
     if (path) it.append(svgIcon(path, "rob-ico"));
     it.append(label(l));
