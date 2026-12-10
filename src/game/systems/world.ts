@@ -79,7 +79,7 @@ export let currentHour = 8;
 // in the film, or has the door in view. ~50 draw calls (tables, machines, the House floor) saved around Lucky Lane.
 const INSIDE_LAYER = 1;
 /** Top-level groups never tagged: they move, stream or hold the player. */
-const NOT_INTERIOR = new Set(["town", "townlife", "sky", "avatar", "interior", "casino-exterior", "lucky-rover"]);
+const NOT_INTERIOR = new Set(["town", "townlife", "sky", "avatar", "interior", "casino-exterior", "lucky-rover", "doors"]);
 /** Pure casino modules: their unculled instanced parts (reels, levers, horses) never leave the floor either. */
 const CASINO_ONLY = new Set(["machines3d", "horse-track"]);
 let interiorTagged = false, seeInside = true;
