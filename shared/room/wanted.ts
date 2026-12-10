@@ -285,6 +285,7 @@ export class WantedModule implements RoomModule {
     this.spot(p, h, desc);
     if (desc) ({ x: h.x, z: h.z } = street(c.x, c.z));
     this.setStars(p, h, Math.max(h.stars, Math.min(MAX_STARS, Math.floor(h.heat / 100))));
+    if (c.kind === "carjack" && c.victim === "cop") this.bark(p, h, "stolen"); // VEH3: someone took a cruiser
   }
 
   // ---- memory ----
@@ -395,7 +396,8 @@ export class WantedModule implements RoomModule {
     const now = this.api.now();
     if (flap && now - h.barkAt < 4000) return;
     if (flap) h.barkAt = now;
-    this.api.send(null, { t: "radio", id: p.id, ev, text: radioLine(ev, { name: p.name, n, look: p.look, hide: h.hide }, () => this.api.rng()) });
+    const c = p.inCar ? this.api.mod<CarsModule>("cars")?.get(p.inCar) : undefined, road = this.roads().segs[onto(this.roads(), h.x, h.z).seg];
+    this.api.send(null, { t: "radio", id: p.id, ev, text: radioLine(ev, { name: p.name, n, look: p.look, hide: h.hide, street: road?.name, car: c ? carSpec(c.model)?.name : "" }, () => this.api.rng()) });
   }
 
   /** The police may shoot at p: a serious crime and p is still on their feet (never at someone downed). */
