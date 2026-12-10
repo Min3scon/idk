@@ -44,7 +44,12 @@ export function createRvMesh(): RvMesh {
         if (name.endsWith("fl") || name.endsWith("fr")) frontWheels.push(src);
         continue;
       }
-      if (name.startsWith("seat_")) continue;
+      if (name.startsWith("seat_")) {
+        // the model is the truth: the numbers above drifted when rv.glb was rebuilt (the driver ended up on the bumper)
+        const i = name === "seat_driver" ? 0 : Number(name.slice(5));
+        if (i >= 0 && i < 4) Object.assign(SEATS[i], { x: src.position.x, y: src.position.y, z: src.position.z });
+        continue;
+      }
       bodyRoll.add(src);
       if (name === "light_head") lamps.head = src;
       else if (name === "light_brake") lamps.brake = src;

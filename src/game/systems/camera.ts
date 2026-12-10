@@ -117,7 +117,7 @@ function placeCamera(dt: number) {
   d = Math.max(0.8, d);
   const camX = camTarget.x + ox * d, camZ = camTarget.z + oz * d;
   camPos.set(camX, Math.max(groundY(camX, camZ) + 0.35, camTarget.y + oy * d), camZ);
-  if (outdoors) collide(camTarget, camPos, dt, !ctx.mySeat());
+  if (outdoors) collide(camTarget, camPos, dt, !seat);
   else if (!challenge && !inside) camPos.lerpVectors(camTarget, camPos, smoothPull(collideCircles(camTarget, camPos, pulled, PILLARS, 5.6), dt));
   else if (inside) camPos.lerpVectors(camTarget, camPos, smoothPull(collideBoxes(camTarget, camPos, pulled, inside.walls, inside.height), dt));
   camera.position.copy(camPos);

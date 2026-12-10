@@ -332,3 +332,5 @@ body:has(.tp-panel, .mp-panel, .hp-panel, .pk-panel, .lm-screen) .hm-fps { visib
 @media (max-height: 640px) { .hm-bm-legend { display: none; } }
 /* a game panel is open: toasts (dealer lines, crew news) go to the empty bottom-left corner instead of over the cards */
 body:has(.tp-panel, .mp-panel, .hp-panel, .pk-panel) #toasts { left: 20px; top: auto; bottom: 20px; transform: none; justify-items: start; max-width: 320px; }
+/* ...and so does the feed (dealer lines, crew news): up to the top-left corner, clear of every panel */
+body:has(.tp-panel, .mp-panel, .hp-panel, .pk-panel) .hm-left { top: 64px; bottom: auto; max-height: min(230px, calc(100vh - 560px)); }
