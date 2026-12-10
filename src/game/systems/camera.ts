@@ -2,12 +2,13 @@
 
 import { Vector3 } from "three";
 import { carSpec } from "../../../shared/cars";
-import { ARENA, FLOOR, TABLES } from "../../../shared/layout";
+import { ARENA, FLOOR, OBSTACLES, TABLES } from "../../../shared/layout";
 import { groundY } from "../../../shared/terrain";
 import { isIndoors } from "../../../shared/town";
 import { chaseCamera, resetChaseCamera } from "../../vehicles/camera";
 import { applyAimCamera } from "../../combat/aim";
-import { camPullSmoother, cameraCollide, collideBoxes } from "../../world/camera-collide";
+import { camPullSmoother, cameraCollide, collideBoxes, collideCircles } from "../../world/camera-collide";
+import { roverSolids } from "./rover";
 import type { GameCtx } from "../context";
 import { actFrame } from "./acts";
 import type { System } from "../system";
@@ -19,8 +20,17 @@ const pulled = new Vector3();
 /** Outdoors the camera boom is pulled in front of buildings: fast in, slow back out. */
 const smoothPull = camPullSmoother();
 
-function collide(head: Vector3, pos: Vector3, dt: number) {
-  pos.lerpVectors(head, pos, smoothPull(cameraCollide(head, pos, pulled), dt));
+/** The Rover's body near you, refilled each frame (no allocation): the boom stops at its side instead of inside it. */
+const rv = Array.from({ length: 6 }, () => ({ x: 0, z: 0, r: 0 }));
+let nRv = 0;
+const addRv = (x: number, z: number, r: number) => { if (nRv < rv.length) { const c = rv[nRv++]; c.x = x; c.z = z; c.r = r; } };
+/** Casino pillars (their plinths are wider than the shaft) and the chip fountain. */
+const PILLARS = OBSTACLES.map((o) => ({ x: o.x, z: o.z, r: o.r * 1.4 }));
+function collide(head: Vector3, pos: Vector3, dt: number, onFoot = false) {
+  nRv = 0;
+  if (onFoot) roverSolids(head.x, head.z, addRv); // not from a seat: the chase camera would hit the van it follows
+  const k = Math.min(cameraCollide(head, pos, pulled), nRv ? collideCircles(head, pos, pulled, rv, groundY(head.x, head.z) + 3.4, nRv) : 1);
+  pos.lerpVectors(head, pos, smoothPull(k, dt));
 }
 /** Seconds left to swing the camera round to face the table you just sat at. */
 let seatTurn = 0;
@@ -107,7 +117,8 @@ function placeCamera(dt: number) {
   d = Math.max(0.8, d);
   const camX = camTarget.x + ox * d, camZ = camTarget.z + oz * d;
   camPos.set(camX, Math.max(groundY(camX, camZ) + 0.35, camTarget.y + oy * d), camZ);
-  if (outdoors) collide(camTarget, camPos, dt);
+  if (outdoors) collide(camTarget, camPos, dt, !ctx.mySeat());
+  else if (!challenge && !inside) camPos.lerpVectors(camTarget, camPos, smoothPull(collideCircles(camTarget, camPos, pulled, PILLARS, 5.6), dt));
   else if (inside) camPos.lerpVectors(camTarget, camPos, smoothPull(collideBoxes(camTarget, camPos, pulled, inside.walls, inside.height), dt));
   camera.position.copy(camPos);
   camera.lookAt(camTarget.x, camTarget.y + 0.15, camTarget.z);
