@@ -494,7 +494,7 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
     m.position.set(x, y, z); m.rotation.y = ry; m.scale.set(w, h, 1);
     root.add(m); signs.push({ mesh: m, base: 1, seed: Math.random() * 10 });
   };
-  addSign("LUCKY LOBBY", "#ff3fbf", 0, 3.6, W.minZ + 0.05, 0, 9, 2.25, 64);
+  addSign("THE HOUSE", "#ff3fbf", 0, 3.6, W.minZ + 0.05, 0, 9, 2.25, 64);
   addSign("NO REFUNDS", "#ff4040", W.minX + 0.05, 2.8, 2, Math.PI / 2, 4, 1);
   addSign("← CHALLENGES →", "#7dff5c", 0, 4.3, 14.5, 0, 4.4, 1.0, 60);
   for (const dx of [-1.8, 1.8]) batch.add(G.cyl8, vc, 0x2a2230, dx, (4.8 + H) / 2, 14.5, 0, 0, 0, 0.02, H - 4.8, 0.02);

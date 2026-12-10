@@ -1,5 +1,5 @@
 // The casino building seen from OUTSIDE: pastel (slightly tired) stucco walls with trim, a flat roof with rooftop AC units,
-// and the south facade: big "LUCKY LOBBY" neon sign with chasing marquee bulbs, a canopy, red carpet and steps, a valet
+// and the south facade: big "THE HOUSE" neon sign with chasing marquee bulbs, a canopy, red carpet and steps, a valet
 // stand with a sleepy valet, potted palms and a "NO REFUNDS" plaque. The walls are skins wrapped around casino.ts's own
 // walls (out to CASINO_SHELL), and the roof sits above casino.ts's ceiling, so nothing changes when seen from inside.
 // Draw calls: 5 (detail, neon, sign atlas, marquee bulbs, sleepy "Zzz").
@@ -37,10 +37,10 @@ function atlasTex(): CanvasTexture {
       g.shadowBlur = 6; g.fillStyle = "#fffbe8"; g.fillText(txt, 0, 0);
       g.restore();
     };
-    // LUCKY (one letter has given up and leans on its neighbour)
-    const lx = [96, 176, 256, 336, 416], ly = "LUCKY";
-    for (let i = 0; i < 5; i++) neon(ly[i], lx[i], 62, 92, "#ff3fbf", i === 3 ? 0.28 : 0);
-    neon("LOBBY", 256, 152, 76, "#3ff6ff");
+    // THE (one letter has given up and leans on its neighbour) / HOUSE
+    const lx = [176, 256, 336], ly = "THE";
+    for (let i = 0; i < 3; i++) neon(ly[i], lx[i], 62, 92, "#ff3fbf", i === 2 ? 0.28 : 0);
+    neon("HOUSE", 256, 152, 76, "#3ff6ff");
     // dice + stars
     g.shadowBlur = 0;
     for (const [x, y] of [[30, 150], [482, 150]]) {

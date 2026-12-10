@@ -332,9 +332,9 @@ export function generateTown(seed: number = CITY_SEED): TownData {
     areas.push({ kind: "lot", minX: -30, maxX: 30, minZ: -50, maxZ: S.minZ });
     take({ minX: -34, maxX: 34, minZ: -50, maxZ: S.minZ });
     for (const x of [-20, -16, 14]) addProp("dumpster", x, -33, 0);
-    places.push({ name: "Lucky Lobby Casino", x: 0, z: 0 });
+    places.push({ name: "The House", x: 0, z: 0 });
     const shell = { x: 0, z: (S.minZ + S.maxZ) / 2, w: S.maxX - S.minX, d: S.maxZ - S.minZ, front: 0 as Facing };
-    addPlace("casino", "Lucky Lobby Casino", shell, shell, "casino", { x: CASINO_EXIT.x, z: CASINO_EXIT.z });
+    addPlace("casino", "The House", shell, shell, "casino", { x: CASINO_EXIT.x, z: CASINO_EXIT.z });
   }
   // the job arena (layout.ts ARENA, x 40..70, z -15..15) is a locked building beside the casino: a solid stadium shell
   // around it, with the arena itself left free inside for players teleported in.
