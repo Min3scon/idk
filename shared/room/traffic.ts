@@ -132,7 +132,7 @@ export class TrafficModule implements RoomModule {
     for (const c of [...this.cars.values()]) if (!players.some((p) => Math.hypot(p.x - c.x, p.z - c.z) < TRAFFIC_R + 30)) this.take(c.id);
     for (const p of players) {
       let have = 0;
-      for (const c of this.cars.values()) if (Math.abs(c.x - p.x) < TRAFFIC_R && Math.abs(c.z - p.z) < TRAFFIC_R) have++;
+      for (const c of this.cars.values()) if (Math.hypot(c.x - p.x, c.z - p.z) < TRAFFIC_R + 30) have++; // everything still kept counts
       for (let k = 0; k < 2 && have < TRAFFIC_PER_PLAYER && this.cars.size < TRAFFIC_CAP; k++) have += this.spawnNear(p, players) ? 1 : TRAFFIC_PER_PLAYER;
     }
   }
