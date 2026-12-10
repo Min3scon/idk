@@ -99,6 +99,9 @@ export class CombatModule implements RoomModule {
     return true;
   }
 
+  /** What a player has in hand ("fists" = nothing). */
+  heldBy(id: string): WeaponId { return this.f.get(id)?.held ?? "fists"; }
+
   isDowned(id: string): boolean {
     return !!this.f.get(id)?.downedUntil;
   }
