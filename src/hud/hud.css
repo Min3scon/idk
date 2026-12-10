@@ -323,3 +323,10 @@ body:has(.tp-panel, .mp-panel, .hp-panel, .pk-panel, .lm-screen) .hm-fps { visib
 .hm-moment b.down { color: var(--pink); }
 .hm-moment span { font-size: var(--t-s); color: rgba(255, 241, 214, 0.85); }
 @media (prefers-reduced-motion: reduce) { .hm-goal.ding { animation: none; } .hm-moment, .hm-moment.on { transition: none; } }
+.hm-bm-legend { position: absolute; right: 24px; top: 22px; display: grid; gap: 5px; padding: 10px 14px; border-radius: 10px; background: var(--plate); pointer-events: none; font-size: var(--t-xs); }
+.hm-bm-legend span { display: flex; align-items: center; gap: 8px; }
+.hm-bm-legend i { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--ink); flex: none; }
+.hm-bm-legend svg { width: 13px; height: 13px; }
+.hm-bm-tip { position: absolute; left: 0; top: 0; padding: 5px 10px; border-radius: 8px; background: var(--plate); font-size: var(--t-s); white-space: nowrap; pointer-events: none; opacity: 0; }
+.hm-bm-tip.on { opacity: 1; }
+@media (max-height: 640px) { .hm-bm-legend { display: none; } }

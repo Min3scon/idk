@@ -102,11 +102,11 @@ function findNear() {
   if (!label && interactHooks.first && !panelTable && !challenge && !closeBoard) label = interactHooks.first.label;
   let fKey = false;
   if (!label && nearCar && !closeBoard) {
-    fKey = nearCar.id === RV_ID && rv !== "drive"; // E at the Rover's doors, F boards from anywhere beside it
+    fKey = true; // F is the car key everywhere (E works too), so every car prompt shows F
     const st = vehicles.state(nearCar.id);
     label = st && !st.driver ? "Drive" : "Hop in";
   }
-  if (!label && !nearCar && !panelTable && !challenge && !closeBoard) label = ambientCarLabel();
+  if (!label && !nearCar && !panelTable && !challenge && !closeBoard) fKey = !!(label = ambientCarLabel());
   if (!label && !panelTable && !challenge && ctx.nearTalker && !talking) label = `Talk to ${ctx.nearTalker.name}`;
   if (!label && !panelTable && !challenge && !talking && !atCounter()) label = npcTalkLabel();
   nearExtra = extras.interactables.find((it) => Math.hypot(it.x - me.x, it.z - me.z) <= it.r) ?? null;
@@ -128,9 +128,11 @@ function findNear() {
   if (inCar) label = "Get out"; // any seat, driver or passenger: F (or E) always gets you out
   if (talking || ctx.modalOpen || closeBoard) label = "";
   if (label) {
-    if (promptBtn.dataset.label !== label + fKey) {
-      promptBtn.dataset.label = label + fKey;
-      const chat = nearTable && nearDealer() ? ` <span class="pr-alt">chat <kbd>T</kbd></span>` : "";
+    // At the Rover's side door, say that F takes the wheel from here too (first-timers never found the driver's door).
+    const drive = label === "Go inside" && nearCar?.id === RV_ID;
+    if (promptBtn.dataset.label !== label + fKey + drive) {
+      promptBtn.dataset.label = label + fKey + drive;
+      const chat = nearTable && nearDealer() ? ` <span class="pr-alt">chat <kbd>T</kbd></span>` : drive ? ` <span class="pr-alt">drive <kbd>F</kbd></span>` : "";
       promptBtn.innerHTML = `${label} <kbd>${inCar || fKey ? "F" : "E"}</kbd>${chat}`;
     }
     promptBtn.classList.add("on");
