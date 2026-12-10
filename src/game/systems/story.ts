@@ -57,7 +57,7 @@ function target(ms: Mission): P2 | null {
   if (typeof at === "object") return at;
   const st = ctx.net.state;
   const nearest = (list: P2[]) => { let b: P2 | null = null, bd = Infinity; for (const p of list) { const d = Math.hypot(p.x - me.x, p.z - me.z); if (d < bd) { bd = d; b = p; } } return b; };
-  const homes = Object.keys(st.homes?.owned ?? {}).map((id) => LISTING_BY.get(id)?.door).filter((d): d is P2 => !!d);
+  const homes = Object.keys(st.homes?.owned ?? {}).map((id) => LISTING_BY.get(id)?.door).filter((d) => !!d) as P2[];
   const rover = () => { const rv = ctx.world.vehicles.carObject(RV_ID); return rv ? { x: rv.position.x, z: rv.position.z } : null; };
   switch (at) {
     case "rover": return rover();
