@@ -3,6 +3,7 @@
 import { ACT_GAP_MS, isAct, type ActClientMsg, type ActServerMsg } from "../acts";
 import { EMOTES, type ClientMsg } from "../protocol";
 import { strip, type Player, type RoomApi, type RoomModule } from "./module";
+import type { NpcsModule } from "./npcs";
 
 export type SocialClientMsg =
   | { t: "chat"; text: string }
@@ -59,6 +60,7 @@ export class SocialModule implements RoomModule {
         lastAct.set(p, now);
         const target = typeof msg.target === "string" && /^[\w:.-]{1,40}$/.test(msg.target) ? msg.target : undefined;
         this.api.send(null, { t: "act", id: p.id, kind: msg.kind, ...(target ? { target } : {}) });
+        if (msg.kind === "shove" && target?.startsWith("n:")) this.api.mod<NpcsModule>("npcs")?.shove(p, target); // NPCs are host-side
         return true;
       }
     }

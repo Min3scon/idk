@@ -116,3 +116,44 @@ test("hit lines fit what happened: a blast never gets a lunch or punch line", ()
   assert.ok(says.length > 0, "said something");
   for (const t of says) assert.ok(OUCH.explosion.includes(t), t);
 });
+
+// ---- shoves (Z4): the host resolves a shove at an NPC id; they stumble and yelp, run off or shove back by temper
+const shoveAt = (target: string): ClientMsg => ({ t: "act", kind: "shove", target });
+function shoveSetup(temper: string) {
+  const s = setup();
+  const n = s.npcs.spawn("ped", 301, 300)!;
+  (n as { person?: unknown }).person = { job: "local", temper, armed: false, cash: 20 };
+  return { ...s, n };
+}
+
+test("a shoved NPC stumbles a step away from the shover", () => {
+  const s = shoveSetup("chill");
+  s.room.handle(s.a, shoveAt(s.n.id));
+  assert.ok(s.n.x > 301.4, `stumbled to ${s.n.x}`);
+});
+
+test("shoving an NPC from across the street does nothing", () => {
+  const s = shoveSetup("chill");
+  s.n.x = 306;
+  s.room.handle(s.a, shoveAt(s.n.id));
+  assert.equal(s.n.x, 306);
+});
+
+test("a brave NPC shoves you back a beat later; a nervous one runs off", () => {
+  const b = shoveSetup("brave");
+  b.room.handle(b.a, shoveAt(b.n.id));
+  b.advance(800);
+  const back = b.sent.filter(({ msg }) => msg.t === "act" && msg.id === b.n.id).map(({ msg }) => msg as Record<string, unknown>);
+  assert.deepEqual(back.map((m) => [m.kind, m.target]), [["shove", b.a]]);
+  const f = shoveSetup("nervous");
+  f.room.handle(f.a, shoveAt(f.n.id));
+  assert.ok(f.n.mood === "flee" || f.n.mood === "cower", f.n.mood);
+  assert.equal(f.sent.filter(({ msg }) => msg.t === "act" && msg.id === f.n.id).length, 0);
+});
+
+test("shoving an ambient pedestrian promotes them and the shove lands", () => {
+  const s = setup();
+  s.room.handle(s.a, { t: "npc_promote", local: 3, x: 301, z: 300, ry: 0, look, seed: 5, reason: "shove" });
+  const [p] = s.ev("promoted");
+  assert.ok(s.npcs.get(p.id as string)!.x > 301.4);
+});

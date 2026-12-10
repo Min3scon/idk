@@ -9,7 +9,7 @@ import { playSample } from "../../audio/samples";
 import { playSound, type SoundName } from "../../ui/sounds";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
-import { npcAvatar } from "./npcs";
+import { npcAvatar, npcTarget, shoveNpc } from "./npcs";
 
 let ctx: GameCtx | null = null;
 const inCar = new Map<string, string | null>();
@@ -53,14 +53,21 @@ function onMessage(m: ServerMsg) {
       return;
     case "player": return carChange(m.player.id, m.player.inCar ?? null);
     case "leave": inCar.delete(m.id); return;
-    case "act":
-      if (m.id !== c.net.myId) c.avatarOf(m.id)?.playAct(m.kind);
+    case "act": {
+      const who = c.avatarOf(m.id) ?? npcAvatar(m.id); // an NPC shoving back is host-sent
+      if (m.id !== c.net.myId) who?.playAct(m.kind);
+      const npc = m.kind === "shove" && m.target ? npcAvatar(m.target) : undefined;
+      if (npc && who) { // a shoved NPC stumbles (the host moves them a step back)
+        const p = npc.root.position, q = who.root.position;
+        npc.flinch(Math.atan2(q.x - p.x, q.z - p.z) - npc.root.rotation.y);
+      }
       if (m.kind === "shove" && m.target === c.net.myId && !c.myCarId()) {
         // Shoved: a push away from the shover on my own controller (the host only checks I stay under top speed).
-        const by = c.avatarOf(m.id)?.root.position, dx = by ? c.me.x - by.x : 0, dz = by ? c.me.z - by.z : 0, d = Math.hypot(dx, dz);
+        const by = who?.root.position, dx = by ? c.me.x - by.x : 0, dz = by ? c.me.z - by.z : 0, d = Math.hypot(dx, dz);
         if (d > 0.01 && d < 3) { push = { x: (dx / d) * 5.5, z: (dz / d) * 5.5, until: performance.now() + 350 }; c.myAvatar.flinch(0); }
       }
       return;
+    }
     case "interior": {
       if (m.ev === "enter" || m.ev === "exit") c.myAvatar.playAct("stop"); // never carry a search out the door
       if (m.ev !== "search" && m.ev !== "looted") return;
@@ -101,7 +108,10 @@ function shove() {
     if (d < bd && dx * fx + dz * fz > d * 0.5) { bd = d; best = id; }
   };
   for (const [id, r] of c.remotes) look(id, r.avatar.root.position.x, r.avatar.root.position.z);
+  const t = npcTarget(c.me.x, c.me.z, fx, fz, bd); // a passer-by closer than any crewmate
+  if (t?.id) best = t.id;
   doAct("shove", best);
+  if (t && !t.id) shoveNpc(t);
 }
 
 export const actsSystem: System = {
