@@ -141,10 +141,10 @@ function place(f: Furniture, tp: Parts, gp: Parts, sp: Parts, root: Group): bool
   const name = modelOf(f), geo = name && flat(name);
   if (!name || !geo) return false;
   let size = sizes.get(name);
-  if (!size) {
-    const b = new Box3();
+  if (!size) { // a "size" empty at the footprint's corner (x, h, z) when the model is smaller than its footprint
+    const ref = anchor(name, "size"), b = new Box3();
     for (const g of Object.values(geo)) { g.computeBoundingBox(); b.union(g.boundingBox!); }
-    sizes.set(name, size = b.getSize(new Vector3()));
+    sizes.set(name, size = ref ? new Vector3(2 * Math.abs(ref.x), ref.y, 2 * Math.abs(ref.z)) : b.getSize(new Vector3()));
   }
   const q = Math.abs(Math.sin(f.ry)) > 0.5, w = q ? f.d : f.w, d = q ? f.w : f.d;
   _s.set(w / size.x, f.h / (anchor(name, "top")?.y ?? size.y), d / size.z);

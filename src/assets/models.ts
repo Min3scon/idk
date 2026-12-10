@@ -24,7 +24,9 @@ export const MODELS = [
   "car/hatchback_lod", "car/muscle_lod", "car/van_lod", "car/police_lod", "car/swat_lod", "car/ambulance_lod", "car/bus_lod",
   "car/truck_lod", "car/armoredVan_lod", "car/tank_lod", "car/lowrider_lod", "car/beachBuggy_lod",
   "furniture/bed", "furniture/hbed", "furniture/bench", "furniture/desk", "furniture/bigdesk", "furniture/safe",
-  "furniture/cabinet", "furniture/dresser", "furniture/counter",
+  "furniture/cabinet", "furniture/dresser", "furniture/counter", "furniture/shelf", "furniture/bookshelf", "furniture/fridge",
+  "furniture/fridge_shop", "furniture/sofa", "furniture/armchair", "furniture/tv", "furniture/plant", "furniture/lamp",
+  "furniture/coffee", "furniture/dinette", "furniture/display", "furniture/wardrobe", "furniture/locker",
 ] as const;
 export type ModelName = (typeof MODELS)[number];
 export type MaterialKind = "toon" | "glow" | "glass";

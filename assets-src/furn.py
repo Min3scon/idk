@@ -1,7 +1,7 @@
 """Shared bits for furniture/ and prop/ build scripts (ticket A4): legs, chairs, drawers, goods on shelves.
 Same conventions as lib.py: metres, Blender Z up, front faces -Y (glTF +Z, the side that faces into the room),
 origin at the ground centre of the piece's footprint. Interior pieces are scaled in game to their w x d footprint
-(and to h through a "top" empty when h is not the model's full height), so build them at the recipe's size."""
+(or a "size" empty at (w/2, -d/2, h)) and to h through a "top" empty when h is not the model's full height), so build them at the recipe's size."""
 import math
 import random
 
@@ -80,7 +80,7 @@ def goods(rnd, x0, x1, y, z, depth, colors=("red", "yellow", "teal", "pink", "bl
             return out
         h, c = rnd.uniform(hmin, hmax), rnd.choice(colors)
         if rnd.random() < cans:
-            out.append(cyl(w / 2, h, (x + w / 2, y, z + h / 2 - 0.005), c, seg=8))
+            out.append(cyl(w / 2, h, (x + w / 2, y, z + h / 2 - 0.005), c, seg=6))
         else:
-            out.append(box((w - 0.01, depth * rnd.uniform(0.6, 0.9), h), (x + w / 2, y, z + h / 2 - 0.005), c, bevel=0.008))
+            out.append(box((w - 0.01, depth * rnd.uniform(0.6, 0.9), h), (x + w / 2, y, z + h / 2 - 0.005), c, bevel=0.0))
         x += w + rnd.uniform(0.005, 0.03)
