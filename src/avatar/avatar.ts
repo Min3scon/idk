@@ -535,7 +535,7 @@ const FX_COL: Record<Burst, string> = { cash: "#3cc46b", tears: "#7fd4ff", steam
 /** Act bursts, root-local: [x, y, z, vx spread, vy, vy rand, vz, vz rand, life] */
 const BURST: Record<"glass" | "sparks" | "cash" | "junk", number[]> = {
   glass: [0.1, 1.15, 0.55, 2.6, 1.4, 2, -0.6, 2.6, 1.2],
-  sparks: [0, 0.8, 0.45, 3, 1, 2.5, -1, 2, 0.4],
+  sparks: [0, 0.95, 0.65, 3, 1.5, 2.5, -0.5, 2.5, 0.5],
   cash: [0.15, 1.0, 0.5, 2, 2, 1.5, -0.4, 1.4, 1.8],
   junk: [0, 1.0, 0.45, 1.5, 2.6, 1.4, -2.6, 1.2, 1.5],
 };
@@ -543,7 +543,7 @@ function fxGeo(kind: Burst, q: Quality) {
   return geo("fx" + kind, q, (s) =>
     kind === "cash" ? new BoxGeometry(0.16, 0.006, 0.08)
     : kind === "glass" ? new BoxGeometry(0.08, 0.06, 0.01)
-    : kind === "sparks" ? new BoxGeometry(0.035, 0.035, 0.035)
+    : kind === "sparks" ? new BoxGeometry(0.07, 0.07, 0.07)
     : kind === "junk" ? new BoxGeometry(0.12, 0.012, 0.09)
     : new SphereGeometry(kind === "steam" ? 0.08 : 0.04, seg(8, s), seg(6, s)));
 }
@@ -935,7 +935,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
   }
   const fireAct = (e: ActEv) => {
     if (e === "glass") burst("glass", 12);
-    else if (e === "sparks") burst("sparks", 7);
+    else if (e === "sparks") burst("sparks", 10);
     else if (e === "cash") burst("cash", actK === "safeOpen" ? 9 : 3);
     else if (e === "junk") burst("junk", 2);
     if (e === "impact" || e === "glass") sqVel -= 1.2; // jolt

@@ -46,6 +46,7 @@ function onMessage(m: ServerMsg) {
     case "leave": inCar.delete(m.id); return;
     case "act": if (m.id !== c.net.myId) c.avatarOf(m.id)?.playAct(m.kind); return;
     case "interior": {
+      if (m.ev === "enter" || m.ev === "exit") c.myAvatar.playAct("stop"); // never carry a search out the door
       if (m.ev !== "search" && m.ev !== "looted") return;
       const box = c.world.interior.active?.containers.find((k) => k.id === m.id);
       const av = c.avatarOf(m.by);

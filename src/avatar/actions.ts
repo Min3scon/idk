@@ -242,10 +242,10 @@ export const ACT_DEFS: Record<Kind, ActDef> = {
   ] },
   drink: { prop: "drink", ev: [[0.55, "impact"], [0.85, "impact"]], keys: [
     [0, {}],
-    [0.35, { ArmRX: -2.2, ArmRZ: 0.5, HeadRX: -0.35 }],
-    [0.55, { HeadRX: -0.5, Squash: 1.04 }],
+    [0.35, { ArmRX: -2.2, ArmRZ: 0.5, HeadRX: -0.2 }],
+    [0.55, { HeadRX: -0.3, Squash: 1.04 }],
     [0.7, { Squash: 0.97 }],
-    [0.85, { Squash: 1.04, HeadRX: -0.55 }],
+    [0.85, { Squash: 1.04, HeadRX: -0.32 }],
     [1.1, { ArmRX: -1.2, ArmRZ: 0.3, HeadRX: 0.05, Squash: 1.1, Lid: -0.7, Mouth: 0.7 }],
     [1.5, { ArmRX: -0.8, Squash: 1, Lid: 0, Mouth: 0.2 }],
   ] },
