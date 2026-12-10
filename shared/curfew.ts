@@ -1,0 +1,24 @@
+// Curfew (ticket H2, Schedule 1's): 22:00-05:00 game time, a warning from 21:30. Police patrols stop anyone they see
+// outside: questions, a pat-down, then a warning (the first time), a fine, or a star for potions or a weapon.
+// Running from a stop is worse. Pure rules; the host module is shared/room/curfew.ts.
+
+export const CURFEW_FROM = 22, CURFEW_TO = 5, CURFEW_WARN = 21.5;
+export type CurfewPhase = "off" | "soon" | "on";
+/** hour = fractional game hour (0..24). */
+export function curfew(hour: number): CurfewPhase {
+  if (hour >= CURFEW_FROM || hour < CURFEW_TO) return "on";
+  return hour >= CURFEW_WARN ? "soon" : "off";
+}
+
+/** A patrol spots you within STOP_SIGHT m (line of sight); moving STOP_RUN m from where you were stopped is running. */
+export const STOP_SIGHT = 18, STOP_RUN = 8, ASK_MS = 3000, SEARCH_MS = 3000, FINE = 50;
+/** No new stop for this long after one. */
+export const CALM_MS = 60_000;
+/** This many potion bottles clink: a cop within SNIFF_R notices, day or night (light heat). */
+export const LOTS = 10, SNIFF_R = 8;
+
+/** What a curfew pat-down ends in. */
+export function verdict(potions: number, armed: boolean, warned: boolean): { stars: number; fine: number } {
+  if (potions > 0 || armed) return { stars: 1, fine: 0 };
+  return { stars: 0, fine: warned ? FINE : 0 };
+}

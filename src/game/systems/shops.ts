@@ -5,7 +5,7 @@
 
 import { ITEMS, type ItemId } from "../../../shared/items";
 import type { Look } from "../../../shared/protocol";
-import { COUNTER_R, ROB_R, STOCK, pawnPrice, shopKindOf, type Ware } from "../../../shared/shops/catalog";
+import { COUNTER_R, ROB_R, pawnPrice, shopKindOf, stockOf, wareById, type Ware } from "../../../shared/shops/catalog";
 import { inv } from "../../hud/inventory";
 import { saveProfile } from "../../progress";
 import { SHOP_BOUGHT, SHOP_BROKE, openShop } from "../../ui/shop";
@@ -63,7 +63,7 @@ function open() {
       ctx.myAvatar.setLook(tried ?? ctx.profile.look);
     },
     onClose: () => { panel = null; clerkId = null; ctx.modalOpen = false; },
-  });
+  }, stockOf(s.it));
   clerkId = s.clerk?.id ?? null;
   if (clerkId) ctx.net.send({ t: "npc_talk", id: clerkId });
 }
@@ -96,7 +96,7 @@ function update(now: number) {
     const rob = () => { tryRobAt = now + 1500; ctx.net.send({ t: "shop_rob" }); };
     if (input.down("aim") && now > tryRobAt && s.clerk.mood !== "cower") rob(); // pointing a weapon at the clerk is a hold-up
     else setLabel("Rob the till", rob);
-  } else if (d < COUNTER_R) setLabel(STOCK[s.kind].length ? `Shop at ${s.it.name}` : "Talk", open);
+  } else if (d < COUNTER_R) setLabel(stockOf(s.it).length ? `Shop at ${s.it.name}` : "Talk", open);
   const act = mine as (() => void) | null;
   if (act && input.pressed("interact")) act();
 }
@@ -142,7 +142,7 @@ export const shopsSystem: System = {
     const me = ctx.net.myId;
     switch (m.ev) {
       case "bought": {
-        const w = Object.values(STOCK).flat().find((x) => x.id === m.ware);
+        const w = wareById(m.ware);
         if (m.look) { ctx.profile.look = m.look; saveProfile(ctx.profile); ctx.myAvatar.setLook(m.look); }
         playSound("coin");
         ctx.toast(`Bought ${w?.name ?? m.ware}`);

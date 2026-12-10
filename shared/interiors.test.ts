@@ -125,3 +125,58 @@ test("generating every interior is quick", () => {
   const ms = (performance.now() - t0) / TOWN_BUILDINGS.length;
   assert.ok(ms < 3, `${ms.toFixed(2)} ms each`);
 });
+
+// ---------------------------------------------------------------- I2: every building its own layout
+const every = TOWN_BUILDINGS.map((_, i) => i).filter((i) => DOORS[i]);
+const half = (v: number) => Math.round(v * 2) / 2;
+/** Rooms and furniture relative to the building's corner: two buildings with the same layout give the same string. */
+const layoutOf = (it: Interior) => JSON.stringify([
+  it.rooms.map((m) => [m.kind, half(m.minX - it.bounds.minX), half(m.maxX - it.bounds.minX), half(m.minZ - it.bounds.minZ), half(m.maxZ - it.bounds.minZ)]),
+  it.furniture.map((f) => [f.kind, half(f.x - it.bounds.minX), half(f.z - it.bounds.minZ)]),
+]);
+
+test("no two buildings of a kind share a layout (Jack: 'all very similar inside')", () => {
+  const seen = new Map<string, Set<string>>(), n = new Map<string, number>();
+  for (const i of every) {
+    const it = generateInterior(i), k = it.kind;
+    if (!seen.has(k)) seen.set(k, new Set());
+    seen.get(k)!.add(layoutOf(it));
+    n.set(k, (n.get(k) ?? 0) + 1);
+  }
+  for (const [k, s] of seen) assert.equal(s.size, n.get(k), `${k}: ${s.size} layouts for ${n.get(k)} buildings`);
+});
+
+test("shops are laid out differently: tills on different walls, stock rooms behind or beside, every shop has a till", () => {
+  const tills = new Set<number>(), stock = new Set<string>(), doors = new Set<number>();
+  for (const i of every) {
+    const it = generateInterior(i);
+    if (it.kind !== "shop" && it.kind !== "diner" && it.kind !== "bar") continue;
+    assert.ok(it.spawns.some((s) => s.role === "clerk") && it.containers.some((c) => c.kind === "register"), `${it.name} (${i}) has no till`);
+    tills.add(Math.round(it.furniture.find((f) => f.kind === "counter")!.ry * 2 / Math.PI));
+    const back = it.rooms[1];
+    if (back) stock.add(back.minZ <= it.bounds.minZ + 0.1 && back.maxZ >= it.bounds.maxZ - 0.1 ? "beside" : "behind");
+    doors.add(half(it.doors[0].x - (it.bounds.minX + it.bounds.maxX) / 2));
+  }
+  assert.ok(tills.size >= 3, `tills face ${[...tills]}`);
+  assert.deepEqual([...stock].sort(), ["behind", "beside"]);
+  assert.ok(doors.size >= 3, `entrances at ${[...doors]}`);
+});
+
+test("each kind of shop has its own fittings", () => {
+  const fit = (pick: (it: Interior) => boolean) => {
+    const i = every.find((j) => pick(generateInterior(j)))!;
+    const it = generateInterior(i), c = new Map<string, number>();
+    for (const f of it.furniture) c.set(f.kind, (c.get(f.kind) ?? 0) + 1);
+    return c;
+  };
+  const sub = (s: string) => fit((it) => it.sub === s);
+  assert.ok((sub("garden").get("plant") ?? 0) >= 6, "a garden centre is full of plants");
+  assert.ok(sub("hardware").has("pallet") || sub("hardware").has("rack"), "hardware: racks and pallets");
+  assert.ok(sub("gas").has("fridge"), "gas station: drinks fridges");
+  assert.ok(sub("barber").has("barberchair") && sub("barber").has("sink"), "barber: chairs and sinks");
+  assert.ok(sub("clothes").has("wardrobe"), "clothes: changing rooms");
+  assert.ok(sub("jeweller").has("display") && sub("gun").has("rack"), "jeweller cases, gun racks");
+  assert.ok((fit((it) => it.name === "Mattress Mountain").get("bed") ?? 0) >= 3, "Mattress Mountain sells beds");
+  assert.ok((fit((it) => it.name === "Lamps & Lamps").get("lamp") ?? 0) >= 6, "Lamps & Lamps is lamps");
+  assert.ok(fit((it) => it.name === "Brew-ha-ha Coffee").has("dinette"), "a coffee shop has tables");
+});

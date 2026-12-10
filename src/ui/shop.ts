@@ -34,7 +34,7 @@ export interface ShopHandlers {
   onClose(): void;
 }
 
-export function openShop(root: HTMLElement, name: string, kind: ShopKind, h: ShopHandlers) {
+export function openShop(root: HTMLElement, name: string, kind: ShopKind, h: ShopHandlers, wares: Ware[] = STOCK[kind]) {
   const el = document.createElement("div");
   el.className = "sh-root";
   el.innerHTML = `<div class="sh-head"><div><div class="sh-kicker"></div><h2></h2></div><button class="sh-x">Close</button></div>
@@ -63,7 +63,7 @@ export function openShop(root: HTMLElement, name: string, kind: ShopKind, h: Sho
   const render = () => {
     list.textContent = "";
     if (kind === "pawn") head("Buy");
-    buyRows = STOCK[kind].map((w) => {
+    buyRows = wares.map((w) => {
       const r = row(w.name, w.price, "Buy", "", () => h.buy(w));
       if (w.look) { r.onmouseenter = () => h.preview(w); r.onmouseleave = () => h.preview(null); }
       return [r, w];

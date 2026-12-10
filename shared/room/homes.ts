@@ -3,11 +3,12 @@
 // two-car garage, a bed (sleep till morning when the whole crew agrees), a wardrobe and a safe spot from the police,
 // and furniture from a small catalogue. Listings and placement rules are pure (shared/homes.ts).
 
-import { carSpec, type CarModel } from "../cars";
+import { carExitSpot, carSpec, type CarModel } from "../cars";
 import { RV_ID } from "../rv";
 import { AGENCY_BUILDING, AGENT_NAME, CATALOGUE_BY, FURN_MAX, canPlace, GARAGE_MAX, GARAGE_R, GARAGE_REACH, LISTING_AT, LISTING_BY, MORNING_HOUR, SIGN_RANGE, SLEEP_VOTE_MS, STASH_ITEMS, VIEW_MS, agentSpot, buyShares, type Listing, type Placed } from "../homes";
 import { interiorFor, type FurnitureKind } from "../interiors";
 import { ITEMS, type ItemStack } from "../items";
+import { isLab } from "../lab";
 import type { ClientMsg, RoomState, ServerMsg } from "../protocol";
 import { keyHash } from "./economy";
 import { num, type Player, type RoomApi, type RoomModule } from "./module";
@@ -227,7 +228,11 @@ export class HomesModule implements RoomModule {
 
   /** Remember where you stand outdoors (not inside, in the Rover or in a challenge). */
   private mark(p: Player) {
-    if (p.pkey && p.connected && !p.realm && !p.challenge) this.where.set(keyHash(p.pkey), [Math.round(p.x * 10) / 10, Math.round(p.z * 10) / 10]);
+    if (!p.pkey || !p.connected || p.realm || p.challenge) return;
+    // In a car: its door, not its middle (a reload puts nobody back in a car).
+    const car = p.inCar ? this.api.mod<CarsModule>("cars")?.get(p.inCar) : undefined, spec = car && carSpec(car.model);
+    const at = car && spec ? carExitSpot(car, spec, car.driver === p.id ? 0 : car.passengers.indexOf(p.id) + 1) : p;
+    this.where.set(keyHash(p.pkey), [Math.round(at.x * 10) / 10, Math.round(at.z * 10) / 10]);
   }
 
   /** After the lobby's camp spot: outside your own home if you have one, else where you last stood. */
@@ -315,17 +320,24 @@ export class HomesModule implements RoomModule {
     const h = this.owned.get(l.id);
     if (!h || this.inside(p) !== l.building) return;
     if (!this.mine(p, h)) return this.api.error(p.id, `It's ${h.name}'s place: only they can move the furniture`);
+    const inv = this.api.mod<InventoryModule>("inventory");
     if (whole(m.remove)) {
       const f = h.furn[m.remove];
       if (!f) return;
+      // lab gear (H2) goes back in your bag; furniture is sold back for half
+      if (isLab(f.kind)) { if (inv.add(p.id, f.kind, 1)) return this.api.error(p.id, "Your pockets are full"); }
+      else this.api.give(p.id, Math.floor(CATALOGUE_BY.get(f.kind)!.price / 2), "sold furniture");
       h.furn.splice(m.remove, 1);
-      this.api.give(p.id, Math.floor(CATALOGUE_BY.get(f.kind)!.price / 2), "sold furniture");
     } else {
       const c = typeof m.kind === "string" ? CATALOGUE_BY.get(m.kind) : undefined, piece = { kind: m.kind!, x: m.x!, z: m.z!, q: m.q! };
       if (!c) return;
       if (h.furn.length >= FURN_MAX) return this.api.error(p.id, "That's enough furniture for one home");
+      const lab = isLab(piece.kind) ? piece.kind : null;
+      if (lab && !inv.has(p.id, lab)) return this.api.error(p.id, `Buy a ${c.name} at the hardware store first`);
+      if (lab && h.furn.some((f) => f.kind === piece.kind)) return this.api.error(p.id, `There's already a ${c.name} here`);
       if (!canPlace(interiorFor(l.building), h.furn, piece)) return this.api.error(p.id, "It doesn't fit there");
-      if (!this.api.take(p.id, c.price, `bought a ${c.name}`)) return this.api.error(p.id, `A ${c.name} costs ${money(c.price)}`);
+      if (lab) inv.remove(p.id, lab, 1);
+      else if (!this.api.take(p.id, c.price, `bought a ${c.name}`)) return this.api.error(p.id, `A ${c.name} costs ${money(c.price)}`);
       h.furn.push(piece);
     }
     this.api.sendState();

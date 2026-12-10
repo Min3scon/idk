@@ -24,8 +24,11 @@ const SP = plain(new SphereGeometry(0.5, 8, 6));
 const WALLS = [0xffe3c2, 0xf7d6e0, 0xd8f0e0, 0xdfe4ff, 0xfff1b8, 0xf2d2b6, 0xcfe9f2];
 const WOOD = [0xb8743a, 0x9c5a2c, 0xc98d4f, 0x8a4a28];
 const ACCENT = [0xff6fb0, 0x3fc6c0, 0xffb020, 0x7a5cff, 0xff6b4a, 0x4ab0ff, 0x7dd35a];
-const KIND_WALL: Partial<Record<Interior["kind"], number>> = { warehouse: 0xb8c4d0, bank: 0xf2ead8, police: 0xc8d4e8, hospital: 0xe4f4f2, office: 0xe8ecf4 };
-const KIND_FLOOR: Partial<Record<Interior["kind"], number>> = { warehouse: 0x8f9098, bank: 0xd8cfc0, police: 0xa8b0c0, hospital: 0xcfe2de, office: 0x7c8aa0, shop: 0xe0d8c8, diner: 0xf0e6d8 };
+// I2: a few colourways per kind (and per kind of shop), picked by the building's seed, so neighbours don't match
+const KIND_WALL: Partial<Record<Interior["kind"], number[]>> = { warehouse: [0xb8c4d0, 0xc8c0b0, 0xa8b8c8, 0xd0c8a8], bank: [0xf2ead8, 0xe6eef2, 0xf2e2e6], police: [0xc8d4e8, 0xd4dcc8, 0xd8d0e8], hospital: [0xe4f4f2, 0xf4f0e2, 0xe8eef8], office: [0xe8ecf4, 0xf4ece0, 0xe0f0ea, 0xf0e4f0, 0xdfe8d8] };
+const KIND_FLOOR: Partial<Record<Interior["kind"], number[]>> = { warehouse: [0x8f9098, 0x9a9080, 0x7f8a90], bank: [0xd8cfc0, 0xc8b8a8, 0xe0d8d0], police: [0xa8b0c0, 0xb0a8a0], hospital: [0xcfe2de, 0xdde4ea], office: [0x7c8aa0, 0x8a7a6a, 0x6a8a7a, 0x9a8aa8], shop: [0xe0d8c8, 0xd8e4e0, 0xf0dcd0, 0xc8b8a0, 0xe8e0f0, 0xb0c8b8], diner: [0xf0e6d8, 0xf5d8d8, 0xd8e8f5], bar: [0x8a5a3a, 0x6a4a5a, 0x5a6a5a] };
+const SUB_WALL: Record<string, number[]> = { garden: [0xdcf0c8, 0xe8f4d0], hardware: [0xd0d4d8, 0xe8dcc0], jeweller: [0xf4e8f8, 0xe8f0ff], barber: [0xf0f4f8, 0xe0f0f8] };
+const SUB_FLOOR: Record<string, number[]> = { garden: [0x9a8a68, 0x8a9a6a], hardware: [0x9a9a9a, 0x8a8478], jeweller: [0xf0e8f8, 0xe0d8f0], barber: [0xf5f5f5, 0xe8e0d8], gun: [0x6a4a30, 0x7a6a58] };
 const ROOM_FLOOR: Partial<Record<RoomKind, number>> = { bath: 0xe6eef5, kitchen: 0xf0e0c8, vault: 0x6a6a74, cells: 0x9a9aa4, stock: 0x9a8f86, breakroom: 0xe8dcc8 };
 const NEON = [0xff3fbf, 0x3ff6ff, 0xfff35c, 0x7dff5c];
 
@@ -71,7 +74,8 @@ export function createInteriorView(scene: Scene): InteriorView {
       const tp: Parts = [], gp: Parts = [], sp: Parts = [];
       const r = rng(it.seed + it.building);
       const pick = <T,>(a: readonly T[]) => a[Math.floor(r() * a.length)];
-      const wallCol = KIND_WALL[it.kind] ?? pick(WALLS), wood = pick(WOOD), accent = pick(ACCENT), accent2 = pick(ACCENT), trim = 0xfff6e6;
+      const wallCol = pick(SUB_WALL[it.sub ?? ""] ?? KIND_WALL[it.kind] ?? WALLS), wood = pick(WOOD), accent = pick(ACCENT), accent2 = pick(ACCENT), trim = 0xfff6e6;
+      const floorCol = pick(SUB_FLOOR[it.sub ?? ""] ?? KIND_FLOOR[it.kind] ?? [wood, wood, 0xd8c8e0, 0xc8dce8, 0xe8d0b8]);
       const H = it.height, b = it.bounds, T = WALL_T;
       const sp4: Parts[][] = [0, 1, 2, 3].map(() => [[], []]);
       /** Which outer wall (x, z) sits in, or -1 (inside). */
@@ -82,7 +86,7 @@ export function createInteriorView(scene: Scene): InteriorView {
 
       // shell: floors per room, ceiling, walls with skirting, lintels and frames over every doorway
       for (const room of it.rooms) {
-        const col = ROOM_FLOOR[room.kind] ?? KIND_FLOOR[it.kind] ?? wood;
+        const col = ROOM_FLOOR[room.kind] ?? floorCol;
         box(BX, col, (room.minX + room.maxX) / 2, -0.1, (room.minZ + room.maxZ) / 2, room.maxX - room.minX, 0.1, room.maxZ - room.minZ);
       }
       // no ceiling: a dollhouse cut-away on a dark base plate, seen from above (camera.ts)
@@ -298,6 +302,12 @@ function furnish(f: Furniture, tp: Parts, gp: Parts, s: Style) {
     case "barberchair": P(CY, 0xc0c8d0, 0, 0, 0, 0.5, 0.35, 0.5); P(RB, 0xd7263d, 0, 0.35, 0, 0.6, 0.18, 0.6); P(RB, 0xd7263d, 0, 0.5, -0.25, 0.6, 0.55, 0.12); P(BX, 0xbfe6ff, 0, 1.1, -d / 2, 0.8, 0.9, 0.03, true); break;
     case "water": P(RB, 0xf5f5f5, 0, 0, 0, w, h - 0.35, d); P(CY, 0x7fd8ff, 0, h - 0.35, 0, w * 0.6, 0.35, d * 0.6, true); break;
     case "piano": P(RB, 0x1a1a1a, 0, 0, 0, w, h, d); P(BX, 0xffffff, 0, 0.72, d / 2 + 0.05, w - 0.1, 0.05, 0.15); P(RB, 0x1a1a1a, 0, 0, d / 2 + 0.5, 0.9, 0.45, 0.35); break;
+    // H2 home potion lab gear (shared/lab.ts): goofy, bright, glowing fizz
+    case "lab_cauldron": for (const a of [0, 2.1, 4.2]) P(BX, 0x3a3a44, Math.sin(a) * 0.3, 0, Math.cos(a) * 0.3, 0.07, 0.3, 0.07); P(SP, 0x2a2a33, 0, 0.2, 0, w * 0.9, h * 0.7, d * 0.9); P(CY, 0x6dff8a, 0, h * 0.82, 0, w * 0.7, 0.04, d * 0.7, true); for (const [x, z] of [[-0.12, 0.05], [0.1, -0.1], [0.02, 0.14]]) P(SP, 0xb8ffc4, x, h * 0.86, z, 0.12, 0.12, 0.12, true); break;
+    case "lab_bottler": P(BX, 0xc89050, 0, h - 0.06, 0, w, 0.06, d); legs(h - 0.06, 0x8a5a2a); for (let i = 0; i < 6; i++) P(CY, [0xff7ad9, 0x7fd8ff, 0xffe066][i % 3], -w / 2 + 0.2 + i * (w - 0.4) / 5, h, 0, 0.09, 0.26, 0.09, true); break;
+    case "lab_mixer": P(RB, 0x6a4bc4, 0, 0, 0, w, h - 0.1, d); P(BX, 0xe8e8f0, 0, h - 0.1, 0, w, 0.04, d); P(CY, 0xbfe6ff, -w / 4, h - 0.06, 0, 0.3, 0.35, 0.3); P(CY, 0xff9a3c, w / 4, h - 0.06, 0, 0.12, 0.5, 0.12); P(SP, 0xff5ab0, w / 4, h + 0.44, 0, 0.22, 0.22, 0.22, true); break;
+    case "lab_rack": for (const a of [-1, 1]) P(BX, 0x8a5a2a, a * (w / 2 - 0.04), 0, 0, 0.06, h, d); for (const y of [0.45, 0.9, 1.35]) { P(BX, 0xc89050, 0, y, 0, w - 0.08, 0.03, d); for (let i = 0; i < 3; i++) P(SP, [0x8bd96b, 0xffb3e0, 0xc48bff][i], -w / 3 + i * (w / 3), y + 0.03, 0, 0.16, 0.1, 0.16); } break;
+    case "lab_fridge": P(RB, 0xb8f0ff, 0, 0, 0, w, h, d); P(BX, 0x7fd8ff, 0, 0.25, d / 2 + 0.01, w - 0.15, h - 0.5, 0.02, true); P(BX, 0xffffff, w / 2 - 0.12, 0.6, d / 2 + 0.03, 0.04, 0.7, 0.04); P(SP, 0xff5ab0, 0, h + 0.08, 0, 0.18, 0.16, 0.18, true); break;
     default: P(RB, accent, 0, 0, 0, w, h, d);
   }
 }

@@ -14,6 +14,7 @@ import { controlsSystem } from "./systems/controls";
 import { interactSystem } from "./systems/interact";
 import { interiorsSystem } from "./systems/interiors";
 import { homesSystem } from "./systems/homes";
+import { curfewSystem } from "./systems/curfew";
 import { shopsSystem } from "./systems/shops";
 import { menusSystem } from "./systems/menus";
 import { npcSystem } from "./systems/npc";
@@ -48,6 +49,7 @@ export const SYSTEMS: System[] = [
   potionsSystem,
   objectivesSystem,
   interactSystem,
+  curfewSystem, // H2: HUD curfew tag + stop banner
   homesSystem, // before interiors: the FOR SALE sign takes E at a door that's for sale
   shopsSystem, // before interiors: at a staffed counter, E is "Shop" / "Rob", not "Empty the till"
   interiorsSystem,
@@ -66,7 +68,7 @@ export const SYSTEMS: System[] = [
 ];
 
 /** Server messages fanned out to every system. */
-const MESSAGES: ServerMsg["t"][] = ["welcome", "rv_door", "join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error", "punch", "wake", "event", "grab", "release", "interact", "car", "car_promoted", "car_fx", "honk", "npc", "panic", "traffic", "shot", "hurt", "boom", "revived", "wasted", "held", "arsenal", "interior", "feed", "hand_over", "debt_cleared", "wanted", "busted", "escaped", "radio", "inventory", "act", "house", "shop", "potion_text", "potion_reply", "potion_fx", "home", "objective"];
+const MESSAGES: ServerMsg["t"][] = ["welcome", "rv_door", "join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error", "punch", "wake", "event", "grab", "release", "interact", "car", "car_promoted", "car_fx", "honk", "npc", "panic", "traffic", "shot", "hurt", "boom", "revived", "wasted", "held", "arsenal", "interior", "feed", "hand_over", "debt_cleared", "wanted", "busted", "escaped", "radio", "inventory", "act", "house", "shop", "potion_text", "potion_reply", "potion_fx", "home", "objective", "curfew"];
 
 function modeOf(ctx: GameCtx): Mode {
   if (!ctx.net) return "menu";

@@ -14,11 +14,14 @@ import { playSound } from "../../ui/sounds";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
 import { brewingHook } from "./homes";
+import { labPower } from "../../../shared/lab";
 import { doAct } from "./acts";
 import { SOBER, setTrip, tripAt } from "../../fx/trip";
 import { setWorldRate } from "../../audio/samples";
 
 let ctx: GameCtx;
+/** The home lab the brew panel is open at (H2); the Rover has none. */
+let lab = labPower([]);
 let panel: HTMLElement | null = null;
 let dealFor: Order | null = null;
 let onReply: ((outcome: string, price: number, text: string) => void) | null = null;
@@ -43,6 +46,7 @@ export function potionLabel(): string {
 export function usePotions(): boolean {
   if (!potionLabel()) return false;
   const o = atStation() ? null : orderHere();
+  lab = labPower([]);
   open(o ? (el) => dealPanel(el, o) : brewPanel);
   return true;
 }
@@ -113,9 +117,9 @@ function brewPanel(el: HTMLElement) {
     const pot = row(el, "IN THE POT (click to fish one out)");
     pot.append(BASES[base].name);
     mix.forEach((id, i) => button(pot, ITEMS[id].name, () => { mix.splice(i, 1); draw(); }, "#ffe9a8"));
-    const fx = brewEffects(base, mix), bottles = BATCH[ctx.net.state.potions?.cauldron ?? 0];
+    const fx = brewEffects(base, mix), bottles = BATCH[ctx.net.state.potions?.cauldron ?? 0] + lab.bottles;
     const r = row(el, "");
-    r.innerHTML = `<b>Effects:</b> ${effectNames(fx)}<br><b>Fair price:</b> ${money(fairPrice(base, fx))} a bottle - ${bottles}+ bottles<br>` +
+    r.innerHTML = `<b>Effects:</b> ${effectNames(fx)}<br><b>Fair price:</b> ${money(Math.round(fairPrice(base, fx) * (1 + lab.value)))} a bottle - ${bottles}+ bottles${lab.bottles || lab.value ? " (home lab)" : ""}<br>` +
       `<small>${fx.map((e) => `${EFFECTS[e].name} +${EFFECTS[e].pct}%`).join(" · ")}</small>`;
     const recipes = ctx.net.state.potions?.recipes ?? [];
     if (recipes.length) {
@@ -145,21 +149,21 @@ function brewPanel(el: HTMLElement) {
 function stir(el: HTMLElement, done: (q: number) => void) {
   head(el, "STIR IT!");
   const zone = 0.3 + Math.random() * 0.4;
-  const r = row(el, "Stir when the needle is in the green. 3 stirs.");
+  const n = lab.stirs, r = row(el, `Stir when the needle is in the green. ${n} stirs.`);
   r.insertAdjacentHTML("beforeend", `<div style="position:relative;height:26px;background:#ff8fb8;border:3px solid #1b0f2e;border-radius:6px;margin:6px 0">
     <div style="position:absolute;left:${(zone - 0.1) * 100}%;width:20%;top:0;bottom:0;background:#2bb3a3"></div><div data-n style="position:absolute;top:-4px;bottom:-4px;width:5px;background:#1b0f2e"></div></div><div data-s></div>`);
   const needle = r.querySelector("[data-n]") as HTMLElement, score = r.querySelector("[data-s]") as HTMLElement;
   let hits = 0, tries = 0, t0 = performance.now();
   const at = () => { const k = ((performance.now() - t0) / 900) % 2; return k < 1 ? k : 2 - k; };
-  const spin = () => { if (!panel || tries >= 3) return; needle.style.left = `${at() * 100}%`; requestAnimationFrame(spin); };
+  const spin = () => { if (!panel || tries >= n) return; needle.style.left = `${at() * 100}%`; requestAnimationFrame(spin); };
   spin();
   button(r, "Stir!", () => {
-    if (tries >= 3) return;
+    if (tries >= n) return;
     tries++;
     if (Math.abs(at() - zone) <= 0.1) hits++;
-    score.textContent = `Stirs ${tries}/3 - perfect ${hits}`;
+    score.textContent = `Stirs ${tries}/${n} - perfect ${hits}`;
     t0 = performance.now() - Math.random() * 900;
-    if (tries === 3) setTimeout(() => done(hits / 3), 500);
+    if (tries === n) setTimeout(() => done(hits / n), 500);
   }, "#2bb3a3");
 }
 
@@ -301,7 +305,7 @@ function onDrink(m: { id: string; fx: EffectId[]; ms: number }) {
 
 export const potionsSystem: System = {
   name: "potions",
-  init(c) { ctx = c; brewingHook.open = () => open(brewPanel); }, // a home's brewing corner works like the Rover's
+  init(c) { ctx = c; brewingHook.open = (l) => { lab = labPower(ctx.net.state.homes?.owned[l.id]?.furn.map((f) => f.kind) ?? []); open(brewPanel); }; }, // a home's brewing corner works like the Rover's
   update(_dt, now) {
     if (Math.floor(now / 250) !== Math.floor((now - 17) / 250)) updateWaypoint();
     if (drunk.size) drinkFx(_dt, now);
