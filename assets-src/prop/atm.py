@@ -16,3 +16,4 @@ parts = [box((0.8, 0.6, 1.6), (0, 0, 0.8), "charcoal", bevel=0.05), box((0.84, 0
          plate(0.4, 0.05, (0, -0.306, 0.7), "ink", depth=0.016)]
 node("atm", parts)
 result = gate("prop", "atm", 600)
+result["lod"] = lod("prop", "atm", 100)

@@ -16,3 +16,4 @@ parts = [box((2.0, 1.2, 1.2), (0, 0, 0.72), 0x2F6A3A, bevel=0.05),
          plate(0.5, 0.2, (0, -0.622, 0.9), "mustard")]
 node("dumpster", parts)
 result = gate("prop", "dumpster", 600)
+result["lod"] = lod("prop", "dumpster", 120)

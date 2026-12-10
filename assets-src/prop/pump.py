@@ -15,3 +15,4 @@ parts = [box((0.8, 0.5, 1.6), (0, 0, 0.8), "orange", bevel=0.06), box((0.84, 0.5
          rod((0.45, 0, 0.8), (0.5, -0.1, 0.3), r=0.025, color="ink"), rod((0.5, -0.1, 0.3), (0.42, 0, 0.05), r=0.025, color="ink")]
 node("pump", parts)
 result = gate("prop", "pump", 600)
+result["lod"] = lod("prop", "pump", 120)
