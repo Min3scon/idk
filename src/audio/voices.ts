@@ -1,6 +1,7 @@
 // School-safe goofy NPC voices, synthesised: a squeaky "eep!" yelp and a low "oof". No words, nothing scary.
 import { sfxBus } from "../ui/sounds";
 import { distGain } from "./logic";
+import { voiceGain } from "./mix";
 
 function voice(f0: number, f1: number, len: number, vol: number, type: OscillatorType, vib: number) {
   const b = sfxBus();
@@ -17,6 +18,6 @@ function voice(f0: number, f1: number, len: number, vol: number, type: Oscillato
 }
 
 /** "Eep!" when an NPC is hit; `pitch` varies the person (0.8..1.3). */
-export const yelp = (dist: number, pitch = 0.8 + Math.random() * 0.5) => voice(520 * pitch, 900 * pitch, 0.16, 0.16 * distGain(dist), "triangle", 25);
+export const yelp = (dist: number, pitch = 0.8 + Math.random() * 0.5) => voice(520 * pitch, 900 * pitch, 0.16, 0.16 * distGain(dist) * voiceGain(), "triangle", 25);
 /** "Oof" when an NPC goes down. */
-export const oof = (dist: number, pitch = 0.8 + Math.random() * 0.4) => voice(220 * pitch, 110 * pitch, 0.22, 0.2 * distGain(dist), "sawtooth", 6);
+export const oof = (dist: number, pitch = 0.8 + Math.random() * 0.4) => voice(220 * pitch, 110 * pitch, 0.22, 0.2 * distGain(dist) * voiceGain(), "sawtooth", 6);

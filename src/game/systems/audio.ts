@@ -1,5 +1,6 @@
 // Audio and mood: volumes from settings, music intensity and danger vignette from the run, footsteps on the stride.
 
+import { setChannelVolumes } from "../../audio/mix";
 import { installUiHooks } from "../../audio/ui-hooks";
 import { updateAmbience } from "../../audio/ambience";
 import { surfaceFor } from "../../audio/logic";
@@ -19,7 +20,8 @@ let lastStepPhase = 0;
 
 function applyVolumes(s: Settings) {
   setVolumes(s.masterVolume, s.musicVolume, s.sfxVolume);
-  setSfxVolume(s.masterVolume * s.sfxVolume); // radio and voice volumes: stored, no radio/voice audio yet
+  setSfxVolume(s.masterVolume * s.sfxVolume);
+  setChannelVolumes(s.voiceVolume, s.radioVolume);
 }
 
 export const audioSystem: System = {

@@ -1,6 +1,7 @@
 // Car sounds, synthesised with WebAudio (own small context; src/ui/sounds.ts owns the UI sounds).
 // Honks are goofy and different per model; the engine hum is for the car I drive only and stays quiet.
 import { carSpec, type CarModel } from "../../shared/cars";
+import { radioGain } from "../audio/mix";
 import { engineClassOf, engineRate } from "../audio/logic";
 import { playSample, startLoop, type LoopHandle, type SampleId } from "../audio/samples";
 import { getSfxVolume, isMuted } from "../ui/sounds";
@@ -105,15 +106,33 @@ export function startSiren(model: CarModel): { setVolume(v: number): void; stop(
   gn.gain.value = 0;
   o.connect(gn); gn.connect(out);
   o.start(); lfo.start();
+  // recorded siren loop (CC0) once its file has loaded; the synth wail covers the first moments. The Radio slider scales it.
+  let loop: LoopHandle | null = null;
+  const sid: SampleId = hiLo ? "siren_yelp" : "siren_wail";
   return {
-    setVolume(v) { gn.gain.setTargetAtTime(isMuted() ? 0 : Math.max(0, Math.min(1, v)) * 0.05, c.currentTime, 0.1); },
-    stop() { gn.gain.setTargetAtTime(0, c.currentTime, 0.05); o.stop(c.currentTime + 0.3); lfo.stop(c.currentTime + 0.3); },
+    setVolume(v) {
+      const k = isMuted() ? 0 : Math.max(0, Math.min(1, v));
+      loop ??= startLoop(sid);
+      loop?.set(1, k * radioGain());
+      gn.gain.setTargetAtTime(loop ? 0 : k * 0.05, c.currentTime, 0.1);
+    },
+    stop() { loop?.stop(); gn.gain.setTargetAtTime(0, c.currentTime, 0.05); o.stop(c.currentTime + 0.3); lfo.stop(c.currentTime + 0.3); },
   };
 }
+
+/** Recorded horns: [sample, rate = pitch]. Sports, limo and lowrider keep their synth jingles. */
+const HONK_SAMPLE: Partial<Record<CarModel, ["horn_car" | "horn_goofy", number]>> = {
+  putt: ["horn_goofy", 1.3], hatchback: ["horn_goofy", 1.1], beachBuggy: ["horn_goofy", 1.4], taxi: ["horn_goofy", 0.9],
+  sedan: ["horn_car", 1], police: ["horn_car", 1.2], ambulance: ["horn_car", 1.3], van: ["horn_car", 0.85], rv: ["horn_car", 0.8],
+  pickup: ["horn_car", 0.7], armoredVan: ["horn_car", 0.7], muscle: ["horn_car", 0.65], swat: ["horn_car", 0.6], bus: ["horn_car", 0.55],
+  truck: ["horn_car", 0.5], monster: ["horn_car", 0.4], tank: ["horn_car", 0.35],
+};
 
 /** Play a model's horn. vol 0..1 (scale for distance). */
 export function playHonk(model: CarModel, vol = 1): void {
   if (isMuted() || vol <= 0.01) return;
+  const hs = HONK_SAMPLE[model];
+  if (hs && playSample(hs[0], { vol, rate: hs[1] })) return;
   const c = ensure();
   if (!c) return;
   applyVol();
@@ -179,7 +198,7 @@ export function startEngine(model: CarModel): Engine | null {
       o1.frequency.setTargetAtTime(p, now, 0.08);
       o2.frequency.setTargetAtTime(p * 0.5, now, 0.08);
       f.frequency.setTargetAtTime(300 + throttle * 500 + k * 300, now, 0.1);
-      gn.gain.setTargetAtTime(isMuted() ? 0 : 0.025 + throttle * 0.02 + k * 0.015, now, 0.1);
+      gn.gain.setTargetAtTime(isMuted() || loop ? 0 : 0.025 + throttle * 0.02 + k * 0.015, now, 0.1);
     },
     stop() {
       if (stopped || !ctx) return;
