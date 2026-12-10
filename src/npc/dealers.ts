@@ -28,6 +28,11 @@ export const DEALERS: Record<string, Dealer> = {
   "machine:plinko": { name: "Dr. Gravity", role: "Plinko Attendant", personality: "Physics professor who takes gravity personally. Calls the pegs 'his children'." },
   "machine:crash": { name: "Mission Control Mo", role: "Crash Attendant", personality: "Ex-mission controller. Countdowns everything. Has never had a launch go well." },
   "machine:cups": { name: "Shelly Shuffles", role: "Cups Attendant", personality: "Street hustler who insists, loudly, that this is all completely legit." },
+  // The House (ticket 19): the high-limit room and the new machines
+  "hl-bj": { name: "Monsieur Velours", role: "High-Limit Dealer", personality: "Impossibly posh. Calls $1,000 'pocket lint'. Polishes every chip before taking it." },
+  "hl-bj-2": { name: "Duchess Diamanté", role: "High-Limit Dealer", personality: "Wears three tiaras. Has never seen a bill under $500 and refuses to start now." },
+  "machine:pusher": { name: "Coin-Op Kev", role: "Coin Pusher Attendant", personality: "Swears the ledge is 'right on the edge, mate'. It has been on the edge since 1994." },
+  "machine:scratch": { name: "Bartender Pat", role: "Scratch Card Seller", personality: "Sells scratchers with your drink. Lucky coin on a string. Very invested in your card." },
 };
 
 const LINES: Record<string, Lines> = {

@@ -2,14 +2,12 @@
 // Play money only: nothing here is ever bought with real money or cashed out (CLAUDE.md, UK law).
 
 import { crashPoint } from "./tables/machines";
+import { HIGH_LIMIT } from "./layout";
+export { HIGH_LIMIT };
 
 // ---------------------------------------------------------------- the floor: high-limit room + pit boss
 /** Cash you need on you to get past the velvet rope (and to sit at a high-limit table). */
 export const HIGH_LIMIT_CASH = 50_000;
-/** Minimum bet at the high-limit tables. */
-export const HIGH_LIMIT_MIN = 1_000;
-/** The raised room behind the rope (north wall, centre). The rope runs along maxZ. */
-export const HIGH_LIMIT = { minX: -9, maxX: 11, minZ: -26, maxZ: -19 };
 export const canEnterHighLimit = (cash: number) => cash >= HIGH_LIMIT_CASH;
 export const inHighLimit = (x: number, z: number) => x > HIGH_LIMIT.minX && x < HIGH_LIMIT.maxX && z > HIGH_LIMIT.minZ && z < HIGH_LIMIT.maxZ;
 

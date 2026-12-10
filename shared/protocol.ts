@@ -22,6 +22,7 @@ import type { LobbyClientMsg, LobbyServerMsg } from "./room/lobby";
 import type { InteriorsClientMsg, InteriorsServerMsg } from "./room/interiors";
 import type { InventoryClientMsg, InventoryServerMsg } from "./items";
 import type { WantedClientMsg, WantedServerMsg } from "./room/wanted";
+import type { HouseClientMsg, HouseServerMsg, HouseState } from "./room/house";
 
 export interface Look {
   /** Body colour, CSS hex like "#5ad1ff". */
@@ -315,6 +316,8 @@ export interface RoomState {
   /** Room modules' saveRun() data by module name, kept by every browser for P2P host migration. */
   saved?: Record<string, unknown>;
   combat?: CombatPublic;
+  /** The House: shared jackpot, Rocket Rover, the big wheel, heaters (shared/room/house.ts). */
+  house?: HouseState;
 }
 
 // ---- client -> server ----
@@ -325,6 +328,7 @@ export type ClientMsg =
   | { t: "profile"; name: string; look: Look; level: number }
   // Feature messages live beside their room module (shared/room/*.ts): one line each.
   | TablesClientMsg
+  | HouseClientMsg
   | EconomyClientMsg
   | SettingsClientMsg
   | ChallengesClientMsg
@@ -352,6 +356,7 @@ export type ServerMsg =
   | { t: "feed"; text: string; kind: "win" | "big" | "loss" | "info" | "danger" }
   | { t: "error"; msg: string }
   | TablesServerMsg
+  | HouseServerMsg
   | EconomyServerMsg
   | ChallengesServerMsg
   | CarsServerMsg

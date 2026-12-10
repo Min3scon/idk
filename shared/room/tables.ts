@@ -8,6 +8,7 @@ import type { CreateTable, TableHost, TableLogic } from "../tables/types";
 import { createTable } from "../tables/index";
 import { pub, type Player, type RoomApi, type RoomModule } from "./module";
 import type { EconomyModule } from "./economy";
+import type { HouseModule } from "./house";
 
 export type TablesClientMsg =
   | { t: "sit"; table: string } // server picks a free seat (or says it's full: you can still spectate)
@@ -34,11 +35,16 @@ export class TablesModule implements RoomModule {
   init(api: RoomApi) {
     this.api = api;
     const run = () => api.mod<EconomyModule>("economy");
+    const house = () => api.mod<HouseModule>("house") as HouseModule | undefined;
     const hostFor = (spot: (typeof TABLES)[number]): TableHost => ({
       now: () => api.now(),
       rng: () => api.rng(),
 
-      take: (pid, amount, reason) => api.take(pid, amount, reason),
+      take: (pid, amount, reason) => {
+        const ok = api.take(pid, amount, reason);
+        if (ok) house()?.stake(pid, spot, amount); // streaks + the progressive jackpot
+        return ok;
+      },
       // Casino events (Happy Hour, Hot Table, Cold Deck…) scale real payouts, never refunds.
       give: (pid, amount, reason) => {
         const event = run().event;
@@ -46,6 +52,7 @@ export class TablesModule implements RoomModule {
         const refund = /refund|returned/i.test(reason);
         const m = ev && !refund ? payoutMultiplier(ev, spot.kind, (spot as { game?: string }).game, spot.id) : 1;
         api.give(pid, amount * m, m !== 1 ? `${reason} (${ev!.name})` : reason);
+        if (pid && !refund) house()?.paid(pid, spot, amount * m);
       },
       broadcast: (table: Table) => api.send(null, { t: "table", table }),
       feed: (text, kind) => api.send(null, { t: "feed", text, kind }),
@@ -101,6 +108,8 @@ export class TablesModule implements RoomModule {
         if (Math.hypot(p.x - spot.x, p.z - spot.z) > spot.reach) return err("Walk closer to the table");
         if (p.challenge) return err("Finish your challenge first");
         if (p.carrying || p.carriedBy || p.inCar) return err("Hands full");
+        const rope = (this.api.mod<HouseModule>("house") as HouseModule | undefined)?.canSit(p, spot);
+        if (rope) return err(rope);
         this.standUp(p);
         const seat = table.sit(p.id);
         if (seat < 0) return err("Table full: you can watch");
@@ -126,6 +135,8 @@ export class TablesModule implements RoomModule {
         const table = this.tables.find((t) => t.state.id === msg.table);
         if (!table) return err("No such table");
         if (p.seat?.table !== table.state.id) return err("Sit down first");
+        const min = TABLES.find((s) => s.id === msg.table)?.min;
+        if (min && "amount" in msg && msg.amount < min) return err(`High-limit table: minimum bet $${min.toLocaleString("en-US")}`);
         if ((msg.t === "bj_bet" || msg.t === "rl_bet" || msg.t === "play" || msg.t === "horse_bet" || msg.t === "pk_ante") && this.api.mod<EconomyModule>("economy").phase !== "playing") return err("Start the run first");
         const e = table.handle(p.id, msg);
         if (e) err(e);
