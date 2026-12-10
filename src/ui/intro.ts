@@ -13,7 +13,7 @@ function lines(debt: number): string[] {
     "Rise and shine, sunshine. It's Big Sal. Your favourite shark.",
     `That Rover you're snoring in? Bought with my money. Your crew owes me ${owe}.`,
     "Fortune Bay is down the road. East. Follow the pretty lights.",
-    "Rob a shop. Brew fizzy potions in that van. Win big at the Lucky Lobby. I don't care how.",
+    "Rob a shop. Brew fizzy potions in that van. Win big at The House. I don't care how.",
     "Six o'clock every morning, I collect. Miss it and I send the boys.",
     "Now get driving. Sal loves you. Sal is watching.",
   ];

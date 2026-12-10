@@ -92,3 +92,9 @@ are always networked. Why: a P2P host is a browser; simulating a full crowd for 
 syncing it would cost the frame rate we need, while everything players actually interact with is
 still the same on every screen. Considered: host-simulates-everything (true sync of every ped,
 heavy), fully local NPCs (friends would see different victims and police).
+
+## 0010 The casino is called The House (2026-12-09)
+
+Jack: the game is House Money; nothing is called Lucky Lobby any more. The casino in Fortune Bay is
+**The House** ("the house always wins"). The van stays the Lucky Rover. Old localStorage keys keep the
+`luckylobby.` prefix so saves and settings survive.

@@ -38,7 +38,12 @@ export function buildWorld(scene: Scene, quality: "low" | "high", vehicleOpts: V
   const casinoExt = createCasinoExterior(scene, quality);
   const sky = createSky(scene, quality, town.atmos);
   const townLife = createTownLife(scene, quality);
-  const vehicles = createVehicles(scene, quality, vehicleOpts);
+  // my car crashes into ambient traffic and parked cars too, and shoves them
+  const vehicles = createVehicles(scene, quality, {
+    ...vehicleOpts,
+    bodies: (x, z, r, add) => townLife.traffic.bodies(x, z, r, add),
+    knock: (i, jx, jz, px, pz) => townLife.traffic.knock(i, jx, jz, px, pz),
+  });
   const interior = createInteriorView(scene);
   return { casino, effects, machines3d, horseTrack, poker3d, props, bank, extras, dealership, town, sky, casinoExt, townLife, vehicles, interior };
 }

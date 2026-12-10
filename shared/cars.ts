@@ -63,6 +63,19 @@ export const MAX_CARS = 8;
 /** Networked cars of every owner (crew + stolen world cars + police). */
 export const CAR_CAP = 40;
 /** Ambient traffic / parked models: everyday civilian cars that fit a lane. Promotion only accepts these. */
+/** True if a circle (x, z, r) touches the footprint (oriented box) of a car at (cx, cz) facing ry. */
+export function carHits(cx: number, cz: number, ry: number, length: number, width: number, x: number, z: number, r: number): boolean {
+  const fx = Math.sin(ry), fz = Math.cos(ry), dx = x - cx, dz = z - cz;
+  const a = Math.abs(dx * fx + dz * fz) - length / 2, s = Math.abs(dx * fz - dz * fx) - width / 2;
+  return Math.hypot(Math.max(0, a), Math.max(0, s)) < r;
+}
+/** Cars slower than this nudge people; faster ones run them over. */
+export const RUN_OVER_MIN = 4;
+/** Damage to a person hit at `speed` m/s by a car of `mass` kg: a tap at 5 m/s, a knockdown past ~18 m/s. */
+export function runOverDamage(speed: number, mass: number): number {
+  return Math.max(5, Math.min(150, 0.3 * speed * speed * Math.sqrt(mass / 1200)));
+}
+
 export const AMBIENT_MODELS = CARS.filter((c) => c.class === "civilian" && c.price > 0 && c.length >= 3 && c.length <= 5.2 && c.width <= 2.1).map((c) => c.model);
 /** Selling a car back to the dealership returns this share of its price. */
 export const CAR_RESALE = 0.5;
