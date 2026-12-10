@@ -2,12 +2,11 @@
 
 import { CAR_ENTER_RANGE } from "../../../shared/cars";
 import { BANK, CHALLENGE_NAMES, JOB_BOARD, TABLES, type TableSpot } from "../../../shared/layout";
-import { DEALERSHIP, isIndoors } from "../../../shared/town";
+import { DEALERSHIP, PLACES, isIndoors } from "../../../shared/town";
 import { openHorsePanel } from "../../games/horse-panel";
 import { openMachinePanel } from "../../games/machine-panel";
 import { openPokerPanel } from "../../games/poker-panel";
 import { openTablePanel } from "../../games/table-panel";
-import { openBankPanel } from "../../ui/bank-panel";
 import { doAct } from "./acts";
 import { openDealership } from "../../ui/dealership";
 import { openJobBoard } from "../../ui/job-board";
@@ -25,6 +24,7 @@ import type { World } from "./world";
 import { nearPickup } from "./pickups";
 import { crewDown } from "./combat";
 import { inv } from "../../hud/inventory";
+import { phone } from "../../hud/phone";
 import { ITEMS } from "../../../shared/items";
 import { GIVE_RANGE } from "../../../shared/room/economy";
 import { potionLabel, usePotions } from "./potions";
@@ -42,7 +42,9 @@ let pick: ReturnType<typeof nearPickup> = null;
 export const interactHooks: { first: { label: string; use(): void } | null } = { first: null };
 /** A crewmate in reach to hand the item in my hand to. */
 let giveTo: { id: string; name: string } | null = null;
-let bankPanel: ReturnType<typeof openBankPanel> | null = null;
+/** Cash machines you walk up to (not the bank branches' doors: E there enters the bank). */
+const ATM_SPOTS = PLACES.filter((p) => p.kind === "atm").map((p) => p.door);
+const ATM_REACH = 1.6;
 
 const TABLE_NAMES: Record<string, string> = {
   blackjack: "Blackjack",
@@ -78,6 +80,8 @@ function findNear() {
   const nearTable = (ctx.nearTable = best);
   nearBoard = Math.hypot(JOB_BOARD.x - me.x, JOB_BOARD.z - me.z) <= JOB_BOARD.r + 1.4;
   nearBank = Math.hypot(BANK.x - me.x, BANK.z - me.z) <= BANK.reach - 0.2;
+  const atAtm = !nearBank && ATM_SPOTS.some((a) => Math.abs(a.x - me.x) < ATM_REACH && Math.abs(a.z - me.z) < ATM_REACH && Math.hypot(a.x - me.x, a.z - me.z) <= ATM_REACH);
+  nearBank ||= atAtm;
   casino.highlight(panelTable ? null : nearTable?.id ?? null);
 
   let label = "";
@@ -88,7 +92,7 @@ function findNear() {
     label = full ? `Watch ${name}` : `Sit at ${name}`;
   }
   if (!label && !panelTable && !challenge && nearBoard && !closeBoard) label = "Pick a job";
-  if (!label && !panelTable && !challenge && nearBank && !closeBoard) label = "Use the Piggy Bank";
+  if (!label && !panelTable && !challenge && nearBank && !closeBoard) label = atAtm ? "Use the ATM" : "Crew bank";
   const S = DEALERSHIP.showroom;
   inShowroom = me.x > S.minX && me.x < S.maxX && me.z > S.minZ && me.z < S.maxZ;
   if (!label && !panelTable && !challenge && inShowroom && !closeBoard) label = "Browse cars";
@@ -219,17 +223,12 @@ function openShowroom() {
   ctx.closeBoard = () => dealershipUi?.close();
 }
 
+/** ATMs and the Piggy Bank booth open the phone's crew bank (withdrawals work there). */
 function openBank() {
   if (ctx.net.state.phase !== "playing") return ctx.toast("The bank opens when the run starts.");
   ctx.input.reset();
-  ctx.input.releaseMouse();
-  playSound("click");
   doAct("atm");
-  bankPanel = openBankPanel(ctx.uiRoot, ctx.net, () => {
-    bankPanel = null;
-    ctx.closeBoard = null;
-  });
-  ctx.closeBoard = () => bankPanel?.close();
+  phone.open("bank");
 }
 
 function openBoard() {
@@ -286,11 +285,7 @@ export const interactSystem: System = {
         break;
       }
       case "state":
-        bankPanel?.update();
-        if (m.state.phase !== "playing") {
-          bankPanel?.close();
-          if (ctx.panelClose) ctx.panelClose();
-        }
+        if (m.state.phase !== "playing" && ctx.panelClose) ctx.panelClose();
         break;
     }
   },

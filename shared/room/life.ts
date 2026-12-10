@@ -173,7 +173,7 @@ export class LifeModule implements RoomModule {
       if (it && kind) shop = { kind, name: it.name };
     }
     return {
-      hour: this.hour(), name: p.name, cash: p.cash, bank: p.bank, shop,
+      hour: this.hour(), name: p.name, cash: p.cash, shop,
       downed: !!combat?.isDowned(p.id) || p.koUntil > now,
       stars: this.api.mod<WantedModule>("wanted")?.stars(p.id) ?? 0,
       armed: (combat?.heldBy(p.id) ?? "fists") !== "fists",

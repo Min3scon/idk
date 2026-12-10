@@ -32,7 +32,7 @@
 // The transport and storage are injectable so the host/client/migration logic can be tested in memory.
 import { Room } from "../../shared/room";
 import type { ChallengeInfo, ClientMsg, Look, RoomState, ServerMsg } from "../../shared/protocol";
-import { SAVE_EVERY_MS, autosave, claimRank, keepSave, localSaves, parseSnapshot, playerKey, readSave, restoreRun, takeSnapshot, type RunSnapshot } from "./migrate";
+import { SAVE_EVERY_MS, autosave, bigMoment, claimRank, keepSave, localSaves, parseSnapshot, playerKey, readSave, restoreRun, takeSnapshot, type RunSnapshot } from "./migrate";
 import type { MsgOf, Net } from "./types";
 
 const TICK_MS = 50; // same as server/index.ts
@@ -628,7 +628,9 @@ async function startHost(
     }
   };
 
+  let saveSoon = () => {};
   const send = (to: string | null, msg: ServerMsg) => {
+    if (bigMoment(msg)) saveSoon();
     if (to === null) {
       if (localId || joining === LOCAL) toLocal(msg);
       for (const c of conns.values()) c.send(msg);
@@ -668,7 +670,7 @@ async function startHost(
     const iv = setInterval(() => room.tick(), tickMs);
     (iv as unknown as { unref?(): void }).unref?.(); // Node (tests): don't keep the process alive
   }
-  autosave(saves, room);
+  saveSoon = autosave(saves, room).soon;
 
   n.setSend((msg) => {
     const copy = JSON.parse(JSON.stringify(msg)) as ClientMsg;
