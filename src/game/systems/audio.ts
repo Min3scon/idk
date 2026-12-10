@@ -1,6 +1,12 @@
 // Audio and mood: volumes from settings, music intensity and danger vignette from the run, footsteps on the stride.
 
+import { updateAmbience } from "../../audio/ambience";
+import { surfaceFor } from "../../audio/logic";
 import { footstep, setMusicIntensity, setVolumes, startMusic } from "../../audio/music";
+import { playSample } from "../../audio/samples";
+import { districtOf, isIndoors } from "../../../shared/town";
+import { daylightAt } from "../../world/daylight";
+import { currentHour } from "./world";
 import type { Settings } from "../../ui/settings";
 import { setSfxVolume } from "../../ui/sounds";
 import type { GameCtx } from "../context";
@@ -24,7 +30,7 @@ export const audioSystem: System = {
     // Browsers only allow audio after a click or key press.
     for (const ev of ["pointerdown", "keydown"]) addEventListener(ev, () => startMusic(), { once: true });
   },
-  update() {
+  update(dt) {
     const { net, me } = ctx;
     if (!net) return;
     const st = net.state;
@@ -39,7 +45,11 @@ export const audioSystem: System = {
     }
     // Footsteps land on the stride: twice per cycle.
     const ph = me.stepPhase;
-    if (me.speed > 0.5 && me.grounded && ((lastStepPhase < 0.5 && ph >= 0.5) || ph < lastStepPhase)) footstep();
+    const district = districtOf(me.x, me.z), indoors = !!me.realm || isIndoors(me.x, me.z);
+    if (me.speed > 0.5 && me.grounded && ((lastStepPhase < 0.5 && ph >= 0.5) || ph < lastStepPhase)) {
+      if (!playSample(`step_${surfaceFor(district, indoors)}`)) footstep();
+    }
+    updateAmbience(dt, district, daylightAt(currentHour).lamps, indoors);
     lastStepPhase = ph;
   },
 };
