@@ -169,6 +169,8 @@ const LOTS: Partial<Record<District, [number, number, number, number]>> = {
 
 /** Bush collider radius per unit of prop scale (src/world/town.ts draws an ico of radius 0.9 * s; the leafy rim gives a little). */
 const BUSH_R = 0.75;
+/** Bush top per unit of scale (src/world/town.ts: crown centred at 0.4 * s, 0.7 * s tall): low enough to vault. */
+const BUSH_H = 0.75;
 /** Sidewalk width beside every road. */
 export const SIDEWALK_W = 4;
 
@@ -231,8 +233,8 @@ export function generateTown(seed: number = CITY_SEED): TownData {
   const places: { name: string; x: number; z: number }[] = [];
   const blocks: Block[] = [];
   const roads: RoadSeg[] = [...ARTERIALS];
-  const box = (minX: number, maxX: number, minZ: number, maxZ: number): Collider => ({ kind: "box", minX, maxX, minZ, maxZ });
-  const circle = (x: number, z: number, r: number): Collider => ({ kind: "circle", x, z, r });
+  const box = (minX: number, maxX: number, minZ: number, maxZ: number, h?: number): Collider => (h ? { kind: "box", minX, maxX, minZ, maxZ, h } : { kind: "box", minX, maxX, minZ, maxZ });
+  const circle = (x: number, z: number, r: number, h?: number): Collider => (h ? { kind: "circle", x, z, r, h } : { kind: "circle", x, z, r });
 
   // "taken" footprints, bucketed in 32 m cells (generation only)
   const B = CITY_BOUNDS, W = TOWN_BOUNDS, TG = 32, TW = Math.ceil((W.maxX - W.minX) / TG) + 1, TH = Math.ceil((W.maxZ - W.minZ) / TG) + 1;
@@ -260,7 +262,7 @@ export function generateTown(seed: number = CITY_SEED): TownData {
     switch (kind) {
       case "tree": case "pine": case "palm": colliders.push(circle(x, z, 0.4 * s)); break;
       case "lamp": colliders.push(circle(x, z, 0.18)); break;
-      case "hydrant": colliders.push(circle(x, z, 0.25)); break;
+      case "hydrant": colliders.push(circle(x, z, 0.25, 0.9)); break;
       case "umbrella": colliders.push(circle(x, z, 0.12)); break;
       case "canopyPost": colliders.push(circle(x, z, 0.35)); break;
       case "pylon": case "column": colliders.push(circle(x, z, 0.9 * s)); break;
@@ -272,7 +274,7 @@ export function generateTown(seed: number = CITY_SEED): TownData {
       case "atm": colliders.push(box(x - 0.4, x + 0.4, z - 0.4, z + 0.4)); break;
       case "bench": {
         const alongX = Math.abs(Math.cos(ry)) > 0.5, hx = alongX ? 0.9 : 0.35, hz = alongX ? 0.35 : 0.9;
-        colliders.push(box(x - hx, x + hx, z - hz, z + hz)); break;
+        colliders.push(box(x - hx, x + hx, z - hz, z + hz, 1.0)); break; // the back rest's top (src/world/town.ts)
       }
       case "container": colliders.push(box(x - 6.1, x + 6.1, z - 1.25, z + 1.25)); break; // always along X
       case "dumpster": colliders.push(box(x - 1, x + 1, z - 0.6, z + 0.6)); break;
@@ -280,12 +282,12 @@ export function generateTown(seed: number = CITY_SEED): TownData {
       case "lifeguard": colliders.push(box(x - 1.2, x + 1.2, z - 1.2, z + 1.2)); break;
       case "valet": colliders.push(box(x - 0.5, x + 0.5, z - 0.4, z + 0.4)); break;
       case "billboard": colliders.push(circle(x - 4 * Math.cos(ry), z + 4 * Math.sin(ry), 0.4), circle(x + 4 * Math.cos(ry), z - 4 * Math.sin(ry), 0.4)); break;
-      case "cone": colliders.push(circle(x, z, 0.22)); break;
+      case "cone": colliders.push(circle(x, z, 0.22, 0.6)); break;
       case "meter": case "sign": colliders.push(circle(x, z, 0.12)); break;
       case "phonebox": colliders.push(box(x - 0.55, x + 0.55, z - 0.55, z + 0.55)); break;
       case "fence": { // a 2.3 m panel along its local x
         const alongX = Math.abs(Math.cos(ry)) > 0.5, hx = alongX ? 1.2 : 0.15, hz = alongX ? 0.15 : 1.2;
-        colliders.push(box(x - hx, x + hx, z - hz, z + hz)); break;
+        colliders.push(box(x - hx, x + hx, z - hz, z + hz, 1.1)); break;
       }
       default: break;
     }
@@ -316,7 +318,7 @@ export function generateTown(seed: number = CITY_SEED): TownData {
       const x = R(q.minX + 1.5, q.maxX - 1.5), z = R(q.minZ + 1.5, q.maxZ - 1.5), t = { minX: x - 1.2, maxX: x + 1.2, minZ: z - 1.2, maxZ: z + 1.2 };
       if (!free(t, 0.3)) continue;
       const kd = kind();
-      if (kd === "bush") { const s = R(size[0], size[1]); props.push({ kind: kd, x, z, ry: R(0, 6), s }); colliders.push(circle(x, z, BUSH_R * s)); continue; }
+      if (kd === "bush") { const s = R(size[0], size[1]); props.push({ kind: kd, x, z, ry: R(0, 6), s }); colliders.push(circle(x, z, BUSH_R * s, BUSH_H * s)); continue; }
       take(t); addProp(kd, x, z, R(0, 6), R(size[0], size[1]));
     }
   }
@@ -690,7 +692,7 @@ export function generateTown(seed: number = CITY_SEED): TownData {
       case "suburb": {
         const b = put(l, R(10, 13), R(8, 10), 6, { h: R(3.2, 4.4), style: "house", color: pick(PALETTES.house), trim: pick(PALETTES.roof) });
         if (rng() < 0.7) { const p = lotPt(l, R(-along / 3, along / 3), deep - 5); addProp("tree", p.x, p.z, R(0, 6), R(0.8, 1.2)); }
-        for (const u of [-4, 4]) { const p = lotPt(l, u + R(-1, 1), 5), s = R(0.7, 1.1); props.push({ kind: "bush", x: p.x, z: p.z, ry: R(0, 6), s }); colliders.push(circle(p.x, p.z, BUSH_R * s)); }
+        for (const u of [-4, 4]) { const p = lotPt(l, u + R(-1, 1), 5), s = R(0.7, 1.1); props.push({ kind: "bush", x: p.x, z: p.z, ry: R(0, 6), s }); colliders.push(circle(p.x, p.z, BUSH_R * s, BUSH_H * s)); }
         return b;
       }
       case "hills": {

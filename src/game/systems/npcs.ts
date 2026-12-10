@@ -108,6 +108,11 @@ export function npcTarget(x: number, z: number, fx: number, fz: number, range: n
   return best <= range ? tgt : null;
 }
 
+/** Shove an ambient pedestrian from npcTarget() (a networked one is shoved by the act's target): promote, the host lands it. */
+export function shoveNpc(t: NpcTarget) {
+  if (!t.id && t.local >= 0) promote(t.local, "shove");
+}
+
 /** Punch a target from npcTarget(): networked through the scuffle rules; an ambient one gets promoted (the host lands the punch). */
 export function punchNpc(t: NpcTarget) {
   if (t.id) ctx.net.send({ t: "punch", target: t.id });

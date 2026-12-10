@@ -64,7 +64,7 @@ export interface Avatar {
   /** Camera pitch for the aim anims (radians, + = up): arms and head point where you aim. */
   setAim(pitch: number): void;
   /** Attach a prop to the right hand, or null for empty-handed. */
-  setHeld(item: HeldItem | null): void;
+  setHeld(item: ActProp | null): void;
   /** Recoil kick (layered one-shot). */
   fire(kind: FireKind): void;
   /** Bat / knife arc (layered one-shot). */
@@ -802,7 +802,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
   let act: ActTrack | null = null, actK: ActKind | null = null, actTe = 0, actStop = -1, actW = 0;
   const actHold = new Float32Array(P.N);
   let holdW = 0;
-  let heldItem: HeldItem | null = null, shownProp: ActProp | null = null;
+  let heldItem: ActProp | null = null, shownProp: ActProp | null = null;
   let combo = 0, lastPunch = -9;
   let glT = 0, glX = 0, glZ = 0;
   const dummy = new Object3D();
@@ -1310,7 +1310,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     say,
     flop() { flopT = 0; },
     setAim(pitch: number) { aim = Math.max(-1.2, Math.min(1.2, pitch)); },
-    setHeld(item: HeldItem | null) {
+    setHeld(item: ActProp | null) {
       heldItem = item;
       if (!act || !act.def.prop) showProp(item);
     },
