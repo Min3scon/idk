@@ -6,6 +6,8 @@
 // stars while police are looking. Units (a car + its cops) come by star level; road following in shared/npc/cop.ts.
 
 import { CLOTH_COLORS, outfitSignature } from "../look";
+import { DOORS } from "../interiors";
+import type { InteriorsModule } from "./interiors";
 import { PLACES, ROADS, onRoad, townBlocked } from "../town";
 import { carSpec, type CarModel } from "../cars";
 import { copLook, driveStep, onto, roadNet, type Drive, type RoadNet } from "../npc/cop";
@@ -99,6 +101,8 @@ export class WantedModule implements RoomModule {
 
   /** Any crime by player `by` at (x, z): whoever sees it (within 30 m, line of sight) may report it. */
   crime(c: Crime) { this.api.mod<NpcsModule>("npcs")?.crime(c); }
+  /** A burglar alarm (shops): the alarm company reports it, no witness needed. */
+  alarm(c: Crime) { this.report(c, 1); }
   stars(pid: string) { return this.heat.get(pid)?.stars ?? 0; }
   searching(pid: string) { return this.heat.get(pid)?.searching ?? false; }
   /** Set stars (debug); the police know where you are and what you look like. */
@@ -180,7 +184,8 @@ export class WantedModule implements RoomModule {
   private changed(p: Player, h: Heat) { return outfitSignature(p.look) !== h.outfit || (!!p.inCar && this.carSig(p) !== h.car); }
 
   private spot(p: Player, h: Heat, desc?: { outfit: string; car: string }) {
-    h.x = p.x; h.z = p.z; h.seenAt = this.api.now();
+    const b = this.api.mod<InteriorsModule>("interiors")?.buildingOf?.(p.id) ?? -1, d = b >= 0 ? DOORS[b] : null; // inside: the police go to the front door
+    h.x = d?.x ?? p.x; h.z = d?.z ?? p.z; h.seenAt = this.api.now();
     h.outfit = desc?.outfit ?? outfitSignature(p.look);
     h.car = desc?.car ?? this.carSig(p);
   }

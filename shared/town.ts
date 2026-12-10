@@ -66,7 +66,7 @@ export interface TownArea extends Rect { kind: AreaKind }
 
 export type PlaceKind =
   | "convenience" | "gun" | "clothes" | "shoes" | "diner" | "bar" | "jeweller" | "barber" | "bank" | "atm" | "gas" | "spray"
-  | "chop" | "hospital" | "police" | "realestate" | "house" | "sharkOffice" | "casino" | "dealership";
+  | "chop" | "hospital" | "police" | "realestate" | "house" | "sharkOffice" | "casino" | "dealership" | "pawn" | "hardware" | "garden";
 /** A place you can walk into or use. (x, z) is its building, `door` the spot to stand on, `lot` its property (centre
  *  and size). ry is the way the front faces (0 = +Z). Houses for sale carry a price. */
 export interface Place {
@@ -375,7 +375,7 @@ export function generateTown(seed: number = CITY_SEED): TownData {
   take({ minX: -76, maxX: -46, minZ: 104, maxZ: 135 });
   const dinah = L("Dinah's Diner", { x: -32, z: 80, w: 20, d: 12, h: 6, style: "diner", color: 0xd7e8f0, trim: 0xd7263d, front: 2, sign: "Dinah's Diner: Pie Is Life", signColor: "#ff3f5f", neon: true });
   L("Chapel of Questionable Vows", { x: -76, z: 86, w: 14, d: 20, h: 9, style: "chapel", color: 0xfff4f8, trim: 0xff8fb8, front: 2, sign: "Chapel of Questionable Vows", signColor: "#ff8fd8", neon: true });
-  L("Pawn Again", { x: -22, z: 138, w: 16, d: 14, h: 7, style: "pawn", color: 0xc8a050, trim: 0x2a2a2a, front: 1, sign: "Pawn Again Pawn Shop", signColor: "#fff35c", neon: true });
+  const pawn = L("Pawn Again", { x: -22, z: 138, w: 16, d: 14, h: 7, style: "pawn", color: 0xc8a050, trim: 0x2a2a2a, front: 1, sign: "Pawn Again Pawn Shop", signColor: "#fff35c", neon: true });
   L("Bob's Discount Lawyers", { x: -30, z: 108, w: 18, d: 14, h: 9, style: "shop", color: 0x9ab87a, front: 1, sign: "Bob's Discount Lawyers", signColor: "#3ff6ff", neon: true });
   // gas station: canopy over two islands of pumps, shop beside it
   {
@@ -390,6 +390,7 @@ export function generateTown(seed: number = CITY_SEED): TownData {
     atm(gas);
   }
   addPlace("diner", "Dinah's Diner", dinah, dinah, "strip");
+  addPlace("pawn", "Pawn Again", pawn, pawn, "strip");
 
   // ---- cells between the arterials, split by local streets into blocks
   const cover = (vertical: boolean, at: number, lo: number, hi: number) => ARTERIALS.find((r) => vertical
@@ -619,6 +620,12 @@ export function generateTown(seed: number = CITY_SEED): TownData {
     if (blk.district === "industrial" && rng() < 0.5) containerYard(blk);
   }
   for (let i = 0; i < 13 && atmSpots.length; i++) atm(atmSpots.splice(Math.floor(rng() * atmSpots.length), 1)[0]);
+  // Ticket 14: plain shops become a hardware store and a garden centre. No rng here, so the rest of the city stays put.
+  for (const [kind, name, ds] of [["hardware", "Nuts, Bolts & Regrets", ["industrial", "outskirts", "oldtown", "strip"]], ["garden", "Grow Your Own Way", ["suburb", "outskirts", "oldtown", "strip"]]] as const) {
+    const free = (b: TownBuilding) => b.style === "shop" && !!b.sign && !placeList.some((p) => p.x === b.x && p.z === b.z) && !atmSpots.includes(b);
+    const b = ds.map((d) => buildings.find((x) => x.district === d && free(x))).find(Boolean);
+    if (b) { b.sign = name; addPlace(kind, name, b, b, b.district); }
+  }
 
   function shopLot(l: Lot, kind: PlaceKind, name: string) {
     const d = l.district, old = d === "oldtown";
