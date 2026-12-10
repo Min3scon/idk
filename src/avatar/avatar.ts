@@ -1243,7 +1243,9 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
       const pop = Math.min(1, (2.5 - emoT) * 6);
       const s = 0.7 * (pop < 1 ? pop * 1.25 : 1) + Math.sin(t * 6) * 0.03;
       emo.sprite.scale.set(s, s, 1);
-      emo.sprite.position.y = HEIGHT + 0.5 + (2.5 - emoT) * 0.08;
+      // knocked flat: the dizzy stars circle the head on the floor (it lands ~HEIGHT behind the feet), not the air above
+      emo.sprite.position.y = (koW > 0.5 ? 0.75 : HEIGHT + 0.5) + (2.5 - emoT) * 0.08;
+      emo.sprite.position.z = koW > 0.5 ? -HEIGHT * 0.75 * koW : 0;
       if (emoT <= 0) emo.sprite.visible = false;
     }
     if (bubT > 0) {
