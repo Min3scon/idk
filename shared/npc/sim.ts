@@ -159,13 +159,23 @@ export function steer(n: Npc, w: NpcWorld, dx: number, dz: number, speed: number
   // too, so look further out for the way out instead of standing still (N4: "running on the spot").
   const stuck = w.blocked(n.x, n.z, BODY);
   const offRoad = sidewalk && !stuck && !w.road(n.x, n.z);
-  for (const reach of stuck ? ESCAPE : [look]) for (let i = 0; i < FAN.length; i++) {
-    const cx = dx * FC[i] - dz * FS[i], cz = dx * FS[i] + dz * FC[i];
+  const ok = (cx: number, cz: number, reach: number) => {
     const ax = n.x + cx * reach, az = n.z + cz * reach;
-    if (w.blocked(ax, az, BODY) || (offRoad && w.road(ax, az))) continue;
+    return !w.blocked(ax, az, BODY) && !(offRoad && w.road(ax, az));
+  };
+  const go = (cx: number, cz: number) => {
     n.x += cx * step; n.z += cz * step; n.ry = Math.atan2(cx, cz);
     n.hx = cx; n.hz = cz; n.y = 0; // up off a seat or bed
     return true;
+  };
+  for (const reach of stuck ? ESCAPE : [look]) {
+    if (ok(dx, dz, reach)) return go(dx, dz);
+    // Ahead is blocked: keep going round the way we already were, or a corner pocket ping-pongs us on the spot.
+    if (!stuck && n.hx * dx + n.hz * dz > -0.1 && ok(n.hx, n.hz, reach)) return go(n.hx, n.hz);
+    for (let i = 1; i < FAN.length; i++) {
+      const cx = dx * FC[i] - dz * FS[i], cz = dx * FS[i] + dz * FC[i];
+      if (ok(cx, cz, reach)) return go(cx, cz);
+    }
   }
   return false;
 }

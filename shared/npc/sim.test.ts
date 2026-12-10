@@ -120,3 +120,11 @@ test("someone truly boxed in cowers instead of running on the spot", () => {
   assert.notEqual(n.anim, "run");
   assert.deepEqual([n.x, n.z], [0, 0]);
 });
+
+test("a runner in a corner pocket goes round it instead of ping-ponging on the spot", () => {
+  // A wall ahead (x < -0.5) and the pocket closed at z < -2: the first way round is a dead end.
+  const n = ped(0, 0), w = world({ blocked: (x, z, r) => x - r < -0.5 || z - r < -2 });
+  scare(n, 10, 0, 0);
+  run(n, w, 0, 4);
+  assert.ok(n.z > 3, `got out of the pocket (z ${n.z.toFixed(2)})`);
+});
