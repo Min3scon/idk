@@ -153,7 +153,7 @@ export const perfSystem: System = {
     pixelRatio = maxRatio();
     ctx.renderer.setPixelRatio(pixelRatio);
     fpsEl = document.createElement("div");
-    fpsEl.className = "hm-fps"; // top-centre, the one spot no HUD zone uses (hud.css)
+    fpsEl.className = "hm-fps"; // under the minimap, the one spot no HUD zone uses (hud.css)
     fpsEl.dataset.zone = "fps";
     fpsEl.style.display = "none";
     document.body.append(fpsEl);

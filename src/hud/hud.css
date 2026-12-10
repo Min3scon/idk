@@ -213,6 +213,14 @@ body { --prompt-y: calc(clamp(46px, 3.4vw, 66px) + 54px); }
 }
 .hm-hotbar.on { opacity: 1; visibility: visible; transform: translateX(-50%); transition: opacity 0.2s ease-out, transform 0.2s ease-out; }
 .hm.phone-open .hm-hotbar, .hm.phone-open .hm-weapon, .hm.phone-open .hm-health, .hm.driving .hm-hotbar { opacity: 0; visibility: hidden; }
+/* the phone takes the right side (its home screen shows the cash): money steps aside instead of sitting under it */
+.hm-tr { transition: opacity 0.2s ease-out, transform 0.2s ease-out; }
+.hm.phone-open .hm-tr { opacity: 0; visibility: hidden; transform: translateX(12px); }
+.hm.phone-open .hm-sub { max-width: calc(100vw - 720px); }
+.hm.inv-open .hm-left, .hm.off .hm-sub, .hm.off .hm-prompt { opacity: 0; visibility: hidden; }
+.hm-pack { width: min-content; }
+.hm-pack-head { flex-wrap: wrap; }
+.hm-pack-head span { white-space: normal; }
 .hm-slot {
   position: relative; width: var(--slot); height: var(--slot); box-sizing: border-box; border-radius: 10px; display: grid; place-items: center;
   background: rgba(27, 15, 46, 0.5); border: 1.5px solid rgba(255, 241, 214, 0.12); color: var(--cream);
@@ -283,8 +291,8 @@ body { --prompt-y: calc(clamp(46px, 3.4vw, 66px) + 54px); }
 }
 .hm-left.typing .hm-chat-in { opacity: 1; visibility: visible; height: auto; padding-block: 8px; }
 
-/* fps / draw calls: ?debug=1 or the Show FPS setting, top-centre where nothing else lives */
-.hm-fps { position: fixed; left: 50%; top: 6px; transform: translateX(-50%); z-index: 30; padding: 3px 8px; border-radius: 6px; background: rgba(27, 15, 46, 0.8); color: var(--cream, #fff1d6); font: 700 12px ui-monospace, monospace; pointer-events: none; }
+/* fps / draw calls: ?debug=1 or the Show FPS setting, under the minimap where nothing else lives */
+.hm-fps { position: fixed; left: 20px; bottom: 1px; z-index: 30; padding: 1px 6px; font-size: 11px !important; border-radius: 6px; background: rgba(27, 15, 46, 0.8); color: var(--cream, #fff1d6); font: 700 12px ui-monospace, monospace; pointer-events: none; }
 body:has(.tp-panel, .mp-panel, .hp-panel, .pk-panel, .lm-screen) .hm-fps { visibility: hidden; }
 
 @media (prefers-reduced-motion: reduce) {

@@ -60,8 +60,8 @@ export const getHud = () => api;
 /** Dev (__ll.hudDemo): every on-foot widget at once, for screenshots and the overlap check. */
 export function hudDemo() {
   setStars(3);
-  setVitals(62, 40);
-  setWeapon("pistol", 9, 48, false);
+  setVitals(ext.hp === 62 ? 58 : 62, 40); // a fresh hit each call, so the health bar shows
+  setWeapon("pistol", ext.mag === 9 ? 8 : 9, 48, false);
   setObjective("Get the vault code from the manager's office");
   feed("Charlie handed you $120", "money");
   feed("A cop saw that. Lie low.", "crime");
