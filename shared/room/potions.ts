@@ -14,6 +14,10 @@ import {
 } from "../potions";
 import { clamp, num, strip, type Player, type RoomApi, type RoomModule } from "./module";
 import type { InventoryModule } from "./inventory";
+import type { InteriorsModule } from "./interiors";
+import type { HomesModule } from "./homes";
+import { homeSpots } from "../homes";
+import { interiorFor } from "../interiors";
 import { citizen, type LifeModule } from "./life";
 import type { NpcsModule } from "./npcs";
 import { timeOfDay, type ClockModule } from "./clock";
@@ -74,7 +78,13 @@ export class PotionsModule implements RoomModule {
 
   private atStation(p: Player) {
     if (Math.hypot(p.x - RV_BREW.x, p.z - RV_BREW.z) <= BREW_R) return true;
-    this.api.error(p.id, "Use the brew station in the Rover");
+    // or the brewing corner of a crew home (H1)
+    const b = this.api.mod<InteriorsModule>("interiors")?.buildingOf(p.id) ?? -1;
+    if (b >= 0 && this.api.mod<HomesModule>("homes")?.ownedAt(b)) {
+      const at = homeSpots(interiorFor(b)).brew.at;
+      if (Math.hypot(p.x - at.x, p.z - at.z) <= BREW_R) return true;
+    }
+    this.api.error(p.id, "Use the brew station in the Rover or a home's brewing corner");
     return false;
   }
 
