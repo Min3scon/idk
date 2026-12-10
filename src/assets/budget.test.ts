@@ -15,6 +15,10 @@ const MAX_BYTES_FOR: Record<string, number> = { "rv/rv_interior": 256 * 1024 };
 const BUDGET: Record<string, number> = {
   handheld: 800, car: 4500, character: 3000, clothing: 900, hat: 600, hair: 600, prop: 600, furniture: 1000, building: 1000,
   "rv/rv": 8000, "rv/rv_interior": 10000,
+  // landmarks (a handful each, with far LODs) and the one-off townlife gag carts; the traffic light is one per light junction
+  "prop/crane": 2400, "prop/watertower": 1900, "prop/bandstand": 1700, "prop/billboard": 1100, "prop/container": 900,
+  "prop/valet": 760, "prop/phonebox": 1400, "prop/trafficlight": 1150, "prop/hotdog": 1500, "prop/payphone": 900,
+  "prop/busstop": 1200, "prop/fortune": 1600, "prop/wishfountain": 1800,
 };
 
 interface Gltf {

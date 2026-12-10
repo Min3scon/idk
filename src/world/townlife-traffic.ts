@@ -15,6 +15,7 @@ import { AMBIENT_MODELS, carSpec, type CarModel } from "../../shared/cars";
 import { townBlocked } from "../../shared/town";
 import { createCarMesh, type CarLightState, type CarMesh, type Quality } from "../vehicles/models";
 import { playHonk } from "../vehicles/sound";
+import { flat } from "../assets/models";
 import { glow, toon } from "./materials";
 import { add, edgeLookup, merged, type Parts, type RoadGraph } from "./townlife-geo";
 import { createTrack, pushSample, sampleAt } from "../npc/net/interp";
@@ -195,16 +196,36 @@ export function createTraffic(graph: RoadGraph, count: number, rand: () => numbe
   const lightAt = new Int16Array(nodes.length).fill(-1);
   const lightNodes: number[] = [];
   nodes.forEach((nd, k) => { if (nd.edges.length >= 3 && nd.edges.some((e) => edges[e].width >= 16)) { lightAt[k] = lightNodes.length; lightNodes.push(k); } });
-  const poles = new InstancedMesh(poleGeo(), toon(0xffffff, { vertexColors: true }), Math.max(1, lightNodes.length));
-  const lamps = new InstancedMesh(S, glow(0xffffff), Math.max(1, lightNodes.length * 2));
-  poles.count = lightNodes.length; lamps.count = lightNodes.length * 2;
-  {
-    const m = new Matrix4(), q = new Quaternion(), v = new Vector3(), sv = new Vector3(0.2, 0.2, 0.2);
+  // the Blender light (assets-src/prop/trafficlight.py, ticket A6): a mast arm to a head over each road; the lit lamps
+  // move onto the red / amber / green lens when the stage changes (primitive pole + two lamps until it loads)
+  const tl = flat("prop/trafficlight")?.toon, per = tl ? 4 : 2;
+  const poles = new InstancedMesh(tl ?? poleGeo(), toon(0xffffff, { vertexColors: true }), Math.max(1, lightNodes.length));
+  const lamps = new InstancedMesh(S, glow(0xffffff), Math.max(1, lightNodes.length * per));
+  poles.count = lightNodes.length; lamps.count = lightNodes.length * per;
+  const lm = new Matrix4(), lq = new Quaternion(), lv = new Vector3(), ls = new Vector3(0.1, 0.1, 0.1);
+  const cornerOf = (k: number) => nodes[k].trim * 0.95 + 0.6;
+  /** The model's lit lamps for a stage: the east-west head (lenses +-x, 3.4 m towards -z from the pole) and the north-south
+   *  one (lenses +-z, 3.4 m towards -x); red 5.25, amber 4.95, green 4.65 m up, 0.19 m out (trafficlight.py). */
+  function placeLamps(st: number) {
+    const ya = st === 0 ? 4.65 : st === 1 ? 4.95 : 5.25, yb = st === 2 ? 4.65 : st === 3 ? 4.95 : 5.25;
     lightNodes.forEach((k, j) => {
-      const nd = nodes[k], o = nd.trim * 0.95 + 0.6;
-      poles.setMatrixAt(j, m.makeTranslation(nd.x + o, 0, nd.z + o));
-      lamps.setMatrixAt(j * 2, m.compose(v.set(nd.x + o - 0.3, 4.3, nd.z + o), q, sv)); // faces the east-west road
-      lamps.setMatrixAt(j * 2 + 1, m.compose(v.set(nd.x + o, 4.3, nd.z + o - 0.3), q, sv)); // faces north-south
+      const nd = nodes[k], o = cornerOf(k), x = nd.x + o, z = nd.z + o;
+      for (let i = 0; i < 2; i++) {
+        const s = i ? 1 : -1;
+        lamps.setMatrixAt(j * 4 + i, lm.compose(lv.set(x + s * 0.19, ya, z - 3.4), lq, ls));
+        lamps.setMatrixAt(j * 4 + 2 + i, lm.compose(lv.set(x - 3.4, yb, z + s * 0.19), lq, ls));
+      }
+    });
+    lamps.instanceMatrix.needsUpdate = true;
+  }
+  {
+    const sv = new Vector3(0.2, 0.2, 0.2);
+    lightNodes.forEach((k, j) => {
+      const nd = nodes[k], o = cornerOf(k);
+      poles.setMatrixAt(j, lm.makeTranslation(nd.x + o, 0, nd.z + o));
+      if (tl) return;
+      lamps.setMatrixAt(j * 2, lm.compose(lv.set(nd.x + o - 0.3, 4.3, nd.z + o), lq, sv)); // faces the east-west road
+      lamps.setMatrixAt(j * 2 + 1, lm.compose(lv.set(nd.x + o, 4.3, nd.z + o - 0.3), lq, sv)); // faces north-south
     });
   }
   for (const m of [poles, lamps]) { m.castShadow = castShadow && m === poles; group.add(m); }
@@ -358,9 +379,10 @@ export function createTraffic(graph: RoadGraph, count: number, rand: () => numbe
       const st = stageAt(api.clock());
       if (st !== stage && lightNodes.length) {
         stage = st;
-        for (let j = 0; j < lightNodes.length; j++) {
-          lamps.setColorAt(j * 2, st === 0 ? GREEN : st === 1 ? AMBER : RED);
-          lamps.setColorAt(j * 2 + 1, st === 2 ? GREEN : st === 3 ? AMBER : RED);
+        if (tl) placeLamps(st);
+        for (let j = 0; j < lightNodes.length; j++) for (let i = 0; i < per; i++) {
+          const ew = tl ? i < 2 : i === 0; // lamps facing the east-west road
+          lamps.setColorAt(j * per + i, ew ? (st === 0 ? GREEN : st === 1 ? AMBER : RED) : st === 2 ? GREEN : st === 3 ? AMBER : RED);
         }
         lamps.instanceColor!.needsUpdate = true;
       }

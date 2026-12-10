@@ -12,7 +12,7 @@ import { P, type VB } from "./town-geo";
 export const KIT = [
   "win", "win_house", "door", "door_house", "shop", "shopdoor", "blank", "garage", "corner", "parapet_cap", "parapet", "awning",
   "porch", "gable", "hip", "chimney", "ac", "tank", "fire_escape", "balcony", "column", "portico", "rollup", "steeple",
-  "canopy", "trailer", "cross", "lightbar", "forsale",
+  "canopy", "trailer", "cross", "lightbar", "forsale", "fire_escape_lod",
 ] as const;
 export type KitPiece = (typeof KIT)[number];
 
