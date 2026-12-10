@@ -48,8 +48,18 @@ function collide(head: Vector3, pos: Vector3, dt: number, onFoot = false) {
   if (onFoot) { roverSolids(head.x, head.z, addRv); ctx.world.vehicles.solids(head.x, head.z, 6, addCar, "rv"); } // not from a seat: the chase camera would hit the van it follows
   const gy = groundY(head.x, head.z);
   const k = Math.min(cameraCollide(head, pos, pulled), nRv ? collideCircles(head, pos, pulled, rv, gy + 3.4, nRv) : 1, nCars ? collideCircles(head, pos, pulled, cars, gy + 1.5, nCars) : 1, onFoot ? peoplePull(head, pos) : 1);
+  const len = head.distanceTo(pos), hx = pos.x - head.x, hz = pos.z - head.z, hl = Math.hypot(hx, hz);
   pos.lerpVectors(head, pos, smoothPull(k, dt));
+  // backed against a wall the boom has no room behind you: rather than sit in your head it rises over it and looks
+  // down (straight up is clear of every wall you are outside of), a hand's width back so the view keeps its heading
+  const h = Math.hypot(pos.x - head.x, pos.z - head.z), want = Math.min(1.1, len * 0.5);
+  if (h < want && hl > 1e-3) {
+    const rise = (want - h) * 1.8, back = Math.max(h, 0.2);
+    _up.set(head.x, head.y + rise, head.z);
+    pos.set(head.x + (hx / hl) * back, Math.max(pos.y, head.y + rise * Math.min(1, cameraCollide(head, _up, pulled))), head.z + (hz / hl) * back);
+  }
 }
+const _up = new Vector3();
 /** Seconds left to swing the camera round to face the table you just sat at. */
 let seatTurn = 0;
 /** Smoothed framing for big action moments (smash, safe, carjack...): pull in, drop, swing to a 3/4 view. */
