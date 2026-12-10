@@ -60,6 +60,8 @@ export interface Avatar {
   dispose(): void;
   /** Optional: tilt the body into a turn. Positive leans toward the avatar's left (+X). Smoothed, clamped to ±0.5. */
   setLean?(rad: number): void;
+  /** Optional: the wheel a driver holds, -1..1 (+ = right): hands, head and body follow it in the drive anim. */
+  setSteer?(steer: number): void;
   /** Optional: feet height above the ground (0 = grounded). Stretches while rising/falling, squashes on landing. */
   setAirborne?(y: number): void;
   /** Camera pitch for the aim anims (radians, + = up): arms and head point where you aim. */
@@ -770,7 +772,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     if (mouthGeos) for (const k in mouthBones) mouthBones[k as Mouth].scale.setScalar(k === m ? 1 : 0);
     else mouth.geometry = mouthGeo(m, q);
   }
-  let aim = 0;
+  let aim = 0, steer = 0;
   const held = new Mesh<BufferGeometry, MeshToonMaterial | MeshToonMaterial[]>(undefined, mat("#ffffff"));
   held.position.y = -0.32; // mitten centre
   held.scale.setScalar(1.5); // chunky cartoon props read better next to the big head
@@ -987,7 +989,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
       const w = weights[i];
       if (w < 0.001) continue;
       sum += w;
-      poseFor(ANIMS[i], t, phase, speed, ANIMS[i] === target ? animT : 9, tmp, aim);
+      poseFor(ANIMS[i], t, phase, speed, ANIMS[i] === target ? animT : 9, tmp, aim, steer);
       for (let c = 0; c < P.N; c++) pose[c] += tmp[c] * w;
     }
     if (sum > 0) for (let c = 0; c < P.N; c++) pose[c] /= sum;
@@ -1303,6 +1305,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     setLook,
     setAnim(a: Anim) { if (a !== target) { target = a; animT = 0; } },
     setLean(rad: number) { leanGoal = Math.max(-0.5, Math.min(0.5, rad)); },
+    setSteer(s: number) { steer += (Math.max(-1, Math.min(1, s)) - steer) * 0.35; }, // a touch of lag: hands follow the wheel
     setAirborne(y: number) {
       const ny = Math.max(0, y);
       airVy = airVy * 0.5 + ((ny - airPrev) / (1 / 60)) * 0.5;

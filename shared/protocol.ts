@@ -98,6 +98,8 @@ export interface CarState {
   passengers: string[];
   /** crew = bought (never despawns), world = stolen from traffic or the kerb, police. Missing = crew. */
   owner?: CarOwner;
+  /** An emergency car's siren and light bar, switched by its player driver (H). Cops at the wheel always run them. */
+  siren?: boolean;
   /** Health (CAR_HP is full). Missing = full. 0 = on fire, about to blow. */
   hp?: number;
   /** Already exploded: can't be driven, despawns soon. */
@@ -361,7 +363,7 @@ export type ClientMsg =
 export type ServerMsg =
   | { t: "welcome"; you: string; state: RoomState; challenges: ChallengeInfo[]; serverTime: number }
   /** Per player: only players / cars near you (interest radius), positions to 0.01 m, angles to 0.01 rad. */
-  | { t: "snap"; serverTime: number; players: { id: string; x: number; z: number; ry: number; anim: Anim }[]; cars?: { id: string; x: number; z: number; ry: number; speed: number }[]; /** Dropped cash (amount) and items (item, n) near you. */ pickups?: { id: string; x: number; z: number; amount: number; item?: ItemId; n?: number }[]; npcs?: NpcSnap[]; /** Host traffic near you: [id, x, z, ry, v, flags] per car (shared/room/traffic.ts); tinfo = model + colour the first time. */ traffic?: number[]; /** Room time of the traffic step those positions come from. */ ttime?: number; tinfo?: TrafficInfo[]; /** Police helicopter near you (4+ stars). */ heli?: { x: number; z: number }[] }
+  | { t: "snap"; serverTime: number; players: { id: string; x: number; z: number; ry: number; anim: Anim }[]; cars?: { id: string; x: number; z: number; ry: number; speed: number; /** room time the car was there */ at?: number }[]; /** Dropped cash (amount) and items (item, n) near you. */ pickups?: { id: string; x: number; z: number; amount: number; item?: ItemId; n?: number }[]; npcs?: NpcSnap[]; /** Host traffic near you: [id, x, z, ry, v, flags] per car (shared/room/traffic.ts); tinfo = model + colour the first time. */ traffic?: number[]; /** Room time of the traffic step those positions come from. */ ttime?: number; tinfo?: TrafficInfo[]; /** Police helicopter near you (4+ stars). */ heli?: { x: number; z: number }[] }
   | { t: "join"; player: PlayerPublic }
   | { t: "leave"; id: string }
   | { t: "player"; player: PlayerPublic } // profile/seat/connection changed

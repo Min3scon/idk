@@ -82,7 +82,9 @@ export function startGame(ctx: GameCtx): void {
   for (const s of SYSTEMS) s.init?.(ctx);
   const fanOut = (m: ServerMsg) => {
     const t = prof && performance.now();
-    for (const s of SYSTEMS) s.onMessage?.(m);
+    for (const s of SYSTEMS) {
+      try { s.onMessage?.(m); } catch (e) { console.error(`[${s.name}] ${m.t} failed`, e); } // one broken handler must not kill the rest (or the net.on subscriptions after a welcome)
+    }
     if (prof) msgMs += performance.now() - t!;
   };
   let msgMs = 0;
