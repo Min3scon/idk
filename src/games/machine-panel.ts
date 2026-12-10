@@ -143,7 +143,7 @@ export function openMachinePanel(root: HTMLElement, tableId: string, net: Net): 
     switch (t.game) {
       case "slots":
       case "wheel":
-        return `<button class="mp-btn mp-go mp-big" data-act="play"${dis}>Spin it ${kbd}</button><span class="mp-dim">${t.game === "slots" ? "Three 7s pay ×50" : "Top prize ×10"}</span>`;
+        return `<button class="mp-btn mp-go mp-big" data-act="play"${dis}>Spin it ${kbd}</button><span class="mp-dim">${t.game === "slots" ? "Three 7s pay ×50" : `Top prize ×${Math.max(...WHEEL_SEGMENTS)}`}</span>`;
       case "coinflip":
         return `<button class="mp-btn mp-big mp-gold" data-act="play" data-choice="heads"${dis}>HEADS ${mult(COINFLIP_MULT)} ${kbd}</button><button class="mp-btn mp-big" data-act="play" data-choice="tails"${dis}>TAILS ${mult(COINFLIP_MULT)}</button>`;
       case "highlow": {
@@ -173,7 +173,7 @@ export function openMachinePanel(root: HTMLElement, tableId: string, net: Net): 
     if (!t) return;
     const spinning = animating();
     title.textContent = TITLES[t.game];
-    wallet.innerHTML = `Pot <b>$${fmt(Math.floor(net.state.money))}</b>`;
+    wallet.innerHTML = `Cash <b>$${fmt(Math.floor(net.state.players.find((p) => p.id === net.myId)?.cash ?? 0))}</b>`;
     const who = seated();
     let st = "";
     if (net.state.phase !== "playing") st = `<span class="mp-dim">Machines are closed until the run starts</span>`;
@@ -208,7 +208,7 @@ export function openMachinePanel(root: HTMLElement, tableId: string, net: Net): 
           const mineRes = l.playerId === net.myId;
           const name = mineRes ? "" : `${esc(nameOf(l.playerId))}: `;
           resultHtml = l.payout >= l.amount
-            ? `<span class="mp-win">${name}WIN +${fmt(l.payout)}${l.payout >= l.amount * 5 ? " 🎉" : ""}</span>`
+            ? `<span class="mp-win">${name}${l.payout > l.amount ? `WIN +${fmt(l.payout - l.amount)} (paid ${fmt(l.payout)})` : `money back: ${fmt(l.payout)}`}${l.payout >= l.amount * 5 ? " 🎉" : ""}</span>`
             : `<span class="mp-lose">${name}lost ${fmt(l.amount)}${l.payout > 0 ? ` (+${fmt(l.payout)} back)` : ""}</span>`;
           render();
           if (mineRes && l.payout > 0) { el.classList.remove("mp-flash"); void el.offsetWidth; el.classList.add("mp-flash"); }

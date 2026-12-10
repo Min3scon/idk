@@ -330,3 +330,5 @@ body:has(.tp-panel, .mp-panel, .hp-panel, .pk-panel, .lm-screen) .hm-fps { visib
 .hm-bm-tip { position: absolute; left: 0; top: 0; padding: 5px 10px; border-radius: 8px; background: var(--plate); font-size: var(--t-s); white-space: nowrap; pointer-events: none; opacity: 0; }
 .hm-bm-tip.on { opacity: 1; }
 @media (max-height: 640px) { .hm-bm-legend { display: none; } }
+/* a game panel is open: toasts (dealer lines, crew news) go to the empty bottom-left corner instead of over the cards */
+body:has(.tp-panel, .mp-panel, .hp-panel, .pk-panel) #toasts { left: 20px; top: auto; bottom: 20px; transform: none; justify-items: start; max-width: 320px; }

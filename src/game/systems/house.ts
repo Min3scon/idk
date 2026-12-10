@@ -6,6 +6,7 @@ import "../../games/machine-panel.css";
 import "./house.css";
 import { ConeGeometry, InstancedMesh, Matrix4 } from "three";
 import type { ServerMsg } from "../../../shared/protocol";
+import { RR_SCREEN, WOFB_WHEEL } from "../../../shared/layout";
 import { canEnterHighLimit, HIGH_LIMIT, HIGH_LIMIT_CASH, inHighLimit, RR_BET_MS, rrMultiplier, WOFB_BET_MS, WOFB_COLOURS, WOFB_PAYS, WOFB_SEGMENTS } from "../../../shared/house";
 import { HEATER, inHouse, type HouseEvent, type HouseState } from "../../../shared/room/house";
 import { timeOfDay } from "../../../shared/room/clock";
@@ -141,7 +142,11 @@ export const houseSystem: System = {
     }
     flames.count = n;
     if (n) flames.instanceMatrix.needsUpdate = true;
-    const inside = inHouse(ctx.me.x, ctx.me.z);
+    // The betting card only by the Rocket Rover screen or the big wheel, or while you're in a round; never over a table.
+    const { x, z } = ctx.me, myId = ctx.net.myId;
+    const near = Math.hypot(x - RR_SCREEN.x, z - RR_SCREEN.z) < 9 || Math.hypot(x - WOFB_WHEEL.x, z - WOFB_WHEEL.z) < 8;
+    const inRound = st.rr.bets.some((b) => b.id === myId) || st.wofb.bets.some((b) => b.id === myId);
+    const inside = inHouse(x, z) && (near || inRound) && !ctx.panelTable && !ctx.mySeat() && !ctx.modalOpen;
     card.hidden = !inside;
     if (inside && pnow - cardAt > 150) { cardAt = pnow; renderCard(now); }
   },

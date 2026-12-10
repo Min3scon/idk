@@ -353,7 +353,7 @@ export function createMachines3D(scene: Scene, quality: "low" | "high"): Machine
           c.fillStyle = WHEEL_SEGMENTS[i] === 0 ? "#333" : WHEEL_SEGMENTS[i] >= 10 ? "#ffd700" : colors[i % colors.length]; c.fill();
           c.strokeStyle = "#fff"; c.lineWidth = 5; c.stroke();
           c.save(); c.translate(256, 256); c.rotate(a0 + TAU / 24 + Math.PI / 2);
-          const v = WHEEL_SEGMENTS[i]; const label = v === 0 ? "LOSE" : `×${v}`;
+          const v = WHEEL_SEGMENTS[i]; const label = v === 0 ? "BUST" : `×${v}`;
           c.font = `900 ${v === 0 ? 30 : 40}px Arial Black, Impact, sans-serif`; c.textAlign = "center"; c.textBaseline = "middle";
           c.lineWidth = 6; c.strokeStyle = "#2a1240"; c.strokeText(label, 0, -185); c.fillStyle = v >= 10 ? "#d7263d" : "#fff"; c.fillText(label, 0, -185);
           c.restore();
