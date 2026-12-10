@@ -208,6 +208,13 @@ export class InventoryModule implements RoomModule {
     return b && b.selected >= 0 ? b.slots[b.selected] : null;
   }
 
+  /** Takes n from the stack in p's hand (a potion deal, P1): null (nothing taken) if they don't hold that many. */
+  takeHand(pid: string, n = 1): ItemStack | null {
+    const b = this.bags.get(pid), s = b && b.selected >= 0 ? takeFrom(b.slots, b.selected, n) : null;
+    if (s) this.changed(pid);
+    return s;
+  }
+
   /** A robbed container (interiors.ts): rolls LOOT[kind]; whatever doesn't fit drops at their feet. */
   loot(p: Player, kind: ContainerKind): ItemStack[] {
     const got = (LOOT[kind] ?? []).filter(([, , chance]) => this.api.rng() < chance).map(([id, n]): ItemStack => ({ id, n }));

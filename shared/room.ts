@@ -27,6 +27,7 @@ import { WantedModule } from "./room/wanted";
 import { LifeModule } from "./room/life";
 import { HouseModule } from "./room/house";
 import { TrafficModule } from "./room/traffic";
+import { PotionsModule } from "./room/potions";
 
 export { START_CASH, START_DEBT } from "./room/economy";
 export { CHALLENGE_COOLDOWN_MS, MAX_CHALLENGES_PER_ROUND, CHALLENGE_MIN_MS, CHALLENGE_MAX_MS, CHALLENGE_RULES, CHALLENGE_BASE } from "./room/challenges";
@@ -84,6 +85,7 @@ export class Room {
       new LifeModule(),
       new HouseModule(),
       new TrafficModule(),
+      new PotionsModule(),
       this.economy,
     ];
     const api: RoomApi = {

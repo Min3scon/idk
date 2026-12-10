@@ -20,6 +20,7 @@ import { npcName, steer, type Npc, type NpcWorld } from "../npc/sim";
 import { COMBAT_DEBUG, type CombatModule } from "./combat";
 import type { CarsModule } from "./cars";
 import type { EconomyModule } from "./economy";
+import type { InventoryModule } from "./inventory";
 import type { Crime, CrimeKind, NpcsModule } from "./npcs";
 import { clamp, num, quant, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
 import type { ClientMsg } from "../protocol";
@@ -79,6 +80,11 @@ export class WantedModule implements RoomModule {
   /** false = no police units come (tests of the star rules; a calm-room setting later). Cops already about still see you. */
   dispatch = true;
   private api!: RoomApi;
+
+  /** P1 hook for night pat-downs (21:00-05:00, Schedule 1's curfew): the contraband potion bottles p carries. */
+  searchable(playerId: string): number {
+    return this.api.mod<InventoryModule>("inventory")?.count(playerId, "potion") ?? 0;
+  }
   private heat = new Map<string, Heat>();
   private reported = new WeakSet<Crime>();
   private calls: Call[] = [];

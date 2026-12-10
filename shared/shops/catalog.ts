@@ -18,7 +18,7 @@ const looks = (slot: LookSlot, ids: readonly string[], price: number): Ware[] =>
   ids.filter((v) => v !== "none").map((v) => ({ id: `${slot}:${v}`, name: NAMES[`${slot}:${v}`] ?? nice(v), price, look: [slot, v] }));
 
 export const STOCK: Record<ShopKind, Ware[]> = {
-  convenience: [item("soda", 3), item("crisps", 4), item("burger", 6), item("ammo_light", 40, 24)],
+  convenience: [item("soda", 3), item("crisps", 4), item("burger", 6), item("ammo_light", 40, 24), item("pickle_brine", 6), item("bubblegum", 8), item("honey", 10)],
   gun: [item("pistol", 400), item("smg", 900), item("shotgun", 800), item("rifle", 1400), item("launcher", 3000),
     item("ammo_light", 30, 24), item("ammo_shell", 36, 12), item("ammo_rifle", 90, 60), item("rocket", 120), { id: "armour", name: "Body armour", price: 250, armour: true }],
   clothes: [...looks("top", TOPS, 45), ...looks("bottom", BOTTOMS, 40), ...looks("hat", HATS.map((h) => h.id), 25), ...looks("glasses", GLASSES, 20)],
@@ -28,7 +28,7 @@ export const STOCK: Record<ShopKind, Ware[]> = {
   bar: [item("grog", 5), item("soda", 3), item("crisps", 4)],
   jeweller: [item("watch", 440), item("jewel", 700)],
   pawn: [item("bat", 50), item("knife", 70), item("crowbar", 35), item("watch", 300)],
-  garden: [item("herb", 10), item("shroom", 15)],
+  garden: [item("herb", 10), item("shroom", 15), item("glowberry", 12), item("thunder_tabs", 15), item("moon_salt", 18), item("cosmic_dust", 30), item("ghost_pepper", 20), item("honey", 10)], // potion mix-ins (P1)
   hardware: [item("crowbar", 40), item("bat", 60), item("phone", 120), item("duffel", 60)],
 };
 
