@@ -1082,7 +1082,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     if (koW > 0.5 || rd === 2) lid = 0.08; // out cold
     const ws0 = weights[4];
     lid *= 1 - ws0 * 0.3; // droopy when sad
-    eyes.scale.set(lid > 1 ? lid : 1, lid, 1);
+    eyes.scale.set(1, lid, 1); // x capped at 1: wide panic eyes poked out through hats (A1b)
     eyes.position.y = eyeY0 + eyeSq * (1 - lid);
     if (glb) eyes.position.x = eyeX0 + (pup[0] + lookY * 0.06) * 0.25;
     pupils.scale.set(1, lid, 1);
