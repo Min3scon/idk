@@ -113,7 +113,8 @@ function glbProp(t: Sink, g: Sink, k: (typeof TOWN_PROPS)[number], ry = k.ry): b
 function addProp(d: Sink, glow: Sink, pools: Sink, heads: Sink, k: (typeof TOWN_PROPS)[number], high: boolean, gT: Sink, gG: Sink) {
   const { x, z, ry, s } = k;
   const leaf = high ? P.ico1 : P.ico;
-  if (k.kind !== "lamp" && k.kind !== "container" && glbProp(gT, gG, k)) return; // container: s is its stack level
+  // shortcut: low quality keeps the primitive props (Blender ones are ~4x the triangles across the map); add LODs to use them there
+  if (high && k.kind !== "lamp" && k.kind !== "container" && glbProp(gT, gG, k)) return; // container: s is its stack level
   switch (k.kind) {
     case "tree":
       d.add(P.cyl6, 0x5a3a22, x, 1.2 * s, z, 0, 0, 0, 0.22 * s, 2.4 * s, 0.22 * s);
@@ -143,7 +144,7 @@ function addProp(d: Sink, glow: Sink, pools: Sink, heads: Sink, k: (typeof TOWN_
         if (dd < best) { best = dd; sx = px / dd; sz = pz / dd; }
       }
       void ax; void az;
-      if (!glbProp(gT, gG, k, Math.atan2(sx, sz))) { // the model's arm reaches along +Z to the head at (0, 5, 1.5)
+      if (!high || !glbProp(gT, gG, k, Math.atan2(sx, sz))) { // the model's arm reaches along +Z to the head at (0, 5, 1.5)
         d.add(P.cyl6, 0x2a2a38, x, 2.6, z, 0, 0, 0, 0.09, 5.2, 0.09);
         d.add(P.box, 0x2a2a38, x + sx * 0.8, 5.15, z + sz * 0.8, 0, Math.atan2(sx, sz), 0, 0.08, 0.08, 1.6);
       }
