@@ -18,7 +18,7 @@ function setup() {
   const crimes: { kind: string; by: string }[] = [];
   const rig: { roll: number | null } = { roll: null };
   let seed = 1;
-  const wanted = { name: "wanted", crime: (c: { kind: string; by: string }) => crimes.push(c) } as RoomModule & { crime(c: unknown): void };
+  const wanted = { name: "wanted", crime: (c: { kind: string; by: string }) => crimes.push(c), alarm: (c: { kind: string; by: string }) => crimes.push(c) } as RoomModule & { crime(c: unknown): void };
   const room = new Room({ code: "CARS", now: () => t, rng: () => rig.roll ?? ((seed = (seed * 16807) % 2147483647) / 2147483647), send: (to, msg) => sent.push({ to, msg }), modules: [wanted] });
   const players = (room as unknown as { players: Map<string, { x: number; z: number; inCar: string | null }> }).players;
   const a = room.join("s1", join("Ann", "ka"))!;
@@ -34,7 +34,7 @@ function setup() {
   const promote = (o: Partial<Promote> = {}, by = a) => room.handle(by, { t: "car_promote", local: 7, model: "sedan", color: "#e8dcc0", x: players.get(by)!.x + 2, z: players.get(by)!.z, ry: 0, speed: 0, occupied: false, locked: false, ...o });
   const cars = () => (room as unknown as { state(full: boolean): { cars?: import("../protocol").CarState[] } }).state(false).cars?.filter((c) => c.id !== "rv") ?? []; // world cars (the crew's Rover is always there)
   const mod = <T>(name: string) => (room as unknown as { modules: RoomModule[] }).modules.find((m) => m.name === name) as T;
-  return { room, a, b, sent, of, advance, promote, put, players, cars, crimes, rig, mod };
+  return { room, a, b, sent, of, advance, promote, put, players, cars, crimes, rig, mod, now: () => t };
 }
 
 test("taking an ambient car makes a networked world car and seats the thief; the host checks it", () => {
@@ -133,9 +133,9 @@ test("a crash report damages the driver's car, clamped per report", () => {
   const s = setup();
   s.promote();
   s.room.handle(s.a, { t: "car_crash", kj: 1e9 });
-  assert.equal(s.cars()[0].hp, Math.ceil(CAR_HP * 0.65), "one report takes at most 35%");
+  assert.equal(s.cars()[0].hp, Math.ceil(CAR_HP * 0.7), "one report takes at most 30%");
   s.room.handle(s.a, { t: "car_crash", kj: 1e9 });
-  assert.equal(s.cars()[0].hp, Math.ceil(CAR_HP * 0.65), "too soon after the last one");
+  assert.equal(s.cars()[0].hp, Math.ceil(CAR_HP * 0.7), "too soon after the last one");
 });
 
 test("smashing into a locked car may set off the alarm, which is a crime and stops by itself", () => {
@@ -156,6 +156,40 @@ test("a carjacked driver shouts about their car (not a random line like 'Ow! My 
   const said = s.of("npc").filter((m) => m.ev === "say").map((m) => (m as { text: string }).text);
   assert.ok(said.length > 0);
   assert.match(said.at(-1)!, /car|ride|wheels|mine/i); // "Oi! That's MINE!" is a chase line too
+});
+
+test("snapshots stamp a driven car with when the driver's car was there, not when its packet came in (VEH3)", () => {
+  const s = setup();
+  s.promote();
+  const [car] = s.cars();
+  const cars = s.mod<CarsModule>("cars");
+  // the driver's clock runs 5,000 s behind the room's; each packet takes 10..90 ms
+  const move = (lag: number) => s.room.handle(s.a, { t: "car_move", x: car.x, z: car.z, ry: 0, speed: 1, at: s.now() - 5_000_000 - lag });
+  const at = () => { const out = {} as { cars?: { id: string; at?: number }[] }; cars.snapshot({ x: car.x, z: car.z } as never, out as never); return out.cars!.find((c) => c.id === car.id)!.at!; };
+  s.advance(1000); move(40);
+  assert.equal(at(), s.now(), "first packet: its lag is the best guess");
+  s.advance(100); move(10);
+  assert.equal(at(), s.now(), "a faster packet lowers the lag estimate");
+  s.advance(100); move(90);
+  assert.ok(Math.abs(at() - (s.now() - 80)) < 1, `a slow packet reads as 80 ms old (${s.now() - at()})`);
+});
+
+test("taking a police car: its cop is pulled out once it has stopped; a stolen world car, a crime, and H runs the siren (VEH3)", () => {
+  const s = setup();
+  const cars = s.mod<CarsModule>("cars"), me = s.players.get(s.a)!;
+  const c = cars.spawn("police", "#1b0f2e", me.x + 2, me.z, 0, "police", "n:7")!;
+  cars.place(c.id, c.x, c.z, 0, 10);
+  s.room.handle(s.a, { t: "car_enter", car: c.id });
+  assert.equal(c.driver, "n:7", "not while it's doing 10 m/s");
+  cars.place(c.id, c.x, c.z, 0, 0);
+  s.room.handle(s.a, { t: "car_enter", car: c.id });
+  assert.equal(c.driver, s.a, "the player drives, not rides along");
+  assert.equal(c.owner, "world", "the police unit lets go of it");
+  assert.ok(s.crimes.some((k) => k.kind === "carjack" && k.by === s.a), "the police see it");
+  s.room.handle(s.a, { t: "car_siren", on: true });
+  assert.equal(s.of("car").at(-1)!.car.siren, true, "siren on for everyone");
+  s.room.handle(s.a, { t: "car_exit" });
+  assert.equal(s.of("car").at(-1)!.car.siren, undefined, "off when the driver gets out");
 });
 
 test("run-overs: the host checks the driver, speed and reach, then hurts and flings the person a beat later", () => {

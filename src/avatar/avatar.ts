@@ -33,6 +33,7 @@ import { EMOTE_TRACKS, P, SHOT_TRACKS, addFlinch, addRecoil, poseFor, sampleTrac
 import { type HeldItem } from "./props";
 import { ACT_TRACKS, MIRROR_TRACKS, actEvents, actWeight, type ActEv, type ActProp, type ActTrack } from "./actions";
 import { ACT_PROP_PARTS } from "./act-props";
+import { createPotionLook, type PotionLook } from "./potion-look";
 import type { ActKind } from "../../shared/acts";
 import { avatarModelsReady, buildLook, loadAvatarModels } from "./look-parts";
 import { toon } from "../world/materials";
@@ -59,6 +60,8 @@ export interface Avatar {
   dispose(): void;
   /** Optional: tilt the body into a turn. Positive leans toward the avatar's left (+X). Smoothed, clamped to ±0.5. */
   setLean?(rad: number): void;
+  /** Optional: the wheel a driver holds, -1..1 (+ = right): hands, head and body follow it in the drive anim. */
+  setSteer?(steer: number): void;
   /** Optional: feet height above the ground (0 = grounded). Stretches while rising/falling, squashes on landing. */
   setAirborne?(y: number): void;
   /** Camera pitch for the aim anims (radians, + = up): arms and head point where you aim. */
@@ -89,6 +92,8 @@ export interface Avatar {
   actCam(): number;
   /** Turn the head toward a world point for a few seconds (explosions, someone handing you cash). */
   glance(x: number, z: number, sec: number): void;
+  /** Potion look (EMP1): eye stickers, head size, tint, float / bounce / wobble; null = sober. */
+  setPotion?(p: PotionLook | null): void;
 }
 /** Anim event hooks: every avatar's act events (impact, glass, sparks, cash, click, door, whoosh, junk). Sounds attach here. */
 export const ACT_HOOKS = new Set<(e: ActEv, kind: ActKind, av: Avatar) => void>();
@@ -729,6 +734,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
   const tmp = new Float32Array(P.N);
   const pose = new Float32Array(P.N);
   let t = Math.random() * 10;
+  const potion = createPotionLook({ body, headG, eyes, skin: () => skin });
   let phase = 0;
   const pup = new Float32Array(4); // x,y,vx,vy
   let lastBodyY = 0;
@@ -766,7 +772,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     if (mouthGeos) for (const k in mouthBones) mouthBones[k as Mouth].scale.setScalar(k === m ? 1 : 0);
     else mouth.geometry = mouthGeo(m, q);
   }
-  let aim = 0;
+  let aim = 0, steer = 0;
   const held = new Mesh<BufferGeometry, MeshToonMaterial | MeshToonMaterial[]>(undefined, mat("#ffffff"));
   held.position.y = -0.32; // mitten centre
   held.scale.setScalar(1.5); // chunky cartoon props read better next to the big head
@@ -983,7 +989,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
       const w = weights[i];
       if (w < 0.001) continue;
       sum += w;
-      poseFor(ANIMS[i], t, phase, speed, ANIMS[i] === target ? animT : 9, tmp, aim);
+      poseFor(ANIMS[i], t, phase, speed, ANIMS[i] === target ? animT : 9, tmp, aim, steer);
       for (let c = 0; c < P.N; c++) pose[c] += tmp[c] * w;
     }
     if (sum > 0) for (let c = 0; c < P.N; c++) pose[c] /= sum;
@@ -1050,6 +1056,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     body.rotation.set(pose[P.BodyRX], pose[P.BodyRY], pose[P.BodyRZ] - lean);
     const sq = Math.max(0.6, pose[P.Squash] + stretch + sqOff);
     body.scale.set(1 / Math.sqrt(sq), sq, 1 / Math.sqrt(sq));
+    potion.apply(t, speed);
     pose[P.ArmLZ] += air * 0.9;
     pose[P.ArmRZ] -= air * 0.9;
     pose[P.LegL] += -air * 0.5;
@@ -1298,6 +1305,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     setLook,
     setAnim(a: Anim) { if (a !== target) { target = a; animT = 0; } },
     setLean(rad: number) { leanGoal = Math.max(-0.5, Math.min(0.5, rad)); },
+    setSteer(s: number) { steer += (Math.max(-1, Math.min(1, s)) - steer) * 0.35; }, // a touch of lag: hands follow the wheel
     setAirborne(y: number) {
       const ny = Math.max(0, y);
       airVy = airVy * 0.5 + ((ny - airPrev) / (1 / 60)) * 0.5;
@@ -1354,6 +1362,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     actKind: () => (act && actStop < 0 ? actK : null),
     actCam: () => (act ? (act.def.cam ?? 0) * actW : 0),
     glance(x: number, z: number, sec: number) { glX = x; glZ = z; glT = sec; },
+    setPotion: potion.set,
     hit() { hitT = 0; sqVel -= 2; },
     setKO(on: boolean) { if (on !== ko) { ko = on; koStarT = 0; if (on) endAct(); } },
     setCarrying(on: boolean) { carrying = on; },

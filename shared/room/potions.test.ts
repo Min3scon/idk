@@ -52,10 +52,10 @@ test("brew: at the Rover's station, pays the base, uses the mix-ins, makes named
   assert.equal(s.pl(s.a).cash, cash - 10, "the Fizz base costs $10");
   const [p] = s.potions(s.a);
   // Fizz adds Sparkly Burps; Glowberry adds Glowing; Thunder turns Glowing into Rainbow Hair, then adds Zoomies
-  assert.deepEqual(p!.data, { name: "Burpy Zoom", base: "fizz", effects: ["burps", "rainbow", "zoomies"], value: 65 }, "$30 x (1 + 0.25 + 0.5 + 0.4)");
+  assert.deepEqual(p!.data, { name: "Burpy Zoom", base: "fizz", effects: ["burps", "rainbow", "zoomies"], value: 65, q: 2 }, "$30 x (1 + 0.25 + 0.5 + 0.4); a perfect stir = Good quality");
   assert.equal(p!.n, 7, "5 bottles plus 2 for a perfect stir");
   assert.equal(s.inv.count(s.a, "glowberry") + s.inv.count(s.a, "thunder_tabs"), 0, "mix-ins used up");
-  assert.deepEqual(s.pots.state().potions!.recipes, [{ name: "Burpy Zoom", base: "fizz", mix: ["glowberry", "thunder_tabs"] }], "the crew's recipe book");
+  assert.deepEqual(s.pots.state().potions!.recipes, [{ name: "Burpy Zoom", base: "fizz", mix: ["glowberry", "thunder_tabs"], effects: ["burps", "rainbow", "zoomies"], by: "Ann" }], "the crew's recipe book");
 });
 
 test("mixing: transforms happen first and never duplicate an effect; a perfect-less stir makes 5", () => {
@@ -245,7 +245,7 @@ test("wanted.searchable counts contraband bottles; save/restore keeps customers,
   const save = JSON.parse(JSON.stringify(s.room.save())) as Record<string, unknown>;
   const t = setup(save);
   assert.deepEqual(t.pots.customers.map((c) => [c.name, c.likes]), s.pots.customers.map((c) => [c.name, c.likes]));
-  assert.deepEqual(t.pots.recipes, [{ name: "Plain Pop", base: "fizz", mix: [] }]);
+  assert.deepEqual(t.pots.recipes, [{ name: "Plain Pop", base: "fizz", mix: [], effects: ["burps"], by: "Ann" }]);
   const junk = setup({ potions: { customers: [{ id: 1 }, null], recipes: [{ name: "x", base: "lava", mix: [] }], cauldron: 9 } });
   assert.deepEqual([junk.pots.customers.length, junk.pots.recipes.length, junk.pots.cauldron], [0, 0, 1]);
 });

@@ -42,7 +42,7 @@ export const audioSystem: System = {
     const st = net.state;
     // No rounds any more (roundEndsAt stays 0): the danger vignette and loud music follow your own cash running out.
     const mine = st.players.find((p) => p.id === net.myId);
-    const broke = st.phase === "playing" && !!mine && mine.cash + mine.bank < 50;
+    const broke = st.phase === "playing" && !!mine && mine.cash + st.crewBank < 50;
     setMusicIntensity(st.phase !== "playing" ? 0 : broke ? 2 : 1);
     const wantDanger = broke;
     if (wantDanger !== danger) {

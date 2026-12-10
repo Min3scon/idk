@@ -2,7 +2,7 @@
 // phone.messages.push({ from, text, kind }) (works before the phone is built; unread ones badge the app and hit the feed).
 
 import { BODY_EMOTES, type EmoteId } from "../../shared/protocol";
-import { COLLECT_HOUR, COLLECT_MIN, COLLECT_RATE } from "../../shared/room/economy";
+import { ATMS, ATM_RANGE, COLLECT_HOUR, COLLECT_MIN, COLLECT_RATE, DEBT_RANGE, SHARK_OFFICE, bankLog, moveText } from "../../shared/room/economy";
 import { timeOfDay } from "../../shared/room/clock";
 import { MECHANIC_FEE } from "../../shared/room/cars";
 import type { GameCtx } from "../game/context";
@@ -13,6 +13,9 @@ import { feed, hudFlags, hudHooks, setWaypoint, subtitle } from "./hud";
 import { AGENCY_BUILDING, AGENCY_NAME, GARAGE_MAX, LISTING_BY } from "../../shared/homes";
 import { DOORS } from "../../shared/interiors";
 import { icon, type IconName } from "./icons";
+import { DEALER, EFFECTS, HELPER, RANKS, effectNames, rankOf } from "../../shared/potions";
+import { districtName } from "./maplayer";
+import type { District } from "../../shared/town";
 
 export type ThreadKind = "customer" | "shark" | "crew" | "other";
 export interface PhoneMessage { from: string; text: string; kind?: ThreadKind; mine?: boolean }
@@ -54,7 +57,7 @@ let openFn = (_app?: string) => {};
 let closeFn = () => {};
 
 type Screen = { app: "home" } | { app: "messages" } | { app: "thread"; from: string } | { app: "contacts" } | { app: "call"; who: string; col: string; ico: IconName }
-  | { app: "bank"; to?: string } | { app: "camera" } | { app: "settings" } | { app: "jobs" } | { app: "homes" };
+  | { app: "bank" } | { app: "camera" } | { app: "settings" } | { app: "jobs" } | { app: "homes" } | { app: "fizz" };
 
 export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings(): void }) {
   const body = document.createElement("div");
@@ -82,7 +85,7 @@ export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings
     phoneOpen: () => open,
     shark: (debt) => phone.messages.push({
       from: "Sal", kind: "shark",
-      text: `Collection at 0${COLLECT_HOUR}:00. I take ${Math.round(COLLECT_RATE * 100)}% of the ${formatMoney(debt)} you owe, at least ${formatMoney(COLLECT_MIN)}, out of the bank. Don't make me send the boys.`,
+      text: `Collection at 0${COLLECT_HOUR}:00. I take ${Math.round(COLLECT_RATE * 100)}% of the ${formatMoney(debt)} you owe, at least ${formatMoney(COLLECT_MIN)}, out of the crew bank, then your pockets. Don't make me send the boys.`,
     }),
   });
 
@@ -142,10 +145,11 @@ export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings
           ["Messages", "bubble", "#2bb3a3", () => go({ app: "messages" })],
           ["Map", "map", "#e0a21f", () => { close(); hooks.openMap(); }],
           ["Contacts", "phone", "#ff3d7f", () => go({ app: "contacts" })],
-          ["Bank", "cash", "#3f8f5a", () => go({ app: "bank" })],
+          ["Crew bank", "cash", "#3f8f5a", () => go({ app: "bank" })],
           ["Camera", "camera", "#4b3a8a", () => { hudFlags.selfie = true; go({ app: "camera" }); }],
           ["Jobs", "bag", "#7a1730", () => go({ app: "jobs" })],
           ["Homes", "house", "#c48bff", () => go({ app: "homes" })],
+          ["Fizz Biz", "glass", "#ff4f8b", () => go({ app: "fizz" })],
           ["Settings", "sliders", "#6c6488", () => go({ app: "settings" })],
         ];
         for (const [name, ico, col, fn] of apps) {
@@ -200,7 +204,7 @@ export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings
         row("Dent Doctor", `Mechanic. Brings a crew car to you, ${formatMoney(MECHANIC_FEE)}`, "car", "#2bb3a3", () => call("Dent Doctor", "#2bb3a3", "car"));
         row("Sal", net()?.state.debt ? `Loan shark. You owe ${formatMoney(net().state.debt)}` : "Loan shark. Paid off", "fin", KIND_COL.shark, () => call("Sal", KIND_COL.shark, "fin"));
         if (crew.length) h("div", "hm-sec", list, "Crew");
-        for (const p of crew) row(p.name, p.connected ? "Tap to send money" : "Offline", "person", p.look.color, () => go({ app: "bank", to: p.id }));
+        for (const p of crew) row(p.name, p.connected ? "Online. Hand cash over face to face" : "Offline", "person", p.look.color, () => go({ app: "bank" }));
         if (net()) row("Invite a friend", `Room ${net().state.code}. Tap to copy the link`, "person", "#f2b632", () => {
           navigator.clipboard?.writeText(location.href).then(() => feed("Invite link copied. Send it to a friend.", "info"), () => feed(`Invite: ${location.href}`, "info"));
         });
@@ -235,39 +239,50 @@ export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings
         break;
       }
       case "bank": {
-        const list = bar("Bank", "#3f8f5a");
+        // ECO2: one crew bank. Deposit anywhere, withdraw at an ATM (the server checks both), pay Sal by wire;
+        // cash pays Sal in person at his office. Every move is logged for the whole crew.
+        const st = net().state, cash = me?.cash ?? 0, { x, z } = ctx.me;
+        const atAtm = ATMS.some((a) => Math.hypot(x - a.x, z - a.z) <= ATM_RANGE);
+        const atSal = Math.hypot(x - SHARK_OFFICE.x, z - SHARK_OFFICE.z) <= DEBT_RANGE;
+        const list = bar(atAtm ? "Crew bank · ATM" : "Crew bank", "#3f8f5a");
         const big = h("div", "hm-big", list);
-        h("small", "", big, "Account balance");
-        h("b", "", big, formatMoney(me?.bank ?? 0));
+        h("small", "", big, "Crew bank, shared by everyone");
+        h("b", "", big, formatMoney(st.crewBank ?? 0));
         const kv = (k: string, v: string, bad = false) => { const r = h("div", bad ? "hm-kv bad" : "hm-kv", list); h("span", "", r, k); h("b", "", r, v); };
-        kv("Cash on you", formatMoney(me?.cash ?? 0));
-        if (net()?.state.debt) kv("Crew debt", formatMoney(net().state.debt), true);
-        h("div", "hm-sec", list, "Send to a crewmate");
-        if (!crew.length) { h("div", "hm-empty", list, "Nobody else is in your crew right now."); break; }
+        kv("Cash on you", formatMoney(cash));
+        if (st.debt) kv("Crew debt", formatMoney(st.debt), true);
         const f = h("div", "hm-form", list);
-        const who = h("div", "hm-chips", f);
-        let to = at.to ?? (crew.length === 1 ? crew[0].id : "");
-        for (const p of crew) {
-          const b = button(`hm-btn alt${p.id === to ? " sel" : ""}`, p.name, who, () => { (at as { to?: string }).to = p.id; render(); });
-          b.setAttribute("aria-pressed", String(p.id === to));
-        }
         const amount = h("input", "", f);
         amount.type = "number"; amount.min = "1"; amount.step = "1"; amount.placeholder = "Amount";
         amount.setAttribute("aria-label", "Amount");
         const chips = h("div", "hm-chips", f);
         for (const v of [100, 500, 1000]) button("hm-btn alt", formatMoney(v), chips, () => { amount.value = String(v); });
-        const send = button("hm-btn go", "Send", f, () => {
+        button("hm-btn alt", "All cash", chips, () => { amount.value = String(cash); });
+        const ask = (have: number, what: string) => {
           const n = Math.floor(Number(amount.value));
-          const name = crew.find((p) => p.id === to)?.name;
-          if (!to || !name) { note = "Pick who gets it."; return render(); }
-          if (!(n > 0)) { note = "Type an amount."; return render(); }
-          if (n > (me?.bank ?? 0)) { note = `You only have ${formatMoney(me?.bank ?? 0)} in the bank.`; return render(); }
-          net().send({ t: "transfer", to, amount: n });
-          note = `Sent ${formatMoney(n)} to ${name}.`;
-          render();
-        });
-        send.disabled = !to;
-        h("div", "hm-note", list, note);
+          if (!(n > 0)) { note = "Type an amount."; render(); return 0; }
+          if (n > have) { note = `${what} only has ${formatMoney(have)}.`; render(); return 0; }
+          return n;
+        };
+        const send = (m: Parameters<ReturnType<typeof net>["send"]>[0]) => { net().send(m); note = ""; amount.value = ""; };
+        const acts = h("div", "hm-chips", f);
+        button("hm-btn go", "Deposit", acts, () => { const n = ask(cash, "Your pocket"); if (n) send({ t: "bank", action: "deposit", amount: n }); });
+        if (atAtm) button("hm-btn go", "Withdraw", acts, () => { const n = ask(st.crewBank, "The crew bank"); if (n) send({ t: "bank", action: "withdraw", amount: n }); });
+        if (st.debt > 0) {
+          button("hm-btn alt", "Pay Sal", acts, () => { const n = ask(st.crewBank, "The crew bank"); if (n) send({ t: "pay_debt", amount: n, from: "bank" }); });
+          if (atSal) button("hm-btn alt", "Pay Sal in cash", acts, () => { const n = ask(cash, "Your pocket"); if (n) send({ t: "pay_debt", amount: n, from: "cash" }); });
+        }
+        h("div", "hm-note", list, note || (atAtm ? "" : "Withdraw at any ATM."));
+        h("div", "hm-sec", list, "Last moves");
+        const log = bankLog(st);
+        if (!log.length) h("div", "hm-empty", list, "No moves yet. Whatever goes in here, the whole crew can use.");
+        for (let i = log.length - 1; i >= 0; i--) {
+          const m = log[i], r = h("div", "hm-row", list), d = h("div", "", r);
+          avatar(r, m.k === "in" ? "cash" : m.k === "out" ? "bag" : "fin", m.k === "in" ? "#3f8f5a" : m.k === "out" ? "#e0a21f" : KIND_COL.shark);
+          r.append(d);
+          h("b", "", d, moveText(m));
+          h("small", "", d, `Day ${m.day}, ${formatClock(Math.floor(m.min / 60), m.min % 60)}`);
+        }
         break;
       }
       case "camera": {
@@ -291,6 +306,52 @@ export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings
           h("small", "", d, wait > 0 ? `Back in ${Math.ceil(wait / 60000)} min` : `Ready. Pays up to ${formatMoney(c.maxReward)}`);
         }
         h("div", "hm-empty", list, net().challenges.length ? "Start one at the job board by the casino door." : "No jobs on offer right now.");
+        break;
+      }
+      case "fizz": {
+        // EMP1: the potion business. Rank, deliveries (GPS), regulars and who serves them, dealers, the lab helper, the book.
+        const list = bar("Fizz Biz", "#ff4f8b"), P = net()?.state.potions;
+        if (!P) { h("div", "hm-empty", list, "Brew a potion in the Rover to start the business."); break; }
+        const rank = rankOf(P.rep), R = RANKS[rank], N = RANKS[rank + 1];
+        const info = (r: Element, title: string, sub: string) => { const d = h("div", "", r); h("b", "", d, title); h("small", "", d, sub); };
+        const row = (title: string, sub: string, ico: IconName, col: string, fn: () => void) => { const r = button("hm-row", "", list, fn); avatar(r, ico, col); info(r, title, sub); return r; };
+        const gps = (p: { x: number; z: number }) => () => { setWaypoint(p); close(); };
+        row(R.name, `${P.rep} rep${N ? `. ${N.name} at ${N.rep}: ${N.districts} districts, ${N.dealers} dealer${N.dealers === 1 ? "" : "s"}${N.helper && !R.helper ? ", a lab helper" : ""}` : ". Top rank!"}`, "star", "#f2b632", () => {});
+        h("div", "hm-sec", list, `Deliveries (${P.orders.length})`);
+        if (!P.orders.length) h("div", "hm-empty", list, "No orders right now. Regulars text when they want more.");
+        for (const o of P.orders) row(o.name, `${o.sample ? "Free sample" : `${o.qty} x ${EFFECTS[o.want].name}`} at ${o.place}. Tap for GPS`, "bag", "#2bb3a3", gps(o));
+        const dealerName = (id?: string) => P.dealers.find((d) => d.id === id)?.name;
+        h("div", "hm-sec", list, `Dealers (${P.dealers.length}/${R.dealers})`);
+        for (const d of P.dealers) {
+          const jail = d.jail > net().serverNow();
+          const r = row(d.name, `${jail ? "IN JAIL. " : ""}${d.place}: ${d.stock} bottles, ${formatMoney(d.cash)} to collect, ${d.customers} regulars, ${d.sold} sold. Tap for GPS`, "person", jail ? "#7a1730" : "#c48bff", gps(d));
+          const f = button("hm-btn", "Fire", r, () => net().send({ t: "potion_dealer", action: "fire", dealer: d.id }));
+          f.style.marginLeft = "auto";
+        }
+        if (P.dealers.length < R.dealers) row(`Hire a dealer (${formatMoney(DEALER.hire[P.dealers.length] ?? DEALER.hire[DEALER.hire.length - 1])})`, `They take a district's regulars and keep ${DEALER.cut * 100}%. Hand them potions in person`, "person", "#f2b632", () => net().send({ t: "potion_dealer", action: "hire" }));
+        else if (!R.dealers) h("div", "hm-empty", list, `Dealers work for a ${RANKS.find((x) => x.dealers)!.name} or better.`);
+        h("div", "hm-sec", list, "Lab helper");
+        const hp = P.helper;
+        if (!hp) {
+          if (R.helper) row(`Hire a lab helper (${formatMoney(HELPER.hire)})`, "Brews a book recipe every few minutes from supply money you give them", "glass", "#f2b632", () => net().send({ t: "potion_helper", action: "hire" }));
+          else h("div", "hm-empty", list, `A lab helper works for a ${RANKS.find((x) => x.helper)!.name} or better.`);
+        } else {
+          const i = P.recipes.findIndex((r) => r.name === hp.recipe);
+          row(`Brewing: ${hp.recipe ?? "nothing"}`, `${hp.cost ? `${formatMoney(hp.cost)} a batch. ` : ""}Tap to switch recipe`, "glass", "#2bb3a3", () => {
+            const nx = P.recipes[(i + 1) % Math.max(1, P.recipes.length)];
+            if (nx) net().send({ t: "potion_helper", action: "recipe", name: nx.name });
+          });
+          row(`Supply money ${formatMoney(hp.float)}`, "Tap to give them $100", "cash", "#3f8f5a", () => net().send({ t: "potion_helper", action: "fund", amount: 100 }));
+          row(`${hp.shelf} bottles on the shelf`, "Pick them up at any brew station", "bag", "#c48bff", () => {});
+        }
+        h("div", "hm-sec", list, `Regulars (${P.regulars.length})`);
+        for (const c of P.regulars) row(c.name, `${districtName(c.district as District)}. Likes ${c.likes.map((e) => EFFECTS[e].name).join(", ")}. ${"★".repeat(c.std + 1)} standards. ${c.dealer ? `Served by ${dealerName(c.dealer)}` : "You serve them"}${P.dealers.length ? " (tap to switch)" : ""}`, "person", "#ff3d7f", () => {
+          if (!P.dealers.length) return;
+          const k = P.dealers.findIndex((d) => d.id === c.dealer), nx = P.dealers[k + 1]; // you -> dealer 1 -> dealer 2 -> ... -> you
+          net().send({ t: "potion_dealer", action: "assign", customer: c.id, ...(nx ? { dealer: nx.id } : {}) });
+        });
+        h("div", "hm-sec", list, `Recipe book (${P.recipes.length})`);
+        for (const r of P.recipes) row(r.name, `${r.effects ? effectNames(r.effects) : ""}${r.by ? `. Found by ${r.by}` : ""}`, "glass", "#e0a21f", () => {});
         break;
       }
       case "settings": {
@@ -379,6 +440,8 @@ export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings
   openFn = openPhone;
   closeFn = close;
   refresh = () => { if (open && (at.app === "messages" || at.app === "thread" || at.app === "home")) render(); };
+  /** The crew bank moved (state): redraw its app, unless you're typing an amount. */
+  const bankChanged = () => { if (open && (at.app === "bank" || at.app === "fizz") && !typing()) render(); };
 
   const typing = () => { const a = document.activeElement; return !!a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA"); };
   window.addEventListener("keydown", (e) => {
@@ -388,6 +451,7 @@ export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings
   let lastMinute = "";
   return {
     get open() { return open; },
+    bankChanged,
     toggle() { if (typing()) return; open ? close() : openPhone(); },
     close,
     update() {

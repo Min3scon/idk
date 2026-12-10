@@ -484,7 +484,7 @@ export class WantedModule implements RoomModule {
     const npcs = this.api.mod<NpcsModule>("npcs"), cars = this.api.mod<CarsModule>("cars");
     if (!npcs || !cars) return false;
     let car = u.car ? cars.get(u.car) : undefined;
-    if (!car || car.wreck || car.hp === 0) { car = undefined; u.car = null; u.foot = true; }
+    if (!car || car.wreck || car.hp === 0 || car.owner !== "police") { car = undefined; u.car = null; u.foot = true; } // gone, burnt or stolen (VEH3)
     const cops: Npc[] = [];
     for (const id of u.cops) { const n = npcs.get(id); if (n && n.mood !== "dead") cops.push(n); }
     u.cops = cops.map((n) => n.id);

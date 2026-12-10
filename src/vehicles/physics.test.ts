@@ -34,7 +34,7 @@ test("reverses, slower than forward", () => {
   const sim = createCarSim(spec);
   run(sim, 10, { throttle: -1, steer: 0, brake: false });
   assert.ok(sim.speed < -1, "moving backwards");
-  assert.ok(sim.speed >= -spec.topSpeed * 0.4 - 1e-9, `reverse capped: ${sim.speed}`);
+  assert.ok(sim.speed >= -spec.topSpeed * 0.45 - 1e-9, `reverse capped: ${sim.speed}`);
   assert.ok(sim.z < -5, "went backwards along -Z");
 });
 
@@ -130,7 +130,7 @@ test("parked car with no input does not creep", () => {
   assert.equal(sim.x, 3); assert.equal(sim.z, 4); assert.equal(sim.ry, 1);
 });
 
-test("every model has full specs; emergency and military rides are not for sale; the server speed cap is unchanged", () => {
+test("every model has full specs; emergency and military rides are not for sale; the server speed cap follows the fastest car", () => {
   const ids = ["putt", "sedan", "taxi", "pickup", "sports", "limo", "monster", "hatchback", "muscle", "van", "police", "swat", "ambulance", "bus", "truck", "armoredVan", "tank", "lowrider", "beachBuggy", "rv"];
   assert.deepEqual(CARS.map((c) => c.model).sort(), [...ids].sort());
   for (const c of CARS) {
@@ -140,7 +140,7 @@ test("every model has full specs; emergency and military rides are not for sale;
   for (const m of ["police", "swat", "ambulance", "armoredVan", "tank"]) assert.equal(carSpec(m)!.price, 0, m);
   assert.equal(carSpec("tank")!.class, "military");
   assert.equal(carSpec("police")!.class, "emergency");
-  assert.equal(MAX_CAR_SPEED, 37.5);
+  assert.equal(MAX_CAR_SPEED, 48.75); // VEH3: every car ~30% faster (Zoomer GT 39 m/s)
 });
 
 test("wall hits cost damage by impact energy (½mv², kJ / hp); gentle nudges and teleports cost nothing", () => {
@@ -154,12 +154,12 @@ test("wall hits cost damage by impact energy (½mv², kJ / hp); gentle nudges an
   };
   const big = hit("sedan", 12); // ½ · 1200 kg · (~11.9 m/s)² ≈ 85 kJ, sedan hp 300
   assert.ok(big.e > 75 && big.e < 90, `energy ${big.e}`);
-  assert.ok(big.damage > 0.25 && big.damage < 0.3, `damage ${big.damage}`);
+  assert.ok(big.damage > 0.1 && big.damage < 0.12, `damage ${big.damage}`); // x CRASH_DAMAGE 0.4: a 12 m/s wall hit is a dent, not a fire (Q3 #17)
   assert.ok(hit("sedan", 6).damage < big.damage / 3, "energy goes with speed squared");
   assert.ok(hit("tank", 8).damage < 0.06, "the tank barely notices");
   assert.equal(hit("sedan", 1).damage, 0, "parking bump is free");
   big.sim.reset(0, 0, 0);
-  assert.ok(big.sim.damage > 0.25, "teleporting keeps the dents");
+  assert.ok(big.sim.damage > 0.1, "teleporting keeps the dents");
   const wreck = createCarSim(carSpec("putt")!);
   for (let i = 0; i < 20; i++) { wreck.reset(0, 8.4, 0, 9); for (let t = 0; t < 0.5; t += DT) wreck.step(DT, { throttle: 0, steer: 0, brake: false }, () => wall); }
   assert.equal(wreck.damage, 1, "damage tops out at 1 (wrecked)");
