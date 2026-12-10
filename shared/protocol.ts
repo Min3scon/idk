@@ -22,6 +22,7 @@ import type { LobbyClientMsg, LobbyServerMsg } from "./room/lobby";
 import type { InteriorsClientMsg, InteriorsServerMsg } from "./room/interiors";
 import type { InventoryClientMsg, InventoryServerMsg, ItemId } from "./items";
 import type { WantedClientMsg, WantedServerMsg } from "./room/wanted";
+import type { PotionsClientMsg, PotionsPublic, PotionsServerMsg } from "./room/potions";
 
 export interface Look {
   /** Body colour, CSS hex like "#5ad1ff". */
@@ -310,6 +311,8 @@ export interface RoomState {
   tables: Table[];
   /** Room modules' saveRun() data by module name, kept by every browser for P2P host migration. */
   saved?: Record<string, unknown>;
+  /** The potion hustle (shared/room/potions.ts): open orders, the recipe book, cauldron level, customer count. */
+  potions?: PotionsPublic;
   combat?: CombatPublic;
 }
 
@@ -333,7 +336,8 @@ export type ClientMsg =
   | LobbyClientMsg
   | InteriorsClientMsg
   | InventoryClientMsg
-  | WantedClientMsg;
+  | WantedClientMsg
+  | PotionsClientMsg;
 
 // ---- server -> client ----
 
@@ -359,6 +363,7 @@ export type ServerMsg =
   | InteriorsServerMsg
   | InventoryServerMsg
   | WantedServerMsg
+  | PotionsServerMsg
   | LobbyServerMsg;
 
 // ---- punching ----
