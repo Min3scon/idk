@@ -47,6 +47,9 @@ export function preload(ids: SampleId[]): void {
   next();
 }
 
+let worldRate = 1;
+/** Every sample and loop plays this much faster (potions: 1.5 = chipmunk world, 0.7 = slow and low). */
+export const setWorldRate = (r: number) => { worldRate = r; };
 export interface PlayOpts { dist?: number; vol?: number; rate?: number; delay?: number }
 /** Play a variant of `id`. Returns false when it isn't loaded yet (start loading, caller uses its synth voice) or is muted/far. */
 export function playSample(id: SampleId, o: PlayOpts = {}): boolean {
@@ -61,7 +64,7 @@ export function playSample(id: SampleId, o: PlayOpts = {}): boolean {
   last.set(id, n);
   const src = b.ac.createBufferSource(), gn = b.ac.createGain();
   src.buffer = bufs[n]!;
-  src.playbackRate.value = (o.rate ?? 1) * (0.94 + Math.random() * 0.12);
+  src.playbackRate.value = (o.rate ?? 1) * worldRate * (0.94 + Math.random() * 0.12);
   gn.gain.value = g;
   src.connect(gn).connect(b.out);
   active.set(id, (active.get(id) ?? 0) + 1);
@@ -83,7 +86,7 @@ export function startLoop(id: SampleId): LoopHandle | null {
   src.start();
   const vol = sampleInfo(id).vol;
   return {
-    set(rate, v) { const t = b.ac.currentTime; src.playbackRate.setTargetAtTime(rate, t, 0.08); gn.gain.setTargetAtTime(v * vol, t, 0.1); },
+    set(rate, v) { const t = b.ac.currentTime; src.playbackRate.setTargetAtTime(rate * worldRate, t, 0.08); gn.gain.setTargetAtTime(v * vol, t, 0.1); },
     stop() { const t = b.ac.currentTime; gn.gain.setTargetAtTime(0, t, 0.05); src.stop(t + 0.3); },
   };
 }

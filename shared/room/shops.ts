@@ -14,6 +14,7 @@ import { timeOfDay, type ClockModule } from "./clock";
 import type { CombatModule } from "./combat";
 import type { InteriorsModule } from "./interiors";
 import type { InventoryModule } from "./inventory";
+import type { LifeModule } from "./life";
 import type { NpcsModule } from "./npcs";
 import type { WantedModule } from "./wanted";
 
@@ -59,8 +60,9 @@ export class ShopsModule implements RoomModule {
     this.api = api;
     const inv = api.mod<InventoryModule>("inventory");
     if (inv) inv.uses.grog = (p) => {
-      this.api.mod<CombatModule>("combat")?.heal(p.id, 5);
+      inv.eat(p, "grog"); // tipsy even at full health
       this.send(null, { t: "shop", ev: "tipsy", id: p.id, ms: TIPSY_MS });
+      this.api.mod<LifeModule>("life")?.tipsy.set(p.id, this.api.now() + TIPSY_MS);
       return true;
     };
   }

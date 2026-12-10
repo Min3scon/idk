@@ -4,10 +4,26 @@ import { interiorStats } from "./interiors";
 import { wantedDebug } from "./wanted";
 import type { Action } from "../../input";
 import type { GameCtx } from "../context";
+import { SOFT_RATIO } from "../software";
 import type { System } from "../system";
 import { setTime, setTimeScale } from "./world";
 import { PANELS, findOverlaps } from "../../hud/layout";
 import { getHud, hudDemo } from "../../hud/hud";
+import { prof, profAdd } from "../prof";
+
+/** Median ms per profiled bucket (systems, "js" = all systems + messages, "render", "room" = host tick), biggest first. */
+function profile() {
+  const room = (window as unknown as { __llRoom?: { tick(): void; __prof?: boolean } }).__llRoom;
+  if (room && !room.__prof) {
+    // time the host tick (snapshot cloning included) without touching the shared Room
+    const tick = room.tick.bind(room);
+    room.__prof = true;
+    room.tick = () => { const t = performance.now(); tick(); profAdd("room", performance.now() - t); };
+  }
+  // performance.now() is coarsened to 0.1 ms here, so small buckets need the mean too
+  const stat = (a: number[]) => ({ med: +[...a].sort((x, y) => x - y)[a.length >> 1].toFixed(2), avg: +(a.reduce((x, y) => x + y, 0) / a.length).toFixed(3) });
+  return Object.fromEntries([...(prof ?? [])].map(([k, a]) => [k, stat(a)] as const).sort((a, b) => b[1].avg - a[1].avg));
+}
 
 /** Every HUD widget carries data-zone; menus, shop and table panels are listed by class. */
 const ZONES = `[data-zone], .ll-screen > *, ${PANELS}`;
@@ -35,7 +51,7 @@ const perfState = { frames: 0, since: performance.now(), slow: 0, fast: 0 };
 let fpsEl: HTMLDivElement;
 
 /** Highest pixel ratio this device/quality allows; dynamic resolution works below it. */
-const maxRatio = () => Math.min(devicePixelRatio, ctx.settings.quality === "low" || ctx.lowPower ? 1 : 1.5) * ctx.settings.renderScale;
+const maxRatio = () => (ctx.software ? SOFT_RATIO : Math.min(devicePixelRatio, ctx.settings.quality === "low" || ctx.lowPower ? 1 : 1.5)) * ctx.settings.renderScale;
 
 let shadowsOn: boolean | null = null;
 function applySettings() {
@@ -63,6 +79,7 @@ function perf(now: number) {
   fps = (p.frames * 1000) / span;
   p.frames = 0;
   p.since = now;
+  if (ctx.software) p.slow = p.fast = 0; // CPU WebGL: fixed internal resolution (SOFT_RATIO), CSS-upscaled under the native-res UI
   // Drop resolution after 2 slow seconds, raise it again after 5 smooth ones.
   if (fps < 45) {
     p.slow++;
@@ -123,6 +140,8 @@ function installTestHook() {
       input.keyUp(code);
     },
     stats,
+    /** Median main-thread ms per system, "render", "msgs" and "room" (host tick) over the last 240 samples; prof(true) clears. */
+    prof: (reset?: boolean) => (reset && prof?.clear(), profile()),
     uiOverlaps,
     /** Dev: drive the hotbar / backpack with a fake inventory until the host inventory (I1) exists. */
     fakeInventory: () => getHud()?.inv.fake(),

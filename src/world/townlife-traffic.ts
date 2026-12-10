@@ -2,79 +2,28 @@
 // each snapshot's cars into the slots here and they are drawn ~130 ms behind with interpolation, so every friend
 // sees the same cars, indicators and honks. Until the first host snapshot (and offline) the old local drive() runs.
 // Parked cars stay local (hashed from the road graph, the same on every screen) until a player takes one (car_promote).
-// Far away (> NEAR) every car is one of two goofy instanced archetypes (4 draw calls for all of them); close up
-// it borrows a pooled real car mesh (createCarMesh) of its model with brake/head lights. Parked cars sit at the
+// Far away (> NEAR) every car is its own Blender model's far LOD (A3's <model>_lod.glb, ~580 tris), instanced per
+// model (one draw call per model in view); close up it borrows a pooled real car mesh (createCarMesh) of the same model
+// and paint with brake/head lights, so the swap is only a change of detail. Parked cars sit at the
 // kerb of the wide roads in spots hashed from the road graph, so friends see the same parked cars.
 // Traffic lights on the big junctions run on the room clock, so everyone sees the same reds; cars stop for
 // them, for people in the road and for each other, honk when stuck and floor it away from gunfire.
 // update() allocates nothing once the near-mesh pool has warmed up.
 import {
-  BoxGeometry, ConeGeometry, CylinderGeometry, DynamicDrawUsage, Euler, Group, InstancedMesh, Matrix4, Quaternion, SphereGeometry, Vector3, Color,
+  BoxGeometry, BufferAttribute, CylinderGeometry, DynamicDrawUsage, Euler, Group, InstancedMesh, Matrix4, Quaternion, SphereGeometry, Vector3, Color,
 } from "three";
 import { AMBIENT_MODELS, carSpec, type CarModel } from "../../shared/cars";
 import { townBlocked } from "../../shared/town";
 import { createCarMesh, type CarLightState, type CarMesh, type Quality } from "../vehicles/models";
 import { playHonk } from "../vehicles/sound";
-import { flat } from "../assets/models";
+import { flat, load, type ModelName } from "../assets/models";
 import { glow, toon } from "./materials";
 import { add, edgeLookup, merged, type Parts, type RoadGraph } from "./townlife-geo";
-import { createTrack, pushSample, sampleAt } from "../npc/net/interp";
-import type { TrafficInfo } from "../../shared/room/traffic";
+import { createTrack, pushSample, sampleAt, smoothClock } from "../npc/net/interp";
+import { TRAFFIC_AHEAD, type TrafficInfo } from "../../shared/room/traffic";
+import { soft } from "./soft";
 
-const B = new BoxGeometry(1, 1, 1), S = new SphereGeometry(1, 12, 8), C = new CylinderGeometry(1, 1, 1, 14), CO = new ConeGeometry(1, 1, 10);
-
-/** Archetype dimensions (metres). 0 = bubble hatch, 1 = boxy van. */
-const ARCH = [
-  { len: 3.8, wid: 1.8, wheels: [0.82, 1.2, 0.38] },
-  { len: 4.6, wid: 2.0, wheels: [0.92, 1.55, 0.42] },
-] as const;
-/** Real models drawn up close for each archetype (by length). */
-const MODELS: CarModel[][] = [AMBIENT_MODELS.filter((m) => carSpec(m)!.length <= 4.4), AMBIENT_MODELS.filter((m) => carSpec(m)!.length > 4.4)];
-
-function bodyGeo(arch: 0 | 1) {
-  const p: Parts = [], W = 0xffffff, D = 0x22202e, G = 0x9a9a9a;
-  if (arch === 0) {
-    add(p, B, W, 0, 0.62, 0, 0, 0, 0, 1.78, 0.56, 3.7);          // tub
-    add(p, S, W, 0, 0.9, -0.15, 0, 0, 0, 0.86, 0.62, 1.35);       // bubble cabin
-    add(p, S, D, 0, 1.0, -0.12, 0, 0, 0, 0.8, 0.42, 1.27);        // windows band
-    add(p, S, W, 0, 1.14, -0.15, 0, 0, 0, 0.74, 0.36, 1.12);      // roof cap over the windows
-    add(p, B, G, 0, 0.42, 1.88, 0, 0, 0, 1.7, 0.22, 0.14);        // bumpers
-    add(p, B, G, 0, 0.42, -1.88, 0, 0, 0, 1.7, 0.22, 0.14);
-    add(p, B, D, 0, 0.62, 1.86, 0, 0, 0, 0.7, 0.14, 0.04);        // grille smile
-    add(p, C, G, 0.45, 1.62, -0.5, 0, 0, 0, 0.012, 0.5, 0.012);   // antenna
-    add(p, S, 0xff4fa3, 0.45, 1.88, -0.5, 0, 0, 0, 0.07);          // antenna ball (pink, gets tinted: fine)
-  } else {
-    add(p, B, W, 0, 1.1, 0, 0, 0, 0, 1.98, 1.5, 4.5);             // box
-    add(p, B, D, 0, 1.45, 0.25, 0, 0, 0, 2.02, 0.5, 3.4);         // side windows
-    add(p, B, D, 0, 1.4, 2.26, -0.15, 0, 0, 1.7, 0.6, 0.04);      // windscreen
-    add(p, B, G, 0, 0.45, 2.3, 0, 0, 0, 1.9, 0.24, 0.14);
-    add(p, B, G, 0, 0.45, -2.3, 0, 0, 0, 1.9, 0.24, 0.14);
-    add(p, B, G, 0, 1.92, -0.2, 0, 0, 0, 1.6, 0.06, 2.6);         // roof rack
-    add(p, S, 0xffd23f, 0, 2.25, -0.4, 0, 0, 0, 0.42, 0.34, 0.5); // the rubber duck on the roof (tinted, still a duck)
-    add(p, S, 0xffd23f, 0, 2.62, 0.0, 0, 0, 0, 0.24);
-    add(p, CO, 0xff8c1a, 0, 2.6, 0.28, Math.PI / 2, 0, 0, 0.1, 0.2, 0.06);
-  }
-  return merged(p);
-}
-
-function wheelGeo() {
-  const p: Parts = [];
-  add(p, C, 0x1a1a1a, 0, 0, 0, 0, 0, Math.PI / 2, 1, 0.3, 1);
-  add(p, C, 0xd8d8d8, 0, 0, 0, 0, 0, Math.PI / 2, 0.45, 0.32, 0.45);
-  add(p, B, 0x888888, 0, 0, 0, 0, 0, 0, 0.33, 0.12, 0.7);            // spoke, so spinning reads
-  return merged(p);
-}
-
-/** Unlit googly-eye headlights + red tail lights, laid out for archetype 0 (archetype 1 gets a scale). */
-function lightsGeo() {
-  const p: Parts = [];
-  for (const s of [-1, 1]) {
-    add(p, S, 0xfffbe0, s * 0.5, 0.95, 1.72, 0, 0, 0, 0.26);
-    add(p, S, 0x111111, s * 0.5 + s * 0.06, 0.9, 1.95, 0, 0, 0, 0.1);
-    add(p, B, 0xff2030, s * 0.7, 0.72, -1.88, 0, 0, 0, 0.3, 0.14, 0.06);
-  }
-  return merged(p);
-}
+const B = new BoxGeometry(1, 1, 1), S = new SphereGeometry(1, 12, 8), C = new CylinderGeometry(1, 1, 1, 14);
 
 /** Traffic light pole with a two-sided head (one lamp faces each road axis). */
 function poleGeo() {
@@ -112,9 +61,10 @@ export interface Traffic {
   /** Gunfire / explosion at (x, z): cars within r floor it for a few seconds and ignore red lights. */
   panic(x: number, z: number, r: number): void;
   setNight(on: boolean): void;
-  /** A host snapshot's traffic: flat [id, x, z, ry, v, flags] per car; info = model + colour for new ids. */
-  sync(serverTime: number, flat: readonly number[], info?: readonly TrafficInfo[]): void;
-  /** Draw host cars at this server time (~130 ms behind). */
+  /** A host snapshot's traffic: flat [id, x, z, ry, v, flags] per car; info = model + colour for new ids; ttime = the room
+   *  time of the host step they come from (a snapshot between two steps repeats them: not a new sample). */
+  sync(serverTime: number, flat: readonly number[], info?: readonly TrafficInfo[], ttime?: number): void;
+  /** Draw host cars at this server time (TRAFFIC_DELAY behind; a smoothed clock follows it). */
   renderAt: number;
   /** Host car id honked. */
   honk(id: number): void;
@@ -123,7 +73,8 @@ export interface Traffic {
 }
 
 interface Car extends AmbientCar {
-  arch: 0 | 1; slot: number; sc: number;
+  /** Linear paint colour (createCarMesh's), for the far LOD's instance colour. */
+  paint: Color;
   x: number; z: number; fx: number; fz: number; v: number; len: number; wid: number; model: CarModel; color: string; parked: boolean; locked: boolean;
   edge: number; dir: number; s: number; vmax: number;
   turning: boolean; tu: number; tLen: number; nEdge: number; nDir: number;
@@ -135,7 +86,7 @@ interface Car extends AmbientCar {
   knockT: number; kvx: number; kvz: number; kw: number; k0x: number; k0z: number; k0fx: number; k0fz: number;
 }
 
-interface Spot { x: number; z: number; fx: number; fz: number; model: CarModel; color: string; locked: boolean; arch: 0 | 1 }
+interface Spot { x: number; z: number; fx: number; fz: number; model: CarModel; color: string; locked: boolean }
 
 const HIDE = 100, RECYCLE = 140, NEAR = 45, PARK_R = 95, LIGHT_CYCLE = 20;
 const GREEN = new Color(0x3dff6e), AMBER = new Color(0xffc23f), RED = new Color(0xff3040);
@@ -156,41 +107,57 @@ export function createTraffic(graph: RoadGraph, count: number, rand: () => numbe
     const A = nodes[E.a], lo = A.trim + 7, hi = E.len - nodes[E.b].trim - 7, off = E.width / 2 - 1.25;
     for (let s = lo, k = 0; s < hi; s += 11, k++) for (const side of [1, -1]) {
       if (hash(e, k, side) > 0.2) continue;
-      const arch: 0 | 1 = hash(e, k, side + 5) < 0.65 ? 0 : 1, list = MODELS[arch], model = list[Math.floor(hash(e, k, side + 9) * list.length)];
+      const model = AMBIENT_MODELS[Math.floor(hash(e, k, side + 9) * AMBIENT_MODELS.length)];
       const cols = carSpec(model)!.colors;
-      spots.push({ x: A.x + E.dx * s - E.dz * off * side, z: A.z + E.dz * s + E.dx * off * side, fx: E.dx * side, fz: E.dz * side, model, color: cols[Math.floor(hash(e, k, side + 13) * cols.length)], locked: hash(e, k, side + 17) < 0.5, arch });
+      spots.push({ x: A.x + E.dx * s - E.dz * off * side, z: A.z + E.dz * s + E.dx * off * side, fx: E.dx * side, fz: E.dz * side, model, color: cols[Math.floor(hash(e, k, side + 13) * cols.length)], locked: hash(e, k, side + 17) < 0.5 });
     }
   });
-  const nP = spots.length ? (castShadow ? 24 : 14) : 0, nP0 = Math.ceil(nP * 0.65), nP1 = nP - nP0, N = n + nP;
+  const nP = spots.length ? (castShadow ? 24 : 14) : 0, N = n + nP;
   const spotOwner = new Int16Array(spots.length).fill(-1), spotGone = new Uint8Array(spots.length);
 
-  const bodies = [new InstancedMesh(bodyGeo(0), toon(0xffffff, { vertexColors: true }), Math.max(1, nA + nP0)),
-    new InstancedMesh(bodyGeo(1), toon(0xffffff, { vertexColors: true }), Math.max(1, nB + nP1))];
-  const wheels = new InstancedMesh(wheelGeo(), toon(0xffffff, { vertexColors: true }), Math.max(1, N * 4));
-  const lights = new InstancedMesh(lightsGeo(), glow(0xffffff, { vertexColors: true }), Math.max(1, N));
-  bodies[0].count = nA + nP0; bodies[1].count = nB + nP1; wheels.count = N * 4; lights.count = N;
-  for (const m of [...bodies, wheels, lights]) { m.instanceMatrix.setUsage(DynamicDrawUsage); m.frustumCulled = false; m.castShadow = castShadow && m !== lights; group.add(m); }
-  const col = new Color();
   const _zero = new Matrix4().makeScale(0, 0, 0);
 
   const cars: Car[] = [];
-  let ia = 0, ib = 0;
   for (let i = 0; i < N; i++) {
     const parked = i >= n;
-    const arch: 0 | 1 = parked ? (i - n < nP0 ? 0 : 1) : i % 3 === 2 && ib < nB ? 1 : ia < nA ? 0 : 1;
-    const slot = arch === 0 ? ia++ : ib++;
-    const sc = parked ? 1 : 0.92 + rand() * 0.16;
-    const model = MODELS[arch][Math.floor(rand() * MODELS[arch].length)], cols = carSpec(model)!.colors, color = cols[Math.floor(rand() * cols.length)];
-    bodies[arch].setColorAt(slot, col.set(color));
+    const model = AMBIENT_MODELS[Math.floor(rand() * AMBIENT_MODELS.length)], spec = carSpec(model)!, color = spec.colors[Math.floor(rand() * spec.colors.length)];
     cars.push({
-      arch, slot, sc, len: ARCH[arch].len * sc, wid: ARCH[arch].wid * sc, edge: 0, dir: 0, s: 0, vmax: 6.5 + rand() * 4.5, v: 0,
+      len: spec.length, wid: spec.width, paint: new Color(color).convertSRGBToLinear(), edge: 0, dir: 0, s: 0, vmax: 6.5 + rand() * 4.5, v: 0,
       turning: false, tu: 0, tLen: 1, nEdge: 0, nDir: 0, p0x: 0, p0z: 0, c1x: 0, c1z: 0, c2x: 0, c2z: 0, p1x: 0, p1z: 0,
       x: parked ? 1e6 : 0, z: parked ? 1e6 : 0, fx: 0, fz: 1, pitch: 0, spin: 0, stuck: 0, ghostUntil: 0, hidden: false, phase: rand() * 10, knockT: 0, kvx: 0, kvz: 0, kw: 0, k0x: 0, k0z: 0, k0fx: 0, k0fz: 1,
       model, color, parked, locked: false, held: false, gone: false, spot: -1, mesh: null, panicUntil: 0, honkT: 0, braking: false,
       tid: -1, track: createTrack(), flags: 0, seen: 0,
     });
   }
-  for (const b of bodies) if (b.instanceColor) b.instanceColor.needsUpdate = true;
+
+  // ---- far away: the model's decimated Blender car, one InstancedMesh per model, refilled every frame. The paint goes on
+  // the greyscale mask like createCarMesh's: those vertices keep 1 / 0.6 and the instance colour is the paint.
+  const lodMat = toon(0xffffff, { vertexColors: true }).clone();
+  lodMat.onBeforeCompile = (sh) => { sh.vertexShader = "attribute float paint;\n" + sh.vertexShader.replace("#include <color_vertex>", "#include <color_vertex>\n  vColor.rgb = mix(color.rgb, vColor.rgb, paint);"); };
+  const lods = new Map<CarModel, InstancedMesh>();
+  function lodOf(model: CarModel): InstancedMesh | null {
+    const hit = lods.get(model);
+    if (hit) return hit;
+    const name = `car/${model}_lod` as ModelName, g = flat(name)?.toon;
+    if (!g) { load(name).catch(() => {}); return null; } // preloaded at boot: until it's in, the car isn't drawn far away
+    const geo = g.clone(), cv = geo.getAttribute("color").array as Float32Array, paint = new Float32Array(cv.length / 3);
+    for (let v = 0; v < paint.length; v++) {
+      if (cv[v * 3] !== cv[v * 3 + 1] || cv[v * 3 + 1] !== cv[v * 3 + 2]) continue;
+      paint[v] = 1; cv[v * 3] = cv[v * 3 + 1] = cv[v * 3 + 2] = cv[v * 3] > 0.8 ? 1 : 0.6;
+    }
+    geo.setAttribute("paint", new BufferAttribute(paint, 1));
+    const m = new InstancedMesh(geo, lodMat, Math.max(1, N));
+    m.instanceMatrix.setUsage(DynamicDrawUsage); m.frustumCulled = false; m.castShadow = castShadow; m.count = 0;
+    group.add(m); lods.set(model, m);
+    return m;
+  }
+  /** New model / paint for a car slot (a parked spot or a host car): its near mesh goes back to the pool. */
+  function setModel(c: Car, model: CarModel, color: string) {
+    if (c.model === model && c.color === color) return;
+    dropMesh(c);
+    const spec = carSpec(model)!;
+    c.model = model; c.color = color; c.len = spec.length; c.wid = spec.width; c.paint.set(color).convertSRGBToLinear();
+  }
 
   // ---- traffic lights: junctions of 3+ roads where a wide road meets
   const lightAt = new Int16Array(nodes.length).fill(-1);
@@ -207,7 +174,9 @@ export function createTraffic(graph: RoadGraph, count: number, rand: () => numbe
   const lm = new Matrix4(), lq = new Quaternion(), lv = new Vector3(), ls = new Vector3(0.1, 0.1, 0.1);
   const cornerOf = (k: number) => nodes[k].trim * 0.95 + 0.6;
   // there are ~330 light junctions: only those within TL_FAR are drawn, the full model within TL_NEAR, the far LOD beyond
-  const TL_NEAR = quality === "high" ? 90 : 50, TL_FAR = quality === "high" ? 320 : 220;
+  const TL_NEAR = soft.on ? 0 : quality === "high" ? 90 : 50, TL_FAR = soft.on ? 100 : quality === "high" ? 320 : 220;
+  // software tier: cars drawn only within 60 m, full car meshes only within 14 m (the drive logic is the same)
+  const hide = soft.on ? 60 : HIDE, near = soft.on ? 14 : NEAR;
   /** Lights near the viewer and their lit lamps for a stage: the east-west head (lenses +-x, 3.4 m towards -z from the pole)
    *  and the north-south one (lenses +-z, 3.4 m towards -x); red 5.25, amber 4.95, green 4.65 m up, 0.19 m out
    *  (assets-src/prop/trafficlight.py). Re-run 4x a second and when the stage changes. */
@@ -343,8 +312,8 @@ export function createTraffic(graph: RoadGraph, count: number, rand: () => numbe
       if (spotOwner[k] >= 0 || spotGone[k] || Math.abs(p.x - vx) > PARK_R || Math.abs(p.z - vz) > PARK_R || Math.hypot(p.x - vx, p.z - vz) > PARK_R) continue;
       for (let i = n; i < N; i++) {
         const c = cars[i];
-        if (c.spot >= 0 || c.arch !== p.arch) continue;
-        if (c.model !== p.model || c.color !== p.color) { dropMesh(c); c.model = p.model; c.color = p.color; bodies[c.arch].setColorAt(c.slot, col.set(p.color)); bodies[c.arch].instanceColor!.needsUpdate = true; }
+        if (c.spot >= 0) continue;
+        setModel(c, p.model, p.color);
         c.spot = k; spotOwner[k] = i; c.x = p.x; c.z = p.z; c.fx = p.fx; c.fz = p.fz; c.locked = p.locked; c.v = 0; c.held = false; c.gone = false;
         break;
       }
@@ -376,9 +345,8 @@ export function createTraffic(graph: RoadGraph, count: number, rand: () => numbe
     c.tu = 0; c.turning = true; c.nEdge = ne; c.nDir = nd;
   }
 
-  const _m = new Matrix4(), _w = new Matrix4(), _wl = new Matrix4(), _vanScale = new Matrix4().makeScale(ARCH[1].wid / ARCH[0].wid, 1.25, ARCH[1].len / ARCH[0].len);
-  const _q = new Quaternion(), _e = new Euler(0, 0, 0, "YXZ"), _p = new Vector3(), _s = new Vector3();
-  let rr = 0, parkT = 0, now = 0;
+  const _m = new Matrix4(), _q = new Quaternion(), _e = new Euler(0, 0, 0, "YXZ"), _p = new Vector3(), _one = new Vector3(1, 1, 1);
+  let rr = 0, parkT = 0, now = 0, clock = 0;
 
   const api: Traffic = {
     group,
@@ -401,7 +369,8 @@ export function createTraffic(graph: RoadGraph, count: number, rand: () => numbe
           lamps.instanceColor!.needsUpdate = true;
         }
       }
-      if (remote) follow(t);
+      for (const m of lods.values()) m.count = 0;
+      if (remote) follow(t, dt);
       // recycle one far car per frame (they are all far beyond the fog wall at 95 m)
       else if (n) {
         const c = cars[rr = (rr + 1) % n];
@@ -413,31 +382,30 @@ export function createTraffic(graph: RoadGraph, count: number, rand: () => numbe
         else if (!c.parked && !c.gone && !remote) drive(c, i, t, dt, vx, vz, blk, nBlk);
         draw(c, i, t, dt, vx, vz);
       }
-      bodies[0].instanceMatrix.needsUpdate = true; bodies[1].instanceMatrix.needsUpdate = true;
-      wheels.instanceMatrix.needsUpdate = true; lights.instanceMatrix.needsUpdate = true; blinkers.instanceMatrix.needsUpdate = true;
+      blinkers.instanceMatrix.needsUpdate = true;
+      for (const m of lods.values()) { m.visible = m.count > 0; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
     },
     renderAt: 0,
-    sync(serverTime, flat, info) {
+    sync(serverTime, flat, info, ttime) {
       if (info) for (const f of info) infoOf.set(f.id, f);
       if (!remote) { remote = true; for (let i = 0; i < n; i++) { cars[i].gone = true; dropMesh(cars[i]); } } // the host drives now
       syncs++;
+      const stamp = ttime ?? serverTime;
       for (let k = 0; k + 5 < flat.length; k += 6) {
         const id = flat[k];
         let i = slotOf.get(id) ?? -1;
         if (i < 0) {
           const f = infoOf.get(id);
-          if (!f) continue;
-          const model = f.model as CarModel, arch: 0 | 1 = MODELS[1].includes(model) ? 1 : 0;
-          for (let j = 0; j < n; j++) if (cars[j].tid < 0 && (i < 0 || cars[j].arch === arch)) { i = j; if (cars[j].arch === arch) break; }
+          if (!f || !carSpec(f.model as CarModel)) continue;
+          for (let j = 0; j < n; j++) if (cars[j].tid < 0) { i = j; break; }
           if (i < 0) continue; // more host cars than slots: the furthest ones wait
           const c = cars[i];
-          dropMesh(c);
-          c.tid = id; c.model = model; c.color = f.color; c.gone = false; c.held = false; c.track.fill(0);
-          bodies[c.arch].setColorAt(c.slot, col.set(f.color)); bodies[c.arch].instanceColor!.needsUpdate = true;
+          dropMesh(c); setModel(c, f.model as CarModel, f.color);
+          c.tid = id; c.gone = false; c.held = false; c.track.fill(0);
           slotOf.set(id, i);
         }
-        const c = cars[i];
-        pushSample(c.track, serverTime, flat[k + 1], flat[k + 2], flat[k + 3]);
+        const c = cars[i], nS = c.track[c.track.length - 1];
+        if (!nS || c.track[(nS - 1) * 4] < stamp) pushSample(c.track, stamp, flat[k + 1], flat[k + 2], flat[k + 3]);
         c.v = flat[k + 4]; c.flags = flat[k + 5]; c.seen = syncs;
       }
       // cars the host no longer sends me (out of view, stolen, gone) free their slot after a few snapshots
@@ -503,12 +471,13 @@ export function createTraffic(graph: RoadGraph, count: number, rand: () => numbe
 
   let lastVX = 0, lastVZ = 0;
   /** Host cars: position from the snapshot track; brake lights and indicators from the flags. */
-  function follow(t: number) {
+  function follow(t: number, dt: number) {
+    clock = smoothClock(clock, api.renderAt, dt * 1000);
     for (let i = 0; i < n; i++) {
       const c = cars[i];
       if (c.tid < 0 || c.held) continue;
       const px = c.x, pz = c.z;
-      sampleAt(c.track, api.renderAt, sp);
+      sampleAt(c.track, clock, sp, TRAFFIC_AHEAD);
       c.x = sp.x; c.z = sp.z; c.fx = Math.sin(sp.ry); c.fz = Math.cos(sp.ry);
       c.braking = (c.flags & 1) !== 0;
       c.spin += Math.hypot(c.x - px, c.z - pz) / 0.4;
@@ -617,11 +586,7 @@ export function createTraffic(graph: RoadGraph, count: number, rand: () => numbe
     c.fx = fx / l; c.fz = fz / l;
   }
 
-  function hideInstances(c: Car, i: number) {
-    blinkers.setMatrixAt(i * 2, _zero); blinkers.setMatrixAt(i * 2 + 1, _zero);
-    bodies[c.arch].setMatrixAt(c.slot, _zero); lights.setMatrixAt(i, _zero);
-    for (let k = 0; k < 4; k++) wheels.setMatrixAt(i * 4 + k, _zero);
-  }
+  function hideInstances(i: number) { blinkers.setMatrixAt(i * 2, _zero); blinkers.setMatrixAt(i * 2 + 1, _zero); }
 
   const _b = new Matrix4(), _bs = new Vector3(0.22, 0.16, 0.22);
   /** The amber corner lamps of a host car that's indicating (blinking), else hidden. */
@@ -638,19 +603,18 @@ export function createTraffic(graph: RoadGraph, count: number, rand: () => numbe
   function draw(c: Car, i: number, t: number, dt: number, vx: number, vz: number) {
     lastVX = vx; lastVZ = vz;
     const d = Math.hypot(c.x - vx, c.z - vz);
-    if (c.gone || d > HIDE || (c.parked && c.spot < 0)) {
-      if (!c.hidden) { hideInstances(c, i); dropMesh(c); c.hidden = true; }
+    if (c.gone || d > hide || (c.parked && c.spot < 0)) {
+      if (!c.hidden) { hideInstances(i); dropMesh(c); c.hidden = true; }
       return;
     }
     c.hidden = false;
-    if (c.mesh && d > NEAR + 5) dropMesh(c);
-    else if (!c.mesh && d < NEAR) takeMesh(c);
+    if (c.mesh && d > near + 5) dropMesh(c);
+    else if (!c.mesh && d < near) takeMesh(c);
     const bounce = c.parked ? 0 : Math.abs(Math.sin(t * 7 + c.phase)) * 0.05 * Math.min(1, c.v / 4) + 0.02;
     const ry = Math.atan2(c.fx, c.fz);
     blink(c, i, ry);
     if (c.mesh) {
-      // close up: the real car, instanced stand-in hidden
-      hideInstances(c, i);
+      // close up: the real car
       const m = c.mesh;
       m.root.position.set(c.x, bounce * 0.5, c.z);
       m.root.rotation.y = ry;
@@ -660,18 +624,11 @@ export function createTraffic(graph: RoadGraph, count: number, rand: () => numbe
       m.setLights(lit);
       return;
     }
-    _e.set(c.pitch, ry, c.parked ? 0 : Math.sin(t * 3.1 + c.phase) * 0.02 * Math.min(1, c.v / 3));
-    _m.compose(_p.set(c.x, bounce, c.z), _q.setFromEuler(_e), _s.set(c.sc, c.sc, c.sc));
-    bodies[c.arch].setMatrixAt(c.slot, _m);
-    if (c.arch === 1) { _w.multiplyMatrices(_m, _vanScale); lights.setMatrixAt(i, _w); } else lights.setMatrixAt(i, _m);
-    const [wx, wz, wr] = ARCH[c.arch].wheels;
-    for (let k = 0; k < 4; k++) {
-      _wl.makeRotationX(c.spin);
-      _wl.scale(_s.set(wr, wr, wr));
-      _wl.setPosition((k & 1 ? 1 : -1) * wx, wr - bounce, (k & 2 ? 1 : -1) * wz);
-      _w.multiplyMatrices(_m, _wl);
-      wheels.setMatrixAt(i * 4 + k, _w);
-    }
+    // far: the same model's LOD with the same pose and paint
+    const L = lodOf(c.model);
+    if (!L) return;
+    L.setMatrixAt(L.count, _m.compose(_p.set(c.x, bounce * 0.5, c.z), _q.setFromEuler(_e.set(c.pitch, ry, 0)), _one));
+    L.setColorAt(L.count++, c.paint);
   }
 
   function solids(x: number, z: number, r: number, out: { x: number; z: number; r: number }[]) {

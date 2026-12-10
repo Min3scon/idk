@@ -7,6 +7,7 @@ import type { Anim, Look, ServerMsg } from "../../../shared/protocol";
 import { rayCircle } from "../../../shared/combat/weapons";
 import type { NpcState } from "../../../shared/npc/sim";
 import type { PromoteReason } from "../../../shared/room/npcs";
+import { TRAFFIC_DELAY } from "../../../shared/room/traffic";
 import { createAvatar, type Avatar } from "../../avatar/avatar";
 import { createPuffs } from "../../npc/net/puffs";
 import { createTrack, pushSample, sampleAt } from "../../npc/net/interp";
@@ -15,6 +16,7 @@ import { oof, yelp } from "../../audio/voices";
 import { playSound } from "../../ui/sounds";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
+import { soft } from "../../world/soft";
 
 // Weak PCs draw fewer, closer people (each avatar is a handful of draw calls); the host sends up to 160 m.
 const LOD_DIST = 45, LOD_STEP = 1 / 15, STALE_MS = 1500, POOF_MS = 8000, RENDER_DELAY = 130;
@@ -214,12 +216,13 @@ export const npcsSystem: System = {
     ctx = c;
     puffs = createPuffs(c.scene);
     if (c.quality === "high") { maxAvatars = 40; drawR = 95; }
+    if (soft.on) { maxAvatars = 8; drawR = 40; } // software tier: at most 8 people drawn, within 40 m
   },
   update(dt, now) {
     puffs.update(dt);
     if (!ctx.net) return;
     const st = ctx.net.serverNow(), renderTime = st - RENDER_DELAY, me = ctx.me;
-    ctx.world.townLife.traffic.renderAt = renderTime;
+    ctx.world.townLife.traffic.renderAt = st - TRAFFIC_DELAY; // traffic samples are host steps: they need a deeper buffer
     const fx = Math.sin(me.ry), fz = Math.cos(me.ry);
     let talkD = 2.6;
     talkId = null;
@@ -253,7 +256,7 @@ export const npcsSystem: System = {
     }
   },
   onMessage(m) {
-    if (m.t === "snap") { onSnap(m); if (m.traffic) ctx.world.townLife.traffic.sync(m.serverTime, m.traffic, m.tinfo); }
+    if (m.t === "snap") { onSnap(m); if (m.traffic) ctx.world.townLife.traffic.sync(m.serverTime, m.traffic, m.tinfo, m.ttime); }
     else if (m.t === "traffic") ctx.world.townLife.traffic.honk(m.id);
     else if (m.t === "npc") onEvent(m);
     else if (m.t === "panic") { ctx.world.townLife.peds.panic(m.x, m.z, m.r); ctx.world.townLife.traffic.panic(m.x, m.z, m.r); }
