@@ -82,6 +82,9 @@ export const BLIP: Record<PlaceKind, { icon: IconName; bg: string; fg: string }>
   jeweller: { icon: "bag", bg: "#c48bff", fg: "#1b0f2e" },
   barber: { icon: "scissors", bg: "#c48bff", fg: "#1b0f2e" },
 };
+/** The crew's own homes (homes.ts keeps this up to date): gold house blips on both maps. */
+export const homeBlips: { x: number; z: number }[] = [];
+export const HOME_BG = "#f2b632";
 // Gun shops get the pistol, not the badge.
 export const GUN_BLIP = WEAPON_ICON.pistol;
 

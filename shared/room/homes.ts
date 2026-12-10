@@ -25,7 +25,7 @@ export type HomesClientMsg =
   | { t: "home_buy"; listing: string }
   /** Pledge cash toward a crewmate buying it (0 = take the pledge back). Paid only when the sale goes through. */
   | { t: "home_chip"; listing: string; amount: number }
-  /** At the agent's: go and look round a home for sale (you're shown in). */
+  /** At the agent's or at its door (the FOR SALE sign): look round a home for sale (you're shown in). */
   | { t: "home_view"; listing: string }
   /** Inside the home: cash > 0 puts it in, < 0 takes it out; put = the stack in your hands; take = a stash slot. */
   | { t: "home_stash"; listing: string; cash?: number; put?: boolean; take?: number }
@@ -167,7 +167,7 @@ export class HomesModule implements RoomModule {
   }
 
   private view(p: Player, l: Listing) {
-    if (this.inside(p) !== AGENCY_BUILDING) return this.api.error(p.id, "Viewings are booked at the estate agent's");
+    if (!this.canDeal(p, l)) return this.api.error(p.id, "Viewings are booked at the estate agent's");
     if (this.owned.has(l.id)) return this.api.error(p.id, `${l.name} is already sold`);
     this.viewing.set(p.id, { building: l.building, until: this.api.now() + VIEW_MS });
     const ints = this.api.mod<InteriorsModule>("interiors");

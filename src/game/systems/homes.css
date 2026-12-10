@@ -1,0 +1,48 @@
+/* Homes: the estate agent's listings, the FOR SALE card, the stash / furniture panel, the telly, the sleep banner.
+   Ink plates like the rest of the HUD (U1). */
+.hh-panel {
+  position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center;
+  background: rgba(27, 15, 46, .45); opacity: 0; visibility: hidden; transition: opacity .18s ease-out, visibility 0s .18s;
+  font-family: Nunito, sans-serif; color: #fff1d6;
+}
+.hh-panel.on { opacity: 1; visibility: visible; transition: opacity .18s ease-out; }
+.hh-card {
+  width: min(720px, 92vw); max-height: 82vh; overflow: auto; padding: 18px 20px; border-radius: 14px;
+  background: #1b0f2e; border: 3px solid #fff1d6; box-shadow: 0 6px 0 #000a; transform: translateY(8px);
+  transition: transform .2s ease-out;
+}
+.hh-panel.on .hh-card { transform: none; }
+.hh-head { position: relative; margin-bottom: 10px; padding-right: 40px; }
+.hh-head h2 { margin: 0; font: 400 26px 'Bowlby One', sans-serif; color: #f2b632; }
+.hh-head small { opacity: .85; }
+.hh-x { position: absolute; right: 0; top: 0; width: 34px; height: 34px; font-size: 22px; }
+.hh-card button {
+  font: 800 13px Nunito, sans-serif; padding: 6px 10px; border-radius: 8px; border: 2px solid #fff1d6;
+  background: #2a1d47; color: #fff1d6; cursor: pointer;
+}
+.hh-card button:hover { background: #3a2a63; }
+.hh-card button.go { background: #2bb3a3; color: #1b0f2e; }
+.hh-card button.on { background: #f2b632; color: #1b0f2e; }
+.hh-card input, .hh-card select { font: 700 13px Nunito, sans-serif; padding: 5px 8px; border-radius: 8px; border: 2px solid #fff1d6; background: #2a1d47; color: #fff1d6; width: 110px; }
+.hh-card select { width: auto; }
+.hh-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.hh-chip { display: block; margin-top: 6px; font-weight: 800; }
+.hh-list { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.hh-row { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 10px; background: #2a1d47; }
+.hh-row.sold { opacity: .7; }
+.hh-info b { display: block; }
+.hh-info small { opacity: .8; }
+.hh-price { font: 400 18px 'Bowlby One', sans-serif; color: #5fe08a; }
+.hh-acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.hh-acts.wide { justify-content: flex-start; margin: 10px 0; }
+.hh-big { font: 400 30px 'Bowlby One', sans-serif; color: #f2b632; margin: 8px 0; }
+.hh-big.tv { color: #ff3d7f; font-size: 40px; text-align: center; padding: 30px 0; background: #000; border-radius: 10px; }
+.hh-cat { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
+.hh-banner {
+  position: fixed; top: 84px; left: 50%; transform: translate(-50%, -8px); z-index: 30; display: flex; gap: 10px; align-items: center;
+  padding: 8px 14px; border-radius: 10px; background: #1b0f2e; color: #fff1d6; border: 2px solid #f2b632;
+  font: 800 15px Nunito, sans-serif; opacity: 0; visibility: hidden; transition: opacity .2s, transform .2s, visibility 0s .2s;
+}
+.hh-banner.on { opacity: 1; visibility: visible; transform: translate(-50%, 0); transition: opacity .2s, transform .2s; }
+.hh-banner button { font: 800 13px Nunito, sans-serif; padding: 5px 10px; border-radius: 8px; border: 2px solid #1b0f2e; background: #2bb3a3; color: #1b0f2e; cursor: pointer; }
+@media (prefers-reduced-motion: reduce) { .hh-panel, .hh-card, .hh-banner { transition: none; } }

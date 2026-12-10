@@ -11,6 +11,7 @@ import { combatSystem } from "./systems/combat";
 import { controlsSystem } from "./systems/controls";
 import { interactSystem } from "./systems/interact";
 import { interiorsSystem } from "./systems/interiors";
+import { homesSystem } from "./systems/homes";
 import { menusSystem } from "./systems/menus";
 import { npcSystem } from "./systems/npc";
 import { npcsSystem } from "./systems/npcs";
@@ -39,6 +40,7 @@ export const SYSTEMS: System[] = [
   carjackSystem,
   pickupsSystem,
   interactSystem,
+  homesSystem, // before interiors: the FOR SALE sign takes E at a door that's for sale
   interiorsSystem,
   tablesSystem,
   houseSystem,
@@ -53,7 +55,7 @@ export const SYSTEMS: System[] = [
 ];
 
 /** Server messages fanned out to every system. */
-const MESSAGES: ServerMsg["t"][] = ["welcome", "rv_door", "join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error", "punch", "wake", "event", "grab", "release", "interact", "car", "car_promoted", "car_fx", "honk", "npc", "panic", "traffic", "shot", "hurt", "boom", "revived", "wasted", "held", "arsenal", "interior", "feed", "hand_over", "debt_cleared", "wanted", "busted", "inventory", "act", "house"];
+const MESSAGES: ServerMsg["t"][] = ["welcome", "rv_door", "join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error", "punch", "wake", "event", "grab", "release", "interact", "car", "car_promoted", "car_fx", "honk", "npc", "panic", "traffic", "shot", "hurt", "boom", "revived", "wasted", "held", "arsenal", "interior", "feed", "hand_over", "debt_cleared", "wanted", "busted", "inventory", "act", "house", "home"];
 
 function modeOf(ctx: GameCtx): Mode {
   if (!ctx.net) return "menu";
