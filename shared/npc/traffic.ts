@@ -30,6 +30,8 @@ export interface TCar {
   /** Next edge picked before the junction; ind = indicator (-1 left, 1 right, 0 off). */
   next: number; ind: number;
   brake: boolean; stuck: number; honkAt: number; panicUntil: number; pushUntil: number; ghostUntil: number;
+  /** Knocked by a crash: slides with (kvx, kvz) m/s until knockUntil, then eases back onto its lane. */
+  knockUntil: number; kvx: number; kvz: number;
 }
 /** Something in the road: a person (player or pedestrian) or a car that isn't traffic. */
 export interface Obstacle { id: string; x: number; z: number; r: number; person: boolean; /** a player (only players get shoved / run over) */ player?: boolean }
@@ -55,7 +57,7 @@ export function makeCar(id: number, model: CarModel, color: string, driver: Driv
   return {
     id, model, color, len: carSpec(model)?.length ?? 4.2, driver, edge: 0, dir: 0, s: 0, turning: false, tu: 0, tLen: 1, nEdge: 0, nDir: 0,
     p0x: 0, p0z: 0, c1x: 0, c1z: 0, c2x: 0, c2z: 0, p1x: 0, p1z: 0, x: 0, z: 0, fx: 0, fz: 1, v: 0, vmax,
-    off: 0, offT: 0, aroundUntil: 0, next: -1, ind: 0, brake: false, stuck: 0, honkAt: 0, panicUntil: 0, pushUntil: 0, ghostUntil: 0,
+    off: 0, offT: 0, aroundUntil: 0, next: -1, ind: 0, brake: false, stuck: 0, honkAt: 0, panicUntil: 0, pushUntil: 0, ghostUntil: 0, knockUntil: 0, kvx: 0, kvz: 0,
   };
 }
 
@@ -90,8 +92,30 @@ function beginTurn(c: TCar, g: RoadGraph, rng: () => number) {
   c.tu = 0; c.turning = true; c.nEdge = ne; c.nDir = nd; c.off = c.offT = 0;
 }
 
+/** A player's car hit this one: it leaves its lane carrying its own motion plus the shove (m/s), dazed for 2 s. */
+export function knockCar(c: TCar, vx: number, vz: number, now: number) {
+  if (now >= c.knockUntil) { c.kvx = c.fx * c.v; c.kvz = c.fz * c.v; }
+  c.kvx += vx; c.kvz += vz; c.v = 0; c.knockUntil = now + 2000; c.panicUntil = 0;
+}
+
+/** Slide a knocked car; when the daze ends, pick its lane back up where it stopped (the offset eases back in). */
+function knocked(c: TCar, g: RoadGraph, dt: number, now: number) {
+  c.x += c.kvx * dt; c.z += c.kvz * dt;
+  const f = Math.max(0, 1 - 5 * dt);
+  c.kvx *= f; c.kvz *= f; c.v = 0; c.brake = true;
+  if (now < c.knockUntil) return;
+  const x = c.x, z = c.z;
+  if (c.turning) placeCar(c, g, c.nEdge, c.nDir, sMin(g, c.nEdge, c.nDir));
+  lane(g, c.edge, c.dir, c.s);
+  const dx = x - lp.x, dz = z - lp.z;
+  c.s = Math.max(sMin(g, c.edge, c.dir), Math.min(sMax(g, c.edge, c.dir), c.s + dx * lp.fx + dz * lp.fz));
+  c.off = Math.max(-4, Math.min(4, -dx * lp.fz + dz * lp.fx)); c.offT = 0;
+  c.x = x; c.z = z; c.fx = lp.fx; c.fz = lp.fz; c.stuck = 0; c.knockUntil = 0;
+}
+
 /** One driver step. stage = lightStage(room clock). Returns what the host should broadcast or apply. */
 export function stepCar(c: TCar, g: RoadGraph, lights: Int16Array, stage: number, cars: Iterable<TCar>, obs: readonly Obstacle[], dt: number, now: number, rng: () => number): CarEvent {
+  if (c.knockUntil > 0) { knocked(c, g, dt, now); return null; }
   const panicking = now < c.panicUntil, pushing = now < c.pushUntil;
   const rx = -c.fz, rz = c.fx;
   let free = 1e9, person: Obstacle | null = null, ev: CarEvent = null;
@@ -142,6 +166,8 @@ export function stepCar(c: TCar, g: RoadGraph, lights: Int16Array, stage: number
       else if (a === "around" && !c.turning && c.offT === 0) { c.offT = -g.edges[c.edge].width * 0.5; c.aroundUntil = now + 6000; ev = "around"; }
       else if (a === "push") { c.pushUntil = now + 4000; c.stuck = 0; ev = "push"; }
     } else if (c.stuck > 1.5 && now >= c.honkAt) { c.honkAt = now + 3000 + rng() * 3000; ev = "honk"; }
+    // behind a parked or crashed car: pull out round it first; squeezing through is the last resort below
+    if (!person && c.stuck > 3 && !c.turning && c.offT === 0) { c.offT = -g.edges[c.edge].width * 0.5; c.aroundUntil = now + 6000; ev ??= "around"; }
     if (c.stuck > 9 && !person) { c.ghostUntil = now + 2500; c.stuck = 0; } // deadlocked in a junction: squeeze past
   } else if (c.v > 1) c.stuck = 0;
   if (c.offT !== 0 && now >= c.aroundUntil) c.offT = 0;

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildRoadGraph } from "../roadgraph";
-import { lightNodes, lightStage, makeCar, placeCar, stepCar, type CarEvent, type Obstacle, type TCar } from "./traffic";
+import { knockCar, lightNodes, lightStage, makeCar, placeCar, stepCar, type CarEvent, type Obstacle, type TCar } from "./traffic";
 import type { Temper } from "./life";
 
 const look = { color: "#5ad1ff", hat: "cap", outfit: "tee", accessory: "none" } as const;
@@ -66,4 +66,28 @@ test("an angry driver honks, then shoves through and runs you over", () => {
   const evs = drive(c, g, 12, { obs: [{ id: "p1", x: -3, z: 40, r: 0.4, person: true, player: true }] });
   const hit = evs.findIndex((e) => !!e && typeof e === "object" && e.hit === "p1");
   assert.ok(evs.indexOf("honk") >= 0 && evs.indexOf("push") > evs.indexOf("honk") && hit > evs.indexOf("push"), JSON.stringify(evs));
+});
+
+test("a crash knocks a traffic car off its lane; after the daze it eases back and drives on", () => {
+  const g = straight(), c = car();
+  placeCar(c, g, 0, 0, 50);
+  c.v = 10;
+  const x0 = c.x;
+  knockCar(c, 6, 0, 0); // shoved sideways
+  drive(c, g, 1, { t0: 0 });
+  assert.ok(c.x - x0 > 0.8, "slid sideways " + (c.x - x0).toFixed(2));
+  assert.equal(c.v, 0);
+  drive(c, g, 1.5, { t0: 1000 });
+  assert.equal(c.knockUntil, 0);
+  assert.ok(Math.abs(c.off) > 0.5, "picks the lane back up from where it stopped");
+  drive(c, g, 6, { t0: 2500 });
+  assert.ok(Math.abs(c.x - x0) < 0.05 && c.v > 3, "back in lane and moving");
+});
+
+test("stuck behind a parked car: the driver pulls out round it instead of ghosting through", () => {
+  const g = straight(), c = car();
+  placeCar(c, g, 0, 0, 50);
+  const evs = drive(c, g, 4, { obs: [{ id: "c9", x: c.x, z: c.z + 6, r: 1.3, person: false }] });
+  assert.ok(evs.includes("around"));
+  assert.ok(c.offT < 0 && c.ghostUntil === 0);
 });

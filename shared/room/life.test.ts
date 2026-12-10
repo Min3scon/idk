@@ -94,3 +94,20 @@ test("talking to someone: they stop, face you and answer; after you hit them the
   s.npcs.damage(n.id, 10, s.a, "punch", { x: 1, z: 0 });
   assert.equal(n.mem?.[s.a], "hurt");
 });
+
+test("a player's car crashing into host traffic knocks that car (drivers only, nearby only); traffic is saved", () => {
+  const s = setup();
+  s.advance(12_000);
+  const me = s.players.get(s.a)!, c = [...s.traffic.all()][0];
+  Object.assign(me, { x: c.x + 3, z: c.z });
+  s.room.handle(s.a, { t: "traffic_knock", id: c.id, vx: 50, vz: 0 });
+  assert.equal(c.knockUntil, 0, "on foot: ignored");
+  me.inCar = "c1";
+  s.room.handle(s.a, { t: "traffic_knock", id: c.id, vx: 50, vz: 0 });
+  assert.ok(c.knockUntil > 0 && Math.hypot(c.kvx, c.kvz) <= 12 + c.vmax, "knocked, shove capped");
+  const saved = s.traffic.saveRun();
+  const fresh = setup();
+  fresh.traffic.restoreRun(saved);
+  fresh.traffic.restoreRun({ cars: [99999, 0, 5, 0, "#fff", 9, 0, 7, 5, 0, "#fff", 9] }); // bad edge / dir dropped
+  assert.ok(fresh.traffic.count() >= s.traffic.count(), `restored ${fresh.traffic.count()} of ${s.traffic.count()}`);
+});

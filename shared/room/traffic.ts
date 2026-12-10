@@ -5,18 +5,21 @@
 // Snapshots carry cars as a flat number list [id, x, z, ry, v, flags, ...] (~30 bytes a car); model and colour go
 // once per player in tinfo. Honks are events to players within 80 m.
 
-import { AMBIENT_MODELS, carExitSpot, carSpec } from "../cars";
+import { AMBIENT_MODELS, carExitSpot, carSpec, type CarModel } from "../cars";
 import { buildRoadGraph, edgeLookup } from "../roadgraph";
 import { ROADS, districtOf } from "../town";
 import { SHOUT } from "../npc/life";
-import { carFlags, lane, lightNodes, lightStage, makeCar, placeCar, sMax, sMin, stepCar, type CarEvent, type Obstacle, type TCar } from "../npc/traffic";
+import { carFlags, knockCar, lane, lightNodes, lightStage, makeCar, placeCar, sMax, sMin, stepCar, type CarEvent, type Obstacle, type TCar } from "../npc/traffic";
 import { citizen, type LifeModule } from "./life";
 import type { CarsModule } from "./cars";
 import type { CombatModule } from "./combat";
 import type { Crime, NpcsModule } from "./npcs";
-import { quant, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
+import type { ClientMsg } from "../protocol";
+import { num, quant, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
 
 export type TrafficServerMsg = { t: "traffic"; ev: "honk"; id: number };
+/** My car hit host traffic car id: the shove it took (m/s). The host checks I'm driving next to it. */
+export type TrafficClientMsg = { t: "traffic_knock"; id: number; vx: number; vz: number };
 export interface TrafficInfo { id: number; model: string; color: string }
 
 export const TRAFFIC_PER_PLAYER = 10;
@@ -129,6 +132,7 @@ export class TrafficModule implements RoomModule {
 
   /** Cars nobody is near go; each player gets up to TRAFFIC_PER_PLAYER around them (2 new ones a second). */
   private populate(players: Player[]) {
+    if (!players.length) return; // everyone's away (or reconnecting after a host change): keep the street as it is
     for (const c of [...this.cars.values()]) if (!players.some((p) => Math.hypot(p.x - c.x, p.z - c.z) < TRAFFIC_R + 30)) this.take(c.id);
     for (const p of players) {
       let have = 0;
@@ -175,4 +179,35 @@ export class TrafficModule implements RoomModule {
   }
 
   onLeave(p: Player) { this.known.delete(p.id); }
+
+  handle(p: Player, msg: ClientMsg): boolean {
+    if (msg.t !== "traffic_knock") return false;
+    const c = this.cars.get(msg.id);
+    if (!c || !p.inCar || !num(msg.vx) || !num(msg.vz) || Math.hypot(c.x - p.x, c.z - p.z) > 12) return true;
+    const k = Math.min(1, 12 / (Math.hypot(msg.vx, msg.vz) || 1)); // no flinging cars across town
+    knockCar(c, msg.vx * k, msg.vz * k, this.api.now());
+    return true;
+  }
+
+  /** Traffic survives a save / host migration: [edge, dir, s, model index, colour, vmax] per car (drivers are re-rolled). */
+  saveRun() {
+    const cars: (number | string)[] = [];
+    for (const c of this.cars.values()) cars.push(c.edge, c.dir, Math.round(c.s), AMBIENT_MODELS.indexOf(c.model), c.color, Math.round(c.vmax * 10) / 10);
+    return { cars };
+  }
+
+  /** Untrusted: drop anything that isn't a real lane on this road graph. */
+  restoreRun(data: unknown) {
+    const a = data && typeof data === "object" ? (data as { cars?: unknown }).cars : null;
+    if (!Array.isArray(a)) return;
+    for (let i = 0; i + 5 < a.length && this.cars.size < TRAFFIC_CAP; i += 6) {
+      const [e, d, s, m, col, vmax] = a.slice(i, i + 6), model = AMBIENT_MODELS[m as number] as CarModel | undefined;
+      if (!num(e) || !this.g.edges[e] || (d !== 0 && d !== 1) || !num(s) || !model || typeof col !== "string" || col.length > 9 || !num(vmax)) continue;
+      const lo = sMin(this.g, e, d), hi = sMax(this.g, e, d), seed = Math.floor(this.api.rng() * 2 ** 31);
+      const at = lane(this.g, e, d, Math.max(lo, Math.min(hi, s)));
+      const c = makeCar(this.nextId++, model, col, citizen(seed, districtOf(at.x, at.z)), Math.max(4, Math.min(12, vmax)));
+      placeCar(c, this.g, e, d, Math.max(lo, Math.min(hi, s)));
+      this.cars.set(c.id, c);
+    }
+  }
 }
