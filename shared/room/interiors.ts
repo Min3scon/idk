@@ -5,6 +5,7 @@
 
 import type { ServerMsg } from "../protocol";
 import { DOORS, ENTER_RANGE, SEARCH_MS, SEARCH_RANGE, interiorFor, type Interior } from "../interiors";
+import { AGENCY_BUILDING } from "../homes";
 import { TOWN_BUILDINGS } from "../town";
 import { pub, type Player, type RoomApi, type RoomModule } from "./module";
 import { timeOfDay, type ClockModule } from "./clock";
@@ -109,6 +110,7 @@ export class InteriorsModule implements RoomModule {
     const ids: string[] = [];
     for (const s of it.spawns) {
       if (s.when !== "always" && (s.when === "night") !== night) continue;
+      if (s.role === "worker" && it.building === AGENCY_BUILDING) continue; // the homes module's estate agent is the staff here
       const n = npcs.spawn(it.kind === "police" && s.role === "worker" ? "cop" : NPC_OF[s.role], s.x, s.z, { ry: s.ry });
       if (!n) continue;
       n.until = Infinity; // stay put (the city's walk brain doesn't know about interior walls)

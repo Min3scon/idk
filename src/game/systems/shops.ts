@@ -64,6 +64,13 @@ function open() {
   });
 }
 
+/** I'm in reach of a staffed till: its "Shop at" / "Rob the till" prompt beats "Talk to <clerk>" (interact.ts). */
+export function atCounter(): boolean {
+  const s = ctx?.net && here();
+  if (!s || !s.clerk) return false;
+  return Math.hypot(ctx.me.x - s.till.x, ctx.me.z - s.till.z) < (armed() ? ROB_R : COUNTER_R);
+}
+
 /** A hold-up is running: the till is mine to empty here, so interiors offers no "Empty the till" over it. */
 export const isRobbing = () => robbing !== null;
 

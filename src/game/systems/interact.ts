@@ -19,6 +19,7 @@ import type { System } from "../system";
 import { nearDealer, talkTo } from "./npc";
 import { ambientCarLabel, stealAmbientCar } from "./carjack";
 import { npcTalkLabel, talkNpc } from "./npcs";
+import { atCounter } from "./shops";
 import type { World } from "./world";
 import { nearPickup } from "./pickups";
 import { crewDown } from "./combat";
@@ -106,7 +107,7 @@ function findNear() {
   }
   if (!label && !nearCar && !panelTable && !challenge && !closeBoard) label = ambientCarLabel();
   if (!label && !panelTable && !challenge && ctx.nearTalker && !talking) label = `Talk to ${ctx.nearTalker.name}`;
-  if (!label && !panelTable && !challenge && !talking) label = npcTalkLabel();
+  if (!label && !panelTable && !challenge && !talking && !atCounter()) label = npcTalkLabel();
   nearExtra = extras.interactables.find((it) => Math.hypot(it.x - me.x, it.z - me.z) <= it.r) ?? null;
   if (!label && !panelTable && !challenge && nearExtra && !talking) label = nearExtra.label;
   nearTownGag = isIndoors(me.x, me.z) ? null : townLife.interactables.find((it) => Math.hypot(it.x - me.x, it.z - me.z) <= it.r) ?? null;
@@ -153,7 +154,7 @@ function interact() {
   if (!nearTable && nearBoard && !panelTable && !modalOpen && !challenge) return openBoard();
   if (!nearTable && nearBank && !panelTable && !modalOpen && !challenge) return openBank();
   if (!nearTable && ctx.nearTalker && !panelTable && !modalOpen && !challenge) return talkTo(ctx.nearTalker);
-  if (!nearTable && !panelTable && !modalOpen && !challenge && talkNpc()) return;
+  if (!nearTable && !panelTable && !modalOpen && !challenge && !atCounter() && talkNpc()) return;
   if (!nearTable && !nearBoard && !nearBank && nearExtra && !panelTable && !modalOpen && !challenge) return net.send({ t: "interact", id: nearExtra.id });
   if (!nearTable && !nearBoard && !nearBank && !nearExtra && !nearTownGag && !nearCar && !ctx.nearTalker && giveTo && !panelTable && !modalOpen && !challenge) return net.send({ t: "inv_give", to: giveTo.id, slot: inv.state.selected });
   if (panelTable || modalOpen || challenge || !nearTable || net.state.phase === "gameover") return;

@@ -313,8 +313,7 @@ export const menusSystem: System = {
       case "event":
         if (m.event) {
           ctx.achieve({ type: "casino_event", kind: m.event.kind });
-          ctx.toast(`${m.event.name}: ${m.event.blurb}`);
-          playSound("spin");
+          playSound("spin"); // no toast: the room sends the same line to the feed
         }
         break;
       case "error":
