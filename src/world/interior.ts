@@ -262,6 +262,12 @@ function furnish(f: Furniture, tp: Parts, gp: Parts, s: Style) {
     case "barberchair": P(CY, 0xc0c8d0, 0, 0, 0, 0.5, 0.35, 0.5); P(RB, 0xd7263d, 0, 0.35, 0, 0.6, 0.18, 0.6); P(RB, 0xd7263d, 0, 0.5, -0.25, 0.6, 0.55, 0.12); P(BX, 0xbfe6ff, 0, 1.1, -d / 2, 0.8, 0.9, 0.03, true); break;
     case "water": P(RB, 0xf5f5f5, 0, 0, 0, w, h - 0.35, d); P(CY, 0x7fd8ff, 0, h - 0.35, 0, w * 0.6, 0.35, d * 0.6, true); break;
     case "piano": P(RB, 0x1a1a1a, 0, 0, 0, w, h, d); P(BX, 0xffffff, 0, 0.72, d / 2 + 0.05, w - 0.1, 0.05, 0.15); P(RB, 0x1a1a1a, 0, 0, d / 2 + 0.5, 0.9, 0.45, 0.35); break;
+    // H2 home potion lab gear (shared/lab.ts): goofy, bright, glowing fizz
+    case "lab_cauldron": for (const a of [0, 2.1, 4.2]) P(BX, 0x3a3a44, Math.sin(a) * 0.3, 0, Math.cos(a) * 0.3, 0.07, 0.3, 0.07); P(SP, 0x2a2a33, 0, 0.2, 0, w * 0.9, h * 0.7, d * 0.9); P(CY, 0x6dff8a, 0, h * 0.82, 0, w * 0.7, 0.04, d * 0.7, true); for (const [x, z] of [[-0.12, 0.05], [0.1, -0.1], [0.02, 0.14]]) P(SP, 0xb8ffc4, x, h * 0.86, z, 0.12, 0.12, 0.12, true); break;
+    case "lab_bottler": P(BX, 0xc89050, 0, h - 0.06, 0, w, 0.06, d); legs(h - 0.06, 0x8a5a2a); for (let i = 0; i < 6; i++) P(CY, [0xff7ad9, 0x7fd8ff, 0xffe066][i % 3], -w / 2 + 0.2 + i * (w - 0.4) / 5, h, 0, 0.09, 0.26, 0.09, true); break;
+    case "lab_mixer": P(RB, 0x6a4bc4, 0, 0, 0, w, h - 0.1, d); P(BX, 0xe8e8f0, 0, h - 0.1, 0, w, 0.04, d); P(CY, 0xbfe6ff, -w / 4, h - 0.06, 0, 0.3, 0.35, 0.3); P(CY, 0xff9a3c, w / 4, h - 0.06, 0, 0.12, 0.5, 0.12); P(SP, 0xff5ab0, w / 4, h + 0.44, 0, 0.22, 0.22, 0.22, true); break;
+    case "lab_rack": for (const a of [-1, 1]) P(BX, 0x8a5a2a, a * (w / 2 - 0.04), 0, 0, 0.06, h, d); for (const y of [0.45, 0.9, 1.35]) { P(BX, 0xc89050, 0, y, 0, w - 0.08, 0.03, d); for (let i = 0; i < 3; i++) P(SP, [0x8bd96b, 0xffb3e0, 0xc48bff][i], -w / 3 + i * (w / 3), y + 0.03, 0, 0.16, 0.1, 0.16); } break;
+    case "lab_fridge": P(RB, 0xb8f0ff, 0, 0, 0, w, h, d); P(BX, 0x7fd8ff, 0, 0.25, d / 2 + 0.01, w - 0.15, h - 0.5, 0.02, true); P(BX, 0xffffff, w / 2 - 0.12, 0.6, d / 2 + 0.03, 0.04, 0.7, 0.04); P(SP, 0xff5ab0, 0, h + 0.08, 0, 0.18, 0.16, 0.18, true); break;
     default: P(RB, accent, 0, 0, 0, w, h, d);
   }
 }

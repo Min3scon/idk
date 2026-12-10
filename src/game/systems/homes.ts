@@ -3,8 +3,9 @@
 // live from The House) and the brewing corner. The host (shared/room/homes.ts) decides; this only asks and shows.
 
 import "./homes.css";
+import { BoxGeometry, Mesh, MeshBasicMaterial } from "three";
 import { carSpec } from "../../../shared/cars";
-import { AGENCY_BUILDING, AGENCY_NAME, AGENT_NAME, CATALOGUE, CATALOGUE_BY, GARAGE_MAX, GARAGE_R, LISTINGS, LISTING_AT, LISTING_BY, agentSpot, canPlace, decorate, homeSpots, snap, type HomeKind, type Listing, type SpotKind } from "../../../shared/homes";
+import { AGENCY_BUILDING, AGENCY_NAME, AGENT_NAME, CATALOGUE, CATALOGUE_BY, GARAGE_MAX, GARAGE_R, LISTINGS, LISTING_AT, LISTING_BY, agentSpot, canPlace, decorate, frontOf, homeSpots, pieceOf, snap, type HomeKind, type Listing, type SpotKind } from "../../../shared/homes";
 import { rrMultiplier } from "../../../shared/house";
 import { interiorFor } from "../../../shared/interiors";
 import { BOTTOMS, GLASSES, SHOES, TOPS } from "../../../shared/look";
@@ -22,6 +23,9 @@ import { doAct } from "./acts";
 import { interactHooks } from "./interact";
 import { interiorHooks, interiorStats } from "./interiors";
 import { changeClothes } from "./wanted";
+import { LAB, LAB_KINDS, isLab, labPower } from "../../../shared/lab";
+import type { FurnitureKind } from "../../../shared/interiors";
+import { inv } from "../../hud/inventory";
 
 /** P1 (potions) plugs the brewing corner in here; until then it's a pot on a cupboard. */
 export const brewingHook: { open: ((l: Listing) => void) | null } = { open: null };
@@ -38,6 +42,9 @@ let panel: HTMLDivElement, banner: HTMLDivElement, tvText: HTMLElement | null = 
 let filter: HomeKind | "all" = "all", district = "all", cheapFirst = true, chip = 500;
 /** What the room I'm standing in was last drawn with (re-dressed when its furniture changes). */
 let dressed = "";
+/** Placing a piece (H2): a see-through box in front of you, green where it fits. R turns it, E places, Esc cancels. */
+let ghost: { l: Listing; kind: FurnitureKind; q: number; mesh: Mesh; ok: boolean } | null = null;
+const ghostMat = new MeshBasicMaterial({ color: 0x2bd36b, transparent: true, opacity: 0.45, depthWrite: false });
 
 const money = (n: number) => formatMoney(n);
 const myCash = () => ctx.net.state.players.find((p) => p.id === ctx.net.myId)?.cash ?? 0;
@@ -168,14 +175,22 @@ function renderHome(root: Element, l: Listing, tab: "stash" | "furnish") {
     return;
   }
   if (!owner) { el("small", "", root, `Only ${o.name} can move the furniture.`); return; }
-  el("small", "", root, "Face an empty bit of floor and pick a piece. It snaps to the grid.");
+  el("small", "", root, "Pick a piece: a ghost shows where it goes (green fits). R turns it, E places it, Esc cancels.");
   const cat = el("div", "hh-cat", root);
-  for (const c of CATALOGUE) btn(cat, `${c.name} ${money(c.price)}`, () => place(l, o, c.kind));
+  for (const c of CATALOGUE) btn(cat, `${c.name} ${money(c.price)}`, () => place(l, c.kind));
+  // H2: potion lab gear bought at the hardware store waits in your bag
+  const gear = LAB_KINDS.filter((k) => inv.state.slots.some((s) => s?.id === k));
+  const pw = labPower(o.furn.map((f) => f.kind));
+  el("b", "", root, pw.bottles || pw.value || pw.stirs < 3 ? `Potion lab: +${pw.bottles} bottles, +${Math.round(pw.value * 100)}% value, ${pw.stirs} stirs` : "Potion lab: buy gear at the hardware store");
+  if (gear.length) {
+    const g = el("div", "hh-cat", root);
+    for (const k of gear) btn(g, `Place ${LAB[k].name}: ${LAB[k].adds}`, () => place(l, k), "go");
+  }
   const list = el("div", "hh-list", root);
   o.furn.forEach((f, k) => {
     const r = el("div", "hh-row", list);
     el("b", "hh-info", r, CATALOGUE_BY.get(f.kind)?.name ?? f.kind);
-    btn(el("div", "hh-acts", r), `Remove (+${money(Math.floor((CATALOGUE_BY.get(f.kind)?.price ?? 0) / 2))})`, () => send({ t: "home_furn", listing: l.id, remove: k }));
+    btn(el("div", "hh-acts", r), isLab(f.kind) ? "Pick up" : `Remove (+${money(Math.floor((CATALOGUE_BY.get(f.kind)?.price ?? 0) / 2))})`, () => send({ t: "home_furn", listing: l.id, remove: k }));
   });
 }
 
@@ -202,14 +217,38 @@ function render() {
   else renderTv(root);
 }
 
-/** In front of me, facing me, snapped; a few distances out until one fits. */
-function place(l: Listing, o: HomePub, kind: (typeof CATALOGUE)[number]["kind"]) {
-  const { me } = ctx, it = interiorFor(l.building), q = (((Math.round((me.ry + Math.PI) / (Math.PI / 2)) % 4) + 4) % 4);
-  for (const dist of [1.6, 2.1, 2.6, 1.2, 3.2]) {
-    const p = { kind, x: snap(me.x + Math.sin(me.ry) * dist), z: snap(me.z + Math.cos(me.ry) * dist), q };
-    if (canPlace(it, o.furn, p)) { send({ t: "home_furn", listing: l.id, ...p }); return; }
-  }
-  ctx.toast("It won't fit there. Face an empty bit of floor.");
+/** Start placing: the ghost follows the floor in front of me, facing me. */
+function place(l: Listing, kind: FurnitureKind) {
+  hide();
+  endGhost();
+  const q = (((Math.round((ctx.me.ry + Math.PI) / (Math.PI / 2)) % 4) + 4) % 4);
+  const mesh = new Mesh(new BoxGeometry(1, 1, 1), ghostMat);
+  mesh.renderOrder = 10;
+  ctx.scene.add(mesh);
+  ghost = { l, kind, q, mesh, ok: false };
+}
+function endGhost() {
+  if (!ghost) return;
+  ghost.mesh.removeFromParent();
+  ghost.mesh.geometry.dispose();
+  ghost = null;
+}
+function ghostUpdate() {
+  const g = ghost!, { me } = ctx, o = st.owned[g.l.id];
+  if (!o || o.by !== ctx.net.myId || interiorStats.inside !== g.l.building) return endGhost();
+  const f = pieceOf({ kind: g.kind, x: 0, z: 0, q: g.q })!, dist = Math.max(f.w, f.d) / 2 + 0.8;
+  const p = { kind: g.kind, x: snap(me.x + Math.sin(me.ry) * dist), z: snap(me.z + Math.cos(me.ry) * dist), q: g.q };
+  g.ok = canPlace(interiorFor(g.l.building), o.furn, p);
+  g.mesh.position.set(p.x, f.h / 2, p.z);
+  g.mesh.scale.set(f.w, Math.max(0.05, f.h), f.d); // w / d are already the turned footprint
+  ghostMat.color.setHex(g.ok ? 0x2bd36b : 0xff5a5a);
+  const name = CATALOGUE_BY.get(g.kind)?.name ?? g.kind;
+  label(g.ok ? `Place the ${name} (R turns, Esc cancels)` : "Doesn't fit here (R turns, Esc cancels)", () => {
+    if (!g.ok) return ctx.toast("It won't fit there. Turn it (R) or try another spot.");
+    send({ t: "home_furn", listing: g.l.id, ...p });
+    playSound("click");
+    endGhost();
+  });
 }
 
 function use(k: SpotKind, l: Listing) {
@@ -266,6 +305,11 @@ function update() {
   interactHooks.first = null;
   if (view?.kind === "tv") tickTv();
   const { me, input } = ctx;
+  if (ghost && !view && !ctx.modalOpen) {
+    ghostUpdate();
+    if (mine && input.pressed("interact")) (mine as () => void)();
+    return;
+  }
   if (view || ctx.myCarId() || ctx.challenge || ctx.panelTable || ctx.modalOpen || ctx.talking || ctx.knockedOut()) return;
   const it = ctx.world.interior.active, b = interiorStats.inside;
   if (!it) garage();
@@ -277,7 +321,9 @@ function update() {
       { // the nearest spot wins (bed and stash can stand within 1.3 m of each other)
         let best: SpotKind | null = null, bd = 1.3;
         for (const k of Object.keys(VERB) as SpotKind[]) { const d = Math.hypot(s[k].at.x - me.x, s[k].at.z - me.z); if (d < bd) { bd = d; best = k; } }
-        if (best) { const k = best; label(VERB[k], () => use(k, l)); }
+        let piece = ""; // H2: any lab piece is a brew spot too
+        for (const f of st.owned[l.id].furn) if (isLab(f.kind)) { const a = frontOf(pieceOf(f)!), d = Math.hypot(a.x - me.x, a.z - me.z); if (d < bd) { bd = d; best = "brew"; piece = LAB[f.kind].name; } }
+        if (best) { const k = best; label(piece ? `Brew at the ${piece}` : VERB[k], () => use(k, l)); }
       }
     } else if (b === AGENCY_BUILDING) {
       // the agent's own "Talk to" prompt opens the listings; this is the desk itself, should she be off sick
@@ -327,7 +373,13 @@ export const homesSystem: System = {
     banner.className = "hh-banner";
     document.body.append(panel, banner);
     panel.addEventListener("click", (e) => { if (e.target === panel) hide(); });
-    window.addEventListener("keydown", (e) => { if (view && e.key === "Escape") { e.stopImmediatePropagation(); hide(); } }, true);
+    window.addEventListener("keydown", (e) => {
+      if (view && e.key === "Escape") { e.stopImmediatePropagation(); hide(); }
+      else if (ghost && !view && (e.key === "Escape" || e.key === "r" || e.key === "R")) {
+        e.stopImmediatePropagation();
+        if (e.key === "Escape") endGhost(); else ghost.q = (ghost.q + 1) % 4;
+      }
+    }, true);
     ctx.promptBtn.addEventListener("click", () => mine?.());
     interiorHooks.decorate = (it) => {
       const l = LISTING_AT.get(it.building), o = l && st.owned[l.id];

@@ -12,6 +12,7 @@ import { controlsSystem } from "./systems/controls";
 import { interactSystem } from "./systems/interact";
 import { interiorsSystem } from "./systems/interiors";
 import { homesSystem } from "./systems/homes";
+import { curfewSystem } from "./systems/curfew";
 import { shopsSystem } from "./systems/shops";
 import { menusSystem } from "./systems/menus";
 import { npcSystem } from "./systems/npc";
@@ -46,6 +47,7 @@ export const SYSTEMS: System[] = [
   potionsSystem,
   objectivesSystem,
   interactSystem,
+  curfewSystem, // H2: HUD curfew tag + stop banner
   homesSystem, // before interiors: the FOR SALE sign takes E at a door that's for sale
   shopsSystem, // before interiors: at a staffed counter, E is "Shop" / "Rob", not "Empty the till"
   interiorsSystem,
