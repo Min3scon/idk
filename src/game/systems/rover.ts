@@ -15,12 +15,14 @@ import { glow, toon } from "../../world/materials";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
 import { currentHour, setTime } from "./world";
+import { getRoute, getWaypoint } from "../../hud/hud";
+import { lookAhead, routeLeft } from "../../hud/gps";
 
 let ctx: GameCtx;
 let menuRv: RvMesh | null = null;
 let lamp: PointLight, fire: PointLight, flame: Mesh, room: Group, backdrop: Mesh, camp: Group;
 let speed = 0, lastX = NaN, lastZ = NaN, paintedAt = -1, doorOpen = 0, doorUntil = 0, roomD = 3;
-let lastCar: string | null = null, lastPhase = "", blendT = 1, blendDur = 0.5;
+let lastCar: string | null = null, lastPhase = "", lastView = true, blendT = 1, blendDur = 0.5;
 const look = { yaw: 0, pitch: 0, drag: false, x: 0, y: 0 };
 /** Crew members walking out of the door in the lobby: id -> start (ms). */
 const hops = new Map<string, number>();
@@ -287,7 +289,7 @@ export const roverSystem: System = {
     // Camp: the fire flickers; the room's lamp is on while you're in it.
     const flick = 0.85 + Math.sin(t * 11) * 0.08 + Math.sin(t * 23.7) * 0.06;
     // The camp only stands while the Rover is parked at home (it packs up when you drive off).
-    camp.visible = Math.hypot(p.x - RV_SPOT.x, p.z - RV_SPOT.z) < 4;
+    camp.visible = Math.hypot(p.x - RV_SPOT.x, p.z - RV_SPOT.z) < 4 && speed < 0.5; // with the awning: rolled up as soon as it rolls
     fire.intensity = inside || !camp.visible ? 0 : 3.2 * flick;
     flame.scale.set(1, flick * 1.1, 1);
     room.visible = inside;
@@ -297,9 +299,10 @@ export const roverSystem: System = {
       if (Math.abs(currentHour - paintedAt) > 0.1) paintBackdrop((paintedAt = currentHour));
     }
     if (view) setTime(MENU_HOUR);
+    else if (lastView) setTime(); // back to the room clock, however you left the title (a friend joining mid-run skips the lobby)
+    lastView = view;
     const phase = ctx.net?.state.phase ?? "menu";
     if (lastPhase === "lobby" && phase !== "lobby") {
-      setTime(); // back to the room clock
       blend(0.9); // swoop from the orbit down behind your gambler
       ctx.cam.yaw = p.ry - Math.PI / 2 + 0.9;
       ctx.cam.pitch = 0.28;
@@ -361,9 +364,13 @@ export const roverSystem: System = {
       if (d < 150 || inCity) { waypoint.remove(); waypoint = null; return; }
       waypoint.style.display = inside ? "none" : "";
       camera.getWorldDirection(_v);
-      const rel = Math.atan2(CITY.x - me.x, CITY.z - me.z) - Math.atan2(_v.x, _v.z);
+      // Follow the GPS route to Fortune Bay (the goal pins it) rather than straight across the sand.
+      const wp = getWaypoint(), route = wp && Math.hypot(wp.x - CITY.x, wp.z - CITY.z) < 200 ? getRoute() : null;
+      const [ax, az] = route ? lookAhead(route.points, me.x, me.z, 45) : [CITY.x, CITY.z];
+      const left = route ? routeLeft(route.points, me.x, me.z) : d;
+      const rel = Math.atan2(ax - me.x, az - me.z) - Math.atan2(_v.x, _v.z);
       (waypoint.firstElementChild as HTMLElement).style.transform = `rotate(${-rel}rad)`;
-      waypoint.lastElementChild!.textContent = d > 1000 ? `${(d / 1000).toFixed(1)} km` : `${Math.round(d)} m`;
+      waypoint.lastElementChild!.textContent = left > 1000 ? `${(left / 1000).toFixed(1)} km` : `${Math.round(left)} m`;
     }
   },
   onMessage(m) {

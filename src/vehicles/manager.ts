@@ -26,6 +26,8 @@ const ROOF: Partial<Record<CarModel, [number, number]>> = {
 };
 /** A seated rider's head top is AVATAR_TOP * scale above its root. */
 const AVATAR_TOP = 1.6, ROOF_LINING = 0.08, HIPS = 0.25;
+/** A cap or hat sticks up this far over AVATAR_TOP: riders sit that much lower (not smaller) so it clears the roof. */
+const HAT = 0.14;
 
 const INTERP_DELAY = 130; // ms behind the server clock, like players
 const SEND_EVERY = 1 / 12;
@@ -410,7 +412,7 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
       c.mesh.root.updateMatrixWorld();
       // The chunky avatars' seated heads stand 1.6 m over the root: under a roof sink the rider until the head clears it
       const r = ROOF[c.model], scale = r ? Math.min(1, (r[0] - ROOF_LINING + r[1]) / AVATAR_TOP) : 1;
-      const y = r ? Math.min(seat.y - HIPS, r[0] - ROOF_LINING - AVATAR_TOP * scale) : seat.y;
+      const y = r ? Math.min(seat.y - HIPS, r[0] - ROOF_LINING - AVATAR_TOP * scale - HAT) : seat.y;
       _v.set(seat.x, y, seat.z);
       c.mesh.bodyRoll.localToWorld(_v);
       return { x: _v.x, y: _v.y, z: _v.z, ry: c.ry, scale };

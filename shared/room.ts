@@ -29,6 +29,7 @@ import { LifeModule } from "./room/life";
 import { HouseModule } from "./room/house";
 import { TrafficModule } from "./room/traffic";
 import { PotionsModule } from "./room/potions";
+import { ObjectivesModule } from "./room/objectives";
 
 export { START_CASH, START_DEBT } from "./room/economy";
 export { CHALLENGE_COOLDOWN_MS, MAX_CHALLENGES_PER_ROUND, CHALLENGE_MIN_MS, CHALLENGE_MAX_MS, CHALLENGE_RULES, CHALLENGE_BASE } from "./room/challenges";
@@ -88,12 +89,14 @@ export class Room {
       new HouseModule(),
       new TrafficModule(),
       new PotionsModule(),
+      new ObjectivesModule(),
       this.economy,
     ];
+    const watchers = this.modules.filter((m) => m.observe);
     const api: RoomApi = {
       now: () => o.now(),
       rng: () => o.rng(),
-      send: (to, msg) => o.send(to, msg),
+      send: (to, msg) => { o.send(to, msg); for (const m of watchers) m.observe!(to, msg); },
       error: (to, msg) => o.send(to, { t: "error", msg }),
       player: (id) => this.players.get(id),
       players: () => this.players.values(),

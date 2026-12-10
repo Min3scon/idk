@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { findRoute, roadGraph } from "./gps";
+import { findRoute, lookAhead, roadGraph, routeLeft } from "./gps";
 import { nearestHighway } from "../../shared/terrain";
 import { PLACES, RV_SPOT, onRoad, type RoadSeg } from "../../shared/town";
 
@@ -46,4 +46,16 @@ test("a highway piece at an angle joins the street its end lies on", () => {
   const g = roadGraph([road(0, 0, 0, 100), road(0, 50, -30, 90, 10), road(-30, 90, -60, 100, 10)]);
   const r = findRoute(g, 0, 5, -60, 100)!;
   assert.deepEqual(r.points, [[0, 5], [0, 50], [-30, 90], [-60, 100]]);
+});
+
+test("lookAhead: the arrow aims a little way down the route from where you are, not at the end of it", () => {
+  const pts: [number, number][] = [[0, 0], [0, 100], [100, 100]];
+  // standing near the start: 40 m on along the first leg
+  assert.deepEqual(lookAhead(pts, 2, 10, 40).map(Math.round), [0, 50]);
+  // round the corner: what's left of leg one, then onto leg two
+  assert.deepEqual(lookAhead(pts, 1, 90, 40).map(Math.round), [30, 100]);
+  // past the end: the end
+  assert.deepEqual(lookAhead(pts, 100, 101, 40).map(Math.round), [100, 100]);
+  // remaining distance along the route from the nearest point
+  assert.equal(Math.round(routeLeft(pts, 0, 50)), 150);
 });

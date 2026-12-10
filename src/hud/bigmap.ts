@@ -1,25 +1,52 @@
 // Big map (M): the whole of Fortune Bay, north up. Drag to pan, wheel to zoom, click to set a waypoint (on a place
 // icon: that place's door), right click to clear it. Redrawn only when something changes.
 
-import { PLACES, ROADS, RV_SPOT, TOWN_BOUNDS as B } from "../../shared/town";
+import { PLACES, ROADS, RV_SPOT, TOWN_BOUNDS as B, type PlaceKind } from "../../shared/town";
 import type { GameCtx } from "../game/context";
 import { getRoute, getWaypoint, hudFlags, setWaypoint } from "./hud";
-import { BLIP, GUN_BLIP, HOME_BG, ICON, drawBlip, homeBlips } from "./icons";
+import { BLIP, GUN_BLIP, HOME_BG, ICON, drawBlip, homeBlips, svgIcon } from "./icons";
 import { MAP_COL, districtLabels, drawWorld } from "./maplayer";
 import { project, unproject, type MapView } from "./mapview";
 
 const MIN = 0.12, MAX = 3;
 // Everyday places show at any zoom; houses for sale and ATMs once you zoom in.
 const MINOR = new Set(["atm", "house"]);
+/** What each place is, for the hover label. */
+const KIND: Record<PlaceKind, string> = {
+  casino: "Casino", convenience: "Shop: rob the till", clothes: "Clothes shop", shoes: "Shoe shop", jeweller: "Jeweller", barber: "Barber",
+  pawn: "Pawn shop", hardware: "Hardware store", garden: "Garden centre", house: "Home for sale", realestate: "Estate agent: homes for sale",
+  atm: "ATM", bank: "Bank", gun: "Gun shop", sharkOffice: "Sal's office: pay the debt", hospital: "Hospital", police: "Police",
+  gas: "Gas station", dealership: "Car dealer", chop: "Chop shop", spray: "Spray shop", diner: "Diner", bar: "Bar",
+};
+/** The legend: one line per look of blip. */
+const LEGEND: [PlaceKind, string][] = [
+  ["casino", "The House (casino)"], ["convenience", "Shops (hover to see which)"], ["realestate", "Estate agent"], ["house", "Home for sale (zoom in)"],
+  ["atm", "ATM and bank (zoom in for ATMs)"], ["gun", "Gun shop"], ["sharkOffice", "Sal's office"], ["hospital", "Hospital"], ["police", "Police"],
+  ["gas", "Gas station"], ["dealership", "Cars: dealer, chop, spray"], ["diner", "Food and drink"],
+];
 
 export function createBigMap(ctx: GameCtx, onClose: () => void) {
   const root = document.createElement("div");
   root.className = "hm hm-big-map";
   root.innerHTML = `<canvas></canvas><div class="hm-bm-title">Fortune Bay<small></small></div>
+<div class="hm-bm-legend" data-zone="legend"></div><div class="hm-bm-tip"></div>
 <div class="hm-bm-keys"><span><i class="hm-key">LMB</i>Set waypoint</span><span><i class="hm-key">RMB</i>Clear</span><span><i class="hm-key">Wheel</i>Zoom</span><span><i class="hm-key">M</i>Close</span></div>`;
   document.body.append(root);
   const canvas = root.querySelector("canvas")!;
   const info = root.querySelector("small")!;
+  const tip = root.querySelector<HTMLElement>(".hm-bm-tip")!;
+  const legend = root.querySelector<HTMLElement>(".hm-bm-legend")!;
+  const dot = (path: string, bg: string, fg: string, label: string, wide = false) => {
+    const row = document.createElement("span"), d = document.createElement("i");
+    d.style.cssText = `background:${bg};color:${fg}`;
+    d.append(svgIcon(path, "", wide));
+    row.append(d, label);
+    legend.append(row);
+  };
+  for (const [k, label] of LEGEND) dot(k === "gun" ? GUN_BLIP : ICON[BLIP[k].icon], BLIP[k].bg, BLIP[k].fg, label, k === "gun");
+  dot(ICON.rover, "#f2b632", "#1b0f2e", "Lucky Rover");
+  dot(ICON.house, HOME_BG, "#1b0f2e", "Your crew's home");
+  dot(ICON.pin, "#fff1d6", "#ff3d7f", "Waypoint / goal");
   const g = canvas.getContext("2d")!;
   const view: MapView = { cx: 0, cz: 0, scale: 0.4, yaw: 0 };
   let open = false, dirty = true, w = 0, h = 0, dpr = 1;
@@ -126,6 +153,16 @@ export function createBigMap(ctx: GameCtx, onClose: () => void) {
     root.classList.add("drag");
   });
   window.addEventListener("mousemove", (e) => {
+    if (!drag && open) {
+      // hover a blip: what and where it is
+      const p = placeAtPx(e.clientX, e.clientY);
+      tip.classList.toggle("on", !!p);
+      if (p) {
+        tip.textContent = `${p.name} · ${KIND[p.kind]}${p.price ? ` · $${p.price.toLocaleString()}` : ""}`;
+        tip.style.transform = `translate(${Math.min(e.clientX + 16, w - tip.offsetWidth - 8)}px, ${e.clientY + 14}px)`;
+      }
+      root.style.cursor = p ? "pointer" : "";
+    }
     if (!drag) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (Math.hypot(dx, dy) > 4) drag.moved = true;
@@ -179,6 +216,7 @@ export function createBigMap(ctx: GameCtx, onClose: () => void) {
       open = false;
       hudFlags.overlay = false;
       root.classList.remove("on");
+      tip.classList.remove("on");
       ctx.modalOpen = false;
       onClose();
     },

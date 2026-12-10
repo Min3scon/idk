@@ -298,3 +298,39 @@ body:has(.tp-panel, .mp-panel, .hp-panel, .pk-panel, .lm-screen) .hm-fps { visib
 @media (prefers-reduced-motion: reduce) {
   .hm *, .hm-world { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
 }
+
+/* ---- starter goal (top left, under the stars) and money moments (top centre) ---- */
+.hm-goal {
+  display: grid; gap: 3px; max-width: min(340px, 30vw); padding: 7px 12px 8px; border-radius: 10px; background: var(--plate); text-shadow: none;
+  border-left: 4px solid var(--mustard); opacity: 0; visibility: hidden; transform: translateX(-12px);
+  transition: opacity 0.18s ease-in, transform 0.18s ease-in, visibility 0s linear 0.18s;
+}
+.hm-goal.on { opacity: 1; visibility: visible; transform: none; transition: opacity 0.2s ease-out, transform 0.2s ease-out; }
+.hm-goal small { font-size: var(--t-xs); font-weight: 900; letter-spacing: 0.06em; color: var(--mustard); }
+.hm-goal div { display: flex; align-items: center; gap: 8px; font-size: var(--t-m); line-height: 1.15; }
+.hm-goal > span { font-size: var(--t-xs); font-weight: 700; color: rgba(255, 241, 214, 0.8); }
+.hm-goal.ding { animation: hm-ding 0.6s ease-out; }
+@keyframes hm-ding { 0% { transform: scale(1.08); border-left-color: var(--teal); } 100% { transform: none; } }
+.hm-moment {
+  position: absolute; top: 74px; left: 50%; display: grid; justify-items: center; gap: 2px; max-width: min(460px, 44vw); padding: 10px 22px 12px;
+  border-radius: 12px; background: var(--plate); text-align: center; opacity: 0; visibility: hidden; transform: translate(-50%, -14px);
+  transition: opacity 0.25s ease-in, transform 0.25s ease-in, visibility 0s linear 0.25s;
+}
+.hm-moment.on { opacity: 1; visibility: visible; transform: translate(-50%, 0); transition: opacity 0.2s ease-out, transform 0.3s cubic-bezier(0.2, 1.6, 0.4, 1); }
+.hm-moment small { font: 400 var(--t-m) var(--display, "Bowlby One", sans-serif); color: var(--cream); }
+.hm-moment b { font: 400 var(--t-l) var(--display, "Bowlby One", sans-serif); line-height: 1; }
+.hm-moment b.up { color: var(--mustard); }
+.hm-moment b.down { color: var(--pink); }
+.hm-moment span { font-size: var(--t-s); color: rgba(255, 241, 214, 0.85); }
+@media (prefers-reduced-motion: reduce) { .hm-goal.ding { animation: none; } .hm-moment, .hm-moment.on { transition: none; } }
+.hm-bm-legend { position: absolute; right: 24px; top: 22px; display: grid; gap: 5px; padding: 10px 14px; border-radius: 10px; background: var(--plate); pointer-events: none; font-size: var(--t-xs); }
+.hm-bm-legend span { display: flex; align-items: center; gap: 8px; }
+.hm-bm-legend i { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--ink); flex: none; }
+.hm-bm-legend svg { width: 13px; height: 13px; }
+.hm-bm-tip { position: absolute; left: 0; top: 0; padding: 5px 10px; border-radius: 8px; background: var(--plate); font-size: var(--t-s); white-space: nowrap; pointer-events: none; opacity: 0; }
+.hm-bm-tip.on { opacity: 1; }
+@media (max-height: 640px) { .hm-bm-legend { display: none; } }
+/* a game panel is open: toasts (dealer lines, crew news) go to the empty bottom-left corner instead of over the cards */
+body:has(.tp-panel, .mp-panel, .hp-panel, .pk-panel) #toasts { left: 20px; top: auto; bottom: 20px; transform: none; justify-items: start; max-width: 320px; }
+/* ...and so does the feed (dealer lines, crew news): up to the top-left corner, clear of every panel */
+body:has(.tp-panel, .mp-panel, .hp-panel, .pk-panel) .hm-left { top: 64px; bottom: auto; max-height: min(230px, calc(100vh - 560px)); }

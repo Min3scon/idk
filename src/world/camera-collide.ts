@@ -74,3 +74,21 @@ export function collideBoxes(fromTarget: V3, desiredPos: V3, out: V3, boxes: rea
   out.x = fx + dx * t; out.y = fy + dy * t; out.z = fz + dz * t;
   return t;
 }
+
+/** Same against upright cylinders `top` high (casino pillars, the Rover's body): the first one the boom enters. Ones the
+ *  player stands in, or that the boom only passes over, don't count. Uses circles[0..n). No allocation. */
+export function collideCircles(fromTarget: V3, desiredPos: V3, out: V3, circles: readonly { x: number; z: number; r: number }[], top: number, n = circles.length): number {
+  const fx = fromTarget.x, fy = fromTarget.y, fz = fromTarget.z;
+  const dx = desiredPos.x - fx, dy = desiredPos.y - fy, dz = desiredPos.z - fz, a = dx * dx + dz * dz;
+  let t = 1;
+  if (a > 1e-9) for (let i = 0; i < n; i++) {
+    const c = circles[i], r = c.r + PAD, ox = fx - c.x, oz = fz - c.z, cc = ox * ox + oz * oz - r * r, b = ox * dx + oz * dz;
+    if (cc <= 0 || b >= 0) continue; // inside it, or heading away
+    const disc = b * b - a * cc;
+    if (disc < 0) continue;
+    const h = (-b - Math.sqrt(disc)) / a;
+    if (h < t && fy + dy * h < top) t = h;
+  }
+  out.x = fx + dx * t; out.y = fy + dy * t; out.z = fz + dz * t;
+  return t;
+}

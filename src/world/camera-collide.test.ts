@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cameraCollide, camPullSmoother } from "./camera-collide";
+import { cameraCollide, camPullSmoother, collideCircles } from "./camera-collide";
 import { TOWN_BUILDINGS } from "../../shared/town";
 
 // a tall building, and the outward normal of its front wall
@@ -42,4 +42,13 @@ test("pull-in is fast, easing back out is slow", () => {
   assert.ok(Math.abs(v - 0.3) < 0.01);
   v = s(1, 1 / 60);
   assert.ok(v > 0.3 && v < 0.4, `eases out: ${v}`);
+});
+
+test("collideCircles: a pillar between you and the camera pulls it in front; one you stand in or the boom passes over doesn't", () => {
+  const out = { x: 0, y: 0, z: 0 };
+  const k = collideCircles({ x: 0, y: 1.5, z: 0 }, { x: 0, y: 1.5, z: 10 }, out, [{ x: 0, z: 5, r: 1 }], 6);
+  assert.ok(Math.abs(out.z - (5 - 1 - 0.3)) < 1e-6 && Math.abs(k - 0.37) < 1e-6);
+  assert.equal(collideCircles({ x: 0, y: 1.5, z: 0 }, { x: 0, y: 1.5, z: 10 }, out, [{ x: 0, z: 0, r: 1 }], 6), 1);
+  assert.equal(collideCircles({ x: 0, y: 4, z: 0 }, { x: 0, y: 4, z: 10 }, out, [{ x: 0, z: 5, r: 1 }], 3), 1);
+  assert.equal(collideCircles({ x: 0, y: 1.5, z: 0 }, { x: 0, y: 1.5, z: 10 }, out, [{ x: 0, z: 5, r: 1 }], 6, 0), 1);
 });
