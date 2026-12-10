@@ -161,10 +161,11 @@ export function poseFor(anim: Anim, t: number, ph: number, spd: number, ta: numb
       out[P.BodyRZ] = -s * 0.06;
       out[P.LegL] = -1.45 + Math.max(0, Math.sin(t * 3)) * 0.1;
       out[P.LegR] = -1.45;
-      out[P.ArmLX] = -1.25 - s * 0.45;
-      out[P.ArmRX] = -1.25 + s * 0.45;
-      out[P.ArmLZ] = -0.35 + s * 0.12;
-      out[P.ArmRZ] = 0.35 + s * 0.12;
+      // ArmL is the avatar's -X arm, its anatomical right: turning right it drops while the left hand climbs the rim
+      out[P.ArmLX] = -1.25 + s * 0.45;
+      out[P.ArmRX] = -1.25 - s * 0.45;
+      out[P.ArmLZ] = -0.35 - s * 0.12;
+      out[P.ArmRZ] = 0.35 - s * 0.12;
       out[P.HeadRZ] = -s * 0.1;
       out[P.HeadRY] = -s * 0.3;
       out[P.HeadRX] = -0.05;

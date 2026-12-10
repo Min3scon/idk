@@ -22,7 +22,7 @@ export function driverPose(avatar: Avatar, steer: number, lean: number): void {
 
 /** Turn a wheel made by makeSteeringWheel() (or a GLB steering_wheel node built facing +Z the same way). */
 export function turnWheel(wheel: Object3D, steer: number): void {
-  wheel.rotation.z = Math.max(-1, Math.min(1, steer)) * WHEEL_LOCK;
+  wheel.rotation.z = -Math.max(-1, Math.min(1, steer)) * WHEEL_LOCK; // +z faces forward: clockwise as the driver sees it
 }
 
 let geo: TorusGeometry | null = null, mat: ReturnType<typeof toon> | null = null, wheelGeo: ReturnType<typeof mergeGeometries> | null = null;

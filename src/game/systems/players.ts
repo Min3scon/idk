@@ -12,6 +12,7 @@ import type { System } from "../system";
 import { npcHeld } from "./combat";
 import { peopleNear } from "./npcs";
 import { chooseAnim } from "../anim";
+import { driverPose } from "../../vehicles/driver-pose";
 import { roverSolids } from "./rover";
 import { doAct } from "./acts";
 
@@ -96,7 +97,8 @@ export const playersSystem: System = {
     myAvatar.root.position.set(me.x, mySeatPos ? mySeatPos.y : ctx.challenge ? 0 : groundY(me.x, me.z) + me.y, me.z);
     myAvatar.root.scale.setScalar(mySeatPos ? mySeatPos.scale : 1);
     myAvatar.root.rotation.y = me.ry;
-    myAvatar.setLean?.(ctx.challenge ? 0 : -me.lean);
+    if (mySeatPos) driverPose(myAvatar, mySeatPos.steer, mySeatPos.lean); // hands on the wheel, leaning out of the turn
+    else myAvatar.setLean?.(ctx.challenge ? 0 : -me.lean);
     myAvatar.setAirborne?.(ctx.challenge ? 0 : me.y);
     myAvatar.update(dt, me.speed);
 
@@ -133,8 +135,10 @@ export const playersSystem: System = {
       const rs = rp?.inCar ? vehicles.seatPosition(rp.inCar, rp.id) : null;
       // In a car this client can't draw (yet): hide them rather than sit them in mid-air with no car (VEH3).
       r.avatar.root.visible = !rp?.inCar || !!rs;
+      if (!rs) r.avatar.setLean?.(0);
       if (rs) {
         x = rs.x; z = rs.z; ry = rs.ry;
+        driverPose(r.avatar, rs.steer, rs.lean);
         const a = chooseAnim({ speed: 0, seat: vehicles.state(rp!.inCar!)?.driver === rid ? "driver" : "passenger" });
         if (r.anim !== a) { r.anim = a; r.avatar.setAnim(a); }
       }

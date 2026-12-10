@@ -13,6 +13,8 @@ import { createCarMesh, type CarLightState, type CarMesh, type Quality } from ".
 import { createCarSim, type Bounds, type CarBody, type CarSim, type CollideFn } from "./physics";
 import type { DriveInput } from "./drive-input";
 import { smoothClock } from "../npc/net/interp";
+import { DRIVER_HANDS, makeSteeringWheel, turnWheel } from "./driver-pose";
+import type { Mesh } from "three";
 import { playSample } from "../audio/samples";
 import { playBonk, playHonk, startEngine, startSiren, type Engine } from "./sound";
 
@@ -66,7 +68,7 @@ export interface Vehicles {
   nearestCar(x: number, z: number): { id: string; d: number } | null;
   carObject(id: string): Object3D | undefined;
   /** Where to draw a seated player: root position, facing, and avatar scale (small cars fit a smaller, lower rider). */
-  seatPosition(carId: string, playerId: string): { x: number; y: number; z: number; ry: number; scale: number } | null;
+  seatPosition(carId: string, playerId: string): { x: number; y: number; z: number; ry: number; scale: number; /** -1..1, + = right (driver only, else 0) */ steer: number; /** body lean out of the turn, for setLean */ lean: number } | null;
   /** Collision circles of every networked car within r of (x, z) (people on foot can't walk through cars). No allocation. */
   solids(x: number, z: number, r: number, add: (x: number, z: number, r: number) => void, skip?: string | null): void;
   /** Strongest wall hit of my car since the last call (m/s), for screen shake. */
@@ -91,6 +93,8 @@ interface Car {
   // visuals
   spin: number; steer: number; roll: number; pitch: number; prevRy: number; prevSpeed: number; puffT: number; damage: number;
   alarmT: number; smashed: boolean;
+  /** -1..1 share of full lock, + = right; the steering wheel everyone sees (null: the Rover has its own, software tier none) */
+  steerN: number; wheel: Mesh | null;
 }
 
 const PUFFS = 64;
@@ -158,8 +162,17 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
       state: st, mesh, model: st.model, color: st.color, x: st.x, z: st.z, ry: st.ry, speed: 0,
       bt: new Float64Array(BUF), bx: new Float64Array(BUF), bz: new Float64Array(BUF), bry: new Float64Array(BUF), bs: new Float64Array(BUF), bn: 0, bi: 0,
       spin: 0, steer: 0, roll: 0, pitch: 0, prevRy: st.ry, prevSpeed: 0, puffT: 0, damage: 0, alarmT: 0, smashed: false,
+      steerN: 0, wheel: st.model !== "rv" && quality !== "low" ? makeSteeringWheel() : null,
     };
     return c;
+  }
+  /** Where seat idx's rider stands in the car body's space (into _v); returns their avatar scale. */
+  function riderLocal(c: Car, idx: number): number {
+    const seats = c.mesh.seats, seat = seats[Math.min(idx, seats.length - 1)];
+    // The chunky avatars' seated heads stand 1.6 m over the root: under a roof sink the rider until the head clears it
+    const r = ROOF[c.model], scale = r ? Math.min(1, (r[0] - ROOF_LINING + r[1]) / AVATAR_TOP) : 1;
+    _v.set(seat.x, r ? Math.min(seat.y - HIPS, r[0] - ROOF_LINING - AVATAR_TOP * scale - HAT) : seat.y, seat.z);
+    return scale;
   }
   function removeCar(id: string) {
     const c = cars.get(id);
@@ -248,6 +261,14 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
     c.steer += (wantSteer - c.steer) * k;
     m.setWheelSpin(mine && sim ? sim.wheelSpeed : sp, dt);
     m.setSteer(-c.steer);
+    c.steerN = Math.max(-1, Math.min(1, (-c.steer * (1 + Math.abs(sp) / 11)) / 0.6)); // share of the lock the sim allows at this speed
+    if (c.wheel) {
+      if (c.wheel.parent !== m.bodyRoll) m.bodyRoll.add(c.wheel); // (again after the Blender car swaps in)
+      const s = riderLocal(c, 0);
+      c.wheel.position.set(_v.x, _v.y + DRIVER_HANDS.y * s, _v.z + DRIVER_HANDS.z * s);
+      c.wheel.scale.setScalar(s);
+      turnWheel(c.wheel, c.state.driver ? c.steerN : 0);
+    }
     // body roll (lean out of the turn) and pitch (squat on accel, dive on brake)
     const lat = yawRate * sp;
     const accel = dt > 0 ? (sp - c.prevSpeed) / dt : 0;
@@ -421,14 +442,10 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
       let idx = st.driver === playerId ? 0 : st.passengers.indexOf(playerId);
       if (idx < 0) return null;
       if (st.driver !== playerId) idx += 1;
-      const seats = c.mesh.seats, seat = seats[Math.min(idx, seats.length - 1)];
       c.mesh.root.updateMatrixWorld();
-      // The chunky avatars' seated heads stand 1.6 m over the root: under a roof sink the rider until the head clears it
-      const r = ROOF[c.model], scale = r ? Math.min(1, (r[0] - ROOF_LINING + r[1]) / AVATAR_TOP) : 1;
-      const y = r ? Math.min(seat.y - HIPS, r[0] - ROOF_LINING - AVATAR_TOP * scale - HAT) : seat.y;
-      _v.set(seat.x, y, seat.z);
+      const scale = riderLocal(c, idx);
       c.mesh.bodyRoll.localToWorld(_v);
-      return { x: _v.x, y: _v.y, z: _v.z, ry: c.ry, scale };
+      return { x: _v.x, y: _v.y, z: _v.z, ry: c.ry, scale, steer: idx === 0 ? c.steerN : 0, lean: Math.max(-0.35, Math.min(0.35, -c.roll * 2.5)) };
     },
     solids(x, z, r, add, skip) {
       for (const [id, c] of cars) {
