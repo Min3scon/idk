@@ -129,6 +129,8 @@ export interface Customer {
   look?: Look;
   /** The street NPC they were (not saved). */
   npc?: string;
+  /** EMP1: the dealer who serves them (they stop texting you). */
+  dealer?: string;
 }
 
 /** A customer orders every ORDER_MS x (1.6 - loyalty): 6.4 min when new, 2.4 min when devoted. */
@@ -235,3 +237,37 @@ export const RANKS = [
 export const rankOf = (rep: number) => { let i = 0; while (i + 1 < RANKS.length && rep >= RANKS[i + 1].rep) i++; return i; };
 /** Rep for a sale: a point per $10 (at least 1). */
 export const repFor = (cash: number) => Math.max(1, Math.round(cash / 10));
+
+// ---------------------------------------------------------------- the empire: dealers and the lab helper (EMP1)
+/** Dealers (Schedule 1): hire fee by slot, their cut, regulars each, a sale every everyMs (one regular whose order is
+ *  due), the chance each sale gets them arrested (night: 21:00-05:00), jail time, bottles they hold. */
+export const DEALER = { hire: [500, 1500, 3000, 5000], cut: 0.2, max: 8, everyMs: 40_000, risk: 0.02, nightRisk: 0.06, jailMs: 4 * 60_000, stockMax: 60 };
+/** The lab helper brews the chosen recipe every everyMs out of the supply money you give them (base + mix-ins at shop
+ *  price + a wage per batch); bottles wait on the shelf (any brew station) up to shelfMax. Always Fine quality. */
+export const HELPER = { hire: 1500, everyMs: 150_000, shelfMax: 60, wage: 20, q: 1 };
+export const helperCost = (base: BaseId, mix: readonly ItemId[]) => BASES[base].cost + mix.reduce((s, id) => s + (ITEMS[id]?.value ?? 0), 0) + HELPER.wage;
+
+export interface Stack { data: PotionData; n: number }
+/** The stack a dealer sells a regular: most favourite effects, then the dearest; -1 = nothing to sell. */
+export function dealerPick(c: Pick<Customer, "likes">, stock: readonly Stack[]): number {
+  let best = -1;
+  for (let i = 0; i < stock.length; i++) {
+    if (stock[i].n < 1) continue;
+    const a = stock[i].data, b = best >= 0 ? stock[best].data : null;
+    if (!b || matches(c, a.effects) > matches(c, b.effects) || (matches(c, a.effects) === matches(c, b.effects) && a.value > b.value)) best = i;
+  }
+  return best;
+}
+/** One dealer sale: 1-3 bottles (loyal regulars buy more) at 90% of what the regular would pay you in person. */
+export function dealerSale(c: Pick<Customer, "likes" | "budget" | "loyalty" | "std">, s: Stack): { qty: number; price: number } {
+  const qty = Math.min(s.n, 1 + Math.floor(c.loyalty * 2));
+  return { qty, price: Math.max(1, Math.floor(limitPer(c, s.data.value, s.data.effects, s.data.q) * 0.9)) * qty };
+}
+/** Add bottles to a stock list (same data = same stack), up to max in all; returns how many didn't fit. */
+export function stockUp(stock: Stack[], data: PotionData, n: number, max: number): number {
+  const room = Math.max(0, max - stock.reduce((t, s) => t + s.n, 0)), k = Math.min(room, n);
+  if (k <= 0) return n;
+  const key = JSON.stringify(data), s = stock.find((x) => JSON.stringify(x.data) === key);
+  if (s) s.n += k; else stock.push({ data: { ...data, effects: [...data.effects] }, n: k });
+  return n - k;
+}

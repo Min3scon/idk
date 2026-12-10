@@ -10,7 +10,7 @@ import type { NpcsModule } from "./npcs";
 import type { LifeModule } from "./life";
 import type { WantedModule } from "./wanted";
 import { NEW_RECIPE_REP, SIP_MS, type PotionEvent, type PotionsModule } from "./potions";
-import { FANCY_COST, RANKS, streetReply, type PotionData } from "../potions";
+import { DEALER, FANCY_COST, HELPER, RANKS, dealerPick, dealerSale, helperCost, streetReply, type PotionData } from "../potions";
 import { RV_BREW } from "../rv";
 import type { Temper } from "../npc/life";
 
@@ -156,4 +156,96 @@ test("mixing: a new recipe is a crew discovery with an auto name; fancy bottles 
   const fancy = (s.inv as unknown as { bags: Map<string, { slots: ({ data?: Record<string, unknown> } | null)[] }> }).bags.get(s.a)!.slots.filter((x) => x?.data?.name === "Zoomy Thunder Fizz").map((x) => x!.data as PotionData).find((d) => d.fancy)!;
   assert.equal(s.pl(s.a).cash, cash - 10 - FANCY_COST * 7, "the base plus $3 a bottle");
   assert.equal(fancy.value, Math.round(plain.value * 1.15));
+});
+
+test("dealers: pick the stack a regular likes best; sell 1-3 bottles at 90% of the in-person price", () => {
+  const c = { likes: ["zoomies", "toast"] as ("zoomies" | "toast")[], budget: 100, loyalty: 1, std: 0 };
+  const stock = [{ data: { ...POT, effects: ["burps" as const], value: 90 }, n: 5 }, { data: POT, n: 2 }];
+  assert.equal(dealerPick(c, stock), 1, "favourite effect beats the dearer bottle");
+  assert.equal(dealerPick(c, []), -1);
+  assert.deepEqual(dealerSale(c, stock[1]), { qty: 2, price: 2 * Math.floor(50 * 1.7 * 0.9) }, "a devoted regular takes 3 if there are 3; here 2");
+});
+
+test("dealers: hire by rank, auto-assign the district's regulars, stock them in person, they sell on a timer, collect the takings", () => {
+  const s = setup();
+  s.room.handle(s.a, { t: "potion_dealer", action: "hire" });
+  assert.match(s.of("error", s.a).pop()!.msg, /Corner Brewer/, "no dealers for a Fizz Kid");
+  s.pots.addRep(RANKS[1].rep);
+  // a regular in Old Town (met on the street)
+  s.ctl.forced = 0;
+  const n = s.stranger("chill");
+  s.offer(n.id, 50);
+  const c = s.pots.customers.find((x) => x.name === n.name)!;
+  s.pl(s.a).cash = 1000;
+  s.room.handle(s.a, { t: "potion_dealer", action: "hire" });
+  const d = s.pots.dealers[0];
+  assert.ok(d, "hired");
+  assert.equal(s.pl(s.a).cash, 1000 - DEALER.hire[0]);
+  assert.equal(c.dealer, d.id, "the district's regulars go to the new dealer");
+  s.room.handle(s.a, { t: "potion_dealer", action: "hire" });
+  assert.equal(s.pots.dealers.length, 1, "one slot at Corner Brewer");
+  s.room.handle(s.a, { t: "potion_dealer", action: "stock", dealer: d.id });
+  assert.match(s.of("error", s.a).pop()!.msg, /Meet/, "hand-overs are in person");
+  Object.assign(s.pl(s.a), { x: d.x, z: d.z });
+  s.room.handle(s.a, { t: "potion_dealer", action: "stock", dealer: d.id });
+  assert.equal(s.inv.count(s.a, "potion"), 0, "the whole stack in hand");
+  assert.equal(s.pots.state().potions!.dealers[0].stock, 4);
+  c.next = 0;
+  s.ctl.forced = null; // a constant rng can spin other modules' random picks forever
+  const risk = [DEALER.risk, DEALER.nightRisk];
+  DEALER.risk = DEALER.nightRisk = 0; // no arrest
+  s.advance(DEALER.everyMs + 1500);
+  [DEALER.risk, DEALER.nightRisk] = risk;
+  const pub = s.pots.state().potions!.dealers[0];
+  assert.ok(pub.sold >= 1 && pub.cash > 0, "sold to their regular, takings after the cut");
+  assert.ok(!s.of("potion_text", s.a).some((m) => m.from === c.name && /meet me/.test(m.text)), "a dealer's regular doesn't text you");
+  const before = s.pl(s.a).cash;
+  s.room.handle(s.a, { t: "potion_dealer", action: "collect", dealer: d.id });
+  assert.equal(s.pl(s.a).cash, before + pub.cash);
+});
+
+test("dealers get arrested sometimes: stock gone, half the takings, out of jail later", () => {
+  const s = setup();
+  s.pots.addRep(RANKS[1].rep);
+  s.ctl.forced = 0;
+  s.offer(s.stranger("chill").id, 50);
+  s.pl(s.a).cash = 1000;
+  s.room.handle(s.a, { t: "potion_dealer", action: "hire" });
+  const d = s.pots.dealers[0];
+  Object.assign(s.pl(s.a), { x: d.x, z: d.z });
+  s.room.handle(s.a, { t: "potion_dealer", action: "stock", dealer: d.id });
+  for (const c of s.pots.customers) c.next = 0;
+  s.ctl.forced = null;
+  const risk = [DEALER.risk, DEALER.nightRisk];
+  DEALER.risk = DEALER.nightRisk = 1; // the arrest roll hits
+  s.advance(DEALER.everyMs + 1500);
+  [DEALER.risk, DEALER.nightRisk] = risk;
+  assert.ok(d.jail > 0 && d.stock.length === 0, "busted");
+  assert.ok(s.of("feed", null).some((m) => m.text.includes("arrested")));
+});
+
+test("lab helper: hire at Potion Peddler, fund them, they brew the chosen recipe onto the shelf, take it at a brew station", () => {
+  const s = setup();
+  Object.assign(s.pl(s.a), { x: RV_BREW.x, z: RV_BREW.z });
+  s.inv.add(s.a, "honey", 1);
+  s.room.handle(s.a, { t: "potion_brew", base: "fizz", mix: ["honey"], name: "", q: 0 });
+  s.pl(s.a).cash = 5000;
+  s.room.handle(s.a, { t: "potion_helper", action: "hire" });
+  assert.equal(s.pots.helper, null, "needs the rank");
+  s.pots.addRep(RANKS[2].rep);
+  s.room.handle(s.a, { t: "potion_helper", action: "hire" });
+  const h = s.pots.state().potions!.helper!;
+  assert.equal(h.recipe, s.pots.recipes[0].name, "brews the newest recipe");
+  assert.equal(h.cost, helperCost("fizz", ["honey"]));
+  s.advance(HELPER.everyMs + 1000);
+  assert.ok(s.of("potion_text", null).some((m) => /supply money/.test(m.text)), "asks for supply money");
+  s.room.handle(s.a, { t: "potion_helper", action: "fund", amount: 500 });
+  s.advance(HELPER.everyMs + 1000);
+  assert.equal(s.pots.state().potions!.helper!.shelf, 5);
+  assert.equal(s.pots.state().potions!.helper!.float, 500 - h.cost);
+  const had = s.inv.count(s.a, "potion");
+  s.room.handle(s.a, { t: "potion_helper", action: "take" });
+  assert.equal(s.inv.count(s.a, "potion"), had + 5);
+  const save = s.pots.saveRun!();
+  assert.match(JSON.stringify(save), /"float":/, "the helper is saved");
 });

@@ -10,7 +10,7 @@ import { BREW_R, RV_BREW } from "../rv";
 import {
   BASES, BATCH, CAULDRON_COST, EFFECTS, LOYALTY, MAX_MIX, ORDER_MS, ORDER_TTL, REFER_AT, REFER_CHANCE, brewEffects, effectNames,
   cleanPotionName, fairPrice, hourText, isBase, isEffect, isMixin, likesSample, matches, orderGap, respond, supplyPrice,
-  COP_NEAR, DRANK_LINES, RANKS, STREET_LINES, rankOf, repFor, streetReply, BOTTLES, FANCY_COST, FANCY_PCT, QUALITY, autoName, brewQuality, recipeKey, stars,
+  COP_NEAR, DRANK_LINES, RANKS, STREET_LINES, rankOf, repFor, streetReply, DEALER, HELPER, dealerPick, dealerSale, helperCost, stockUp, type Stack, BOTTLES, FANCY_COST, FANCY_PCT, QUALITY, autoName, brewQuality, recipeKey, stars,
   type BaseId, type Customer, type EffectId, type PotionData, type StreetOutcome,
 } from "../potions";
 import { clamp, num, strip, validLook, type Player, type RoomApi, type RoomModule } from "./module";
@@ -34,7 +34,12 @@ export type PotionsClientMsg =
   | { t: "potion_upgrade" }
   | { t: "potion_deal"; order: string; price: number }
   /** EMP1: offer the potion in hand to a stranger on the street (sample = free). */
-  | { t: "potion_offer"; npc: string; price: number; sample: boolean };
+  | { t: "potion_offer"; npc: string; price: number; sample: boolean }
+  /** EMP1 empire (phone app / dealer in person): hire or fire a dealer, (un)assign a regular, hand over the potions in
+   *  your hand, collect their takings. */
+  | { t: "potion_dealer"; action: "hire" | "fire" | "assign" | "stock" | "collect"; dealer?: string; customer?: string }
+  /** EMP1 lab helper: hire, give supply money, pick the recipe they brew, take the shelf (at a brew station). */
+  | { t: "potion_helper"; action: "hire" | "fund" | "recipe" | "take"; amount?: number; name?: string };
 export type PotionsServerMsg =
   | { t: "potion_text"; from: string; text: string }
   /** Someone drank a potion: everyone plays its effects on them for ms. */
@@ -50,7 +55,16 @@ export const BOOK_MAX = 30;
 /** Rep for discovering a new recipe. */
 export const NEW_RECIPE_REP = 10;
 export interface Order { id: string; cid: string; name: string; place: string; x: number; z: number; qty: number; want: EffectId; sample: boolean; until: number; npc?: string; counter?: number }
-export interface PotionsPublic { orders: Order[]; recipes: Recipe[]; cauldron: number; customers: number; /** EMP1: crew reputation (rank = rankOf(rep)). */ rep: number }
+export interface PotionsPublic {
+  orders: Order[]; recipes: Recipe[]; cauldron: number; customers: number; /** EMP1: crew reputation (rank = rankOf(rep)). */ rep: number;
+  /** EMP1: the phone's Fizz Biz app. */
+  regulars: RegularPublic[]; dealers: DealerPublic[]; helper: HelperPublic | null;
+}
+export interface RegularPublic { id: string; name: string; district: string; likes: EffectId[]; loyalty: number; deals: number; std: number; dealer?: string }
+export interface DealerPublic { id: string; name: string; district: string; place: string; x: number; z: number; stock: number; cash: number; sold: number; /** Server ms they're out of jail (0 = free). */ jail: number; customers: number }
+export interface HelperPublic { recipe: string | null; float: number; shelf: number; cost: number }
+interface Dealer { id: string; name: string; seed: number; district: string; place: string; x: number; z: number; stock: Stack[]; cash: number; sold: number; jail: number; next: number; dry: boolean; npc?: string }
+interface Helper { recipe: string | null; float: number; shelf: Stack[]; next: number; broke: boolean }
 
 /** Customers meet you outside places like these. */
 const MEET = PLACES.filter((p) => ["convenience", "diner", "bar", "gas", "atm", "barber", "shoes", "clothes"].includes(p.kind));
@@ -71,7 +85,9 @@ export type PotionEvent =
   | { ev: "brew"; by: string; mixins: number; first: boolean; firstMix: boolean }
   | { ev: "recipe"; by: string; name: string }
   | { ev: "customer"; by: string; name: string }
-  | { ev: "rank"; rank: number; name: string };
+  | { ev: "rank"; rank: number; name: string }
+  | { ev: "dealer"; by: string; name: string }
+  | { ev: "helper"; by: string };
 
 export class PotionsModule implements RoomModule {
   name = "potions";
@@ -93,6 +109,9 @@ export class PotionsModule implements RoomModule {
   /** Bottles being drunk: the effect starts a beat after the drink anim. */
   private sips: { npc: string; at: number; fx: EffectId[] }[] = [];
   private offerAt = new Map<string, number>();
+  /** EMP1 empire: hired dealers and the lab helper (crew-wide, saved). */
+  dealers: Dealer[] = [];
+  helper: Helper | null = null;
 
   init(api: RoomApi) {
     this.api = api;
@@ -103,7 +122,13 @@ export class PotionsModule implements RoomModule {
   private inv() { return this.api.mod<InventoryModule>("inventory"); }
 
   state(): { potions: PotionsPublic } {
-    return { potions: { orders: [...this.orders.values()], recipes: this.recipes, cauldron: this.cauldron, customers: this.customers.length, rep: this.rep } };
+    const h = this.helper, hr = h && this.recipes.find((r) => r.name === h.recipe);
+    return { potions: {
+      orders: [...this.orders.values()], recipes: this.recipes, cauldron: this.cauldron, customers: this.customers.length, rep: this.rep,
+      regulars: this.customers.filter((c) => c.sampled).map((c) => ({ id: c.id, name: c.name, district: c.district, likes: c.likes, loyalty: Math.round(c.loyalty * 100) / 100, deals: c.deals, std: c.std ?? 0, ...(c.dealer ? { dealer: c.dealer } : {}) })),
+      dealers: this.dealers.map((d) => ({ id: d.id, name: d.name, district: d.district, place: d.place, x: d.x, z: d.z, stock: d.stock.reduce((t, s) => t + s.n, 0), cash: d.cash, sold: d.sold, jail: d.jail, customers: this.customers.filter((c) => c.dealer === d.id).length })),
+      helper: h ? { recipe: h.recipe, float: h.float, shelf: h.shelf.reduce((t, s) => t + s.n, 0), cost: hr ? helperCost(hr.base, hr.mix) : 0 } : null,
+    } };
   }
 
   handle(p: Player, m: ClientMsg): boolean {
@@ -113,6 +138,8 @@ export class PotionsModule implements RoomModule {
       case "potion_upgrade": this.upgrade(p); return true;
       case "potion_deal": this.deal(p, m.order, m.price); return true;
       case "potion_offer": this.offer(p, m); return true;
+      case "potion_dealer": this.dealer(p, m); return true;
+      case "potion_helper": this.helping(p, m); return true;
     }
     return false;
   }
@@ -231,7 +258,8 @@ export class PotionsModule implements RoomModule {
       this.close(o);
       changed = true;
     }
-    for (const c of this.customers) if (now >= c.next && ![...this.orders.values()].some((o) => o.cid === c.id) && this.order(c, now)) changed = true;
+    for (const c of this.customers) if (!c.dealer && now >= c.next && ![...this.orders.values()].some((o) => o.cid === c.id) && this.order(c, now)) changed = true;
+    if (this.empire(now)) changed = true;
     for (const [id, m] of this.met) if (now >= m.until) this.met.delete(id);
     const life = this.api.mod<LifeModule>("life");
     for (const o of this.orders.values()) {
@@ -338,7 +366,7 @@ export class PotionsModule implements RoomModule {
     c.next = now + orderGap(c.loyalty);
     this.reply(p, o, "accept", price, "pleasure doing business");
     if (c.loyalty >= REFER_AT && this.customers.length < MAX_CUSTOMERS && this.api.rng() < REFER_CHANCE) {
-      const d = DISTRICTS.find((x) => this.customers.filter((y) => y.district === x).length < PER_DISTRICT) ?? c.district;
+      const d = this.open().find((x) => this.customers.filter((y) => y.district === x).length < PER_DISTRICT) ?? c.district;
       const f = this.addCustomer(d, p.id, now + 30_000);
       this.text(p.id, c.name, `told my pal ${f.name} about your stuff. they'll text you`);
     }
@@ -435,6 +463,168 @@ export class PotionsModule implements RoomModule {
     this.emit({ ev: "customer", by: p.id, name: n.name });
   }
 
+  // ---------------------------------------------------------------- the empire: dealers and the lab helper (EMP1)
+
+  /** Districts the crew's rank has opened for regulars. */
+  open(): string[] { return DISTRICTS.slice(0, RANKS[rankOf(this.rep)].districts); }
+
+  private dealer(p: Player, m: Extract<ClientMsg, { t: "potion_dealer" }>) {
+    const now = this.api.now(), d = typeof m.dealer === "string" ? this.dealers.find((x) => x.id === m.dealer) : undefined;
+    switch (m.action) {
+      case "hire": {
+        const R = RANKS[rankOf(this.rep)];
+        if (this.dealers.length >= R.dealers) return this.api.error(p.id, R.dealers ? "No more dealer slots at this rank" : `Dealers trust a ${RANKS.find((r) => r.dealers)!.name} or better`);
+        const fee = DEALER.hire[this.dealers.length] ?? DEALER.hire[DEALER.hire.length - 1];
+        // the open district with the most regulars nobody serves yet
+        const open = this.open(), free = (x: string) => this.customers.filter((c) => c.sampled && !c.dealer && c.district === x).length;
+        const district = [...open].sort((a, b) => free(b) - free(a))[0] ?? DISTRICTS[0] ?? "oldtown";
+        const spots = MEET.filter((s) => s.district === district), at = spots.length ? spots[Math.floor(this.api.rng() * spots.length)] : MEET[0] ?? PLACES[0];
+        if (!this.api.take(p.id, fee, "hired a dealer")) return this.api.error(p.id, `A dealer wants $${fee} up front`);
+        const seed = Math.floor(this.api.rng() * 2 ** 31);
+        const nd: Dealer = { id: "d" + this.nextId++, name: citizen(seed, district as District).name, seed, district, place: at.name, x: at.door.x + Math.cos(at.ry) * 2.6, z: at.door.z - Math.sin(at.ry) * 2.6, stock: [], cash: 0, sold: 0, jail: 0, next: now + DEALER.everyMs, dry: false };
+        this.dealers.push(nd);
+        for (const c of this.customers) if (c.sampled && !c.dealer && c.district === district && this.served(nd.id) < DEALER.max) c.dealer = nd.id;
+        this.api.send(null, { t: "feed", text: `${p.name} hired ${nd.name} to deal at ${nd.place}. Hand them potions in person; they keep ${DEALER.cut * 100}%.`, kind: "big" });
+        this.emit({ ev: "dealer", by: p.id, name: nd.name });
+        break;
+      }
+      case "fire": {
+        if (!d) return;
+        this.dealers = this.dealers.filter((x) => x !== d);
+        for (const c of this.customers) if (c.dealer === d.id) delete c.dealer;
+        if (d.npc) this.api.mod<NpcsModule>("npcs")?.remove(d.npc);
+        this.api.send(null, { t: "feed", text: `${p.name} let ${d.name} go${d.stock.length || d.cash ? " (they kept what they had)" : ""}`, kind: "info" });
+        break;
+      }
+      case "assign": {
+        const c = this.customers.find((x) => x.id === m.customer && x.sampled);
+        if (!c) return;
+        if (!d) { delete c.dealer; break; }
+        if (this.served(d.id) >= DEALER.max) return this.api.error(p.id, `${d.name} already serves ${DEALER.max}`);
+        c.dealer = d.id;
+        break;
+      }
+      case "stock": case "collect": {
+        if (!d) return;
+        if (Math.hypot(p.x - d.x, p.z - d.z) > DEAL_R) return this.api.error(p.id, `Meet ${d.name} at ${d.place}`);
+        if (now < d.jail) return this.api.error(p.id, `${d.name} is in jail`);
+        if (m.action === "collect") {
+          if (!d.cash) return this.api.error(p.id, `${d.name} has nothing for you yet`);
+          this.api.give(p.id, d.cash, "dealer takings");
+          this.api.send(p.id, { t: "feed", text: `${d.name} hands you $${d.cash} (after their cut)`, kind: "win" });
+          d.cash = 0;
+          break;
+        }
+        const s = this.inv().inHand(p.id);
+        if (s?.id !== "potion" || !s.data || !Array.isArray(s.data.effects)) return this.api.error(p.id, "Hold the potions you're handing over");
+        const data: PotionData = { name: String(s.data.name), base: isBase(s.data.base) ? s.data.base : "fizz", effects: (s.data.effects as unknown[]).filter(isEffect), value: num(s.data.value) ? s.data.value : 0, ...(Number.isInteger(s.data.q) ? { q: s.data.q as number } : {}) };
+        const left = stockUp(d.stock, data, s.n, DEALER.stockMax), given = s.n - left;
+        if (!given) return this.api.error(p.id, `${d.name} can't carry more than ${DEALER.stockMax}`);
+        this.inv().takeHand(p.id, given);
+        d.dry = false;
+        this.api.send(p.id, { t: "feed", text: `${d.name} takes ${given} ${data.name}`, kind: "info" });
+        break;
+      }
+      default: return;
+    }
+    this.api.sendState();
+  }
+
+  private served(id: string) { return this.customers.filter((c) => c.dealer === id).length; }
+
+  private helping(p: Player, m: Extract<ClientMsg, { t: "potion_helper" }>) {
+    const h = this.helper;
+    switch (m.action) {
+      case "hire": {
+        if (h) return;
+        if (!RANKS[rankOf(this.rep)].helper) return this.api.error(p.id, `A lab helper works for a ${RANKS.find((r) => r.helper)!.name} or better`);
+        if (!this.api.take(p.id, HELPER.hire, "hired a lab helper")) return this.api.error(p.id, `A lab helper costs $${HELPER.hire}`);
+        this.helper = { recipe: this.recipes[0]?.name ?? null, float: 0, shelf: [], next: this.api.now() + HELPER.everyMs, broke: false };
+        this.api.send(null, { t: "feed", text: `${p.name} hired a lab helper. Give them supply money in the phone; collect bottles at any brew station.`, kind: "big" });
+        this.emit({ ev: "helper", by: p.id });
+        break;
+      }
+      case "fund": {
+        const n = Number.isInteger(m.amount) ? (m.amount as number) : 0;
+        if (!h || n < 1 || n > 10_000) return;
+        if (!this.api.take(p.id, n, "lab supplies")) return this.api.error(p.id, `That's $${n}`);
+        h.float += n; h.broke = false;
+        break;
+      }
+      case "recipe": {
+        if (!h || !this.recipes.some((r) => r.name === m.name)) return;
+        h.recipe = m.name!;
+        break;
+      }
+      case "take": {
+        if (!h || !this.station(p)) return;
+        for (const s of h.shelf) s.n = this.inv().add(p.id, "potion", s.n, s.data);
+        h.shelf = h.shelf.filter((s) => s.n > 0);
+        if (h.shelf.length) this.api.error(p.id, "Your backpack is full: the rest stays on the shelf");
+        break;
+      }
+      default: return;
+    }
+    this.api.sendState();
+  }
+
+  /** Dealers sell to their regulars on a timer (and sometimes get arrested); the helper brews. true = state changed. */
+  private empire(now: number): boolean {
+    let changed = false;
+    const npcs = this.api.mod<NpcsModule>("npcs"), life = this.api.mod<LifeModule>("life"), clock = this.api.mod<ClockModule>("clock");
+    const hour = clock ? timeOfDay(clock.clock, now).hour : 12, night = hour >= 21 || hour < 5;
+    for (const d of this.dealers) {
+      // stand at their corner when someone's near (the order NPCs' rule), gone while in jail
+      const n = d.npc ? npcs?.get(d.npc) : undefined;
+      if (d.npc && !n) d.npc = undefined;
+      if (!d.npc && now >= d.jail && life) {
+        let near = false;
+        for (const p of this.api.players()) if (p.connected && !p.realm && Math.hypot(p.x - d.x, p.z - d.z) < SHOW_R) near = true;
+        const nn = near ? life.person(d.x, d.z, 0, { ambient: false, seed: d.seed }) : null;
+        if (nn) { nn.mood = "busy"; nn.anim = "idle"; nn.until = Infinity; nn.name = d.name; d.npc = nn.id; }
+      }
+      if (now < d.next || now < d.jail) continue;
+      d.next = now + DEALER.everyMs;
+      const c = this.customers.find((x) => x.dealer === d.id && now >= x.next);
+      if (!c) continue;
+      const i = dealerPick(c, d.stock);
+      if (i < 0) {
+        if (!d.dry) { d.dry = true; this.api.send(null, { t: "potion_text", from: d.name, text: `out of stock. ${c.name} wants some. bring me potions at ${d.place}` }); }
+        continue;
+      }
+      const s = d.stock[i], sale = dealerSale(c, s);
+      s.n -= sale.qty;
+      d.stock = d.stock.filter((x) => x.n > 0);
+      const take = Math.round(sale.price * (1 - DEALER.cut));
+      d.cash += take; d.sold += sale.qty;
+      c.loyalty = Math.min(1, c.loyalty + LOYALTY.deal + LOYALTY.perLike * matches(c, s.data.effects));
+      c.deals++; c.next = now + orderGap(c.loyalty);
+      this.stats.sales++;
+      this.addRep(repFor(sale.price));
+      this.emit({ ev: "sale", by: d.id, cash: take, street: false, first: this.stats.sales === 1 });
+      changed = true;
+      if (this.api.rng() < (night ? DEALER.nightRisk : DEALER.risk)) { // busted: the stock and half the takings go
+        d.jail = now + DEALER.jailMs; d.stock = []; d.cash = Math.floor(d.cash / 2);
+        if (d.npc) { npcs?.say(d.npc, "Aw, man. The cops!"); npcs?.remove(d.npc); d.npc = undefined; }
+        this.api.send(null, { t: "feed", text: `${d.name} got arrested at ${d.place}! The cops took their potions. Out in ${Math.round(DEALER.jailMs / 60_000)} min.`, kind: "danger" });
+      }
+    }
+    const h = this.helper, r = h?.recipe ? this.recipes.find((x) => x.name === h.recipe) : undefined;
+    if (h && r && now >= h.next) {
+      h.next = now + HELPER.everyMs;
+      const cost = helperCost(r.base, r.mix);
+      if (h.float < cost) {
+        if (!h.broke) { h.broke = true; this.api.send(null, { t: "potion_text", from: "Lab helper", text: `out of supply money. ${r.name} costs $${cost} a batch. top me up in the phone` }); }
+      } else {
+        const effects = brewEffects(r.base, r.mix), data: PotionData = { name: r.name, base: r.base, effects, value: fairPrice(r.base, effects), q: HELPER.q };
+        const made = BATCH[this.cauldron] - stockUp(h.shelf, data, BATCH[this.cauldron], HELPER.shelfMax);
+        if (made) { h.float -= cost; this.stats.brews++; this.api.send(null, { t: "feed", text: `Lab helper brewed ${made} ${r.name} (pick them up at any brew station)`, kind: "info" }); }
+      }
+      changed = true;
+    }
+    return changed;
+  }
+
   // ---------------------------------------------------------------- rep and story events
 
   emit(e: PotionEvent) { this.hooks.onEvent(e); }
@@ -466,7 +656,7 @@ export class PotionsModule implements RoomModule {
   // ---------------------------------------------------------------- save
 
   saveRun() {
-    return { customers: this.customers, recipes: this.recipes, cauldron: this.cauldron, nextId: this.nextId, rep: this.rep, stats: this.stats };
+    return { customers: this.customers, recipes: this.recipes, cauldron: this.cauldron, nextId: this.nextId, rep: this.rep, stats: this.stats, dealers: this.dealers.map(({ npc: _n, ...d }) => d), helper: this.helper };
   }
 
   /** Untrusted: keeps only well-formed customers / recipes. */
@@ -479,6 +669,18 @@ export class PotionsModule implements RoomModule {
     for (const k of Object.keys(this.stats) as (keyof typeof this.stats)[]) if (Number.isInteger(st[k])) this.stats[k] = clamp(st[k] as number, 0, 1e9);
     if (Array.isArray(d.recipes)) this.recipes = d.recipes.filter((r): r is Recipe => !!r && isBase(r.base) && typeof r.name === "string" && strip(r.name, 24) === r.name && Array.isArray(r.mix) && r.mix.length <= MAX_MIX && r.mix.every(isMixin))
       .slice(0, BOOK_MAX).map((r) => ({ name: r.name, base: r.base, mix: [...r.mix], effects: brewEffects(r.base, r.mix), ...(strip(r.by, 24) ? { by: strip(r.by, 24)! } : {}) }));
+    const stack = (s: unknown): Stack | null => {
+      const o = s && typeof s === "object" ? (s as Record<string, unknown>) : {}, x = o.data && typeof o.data === "object" ? (o.data as Record<string, unknown>) : null;
+      if (!x || !isBase(x.base) || !Array.isArray(x.effects) || !num(x.value) || !Number.isInteger(o.n) || (o.n as number) < 1) return null;
+      return { data: { name: strip(x.name, 24) ?? "Potion", base: x.base, effects: x.effects.filter(isEffect), value: clamp(x.value, 0, 1e5), ...(Number.isInteger(x.q) ? { q: clamp(x.q as number, 0, 4) } : {}) }, n: clamp(o.n as number, 1, 999) };
+    };
+    const stacks = (a: unknown) => (Array.isArray(a) ? a.map(stack).filter((s): s is Stack => !!s).slice(0, 20) : []);
+    if (Array.isArray(d.dealers)) this.dealers = d.dealers.slice(0, DEALER.hire.length).flatMap((x): Dealer[] => {
+      if (!x || typeof x !== "object" || typeof x.id !== "string" || !Number.isInteger(x.seed) || typeof x.district !== "string" || !num(x.x) || !num(x.z)) return [];
+      return [{ id: x.id, seed: x.seed, district: x.district, name: citizen(x.seed, x.district as District).name, place: strip(x.place, 40) ?? "the corner", x: x.x, z: x.z, stock: stacks(x.stock), cash: num(x.cash) ? clamp(Math.round(x.cash), 0, 1e7) : 0, sold: Number.isInteger(x.sold) ? x.sold : 0, jail: 0, next: 0, dry: false }];
+    });
+    const h = d.helper && typeof d.helper === "object" ? (d.helper as Record<string, unknown>) : null;
+    if (h) this.helper = { recipe: typeof h.recipe === "string" && this.recipes.some((r) => r.name === h.recipe) ? h.recipe : null, float: num(h.float) ? clamp(Math.round(h.float), 0, 1e7) : 0, shelf: stacks(h.shelf), next: 0, broke: false };
     if (!Array.isArray(d.customers)) return;
     this.customers.length = 0;
     for (const c of d.customers.slice(0, MAX_CUSTOMERS)) {
@@ -486,7 +688,7 @@ export class PotionsModule implements RoomModule {
       this.customers.push({
         id: c.id, seed: c.seed, name: (validLook(c.look) && strip(c.name, 24)) || citizen(c.seed, c.district as District).name, district: c.district,
         ...(validLook(c.look) ? { look: validLook(c.look)! } : {}), likes: c.likes.slice(0, 2), budget: num(c.budget) ? clamp(c.budget, 5, 1000) : 50,
-        loyalty: num(c.loyalty) ? clamp(c.loyalty, 0, 1) : 0, ...(Number.isInteger(c.std) ? { std: clamp(c.std, 0, 2) } : {}), sampled: c.sampled === true, deals: Number.isInteger(c.deals) ? c.deals : 0, next: 0, contact: "",
+        loyalty: num(c.loyalty) ? clamp(c.loyalty, 0, 1) : 0, ...(Number.isInteger(c.std) ? { std: clamp(c.std, 0, 2) } : {}), ...(this.dealers.some((x) => x.id === c.dealer) ? { dealer: c.dealer } : {}), sampled: c.sampled === true, deals: Number.isInteger(c.deals) ? c.deals : 0, next: 0, contact: "",
       });
     }
   }
