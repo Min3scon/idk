@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { Room } from "../room";
 import type { ClientMsg, Look, ServerMsg } from "../protocol";
 import { LIFE_R, PEDS_PER_PLAYER, type LifeModule } from "./life";
+import { sMax } from "../npc/traffic";
 import { TRAFFIC_PER_PLAYER, TRAFFIC_R, type TrafficModule } from "./traffic";
 import type { NpcsModule } from "./npcs";
 
@@ -62,7 +63,9 @@ test("traffic stays near players, drives the lanes and honks at someone standing
   const me = s.players.get(s.a)!;
   assert.ok(s.traffic.count() > 0);
   for (const c of s.traffic.all()) assert.ok(near(c, me, TRAFFIC_R + 50), "kept within 150 m (checked once a second)");
-  const c = [...s.traffic.all()][0];
+  // the car with the most road ahead of it (one waiting at a red light rightly doesn't honk)
+  const left = (t: { turning: boolean; edge: number; dir: number; s: number }) => (t.turning ? 0 : sMax(s.traffic.g, t.edge, t.dir) - t.s);
+  const c = [...s.traffic.all()].sort((p, q) => left(q) - left(p))[0];
   Object.assign(me, { x: c.x + c.fx * 9, z: c.z + c.fz * 9 }); // step into its lane
   s.advance(4000);
   assert.ok(s.sent.some((m) => m.to === s.a && m.msg.t === "traffic" && m.msg.ev === "honk" && m.msg.id === c.id), "honked at me");
