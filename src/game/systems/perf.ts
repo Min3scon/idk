@@ -8,6 +8,21 @@ import type { System } from "../system";
 import { setTime, setTimeScale } from "./world";
 import { findOverlaps } from "../../hud/layout";
 import { getHud, hudDemo } from "../../hud/hud";
+import { prof, profAdd } from "../prof";
+
+/** Median ms per profiled bucket (systems, "js" = all systems + messages, "render", "room" = host tick), biggest first. */
+function profile() {
+  const room = (window as unknown as { __llRoom?: { tick(): void; __prof?: boolean } }).__llRoom;
+  if (room && !room.__prof) {
+    // time the host tick (snapshot cloning included) without touching the shared Room
+    const tick = room.tick.bind(room);
+    room.__prof = true;
+    room.tick = () => { const t = performance.now(); tick(); profAdd("room", performance.now() - t); };
+  }
+  // performance.now() is coarsened to 0.1 ms here, so small buckets need the mean too
+  const stat = (a: number[]) => ({ med: +[...a].sort((x, y) => x - y)[a.length >> 1].toFixed(2), avg: +(a.reduce((x, y) => x + y, 0) / a.length).toFixed(3) });
+  return Object.fromEntries([...(prof ?? [])].map(([k, a]) => [k, stat(a)] as const).sort((a, b) => b[1].avg - a[1].avg));
+}
 
 /** Every HUD widget carries data-zone; menus, shop and table panels are listed by class. */
 const ZONES = "[data-zone], .hm-panel, .lm-card, .tp-panel, .mp-panel, .hp-panel, .pk-panel, .hm-phone.on, .ll-screen > *";
@@ -123,6 +138,8 @@ function installTestHook() {
       input.keyUp(code);
     },
     stats,
+    /** Median main-thread ms per system, "render", "msgs" and "room" (host tick) over the last 240 samples; prof(true) clears. */
+    prof: (reset?: boolean) => (reset && prof?.clear(), profile()),
     uiOverlaps,
     /** Dev: drive the hotbar / backpack with a fake inventory until the host inventory (I1) exists. */
     fakeInventory: () => getHud()?.inv.fake(),
