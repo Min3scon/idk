@@ -553,3 +553,16 @@ test("new players start at the RV in the outskirts, walk away from it, and may r
   assert.ok(Math.abs(q.x - (p.x + 5)) < 0.1, "the move was accepted");
   assert.equal(q.anim, "run");
 });
+
+test("the welcome carries my own cash as money, and broadcasts never zero it", () => {
+  const s = setup();
+  const a = s.room.join("ka", join("Ann", "ka"))!;
+  const welcome = s.sent.find((m) => m.to === a && m.msg.t === "welcome")!.msg as Extract<ServerMsg, { t: "welcome" }>;
+  const cash = s.room.fullState().players.find((p) => p.id === a)!.cash;
+  assert.ok(cash > 0);
+  assert.equal(welcome.state.money, cash, "table panels read state.money as my wallet");
+  s.start(a);
+  const states = s.sent.filter((m) => m.msg.t === "state").map((m) => (m.msg as Extract<ServerMsg, { t: "state" }>).state);
+  assert.ok(states.length > 0);
+  for (const st of states) assert.ok(!("money" in st), "a broadcast state must not reset everyone's wallet to 0");
+});
