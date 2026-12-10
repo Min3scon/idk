@@ -1,4 +1,4 @@
-// The 2 km city, tested through the public queries of shared/town.ts.
+﻿// The 2 km city, tested through the public queries of shared/town.ts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -74,7 +74,7 @@ test("place counts per kind are within the planned ranges", () => {
   const want: Record<string, [number, number]> = {
     convenience: [8, 8], gun: [3, 3], clothes: [3, 3], shoes: [2, 2], diner: [4, 4], bar: [3, 3], jeweller: [1, 1], barber: [2, 2],
     bank: [3, 3], atm: [25, 35], gas: [5, 5], spray: [3, 3], chop: [1, 1], hospital: [2, 2], police: [3, 3], realestate: [1, 1],
-    house: [35, 45], sharkOffice: [1, 1], casino: [1, 1], dealership: [1, 1],
+    house: [35, 45], sharkOffice: [1, 1], casino: [1, 1], dealership: [1, 1], pawn: [1, 1], hardware: [1, 1], garden: [1, 1],
   };
   const got: Record<string, number> = {};
   for (const p of PLACES) got[p.kind] = (got[p.kind] ?? 0) + 1;
