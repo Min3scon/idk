@@ -1,8 +1,10 @@
 // The frame loop and the ordered system list. Adding a feature = one import + one entry in SYSTEMS.
 
+import { renderTrip } from "../fx/trip";
 import type { ServerMsg } from "../../shared/protocol";
 import type { GameCtx, Mode } from "./context";
 import type { System } from "./system";
+import { prof, profAdd, profStart } from "./prof";
 import { audioSystem } from "./systems/audio";
 import { cameraSystem } from "./systems/camera";
 import { challengesSystem } from "./systems/challenges";
@@ -79,8 +81,11 @@ function modeOf(ctx: GameCtx): Mode {
 export function startGame(ctx: GameCtx): void {
   for (const s of SYSTEMS) s.init?.(ctx);
   const fanOut = (m: ServerMsg) => {
+    const t = prof && performance.now();
     for (const s of SYSTEMS) s.onMessage?.(m);
+    if (prof) msgMs += performance.now() - t!;
   };
+  let msgMs = 0;
   ctx.bus.on("net", (net) => {
     // The starting state takes the same path as a reconnect's fresh welcome.
     fanOut({ t: "welcome", you: net.myId, state: net.state, challenges: net.challenges, serverTime: net.serverNow() });
@@ -97,10 +102,25 @@ export function startGame(ctx: GameCtx): void {
     last = now;
     ctx.input.update();
     ctx.mode = modeOf(ctx);
-    for (const s of SYSTEMS) s.update?.(dt, now);
+    if (prof) {
+      let t = performance.now();
+      const t0 = t;
+      for (const s of SYSTEMS) {
+        profStart(t);
+        s.update?.(dt, now);
+        const t2 = performance.now();
+        profAdd(s.name, t2 - t);
+        t = t2;
+      }
+      profAdd("msgs", msgMs);
+      profAdd("js", t - t0 + msgMs);
+      msgMs = 0;
+    } else for (const s of SYSTEMS) s.update?.(dt, now);
     ctx.juice.update(rawDt);
     if (++shadowFrame % (ctx.settings.shadows === "low" ? 6 : 3) === 0) ctx.renderer.shadowMap.needsUpdate = true;
-    ctx.renderer.render(ctx.scene, ctx.camera);
+    const tr = prof && performance.now();
+    renderTrip(ctx.renderer, ctx.scene, ctx.camera); // plain render when sober
+    if (prof) profAdd("render", performance.now() - tr!);
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);

@@ -5,6 +5,7 @@
 import "./style.css";
 import { MODELS, preload } from "./assets/models";
 import { createGameCtx } from "./game/context";
+import { cheapRendering, softwareGpu } from "./game/software";
 import { startGame } from "./game/registry";
 import { showStart } from "./game/systems/menus";
 import { openLoading3D } from "./ui/loading3d";
@@ -16,7 +17,9 @@ const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 async function boot() {
   const t0 = performance.now();
   const q = new URLSearchParams(location.search).get("q");
-  const low = q === "low" || (q !== "high" && (matchMedia("(pointer: coarse)").matches || navigator.hardwareConcurrency <= 4)) || loadSettings().quality === "low";
+  const soft = softwareGpu();
+  if (soft) cheapRendering(); // before the first shader compiles
+  const low = soft || q === "low" || (q !== "high" && (matchMedia("(pointer: coarse)").matches || navigator.hardwareConcurrency <= 4)) || loadSettings().quality === "low";
   const loading = openLoading3D(low);
   let skip = false;
   const skipIt = () => void (skip = true);

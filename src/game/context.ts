@@ -16,7 +16,9 @@ import { createAchievements, type Achievement, type GameEvent } from "../progres
 import { sanitizeLook } from "../progress/unlocks";
 import { toastAll } from "../ui/achievements";
 import { loadSettings, onSettingsChange, type Settings } from "../ui/settings";
+import { softwareGpu } from "./software";
 import { buildWorld, type World } from "./systems/world";
+import { soft } from "../world/soft";
 
 /** What the local player is doing. Set once per frame by the registry. */
 export type Mode = "menu" | "onFoot" | "driving" | "seated" | "challenge";
@@ -66,6 +68,8 @@ export interface GameCtx {
   camera: PerspectiveCamera;
   quality: "low" | "high";
   lowPower: boolean;
+  /** WebGL runs on the CPU: unlit materials, no point lights, fixed low internal resolution (src/game/software.ts). */
+  software: boolean;
   params: URLSearchParams;
   settings: Settings;
   /** Unset until join (check `if (ctx.net)` in anything that can run on the title screen). */
@@ -119,20 +123,6 @@ export interface GameCtx {
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-/** The browser draws WebGL on the CPU (hardware acceleration off, or Chrome gave up on the GPU after a crash): ~1 fps. */
-function softwareGpu(): boolean {
-  try {
-    const gl = document.createElement("canvas").getContext("webgl2", { failIfMajorPerformanceCaveat: true });
-    if (!gl) return true;
-    const ext = gl.getExtension("WEBGL_debug_renderer_info");
-    const name = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : "";
-    gl.getExtension("WEBGL_lose_context")?.loseContext();
-    return /swiftshader|llvmpipe|software|basic render/i.test(name);
-  } catch {
-    return false;
-  }
-}
-
 function warnSoftwareGpu() {
   const d = document.createElement("div");
   d.setAttribute("role", "alert");
@@ -150,7 +140,8 @@ function warnSoftwareGpu() {
 
 export function createGameCtx(): GameCtx {
   const params = new URLSearchParams(location.search);
-  const slowGpu = params.get("q") !== "high" && softwareGpu();
+  const slowGpu = softwareGpu();
+  soft.on = slowGpu;
   if (slowGpu) warnSoftwareGpu();
   const lowPower = slowGpu || params.get("q") === "low" || (params.get("q") !== "high" && (matchMedia("(pointer: coarse)").matches || navigator.hardwareConcurrency <= 4));
   const quality = lowPower ? "low" : "high";
@@ -187,7 +178,7 @@ export function createGameCtx(): GameCtx {
   scene.add(myAvatar.root);
 
   const ctx: GameCtx = {
-    renderer, scene, camera, quality, lowPower, params, settings,
+    renderer, scene, camera, quality, lowPower, software: slowGpu, params, settings,
     net: undefined as unknown as Net,
     input: new Input($("view"), $("joy"), $("knob"), settings.bindings),
     me, myAvatar, myPlate,

@@ -155,7 +155,7 @@ function build(ctx: GameCtx) {
   const hpFill = el("i", "fill", hpTrack);
   const hpArmour = el("i", "armour", hpTrack);
   const hpLabel = el("span", "", health);
-  let shownHp = 100, hurtAt = -1e9, weapActiveAt = -1e9;
+  let shownHp = 100, shownArmour = -1, hurtAt = -1e9, weapActiveAt = -1e9;
 
   // bottom right
   const weap = el("div", "hm-weapon", world);
@@ -517,7 +517,8 @@ function build(ctx: GameCtx) {
       setText(cash, formatMoney(shownCash));
       if (lastDeltaAt && now - lastDeltaAt > 2200) { delta.classList.remove("on"); lastDeltaAt = 0; }
       setText(bank, formatMoney(p?.bank ?? 0));
-      debtRow.style.display = s.debt > 0 ? "" : "none";
+      const debtShow = s.debt > 0 ? "" : "none";
+      if (debtRow.style.display !== debtShow) debtRow.style.display = debtShow;
       setText(debt, s.debt > 0 ? `${formatMoney(s.debt)} · Sal collects 06:00` : formatMoney(s.debt));
 
       // wanted: the wanted system's setStars, else state.wanted (number or { stars, searching })
@@ -544,7 +545,8 @@ function build(ctx: GameCtx) {
         hpFill.style.transform = hpGhost.style.transform = `scaleX(${hp / 100})`;
         setText(hpLabel, `${Math.ceil(hp)} / 100`);
       }
-      hpArmour.style.transform = `scaleX(${Math.max(0, Math.min(100, ext.armour)) / 100})`;
+      const armour = Math.max(0, Math.min(100, ext.armour));
+      if (armour !== shownArmour) hpArmour.style.transform = `scaleX(${(shownArmour = armour) / 100})`;
       health.classList.toggle("on", healthShown({ hp, hurtAt, now, open: inv.open, always: false }));
       health.classList.toggle("low", hp < HEALTH_LOW);
 
