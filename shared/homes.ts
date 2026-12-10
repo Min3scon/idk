@@ -3,6 +3,7 @@
 // its footprint (the lot), so a new building kit (A5) can swap the exteriors without touching ownership or saves.
 
 import { DOORS, WALL_T, interiorFor, type Furniture, type FurnitureKind, type Interior } from "./interiors";
+import { LAB, LAB_KINDS } from "./lab";
 import { PLACES, TOWN_BUILDINGS, townBlocked, type District, type Rect } from "./town";
 
 export type HomeKind = "house" | "mansion" | "trailer" | "apartment" | "flat";
@@ -130,7 +131,8 @@ export const CATALOGUE: { kind: FurnitureKind; name: string; w: number; d: numbe
   { kind: "desk", name: "Desk", w: 1.4, d: 0.7, h: 0.75, price: 220 },
   { kind: "bench", name: "Bench", w: 1.6, d: 0.5, h: 0.5, price: 70 },
 ];
-export const CATALOGUE_BY = new Map(CATALOGUE.map((c) => [c.kind, c]));
+/** Sizes of everything placeable: the catalogue plus the lab gear (placed from the bag, shared/lab.ts). */
+export const CATALOGUE_BY = new Map([...CATALOGUE, ...LAB_KINDS.map((kind) => ({ kind, ...LAB[kind] }))].map((c) => [c.kind, c]));
 
 /** A placed piece: grid-snapped (0.5 m) centre and q quarter turns. */
 export interface Placed { kind: FurnitureKind; x: number; z: number; q: number }

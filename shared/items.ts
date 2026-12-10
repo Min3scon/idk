@@ -44,6 +44,12 @@ export const ITEMS = {
   phone: { name: "Phone", kind: "tool", stack: 1, icon: "phone", value: 0 },
   car_key: { name: "Car key", kind: "key", stack: 1, icon: "key", value: 0 },
   house_key: { name: "House key", kind: "key", stack: 1, icon: "key", value: 0 },
+  // home potion lab gear (H2, shared/lab.ts): placed in a home you own like furniture
+  lab_cauldron: { name: "Bubbling Cauldron", kind: "tool", stack: 1, icon: "potion", value: 600 },
+  lab_bottler: { name: "Bottling Table", kind: "tool", stack: 1, icon: "potion", value: 450 },
+  lab_mixer: { name: "Mixing Station", kind: "tool", stack: 1, icon: "can", value: 400 },
+  lab_rack: { name: "Drying Rack", kind: "tool", stack: 1, icon: "leaf", value: 300 },
+  lab_fridge: { name: "Potion Fridge", kind: "tool", stack: 1, icon: "can", value: 350 },
 } as const satisfies Record<string, ItemDef>;
 export type ItemId = keyof typeof ITEMS;
 
