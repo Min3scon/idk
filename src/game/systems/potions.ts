@@ -22,7 +22,7 @@ let waypoint: HTMLElement | null = null;
 const _v = new THREE.Vector3();
 const money = (n: number) => "$" + Math.round(n).toLocaleString("en-US");
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-const orders = () => ctx.net.state.potions?.orders ?? [];
+const orders = () => ctx.net?.state.potions?.orders ?? [];
 const atStation = () => Math.hypot(ctx.me.x - RV_BREW.x, ctx.me.z - RV_BREW.z) <= BREW_R - 0.2;
 const orderHere = () => orders().find((o) => Math.hypot(o.x - ctx.me.x, o.z - ctx.me.z) <= DEAL_R - 0.5) ?? null;
 const potionsInHotbar = () => inv.state.slots.map((s, i) => ({ s, i })).filter(({ s, i }) => i < 8 && s?.id === "potion" && s.data);
@@ -203,7 +203,7 @@ function dealPanel(el: HTMLElement, o: Order) {
 
 function updateWaypoint() {
   const o = orders()[0];
-  if (!o || ctx.me.realm || ctx.net.state.phase !== "playing") { waypoint?.remove(); waypoint = null; return; }
+  if (!o || ctx.me.realm || ctx.net?.state.phase !== "playing") { waypoint?.remove(); waypoint = null; return; }
   if (!waypoint) {
     waypoint = document.createElement("div");
     waypoint.className = "hm-waypoint";
