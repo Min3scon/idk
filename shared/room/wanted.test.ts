@@ -357,3 +357,22 @@ test("2 stars at the wheel: cruisers leave the centre line to box you in and ram
   assert.ok(offLine, "a cruiser left the centre line");
   assert.ok(closest < 3, `a cruiser rammed Ann's car in the right lane (${closest.toFixed(1)} m)`);
 });
+
+test("stealing a parked car with people about: a witness calls it in (1 star)", async () => {
+  const s = setup();
+  s.room.handle(s.b, { t: "ready", on: true });
+  s.room.handle(s.a, { t: "start" });
+  const life = s.mod<import("./life").LifeModule>("life");
+  s.put(s.a, 0, 68); // Lucky Lane
+  const w = life.person(9, 68, 0)!;
+  w.until = Infinity;
+  s.room.handle(s.a, { t: "car_promote", local: 7, model: "sedan", color: "#e8dcc0", x: 2, z: 68, ry: 0, speed: 0, occupied: false, locked: true });
+  const ann = s.players.get(s.a)!;
+  assert.ok(ann.inCar, "she's in the car");
+  s.advance(300);
+  s.put(s.a, 0, 160); // and away
+  s.advance(7000);
+  assert.equal(s.wanted.stars(s.a), 1, `the witness (${w.mood}) called it in`);
+  assert.ok(s.of("npc").some((m) => m.ev === "say" && /not your car|thief|nicking|yoinked/i.test(m.text)), "a witness shouts \"Hey, that's not your car!\"");
+  assert.ok(s.mod<CarsModule>("cars").get(ann.inCar!)!.alarm, "the alarm wails");
+});

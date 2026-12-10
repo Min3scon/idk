@@ -33,7 +33,7 @@ export type CarsClientMsg =
   /** Driver only: my car hit this player / networked NPC (the host checks speed and reach, then hurts and flings them). */
   | { t: "car_hit"; kind: "player" | "npc"; id: string }
   /** Take ambient car `local` (my traffic / parked car): it becomes a world car and I get in. occupied = someone was driving it
-   *  (carjack); locked = I smashed a window first (may set the alarm off). */
+   *  (carjack); locked = I smashed a window first (sets the alarm off). */
   | { t: "car_promote"; local: number; model: CarModel; color: string; x: number; z: number; ry: number; speed: number; occupied: boolean; driverLook?: Look; locked: boolean; /** A host traffic car (its model, spot and driver are the host's, not the sender's). */ tid?: number }
   | { t: "honk" }
   /** Phone: pay the mechanic MECHANIC_FEE cash to bring the nearest parked crew car to the road next to you. */
@@ -61,7 +61,7 @@ export const WRECK_MS = 60_000;
 export const BOOM_R = 7;
 export const BOOM_DAMAGE = 90;
 export const ALARM_MS = 20_000;
-export const ALARM_ODDS = 0.6;
+export const ALARM_ODDS = 1; // C3: a smashed window always sets the alarm off (playtest: stealing felt silent)
 /** Slack for a moving car (it rolls on a little after you grabbed it on your screen). */
 const PROMOTE_SLACK = 3;
 const MSGS = new Set<string>(["buy_car", "sell_car", "car_enter", "car_exit", "car_move", "car_crash", "car_hit", "car_promote", "honk", "car_deliver"]);

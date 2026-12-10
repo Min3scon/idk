@@ -48,6 +48,13 @@ export const MAX_STARS = 6;
 /** A cop sees a crime: heat x2. */
 export const COP_SEEN = 2;
 export const CALL_MS = 3000, CALL_SPREAD_MS = 3000;
+/** Car crimes are loud: witnesses within HEAR_R m notice without a clear line of sight, and the first one shouts. */
+export const HEAR_R = 18;
+const CAR_SHOUT: Partial<Record<CrimeKind, string[]>> = {
+  car_theft: ["Hey, that's not your car!", "HEY! That's not your car!", "Somebody's nicking a car!"],
+  car_alarm: ["Hey, that's not your car!", "Car thief! CAR THIEF!"],
+  carjack: ["Hey, that's not your car!", "They just yoinked that car!"],
+};
 /** Stand this close to a cowering witness and they keep their hands up instead of calling. */
 export const HOLDUP_R = 5;
 /** Police recognise you this far off (with LOS), or only this close once you changed clothes or cars. */
@@ -119,6 +126,7 @@ export class WantedModule implements RoomModule {
   }
   private heat = new Map<string, Heat>();
   private reported = new WeakSet<Crime>();
+  private shouted = new WeakSet<Crime>();
   private calls: Call[] = [];
   private units: Unit[] = [];
   private heli: { x: number; z: number } | null = null;
@@ -138,7 +146,8 @@ export class WantedModule implements RoomModule {
     const scare = npcs.hooks.onWitness;
     npcs.hooks.onWitness = (n, c) => { if (!police(n)) scare(n, c); this.witness(n, c); };
     // Hurting a cop always counts: they radio it in.
-    npcs.hooks.onCrime = (c) => { if (c.victim === "cop" || c.victim === "army") this.report(c, 1); };
+    const prev = npcs.hooks.onCrime;
+    npcs.hooks.onCrime = (c) => { prev(c); if (c.victim === "cop" || c.victim === "army") this.report(c, 1); };
   }
 
   // ---- the API other modules call ----
@@ -174,8 +183,12 @@ export class WantedModule implements RoomModule {
 
   private witness(n: Npc, c: Crime) {
     const p = this.api.player(c.by);
-    if (!p || !up(n) || this.reported.has(c) || !clearLine(n.x, n.z, c.x, c.z)) return;
+    // A window smash, an alarm or a yanked-out driver is heard within HEAR_R even round a lamp post or a meter.
+    const loud = c.kind in CAR_SHOUT && Math.hypot(n.x - c.x, n.z - c.z) < HEAR_R;
+    if (!p || !up(n) || this.reported.has(c) || (!loud && !clearLine(n.x, n.z, c.x, c.z))) return;
     if (police(n)) return this.report(c, COP_SEEN);
+    const shout = CAR_SHOUT[c.kind];
+    if (shout && !this.shouted.has(c)) { this.shouted.add(c); this.api.mod<NpcsModule>("npcs")?.say(n.id, shout[Math.floor(this.api.rng() * shout.length)]); }
     this.calls.push({ n, c, at: this.api.now() + CALL_MS + this.api.rng() * CALL_SPREAD_MS, outfit: outfitSignature(p.look), car: this.carSig(p) });
   }
 
