@@ -1,5 +1,8 @@
 // Pure sound maths (no WebAudio, unit-tested): variant picking, distance falloff, engine pitch, ambience mix, footstep surface.
-import type { District } from "../../shared/town";
+import { districtOf, isIndoors, onRoad, type District } from "../../shared/town";
+import { desertWeight, roadDist } from "../../shared/terrain";
+import { inRvRoom } from "../../shared/rv";
+import type { InteriorKind } from "../../shared/interiors";
 
 /** Pick a variant index, never the same as `last` when there is a choice. `rnd` is 0..1. */
 export function pickVariant(n: number, last: number, rnd: number): number {
@@ -46,9 +49,17 @@ export function ambienceMix(district: District, lamps: number, indoors: boolean)
   return a;
 }
 
-export type Surface = "concrete" | "grass" | "wood" | "carpet";
-export function surfaceFor(district: District, indoors: boolean): Surface {
-  if (district === "casino") return "carpet";
-  if (indoors) return "wood";
+export type Surface = "concrete" | "grass" | "wood" | "carpet" | "sand" | "tile" | "metal";
+const FLOORS: Partial<Record<InteriorKind, Surface>> = {
+  shop: "tile", diner: "tile", bank: "tile", police: "tile", hospital: "tile", office: "tile", chapel: "tile", warehouse: "concrete",
+};
+/** What your feet land on at (x, z). `room` = the interior you're in (null outdoors, in the casino or in the Rover). */
+export function surfaceAt(x: number, z: number, room: InteriorKind | null): Surface {
+  if (inRvRoom(x, z)) return "metal";
+  if (room) return FLOORS[room] ?? "wood";
+  if (isIndoors(x, z)) return "carpet";
+  if (onRoad(x, z) || roadDist(x, z) < 7) return "concrete";
+  const district = districtOf(x, z);
+  if (district === "beach" || desertWeight(x, z) > 0.5) return "sand";
   return GREEN.has(district) && district !== "oldtown" ? "grass" : "concrete";
 }

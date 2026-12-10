@@ -22,5 +22,8 @@ S2 additions, all CC0 1.0 from OpenGameArt.org (public domain, no attribution ne
 | horn_goofy | https://opengameart.org/content/bicycle-horn |
 | siren_wail, siren_yelp | https://opengameart.org/content/sirens-and-alarm-noise |
 | engine_mil | https://opengameart.org/content/racing-car-engine-sound-loops |
+| step_sand (F1) | https://opengameart.org/content/water-splash-and-sand-footsteps |
+| step_metal (F1) | https://opengameart.org/content/platformer-sounds-terminal-interaction-door-shots-bang-and-footsteps |
+| step_tile (F1) | https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud |
 
 Still synthesised: tyre skids, the launcher, alarms, music, NPC voices, ambience and a few horn jingles (sports, limo, lowrider).
