@@ -15,6 +15,7 @@ import type { DriveInput } from "./drive-input";
 import { smoothClock } from "../npc/net/interp";
 import { DRIVER_HANDS, makeSteeringWheel, turnWheel } from "./driver-pose";
 import type { Mesh } from "three";
+import type { Collider } from "../../shared/colliders";
 import { playSample } from "../audio/samples";
 import { playBonk, playHonk, startEngine, startSiren, type Engine } from "./sound";
 
@@ -104,12 +105,18 @@ const lit: CarLightState = {};
 
 export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpts): Vehicles {
   const cars = new Map<string, Car>();
-  const collide: CollideFn = opts.collide ?? townCollidersNear;
+  // Thin posts (street signs, meters: r < 0.25 m) don't stop a car dead, it drives through them (Q3 #11: the Rover got stuck on one).
+  const carOut: Collider[] = [];
+  const collide: CollideFn = opts.collide ?? ((x, z, r) => {
+    carOut.length = 0;
+    for (const c of townCollidersNear(x, z, r)) if (c.kind !== "circle" || c.r >= 0.25) carOut.push(c);
+    return carOut;
+  });
   const bounds = opts.bounds ?? TOWN_BOUNDS;
   let sim: CarSim | null = null, simId: string | null = null;
   let sendT = 0, lastSent = { x: Infinity, z: 0, ry: 0, speed: 0 }, rclock = 0;
   let engine: Engine | null = null, engineTried = false;
-  let siren: ReturnType<typeof startSiren> = null;
+  let siren: ReturnType<typeof startSiren> = null, sirenOn = false;
   let impactAcc = 0, bonkCooldown = 0, lastLocalHonk = 0, lights = false, crashKj = 0;
   const idle: DriveInput = { throttle: 0, steer: 0, brake: false, honk: false };
   // other cars my car can hit this frame (pooled)
@@ -193,7 +200,7 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
   function dropSim() {
     sim = null; simId = null;
     engine?.stop(); engine = null; engineTried = false;
-    siren?.stop(); siren = null;
+    siren?.stop(); siren = null; sirenOn = false;
   }
 
   const listenerPos = () => opts.listener?.() ?? (sim ? { x: sim.x, z: sim.z } : null);
@@ -277,7 +284,7 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
     lit.head = lights || (alarm && Math.floor(performance.now() / 250) % 2 === 0);
     lit.brake = mine && sim ? sim.braking : Math.abs(sp) > 1 && accel * Math.sign(sp) < -4;
     lit.reverse = mine && sim ? sim.reversing : false;
-    lit.siren = SIRENS.has(c.model) && !!c.state.driver;
+    lit.siren = SIRENS.has(c.model) && !!c.state.driver && (c.state.driver.startsWith("n:") || !!c.state.siren);
     m.setLights(lit);
     const dmg = c.state.wreck ? 1 : mine && sim ? sim.damage : 1 - (c.state.hp ?? CAR_HP) / CAR_HP;
     if (dmg !== c.damage) m.setDamage(c.damage = dmg);
@@ -396,7 +403,9 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
             if (sim.impact > 2.5 && bonkCooldown <= 0) { playBonk(sim.impact); bonkCooldown = 0.25; }
             if (sim.impact > 4) { const h = sim.spec.length / 2; for (let i = 0; i < 4; i++) puff(sim.x + Math.sin(sim.ry) * h * (Math.random() * 2 - 1), sim.z + Math.cos(sim.ry) * h * (Math.random() * 2 - 1), 0.4, 0.6, false); }
           }
-          if (inp.honk) { lastLocalHonk = performance.now(); playHonk(c.model, 1); opts.send({ t: "honk" }); }
+          // H: emergency cars switch their siren and light bar (everyone sees it), the rest honk
+          if (inp.honk && SIRENS.has(c.model)) { const on = !c.state.siren; c.state = { ...c.state, siren: on }; opts.send({ t: "car_siren", on }); }
+          else if (inp.honk) { lastLocalHonk = performance.now(); playHonk(c.model, 1); opts.send({ t: "honk" }); }
           sendT -= dt;
           if (sendT <= 0) {
             sendT += SEND_EVERY; if (sendT < 0) sendT = SEND_EVERY; sendMove(false);
@@ -404,9 +413,10 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
           }
           if (!engine && !engineTried) {
             engine = startEngine(c.model); engineTried = !!engine;
-            if (SIRENS.has(c.model)) siren = startSiren(c.model);
           }
           engine?.set(sim.speed, sim.spec.topSpeed, Math.abs(inp.throttle));
+          const wantSiren = !!c.state.siren && SIRENS.has(c.model);
+          if (wantSiren !== sirenOn) { sirenOn = wantSiren; siren?.stop(); siren = wantSiren ? startSiren(c.model) : null; }
           visuals(c, dt, true);
         } else {
           if (c.bn > 0) sample(c, now); // parked too: glide to where the last driver stopped

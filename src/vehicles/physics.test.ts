@@ -154,12 +154,12 @@ test("wall hits cost damage by impact energy (½mv², kJ / hp); gentle nudges an
   };
   const big = hit("sedan", 12); // ½ · 1200 kg · (~11.9 m/s)² ≈ 85 kJ, sedan hp 300
   assert.ok(big.e > 75 && big.e < 90, `energy ${big.e}`);
-  assert.ok(big.damage > 0.25 && big.damage < 0.3, `damage ${big.damage}`);
+  assert.ok(big.damage > 0.1 && big.damage < 0.12, `damage ${big.damage}`); // x CRASH_DAMAGE 0.4: a 12 m/s wall hit is a dent, not a fire (Q3 #17)
   assert.ok(hit("sedan", 6).damage < big.damage / 3, "energy goes with speed squared");
   assert.ok(hit("tank", 8).damage < 0.06, "the tank barely notices");
   assert.equal(hit("sedan", 1).damage, 0, "parking bump is free");
   big.sim.reset(0, 0, 0);
-  assert.ok(big.sim.damage > 0.25, "teleporting keeps the dents");
+  assert.ok(big.sim.damage > 0.1, "teleporting keeps the dents");
   const wreck = createCarSim(carSpec("putt")!);
   for (let i = 0; i < 20; i++) { wreck.reset(0, 8.4, 0, 9); for (let t = 0; t < 0.5; t += DT) wreck.step(DT, { throttle: 0, steer: 0, brake: false }, () => wall); }
   assert.equal(wreck.damage, 1, "damage tops out at 1 (wrecked)");

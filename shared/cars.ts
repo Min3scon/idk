@@ -83,6 +83,8 @@ export const CAR_RESALE = 0.5;
 export const CAR_ENTER_RANGE = 3.2;
 /** Fastest anything moves (m/s): the server rejects faster moves. */
 export const MAX_CAR_SPEED = Math.max(...CARS.map((c) => c.topSpeed)) * 1.25;
+/** Share of a crash's energy (kJ / spec.hp of the bar) that becomes damage: a 13 m/s wall hit dents a sedan, it doesn't torch it (Q3 #17). */
+export const CRASH_DAMAGE = 0.4;
 
 /** Where someone stands after getting out: beside the car (side 0 = driver's left, 1 = right, 2+ = behind). */
 export function carExitSpot(car: { x: number; z: number; ry: number }, spec: CarSpec, seat: number): { x: number; z: number } {

@@ -98,6 +98,8 @@ export interface CarState {
   passengers: string[];
   /** crew = bought (never despawns), world = stolen from traffic or the kerb, police. Missing = crew. */
   owner?: CarOwner;
+  /** An emergency car's siren and light bar, switched by its player driver (H). Cops at the wheel always run them. */
+  siren?: boolean;
   /** Health (CAR_HP is full). Missing = full. 0 = on fire, about to blow. */
   hp?: number;
   /** Already exploded: can't be driven, despawns soon. */

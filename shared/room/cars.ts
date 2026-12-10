@@ -5,7 +5,7 @@
 import type { CarOwner, CarState, ClientMsg, Look, RoomState } from "../protocol";
 import { TOWN_BOUNDS, DEALERSHIP, nearestRoad } from "../town";
 import { RUN_OVER_MIN, carHits, runOverDamage } from "../cars";
-import { AMBIENT_MODELS, CAR_CAP, CAR_ENTER_RANGE, CAR_RESALE, MAX_CAR_SPEED, MAX_CARS, carExitSpot, carSpec, type CarModel } from "../cars";
+import { AMBIENT_MODELS, CAR_CAP, CAR_ENTER_RANGE, CAR_RESALE, CRASH_DAMAGE, MAX_CAR_SPEED, MAX_CARS, carExitSpot, carSpec, type CarModel } from "../cars";
 import { CAR_HP } from "../combat/weapons";
 import { clamp, num, pub, quant, validLook, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
 import type { EconomyModule } from "./economy";
@@ -26,6 +26,7 @@ export type CarsClientMsg =
   /** Get into a car in reach (driver seat if free, else a passenger seat). */
   | { t: "car_enter"; car: string }
   | { t: "car_exit" }
+  | { t: "car_siren"; on: boolean }
   /** Driver only: the car's new position (instead of "move" while driving). speed in m/s. */
   | { t: "car_move"; x: number; z: number; ry: number; speed: number; /** driver's performance.now() when the car was there */ at?: number }
   /** Driver only: impact energy (kJ) my car took since the last report. */
@@ -56,7 +57,7 @@ export const KEEP_MS = 120_000;
 /** What a carjacked driver shouts once they hit the tarmac. */
 const JACKED = ["Hey! That's MY car!", "I just had that car cleaned!", "Give me back my ride!", "Not my car! Not again!"];
 /** On fire this long, then it explodes; the wreck stays WRECK_MS. */
-export const BURN_MS = 4000;
+export const BURN_MS = 6000;
 export const WRECK_MS = 60_000;
 export const BOOM_R = 7;
 export const BOOM_DAMAGE = 90;
@@ -64,7 +65,7 @@ export const ALARM_MS = 20_000;
 export const ALARM_ODDS = 1; // C3: a smashed window always sets the alarm off (playtest: stealing felt silent)
 /** Slack for a moving car (it rolls on a little after you grabbed it on your screen). */
 const PROMOTE_SLACK = 3;
-const MSGS = new Set<string>(["buy_car", "sell_car", "car_enter", "car_exit", "car_move", "car_crash", "car_hit", "car_promote", "honk", "car_deliver"]);
+const MSGS = new Set<string>(["buy_car", "sell_car", "car_enter", "car_exit", "car_move", "car_crash", "car_hit", "car_promote", "honk", "car_deliver", "car_siren"]);
 /** Phone: what the mechanic charges (cash) to bring a parked crew car to the road next to you. */
 export const MECHANIC_FEE = 50;
 
@@ -78,6 +79,7 @@ export function carPub(c: CarState): CarState {
   if (c.owner && c.owner !== "crew") o.owner = c.owner;
   if (c.hp !== undefined && c.hp < CAR_HP) o.hp = Math.ceil(c.hp);
   if (c.wreck) o.wreck = true;
+  if (c.siren) o.siren = true;
   if (c.locked) o.locked = true;
   if (c.smashed) o.smashed = true;
   if (c.alarm) o.alarm = c.alarm;
@@ -305,6 +307,7 @@ export class CarsModule implements RoomModule {
     if (car.driver === p.id) {
       car.driver = null;
       car.speed = 0;
+      delete car.siren;
     } else {
       seat = car.passengers.indexOf(p.id) + 1;
       car.passengers = car.passengers.filter((id) => id !== p.id);
@@ -439,6 +442,22 @@ export class CarsModule implements RoomModule {
         // Measured to the car's footprint (long cars can be entered from the side), plus jitter slack.
         if (Math.hypot(car.x - p.x, car.z - p.z) > CAR_ENTER_RANGE + spec.length / 2 + 1) return err("Walk up to the car");
         if (car.id === RV_ID && !canBoard(car)) return err("Wait till it stops");
+        // A cop at the wheel (VEH3): pull them out if the cruiser has (nearly) stopped and take it.
+        const cop = car.driver?.startsWith("n:") ? car.driver : null;
+        if (cop && Math.abs(car.speed) > 4) return err("It's moving too fast");
+        if (cop) {
+          const n = this.api.mod<NpcsModule>("npcs")?.get(cop), out = carExitSpot(car, spec, 0);
+          if (n) { n.x = out.x; n.z = out.z; n.anim = "idle"; }
+          car.driver = null;
+          this.api.send(null, { t: "car_fx", car: car.id, fx: "jack" });
+        }
+        // Taking a police car (from its cop, a roadblock or the station) is a crime the police see at once;
+        // it's a stolen world car from now on, so the police unit lets go of it (wanted.ts).
+        if (!car.driver && car.owner === "police") {
+          car.owner = "world";
+          delete car.siren;
+          this.api.mod<WantedModule>("wanted")?.alarm({ kind: "carjack", x: car.x, z: car.z, by: p.id, victim: "cop" });
+        }
         if (!car.driver) car.driver = p.id;
         else if (car.passengers.length < spec.seats - 1 + (car.id === RV_ID ? RV_STANDING : 0)) car.passengers.push(p.id);
         else return err("Car's full");
@@ -461,7 +480,14 @@ export class CarsModule implements RoomModule {
         car.crashAt = now;
         // kJ -> hp the way the client sim counts wreckage (kJ / spec.hp of the whole bar); one report takes at most 35%.
         const spec = carSpec(car.model)!;
-        this.damage(car.id, Math.min(CAR_HP * 0.35, (msg.kj / spec.hp) * CAR_HP), null);
+        this.damage(car.id, Math.min(CAR_HP * 0.3, ((msg.kj * CRASH_DAMAGE) / spec.hp) * CAR_HP), null);
+        return;
+      }
+      case "car_siren": {
+        const car = p.inCar ? this.cars.get(p.inCar) : undefined;
+        if (!car || car.driver !== p.id || carSpec(car.model)?.class !== "emergency") return;
+        if (msg.on) car.siren = true; else delete car.siren;
+        this.changed(car.id);
         return;
       }
       case "car_move": {

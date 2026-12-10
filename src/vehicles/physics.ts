@@ -4,7 +4,7 @@
 // follows, so cars slide a little in fast corners; the handbrake drops rear grip for a proper skid.
 // Facing: ry = 0 looks down +Z; forward = (sin ry, cos ry). steer +1 turns right (as seen from behind).
 
-import type { CarSpec } from "../../shared/cars";
+import { CRASH_DAMAGE, type CarSpec } from "../../shared/cars";
 import type { Collider } from "../../shared/colliders";
 
 export interface CarInput {
@@ -129,7 +129,7 @@ export function createCarSim(spec: CarSpec, opts: { bounds?: Bounds; x?: number;
       for (let s = 0; s < steps; s++) { sub(h, input, collide); for (let k = 0; k < nOthers; k++) hitCar(others![k], h); }
       if (sim.impact < MIN_DAMAGE_HIT) return 0;
       const kj = (0.5 * spec.mass * sim.impact * sim.impact) / 1000;
-      sim.damage = Math.min(1, sim.damage + kj / spec.hp);
+      sim.damage = Math.min(1, sim.damage + (kj * CRASH_DAMAGE) / spec.hp);
       return kj;
     },
   };
