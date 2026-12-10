@@ -47,6 +47,10 @@ function navKeys(scope: HTMLElement, e: KeyboardEvent, axis: "y" | "x" = "y"): b
   return true;
 }
 
+/** The GitHub feedback form (.github/ISSUE_TEMPLATE/feedback.yml). */
+export const FEEDBACK_URL = "https://github.com/Min3scon/idk/issues/new?template=feedback.yml";
+const openFeedback = () => void window.open(FEEDBACK_URL, "_blank", "noopener");
+
 function button(label: string, cls: string, onClick: () => void, onHover?: () => void): HTMLButtonElement {
   const b = h("button", "lm-btn lm-nav " + cls, label);
   b.type = "button";
@@ -293,7 +297,9 @@ export function openSettings(root: HTMLElement, opts: { onClose(): void }): Clos
   tabs.setAttribute("role", "tablist");
   const body = h("div", "lm-tab-body");
   const done = button("DONE", "lm-primary lm-done", () => opts.onClose());
-  card.append(title, tabs, body, done);
+  const feedback = button("SEND FEEDBACK", "lm-reset", openFeedback);
+  feedback.title = "Opens a short form on GitHub";
+  card.append(title, tabs, body, feedback, done);
   el.appendChild(card);
   el.addEventListener("pointerdown", (e) => {
     if (e.target === el) opts.onClose();
@@ -566,6 +572,7 @@ export function openPauseMenu(root: HTMLElement, opts: PauseOpts): Close {
     item("Resume", "Back into it.", () => opts.onResume(), opts.onHover),
     item("Settings", "Controls, graphics, sound.", () => opts.onSettings(), opts.onHover),
     item("Achievements", "What you've pulled off so far.", () => opts.onAchievements(), opts.onHover),
+    item("Send feedback", "Tell us what to fix or add. Opens a short form.", openFeedback, opts.onHover),
     leave,
   );
   const list = h("ul", "hm-crew");
