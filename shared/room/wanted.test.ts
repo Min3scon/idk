@@ -236,3 +236,11 @@ test("cop cars follow the roads round a corner to the target", () => {
   }
   assert.ok(left <= 2, "arrived");
 });
+
+test("a crime inside an interior puts the police at that building's front door", async () => {
+  const { street } = await import("./wanted");
+  const { DOORS, interiorFor } = await import("../interiors");
+  const b = DOORS.findIndex((d) => !!d), it = interiorFor(b);
+  assert.deepEqual(street(it.exit.x, it.exit.z), { x: DOORS[b]!.x, z: DOORS[b]!.z });
+  assert.deepEqual(street(12, -40), { x: 12, z: -40 });
+});

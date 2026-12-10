@@ -16,10 +16,11 @@ const shop = (kind: string) => PLACES.filter((q) => q.kind === kind).map((p) => 
 
 function setup(kind: string, o: { rng?: () => number } = {}) {
   let t = 1_000_000;
+  let rng = o.rng ?? seeded(7);
   const sent: { to: string | null; msg: ServerMsg }[] = [];
   const crimes: { kind: string; by: string }[] = [], alarms: { kind: string; by: string }[] = [];
   const wanted = { name: "wanted", crime: (c: { kind: string; by: string }) => void crimes.push(c), alarm: (c: { kind: string; by: string }) => void alarms.push(c) } as RoomModule;
-  const room = new Room({ code: "ABCD", now: () => t, rng: o.rng ?? seeded(7), send: (to, msg) => sent.push({ to, msg }), modules: [wanted] });
+  const room = new Room({ code: "ABCD", now: () => t, rng: () => rng(), send: (to, msg) => sent.push({ to, msg }), modules: [wanted] });
   const mods = (room as unknown as { modules: RoomModule[] }).modules, mod = <T,>(n: string) => mods.find((m) => m.name === n) as T;
   const players = (room as unknown as { players: Map<string, { x: number; z: number; cash: number; look: Look }> }).players;
   const a = room.join("s1", { t: "join", room: "ABCD", name: "Ann", look, level: 1, key: "ka" })!;
@@ -32,6 +33,8 @@ function setup(kind: string, o: { rng?: () => number } = {}) {
   const npcs = mod<NpcsModule>("npcs"), inv = mod<InventoryModule>("inventory");
   return {
     room, me, a, b, it, till, sent, crimes, alarms, inv, counter,
+    /** A calm clerk: the next roll (the shotgun chance) comes up high. */
+    calm: () => { const r0 = rng; rng = () => { rng = r0; return 0.99; }; },
     send: (m: ClientMsg) => room.handle(a, m),
     clerk: () => [...npcs.all()].find((n) => n.kind === "clerk" && Math.hypot(n.x - till.x, n.z - till.z) < 2)!,
     ev: (e: string) => sent.filter(({ msg }) => msg.t === "shop" && msg.ev === e).map(({ msg }) => msg as Record<string, unknown>),
@@ -119,9 +122,9 @@ test("the gun shop clerk always goes for the shotgun", () => {
 
 test("the till refills the next in-game day", () => {
   const s = setup("diner", { rng: seeded(5) });
-  s.clerk().brave = false;
   s.inv.add(s.a, "pistol");
   s.send({ t: "inv_select", slot: 0 });
+  s.calm();
   s.send({ t: "shop_rob" });
   s.advance(12_500, 200, { t: "shop_rob_tick", aim: false });
   assert.equal(s.ev("robbed").length, 1, "12 s of threatening fills the bag too");
