@@ -21,6 +21,7 @@ import { CombatModule } from "./room/combat";
 import { NpcsModule } from "./room/npcs";
 import { LobbyModule } from "./room/lobby";
 import { InteriorsModule } from "./room/interiors";
+import { HomesModule } from "./room/homes";
 import { InventoryModule } from "./room/inventory";
 import { WantedModule } from "./room/wanted";
 import { LifeModule } from "./room/life";
@@ -78,6 +79,7 @@ export class Room {
       new NpcsModule(),
       new InteriorsModule(),
       new WantedModule(),
+      new HomesModule(), // before life: talking to the estate agent opens the listings
       new InventoryModule(), // before economy: it takes the "pickup" messages for dropped items
       new LifeModule(),
       new HouseModule(),

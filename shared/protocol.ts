@@ -23,6 +23,7 @@ import type { InteriorsClientMsg, InteriorsServerMsg } from "./room/interiors";
 import type { InventoryClientMsg, InventoryServerMsg, ItemId } from "./items";
 import type { WantedClientMsg, WantedServerMsg } from "./room/wanted";
 import type { HouseClientMsg, HouseServerMsg, HouseState } from "./room/house";
+import type { HomesClientMsg, HomesServerMsg, HomesState } from "./room/homes";
 
 export interface Look {
   /** Body colour, CSS hex like "#5ad1ff". */
@@ -318,6 +319,8 @@ export interface RoomState {
   combat?: CombatPublic;
   /** The House: shared jackpot, Rocket Rover, the big wheel, heaters (shared/room/house.ts). */
   house?: HouseState;
+  /** Owned homes and the sleep vote (shared/room/homes.ts). */
+  homes?: HomesState;
 }
 
 // ---- client -> server ----
@@ -341,7 +344,8 @@ export type ClientMsg =
   | LobbyClientMsg
   | InteriorsClientMsg
   | InventoryClientMsg
-  | WantedClientMsg;
+  | WantedClientMsg
+  | HomesClientMsg;
 
 // ---- server -> client ----
 
@@ -368,6 +372,7 @@ export type ServerMsg =
   | InteriorsServerMsg
   | InventoryServerMsg
   | WantedServerMsg
+  | HomesServerMsg
   | LobbyServerMsg;
 
 // ---- punching ----
