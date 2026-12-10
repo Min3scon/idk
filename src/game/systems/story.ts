@@ -30,6 +30,8 @@ let cutAt = -1, inScene = false;
 /** Cards and texts held back while a film or a scene plays. */
 const queue: (() => void)[] = [];
 let card: HTMLElement | null = null, cardUntil = 0;
+/** The last line's subtitle stays up until then: the next queued text waits for it. */
+let holdUntil = 0;
 
 const KIND: Record<string, ThreadKind> = { [SAL]: "shark", [NANA]: "crew", [CHAD]: "other", [VELOURS]: "other" };
 const money = (n: number) => `$${n.toLocaleString("en-US")}`;
@@ -37,7 +39,9 @@ const near = (o: P2, r: number) => Math.hypot(o.x - ctx.me.x, o.z - ctx.me.z) <=
 
 function text(who: string, line: string) {
   phone.messages.push({ from: who, text: line, kind: KIND[who] ?? "other" });
-  subtitle(who, line, Math.min(9000, 2500 + line.length * 45));
+  const ms = Math.min(9000, 2500 + line.length * 45);
+  subtitle(who, line, ms);
+  holdUntil = performance.now() + Math.min(6000, ms);
 }
 
 function showCard(small: string, big: string, body = "", ms = 5200) {
@@ -153,7 +157,7 @@ export const storySystem: System = {
     if (!ctx.net || ctx.net.state.phase !== "playing") return;
     if (shown === undefined) onStory();
     if (card && cardUntil && now > cardUntil) { card.classList.remove("on"); cardUntil = 0; }
-    if (queue.length && !filmOn() && !ctx.modalOpen) queue.shift()!();
+    if (queue.length && !filmOn() && !ctx.modalOpen && performance.now() > holdUntil) queue.shift()!();
     if (now - pinAt > 1000) { pinAt = now; const st = ctx.net.state.story; repin(st ? missionAt(st.ch, st.m) : null); }
     spots();
   },

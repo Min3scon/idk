@@ -62,7 +62,7 @@ test("bets over the chapter's limit are turned away; the host's jump to chapter 
   assert.ok(!s.sent.slice(n).some((x) => x.msg.t === "error" && /limit/.test(x.msg.msg)));
 });
 
-test("the high-limit tables are closed before chapter 4", () => {
+test("the high-limit tables: closed before chapter 4, $50,000 on you in chapter 4, open from chapter 5", () => {
   const s = setup();
   const a = s.join("a");
   s.start(a);
@@ -70,6 +70,15 @@ test("the high-limit tables are closed before chapter 4", () => {
   Object.assign(s.p(a), { x: hl.x, z: hl.z + 1 });
   s.room.handle(a, { t: "sit", table: hl.id });
   assert.match(s.last("error", a)!.msg, /closed/);
+  s.room.handle(a, { t: "story_jump", ch: 4, m: 0 });
+  const errs = s.sent.length;
+  s.room.handle(a, { t: "sit", table: hl.id });
+  assert.match(s.last("error", a)!.msg, /50,000/);
+  assert.ok(s.sent.length > errs);
+  s.room.handle(a, { t: "story_jump", ch: 5, m: 0 });
+  const n = s.sent.filter((x) => x.msg.t === "error").length;
+  s.room.handle(a, { t: "sit", table: hl.id });
+  assert.equal(s.sent.filter((x) => x.msg.t === "error").length, n, "the crew's in");
 });
 
 test("chapter 1: taste-test, sell to the Gravel Twins with a potion in hand, pay Knuckles", () => {
