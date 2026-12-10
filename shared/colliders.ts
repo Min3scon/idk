@@ -5,9 +5,10 @@
 
 import { BANK, BAR, CAGE, FLOOR, HIGH_LIMIT, JOB_BOARD, OBSTACLES, ROPE_GATE, SPAWN, STAGE, TABLES, type TableSpot } from "./layout";
 
+/** h: the top in metres of something low you can vault (fence, bench, bush); missing = too tall (walls, buildings). */
 export type Collider =
-  | { kind: "circle"; x: number; z: number; r: number }
-  | { kind: "box"; minX: number; maxX: number; minZ: number; maxZ: number };
+  | { kind: "circle"; x: number; z: number; r: number; h?: number }
+  | { kind: "box"; minX: number; maxX: number; minZ: number; maxZ: number; h?: number };
 
 const circle = (x: number, z: number, r: number): Collider => ({ kind: "circle", x, z, r });
 const box = (minX: number, maxX: number, minZ: number, maxZ: number): Collider => ({ kind: "box", minX, maxX, minZ, maxZ });

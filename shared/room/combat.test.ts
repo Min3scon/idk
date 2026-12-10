@@ -157,3 +157,15 @@ test("nobody hurts a player sitting in a car: NPC swings and other hits go throu
   combat.damage(ben, 20, null, "fists");
   assert.equal(s.of("hurt").length, 0);
 });
+
+test("a potion (any non-weapon item) in hand is broadcast for everyone's avatar, and in the welcome for late joiners", () => {
+  const s = setup();
+  s.room.handle(s.a, { t: "debug_give", item: "potion", n: 2 });
+  s.room.handle(s.a, { t: "inv_select", slot: 0 });
+  assert.deepEqual(s.of("held").at(-1), { t: "held", id: s.a, weapon: "fists", item: "potion" });
+  const c = s.room.join("s3", join("Cat", "kc"))!;
+  const w = s.sent.filter(({ to, msg }) => to === c && msg.t === "welcome").map(({ msg }) => msg as Extract<ServerMsg, { t: "welcome" }>)[0];
+  assert.equal(w.state.combat?.items?.[s.a], "potion");
+  s.room.handle(s.a, { t: "inv_select", slot: -1 });
+  assert.deepEqual(s.of("held").at(-1), { t: "held", id: s.a, weapon: "fists" });
+});

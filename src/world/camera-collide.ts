@@ -13,7 +13,7 @@ const heights = new WeakMap<Collider, number>();
   for (const c of TOWN_COLLIDERS) if (c.kind === "box") {
     const h = byFoot.get(`${c.minX}|${c.maxX}|${c.minZ}|${c.maxZ}`);
     // shortcut: boxes that are not buildings (casino/arena walls, containers, dumpsters) get a guessed height by size
-    heights.set(c, h ?? (Math.max(c.maxX - c.minX, c.maxZ - c.minZ) > 8 ? 12 : 2.5));
+    heights.set(c, h ?? c.h ?? (Math.max(c.maxX - c.minX, c.maxZ - c.minZ) > 8 ? 12 : 2.5));
   }
 }
 

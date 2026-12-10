@@ -43,13 +43,13 @@ export type CombatServerMsg =
   | { t: "revived"; id: string; by: string; hp: number }
   /** Not revived in time: wakes at the nearest hospital. */
   | { t: "wasted"; id: string; x: number; z: number }
-  /** What a player is holding (for their avatar on everyone's screen). */
-  | { t: "held"; id: string; weapon: WeaponId }
+  /** What a player is holding (for their avatar on everyone's screen): a weapon, or with fists any other item in hand. */
+  | { t: "held"; id: string; weapon: WeaponId; item?: ItemId }
   /** Your health and the gun in your hands (guns: [] when empty-handed), after every change. Ownership is the inventory. */
   | { t: "arsenal"; held: WeaponId; hp: number; armour: number; guns: { id: WeaponId; mag: number; ammo: number; reloadUntil: number }[] };
 
 /** In the welcome's room state, for late joiners. */
-export interface CombatPublic { held: Record<string, WeaponId>; downed: Record<string, number> }
+export interface CombatPublic { held: Record<string, WeaponId>; downed: Record<string, number>; /** Non-weapon items in hand. */ items?: Record<string, ItemId> }
 
 /** Set by a ?debug=1 host page: allows debug_give. Never set on the Node server. */
 export const COMBAT_DEBUG = { on: false };
@@ -61,7 +61,7 @@ const HOSPITALS = PLACES.filter((p) => p.kind === "hospital").map((p) => p.door)
 const MSGS = new Set<string>(["shoot", "reload", "revive", "debug_give"]);
 
 /** guns: fire-rate clocks and reloads per weapon kind (the rounds themselves live in the inventory). */
-interface Fighter { hp: number; armour: number; held: WeaponId; guns: Partial<Record<WeaponId, Gun>>; downedUntil: number; reviving: string | null; reviveStart: number }
+interface Fighter { hp: number; armour: number; held: WeaponId; item?: ItemId | null; guns: Partial<Record<WeaponId, Gun>>; downedUntil: number; reviving: string | null; reviveStart: number }
 
 export class CombatModule implements RoomModule {
   name = "combat";
@@ -73,7 +73,7 @@ export class CombatModule implements RoomModule {
   }
 
   onJoin(p: Player) {
-    this.f.set(p.id, { hp: MAX_HP, armour: 0, held: "fists", guns: {}, downedUntil: 0, reviving: null, reviveStart: 0 });
+    this.f.set(p.id, { hp: MAX_HP, armour: 0, held: "fists", item: null, guns: {}, downedUntil: 0, reviving: null, reviveStart: 0 });
   }
 
   onLeave(p: Player) {
@@ -83,9 +83,10 @@ export class CombatModule implements RoomModule {
 
   state(full: boolean): Partial<RoomState> {
     if (!full) return {};
-    const c: CombatPublic = { held: {}, downed: {} };
+    const c: CombatPublic = { held: {}, downed: {}, items: {} };
     for (const [id, f] of this.f) {
       if (f.held !== "fists") c.held[id] = f.held;
+      if (f.item) c.items![id] = f.item;
       if (f.downedUntil) c.downed[id] = f.downedUntil;
     }
     return { combat: c };
@@ -156,12 +157,12 @@ export class CombatModule implements RoomModule {
   sync(pid: string) {
     const p = this.api.player(pid), f = this.f.get(pid);
     if (!p || !f) return;
-    const w = this.armed(p, f).w;
-    if (w !== f.held) {
+    const w = this.armed(p, f).w, item = w === "fists" ? this.api.mod<InventoryModule>("inventory")?.inHand(pid)?.id ?? null : null;
+    if (w !== f.held || item !== f.item) {
       const g = f.guns[f.held];
-      if (g) g.reloadUntil = 0;
-      f.held = w;
-      this.api.send(null, { t: "held", id: p.id, weapon: w });
+      if (g && w !== f.held) g.reloadUntil = 0;
+      f.held = w; f.item = item;
+      this.api.send(null, { t: "held", id: p.id, weapon: w, ...(item ? { item } : {}) });
     }
     this.sendArsenal(p);
   }
