@@ -15,12 +15,12 @@ import type { System } from "../system";
 export const FORTUNE_BAY = { x: 384, z: -384 };
 
 const COPY: Record<GoalId, { text: string; key: string; hint: string }> = {
-  drive: { text: "Drive the Rover to Fortune Bay", key: "F", hint: "F at the Rover's driver door, then follow the arrow" },
-  steal: { text: "Steal a car", key: "F", hint: "Walk up to any car in town and press F" },
-  rob: { text: "Rob a shop", key: "E", hint: "Hold a weapon at a shop's till and press E" },
-  brew: { text: "Brew a potion", key: "E", hint: "E at the brew station inside the Rover" },
-  sell: { text: "Sell a potion", key: "P", hint: "Buyers text your phone (P). Meet them and sell" },
-  sal: { text: "Pay Sal back", key: "E", hint: "The crew owes $25,000. Pay it at Sal's office" },
+  drive: { text: "Drive the Rover to Fortune Bay", key: "F", hint: "Press F at the Rover's driver door, then follow the arrow" },
+  steal: { text: "Steal a car", key: "F", hint: "Walk up to any car in town and hold F" },
+  rob: { text: "Rob a shop", key: "E", hint: "Buy a weapon at the gun shop (M: map). Hold it at a shop's till, press E" },
+  brew: { text: "Brew a potion", key: "E", hint: "Press E at the brew station inside the Rover" },
+  sell: { text: "Sell a potion", key: "P", hint: "Buyers text your phone (press P). Meet them, press E to sell" },
+  sal: { text: "Pay Sal back", key: "E", hint: "The crew owes $25,000. Press E at Sal's office to pay" },
 };
 
 let ctx: GameCtx;

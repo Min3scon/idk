@@ -44,7 +44,7 @@ export function shopKindOf(it: Pick<Interior, "kind" | "sub">): ShopKind | null 
 
 /** Cash in the till, and the chance the clerk grabs the shotgun under the counter instead (brave clerks: double). */
 export const TILL: Record<ShopKind, { cash: [number, number]; fight: number }> = {
-  convenience: { cash: [150, 400], fight: 0.15 }, gun: { cash: [300, 600], fight: 1 }, clothes: { cash: [250, 550], fight: 0.05 },
+  convenience: { cash: [150, 400], fight: 0.15 }, gun: { cash: [300, 600], fight: 0.6 }, clothes: { cash: [250, 550], fight: 0.05 },
   shoes: { cash: [200, 450], fight: 0.05 }, diner: { cash: [120, 300], fight: 0.1 }, bar: { cash: [200, 500], fight: 0.3 },
   jeweller: { cash: [700, 1400], fight: 0.1 }, barber: { cash: [80, 220], fight: 0.1 }, pawn: { cash: [400, 900], fight: 0.4 },
   garden: { cash: [100, 260], fight: 0.05 }, hardware: { cash: [150, 350], fight: 0.25 },

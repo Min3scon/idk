@@ -590,6 +590,38 @@ test("two tabs of one browser (same pkey) keep their own money through a save, w
   }
 });
 
+test("an old solo save (pkey \"local\", before per-browser keys) comes back under this browser's key", async () => {
+  const { readSave, writeSave } = await import("../src/net/migrate");
+  const storage = () => { const kv = new Map<string, string>(); return { getItem: (k: string) => kv.get(k) ?? null, setItem: (k: string, v: string) => void kv.set(k, v) }; };
+  const old = setup();
+  const o = old.room.join("local", join("Jack", "local"))!; // old solo: key "local", no pkey
+  old.start(o);
+  old.api().give(o, 494, "test");
+  const fresh = storage();
+  writeSave(fresh, old.room);
+  // Opened once on a newer build before this fix: the browser key got an untouched $300 next to it.
+  const reopened = setup({ at: 5_000_000 });
+  reopened.room.restoreRun(readSave(fresh, "ABCD")!);
+  reopened.room.join("x", join("Jack", "tab", "browser-key"));
+  const twice = storage();
+  writeSave(twice, reopened.room);
+  for (const [why, st] of [["only the old key", fresh], ["old key + untouched start wallet", twice]] as const) {
+    const s2 = setup({ at: 9_000_000 });
+    s2.room.restoreRun(readSave(st, "ABCD", "browser-key")!);
+    const me = s2.room.join("x", join("Jack", "tab", "browser-key"))!;
+    assert.deepEqual(s2.money(me), [794, 0], why);
+  }
+  // Progress of its own under the browser key (it played on at $300) is never swapped away.
+  const own = setup({ at: 9_000_000 });
+  own.room.restoreRun(readSave(twice, "ABCD")!);
+  own.api().give(own.room.join("x", join("Jack", "tab", "browser-key"))!, 50, "test");
+  const later = storage();
+  writeSave(later, own.room);
+  const s3 = setup({ at: 9_500_000 });
+  s3.room.restoreRun(readSave(later, "ABCD", "browser-key")!);
+  assert.deepEqual(s3.money(s3.room.join("x", join("Jack", "tab", "browser-key"))!), [350, 0]);
+});
+
 test("Continue: the most recently written save game's room code", async () => {
   const { latestSave, writeSave } = await import("../src/net/migrate");
   const kv = new Map<string, string>();

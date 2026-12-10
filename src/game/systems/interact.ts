@@ -132,7 +132,7 @@ function findNear() {
     const drive = label === "Go inside" && nearCar?.id === RV_ID;
     if (promptBtn.dataset.label !== label + fKey + drive) {
       promptBtn.dataset.label = label + fKey + drive;
-      const chat = nearTable && nearDealer() ? ` <span class="pr-alt">chat <kbd>T</kbd></span>` : drive ? ` <span class="pr-alt">drive <kbd>F</kbd></span>` : "";
+      const chat = nearTable && nearDealer() ? ` <span class="pr-alt">Chat: press <kbd>T</kbd></span>` : drive ? ` <span class="pr-alt">Drive: press <kbd>F</kbd></span>` : "";
       promptBtn.innerHTML = `${label} <kbd>${inCar || fKey ? "F" : "E"}</kbd>${chat}`;
     }
     promptBtn.classList.add("on");

@@ -643,7 +643,7 @@ async function startHost(
   // Host migration / reload: put the saved run back before anyone joins, so every "welcome" carries it.
   // No fresher migration snapshot: continue the crew's save game for this room code, if any.
   const saves = localSaves();
-  const saved = snap ? null : readSave(saves, code);
+  const saved = snap ? null : readSave(saves, code, pkey);
   if (snap) restoreRun(room, snap);
   else if (saved) room.restoreRun(saved);
   onRoom?.(room);

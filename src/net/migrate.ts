@@ -9,6 +9,7 @@
 // challenge cooldowns and per-round challenge counts, seats and positions. Player ids change too (the new
 // Room numbers players as they rejoin), which the UI already handles on "welcome".
 import type { RoomState } from "../../shared/protocol";
+import { START_CASH, keyHash } from "../../shared/room/economy";
 
 export interface RunSnapshot {
   v: 1;
@@ -100,14 +101,27 @@ export function writeSave(storage: SaveStorage | null, room: Saveable, now = Dat
   }
 }
 
-/** Module data for Room.restoreRun, or null. Untrusted: each module validates its own part. */
-export function readSave(storage: SaveStorage | null, code: string): Record<string, unknown> | null {
+/** Module data for Room.restoreRun, or null. Untrusted: each module validates its own part.
+ *  pkey (restoring as this browser): an old solo save's player is handed to it, see adoptOldSolo. */
+export function readSave(storage: SaveStorage | null, code: string, pkey?: string): Record<string, unknown> | null {
   try {
     const o = JSON.parse(storage?.getItem(SAVE_PREFIX + code) ?? "null") as { v?: unknown; code?: unknown; modules?: unknown } | null;
-    return o && o.v === 1 && o.code === code && o.modules && typeof o.modules === "object" && !Array.isArray(o.modules) ? (o.modules as Record<string, unknown>) : null;
+    const m = o && o.v === 1 && o.code === code && o.modules && typeof o.modules === "object" && !Array.isArray(o.modules) ? (o.modules as Record<string, unknown>) : null;
+    return m && pkey ? adoptOldSolo(m, pkey) : m;
   } catch {
     return null;
   }
+}
+
+/** Solo saves before per-browser keys kept the player (money, bag, home, goals) under pkey "local". Hand that to this
+ *  browser's key when it has nothing of its own, or only an untouched start wallet (the old save opened on a newer
+ *  build first): the two key hashes swap everywhere in the save. */
+function adoptOldSolo(m: Record<string, unknown>, pkey: string): Record<string, unknown> {
+  const old = `"${keyHash("local")}"`, mine = `"${keyHash(pkey)}"`;
+  const money = (m.economy as { money?: Record<string, unknown> } | undefined)?.money;
+  const fresh = (w: unknown) => w === undefined || JSON.stringify(w) === `[${START_CASH},0]`;
+  if (pkey === "local" || !money?.[old.slice(1, -1)] || !fresh(money[mine.slice(1, -1)])) return m;
+  return JSON.parse(JSON.stringify(m).split(old).map((part) => part.split(mine).join(old)).join(mine)) as Record<string, unknown>;
 }
 
 /** A client's copy of the crew's save game (so a friend's progress as host is not lost when this browser hosts or

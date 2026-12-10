@@ -115,6 +115,7 @@ function build(ctx: GameCtx) {
   const moment = el("div", "hm-moment", world);
   moment.dataset.zone = "moment";
   let momentUntil = 0, lastEvent: { name: string; blurb: string } | null = null;
+  let laterMoment: [string, number, string] | null = null;
 
   // top right
   const tr = el("div", "hm-tr", world);
@@ -408,6 +409,7 @@ function build(ctx: GameCtx) {
       if (done) { goal.classList.remove("ding"); void goal.offsetWidth; goal.classList.add("ding"); }
     },
     moment(title: string, amount: number, why: string) {
+      if (ctx.modalOpen || ctx.panelTable) return void (laterMoment = [title, amount, why]); // never over a menu or panel
       moment.textContent = "";
       el("small", "", moment, title);
       el("b", amount >= 0 ? "up" : "down", moment, formatDelta(amount));
@@ -486,6 +488,7 @@ function build(ctx: GameCtx) {
       objective.classList.toggle("on", !!objText && !hidden);
       goal.classList.toggle("on", goalOn && !hidden);
       if (moment.classList.contains("on") && now > momentUntil) moment.classList.remove("on");
+      if (laterMoment && !ctx.modalOpen && !ctx.panelTable) { const [t, a, w] = laterMoment; laterMoment = null; api?.moment(t, a, w); }
       if (!hidden && !typing && !ctx.modalOpen && ctx.input.pressed("chat")) {
         left.classList.add("typing");
         ctx.input.releaseMouse();
@@ -508,7 +511,7 @@ function build(ctx: GameCtx) {
       if (lastDeltaAt && now - lastDeltaAt > 2200) { delta.classList.remove("on"); lastDeltaAt = 0; }
       setText(bank, formatMoney(p?.bank ?? 0));
       debtRow.style.display = s.debt > 0 ? "" : "none";
-      setText(debt, formatMoney(s.debt));
+      setText(debt, s.debt > 0 ? `${formatMoney(s.debt)} · Sal collects 06:00` : formatMoney(s.debt));
 
       // wanted: the wanted system's setStars, else state.wanted (number or { stars, searching })
       let n = ext.stars, searching = ext.searching;

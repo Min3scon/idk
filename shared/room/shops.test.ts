@@ -111,17 +111,29 @@ test("a robbery stops when you walk off or go quiet, and pays nothing", () => {
   assert.equal(s.me.cash, cash0);
 });
 
-test("the gun shop clerk always goes for the shotgun", () => {
-  const s = setup("gun");
+test("your first hold-up always works; after that a gun shop clerk may go for the shotgun, with a warning beat", () => {
+  let roll = seeded(5);
+  const s = setup("gun", { rng: () => roll() });
   s.inv.add(s.a, "knife");
   s.send({ t: "inv_select", slot: 0 });
+  s.calm();
+  s.send({ t: "shop_rob" });
+  assert.equal(s.ev("fight").length, 0, "the first one: hands up");
+  assert.equal(s.clerk().mood, "cower");
+  s.advance(12_500, 200, { t: "shop_rob_tick", aim: false });
+  assert.equal(s.ev("robbed").length, 1, "the bag fills without aiming");
+  s.nextDay();
+  s.room.handle(s.a, { t: "exit" });
+  Object.assign(s.me, { x: DOORS[s.b]!.x, z: DOORS[s.b]!.z });
+  s.advance(25_000);
+  s.send({ t: "enter", building: s.b });
+  s.counter();
+  roll = () => 0.1; // under the gun shop's 0.6
   s.send({ t: "shop_rob" });
   assert.equal(s.ev("fight").length, 1);
-  assert.equal(s.ev("rob").length, 0, "no bag");
   const c = s.clerk();
-  assert.equal(c.mood, "fight");
-  assert.equal(c.gun, "shotgun");
-  assert.equal(c.target, s.a);
+  assert.deepEqual([c.mood, c.gun, c.target], ["fight", "shotgun", s.a]);
+  assert.ok(c.lastSwing > 1_037_500, "the warning beat: lastSwing set ahead at the hold-up (was the spawn's 0)");
 });
 
 test("the till refills the next in-game day", () => {

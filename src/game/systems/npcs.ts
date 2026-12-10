@@ -127,6 +127,17 @@ export function bumpPed(x: number, z: number, reach: number, touches: (px: numbe
   return true;
 }
 
+/** People standing within r of (x, z) as circles (networked NPCs on their feet, ambient walkers): you can't walk
+ *  through them and the camera stops in front of them. */
+export function peopleNear(x: number, z: number, r: number, add: (x: number, z: number, r: number) => void) {
+  for (const v of views.values()) {
+    if (!v.av || v.info.mood === "ko" || v.info.mood === "dead") continue;
+    const p = v.av.root.position;
+    if (Math.abs(p.x - x) < r && Math.abs(p.z - z) < r) add(p.x, p.z, 0.4);
+  }
+  ctx.world.townLife.peds.near(x, z, r, (px, pz) => add(px, pz, 0.35));
+}
+
 /** Networked NPCs (alive) that `touches` says yes to: ids into `out`. For cars running people over. */
 export function npcsTouching(touches: (x: number, z: number) => boolean, out: string[]): number {
   out.length = 0;

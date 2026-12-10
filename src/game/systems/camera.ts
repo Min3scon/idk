@@ -9,6 +9,7 @@ import { chaseCamera, resetChaseCamera } from "../../vehicles/camera";
 import { applyAimCamera } from "../../combat/aim";
 import { camPullSmoother, cameraCollide, collideBoxes, collideCircles } from "../../world/camera-collide";
 import { roverSolids } from "./rover";
+import { peopleNear } from "./npcs";
 import type { GameCtx } from "../context";
 import { actFrame } from "./acts";
 import type { System } from "../system";
@@ -26,10 +27,20 @@ let nRv = 0;
 const addRv = (x: number, z: number, r: number) => { if (nRv < rv.length) { const c = rv[nRv++]; c.x = x; c.z = z; c.r = r; } };
 /** Casino pillars (their plinths are wider than the shaft) and the chip fountain. */
 const PILLARS = OBSTACLES.map((o) => ({ x: o.x, z: o.z, r: o.r * 1.4 }));
+/** People around you (NPCs, walkers), refilled each frame: the boom stops in front of them, not inside a head. */
+const ppl = Array.from({ length: 12 }, () => ({ x: 0, z: 0, r: 0 }));
+let nPpl = 0;
+const addPpl = (x: number, z: number, r: number) => { if (nPpl < ppl.length) { const c = ppl[nPpl++]; c.x = x; c.z = z; c.r = r; } };
+function peoplePull(head: Vector3, pos: Vector3): number {
+  nPpl = 0;
+  for (const n of ctx.world.props.npcs) if (Math.abs(n.x - head.x) < 7 && Math.abs(n.z - head.z) < 7) addPpl(n.x, n.z, 0.45);
+  peopleNear(head.x, head.z, 7, addPpl);
+  return nPpl ? collideCircles(head, pos, pulled, ppl, head.y + 0.35, nPpl) : 1;
+}
 function collide(head: Vector3, pos: Vector3, dt: number, onFoot = false) {
   nRv = 0;
   if (onFoot) roverSolids(head.x, head.z, addRv); // not from a seat: the chase camera would hit the van it follows
-  const k = Math.min(cameraCollide(head, pos, pulled), nRv ? collideCircles(head, pos, pulled, rv, groundY(head.x, head.z) + 3.4, nRv) : 1);
+  const k = Math.min(cameraCollide(head, pos, pulled), nRv ? collideCircles(head, pos, pulled, rv, groundY(head.x, head.z) + 3.4, nRv) : 1, onFoot ? peoplePull(head, pos) : 1);
   pos.lerpVectors(head, pos, smoothPull(k, dt));
 }
 /** Seconds left to swing the camera round to face the table you just sat at. */
@@ -118,8 +129,8 @@ function placeCamera(dt: number) {
   const camX = camTarget.x + ox * d, camZ = camTarget.z + oz * d;
   camPos.set(camX, Math.max(groundY(camX, camZ) + 0.35, camTarget.y + oy * d), camZ);
   if (outdoors) collide(camTarget, camPos, dt, !seat);
-  else if (!challenge && !inside) camPos.lerpVectors(camTarget, camPos, smoothPull(collideCircles(camTarget, camPos, pulled, PILLARS, 5.6), dt));
-  else if (inside) camPos.lerpVectors(camTarget, camPos, smoothPull(collideBoxes(camTarget, camPos, pulled, inside.walls, inside.height), dt));
+  else if (!challenge && !inside) camPos.lerpVectors(camTarget, camPos, smoothPull(Math.min(collideCircles(camTarget, camPos, pulled, PILLARS, 5.6), seat ? 1 : peoplePull(camTarget, camPos)), dt));
+  else if (inside) camPos.lerpVectors(camTarget, camPos, smoothPull(Math.min(collideBoxes(camTarget, camPos, pulled, inside.walls, inside.height), seat ? 1 : peoplePull(camTarget, camPos)), dt));
   camera.position.copy(camPos);
   camera.lookAt(camTarget.x, camTarget.y + 0.15, camTarget.z);
   applyAimCamera(camera, me.x, me.z, cam.yaw, cam.pitch, ctx.combat.aim, dt);
