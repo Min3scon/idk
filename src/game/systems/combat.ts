@@ -20,6 +20,7 @@ import { boomSound, emptySound, gunSound, hitSound, reloadSound } from "../../co
 import { npcOnRay, npcTarget, punchNpc } from "./npcs";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
+import { doAct } from "./acts";
 import { inv } from "../../hud/inventory";
 
 let ctx: GameCtx;
@@ -233,7 +234,7 @@ function onHurt(m: Extract<ServerMsg, { t: "hurt" }>) {
     if (m.blast) { me.vx += m.dx * 8; me.vz += m.dz * 8; }
     if (m.downedUntil) {
       myDownedUntil = m.downedUntil;
-      if (reviving) { net.send({ t: "revive" }); reviving = null; }
+      if (reviving) { net.send({ t: "revive" }); reviving = null; doAct("stop"); }
       if (ctx.panelClose) ctx.panelClose();
       if (ctx.talking) ctx.talking.close();
     }
@@ -307,8 +308,8 @@ function updateRevive(free: boolean) {
     if (free && d < nd) { near = id; nd = d; }
   }
   const holding = !!near && input.down("interact");
-  if (holding && reviving !== near) { reviving = near; reviveStart = performance.now(); net.send({ t: "revive", target: near! }); }
-  if (!holding && reviving) { net.send({ t: "revive" }); reviving = null; }
+  if (holding && reviving !== near) { reviving = near; reviveStart = performance.now(); net.send({ t: "revive", target: near! }); doAct("cpr", near!); }
+  if (!holding && reviving) { net.send({ t: "revive" }); reviving = null; doAct("stop"); }
   const name = near ? net.state.players.find((p) => p.id === near)?.name ?? "them" : "";
   hud.prompt(near ? (reviving ? `Reviving ${name}` : `Hold to revive ${name}`) : null, reviving ? Math.min(1, (performance.now() - reviveStart) / REVIVE_MS) : 0);
 }

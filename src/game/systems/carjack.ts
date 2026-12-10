@@ -8,10 +8,14 @@ import { isIndoors } from "../../../shared/town";
 import type { Look } from "../../../shared/protocol";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
+import { doAct } from "./acts";
+
+/** Set by the inventory when a crowbar is in hand: parked cars get pried instead of elbowed. */
+export const smashTool = { crowbar: false };
 
 const SMASH_S = 2;
 let ctx: GameCtx;
-let target = -1, smashing = -1, smashT = 0, elbowT = 0, pending = -1, pendingT = 0;
+let target = -1, smashing = -1, smashT = 0, pending = -1, pendingT = 0, hotwire = false;
 
 const traffic = () => ctx.world.townLife.traffic;
 
@@ -28,7 +32,8 @@ export function stealAmbientCar(): boolean {
   if (target < 0 || pending >= 0 || ctx.myCarId() || ctx.knockedOut()) return false;
   const c = traffic().car(target);
   face(c.x, c.z);
-  if (c.parked && c.locked) { smashing = target; smashT = 0; elbowT = 0; return true; }
+  if (c.parked && c.locked) { smashing = target; smashT = 0; doAct(smashTool.crowbar ? "pry" : "smash"); return true; }
+  if (c.parked) hotwire = true; else doAct("carjack");
   promote(target, false);
   return true;
 }
@@ -60,13 +65,13 @@ export const carjackSystem: System = {
   update(dt) {
     const me = ctx.me;
     target = !ctx.net || ctx.myCarId() || ctx.challenge || ctx.panelTable || isIndoors(me.x, me.z) ? -1 : traffic().nearest(me.x, me.z, CAR_ENTER_RANGE);
-    if (pending >= 0 && (pendingT -= dt) <= 0) { traffic().unhold(pending); pending = -1; } // refused (the host said why)
+    if (pending >= 0 && (pendingT -= dt) <= 0) { traffic().unhold(pending); pending = -1; hotwire = false; } // refused (the host said why)
+    if (hotwire && ctx.myCarId() && !ctx.myAvatar.actKind()) { hotwire = false; doAct("hotwire"); } // parked: under the dash once seated
     if (smashing < 0) return;
     const held = ctx.input.down("enterVehicle") || ctx.input.down("interact");
-    if (smashing !== target || !held || ctx.knockedOut()) { smashing = -1; return; }
-    smashT += dt;
-    if ((elbowT -= dt) <= 0) { elbowT = 0.5; ctx.myAvatar.punch(); } // elbow the glass
-    if (smashT >= SMASH_S) { const i = smashing; smashing = -1; promote(i, true); }
+    if (smashing !== target || !held || ctx.knockedOut()) { smashing = -1; doAct("stop"); return; }
+    smashT += dt; // the smash / pry anim is timed to SMASH_S: glass bursts on the second elbow
+    if (smashT >= SMASH_S) { const i = smashing; smashing = -1; hotwire = true; promote(i, true); }
   },
   onMessage(m) {
     if (m.t === "car_promoted") {

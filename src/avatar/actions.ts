@@ -182,12 +182,13 @@ export const ACT_DEFS: Record<Kind, ActDef> = {
     [1.2, { BodyRX: 1.4 }],
   ] },
   /** on your knees, hands behind your back, head hung, the odd sulky sigh */
-  busted: { loop: true, loopFrom: 0.5, len: 2.2, sticky: true, keys: [
+  busted: { sticky: true, out: 0.4, keys: [
     [0, {}],
     [0.5, { ...KNEEL, Squash: 0.92, BodyRX: 0.1, HeadRX: 0.3, HeadRZ: 0, ArmRX: 0.9, ArmLX: 0.9, ArmRZ: 0.35, ArmLZ: -0.35, Mouth: -0.5, Lid: -0.3, Brow: 0 }],
     [1.2, { HeadRX: 0.4, Squash: 0.88, BodyRX: 0.15 }],
     [1.6, { HeadRX: 0.2, HeadRZ: 0.2, Squash: 0.94, Brow: 0.05 }],
     [2.0, { HeadRZ: 0, Brow: 0 }],
+    [2.8, { HeadRX: 0.3, Squash: 0.9 }],
   ] },
   /** kneel, pump-pump, look at the camera like "is this right?", pump-pump */
   cpr: { loop: true, loopFrom: 0.3, len: 1.5, cam: 0.6, sticky: true, ev: [[0.45, "impact"], [0.75, "impact"]], keys: [
