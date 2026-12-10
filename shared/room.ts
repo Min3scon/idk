@@ -257,7 +257,7 @@ export class Room {
     if (!num(msg.x) || !num(msg.z) || !num(msg.ry)) return;
     // Anti-cheat: seated players are placed by the server; the arena is only reachable during a
     // challenge; and nobody may move faster than the game allows (no speed hacks or teleports).
-    if (p.seat || p.carriedBy || p.inCar) return;
+    if (p.seat || p.carriedBy || p.inCar || p.aboard) return; // aboard: rv_move (car-local) instead, shared/room/lobby.ts
     const inArena = !!p.challenge;
     const b = inArena ? ARENA : p.realm ?? TOWN_BOUNDS;
     const nx = clamp(msg.x, b.minX, b.maxX);

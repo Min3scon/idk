@@ -26,6 +26,7 @@ const ROOF: Partial<Record<CarModel, [number, number]>> = {
   sedan: [1.49, 0.3], taxi: [1.5, 0.3], police: [1.48, 0.3], limo: [1.5, 0.3], hatchback: [1.58, 0.3], muscle: [1.4, 0.3],
   sports: [1.11, 0.6], lowrider: [1.27, 0.45], armoredVan: [1.51, 0.3], putt: [1.33, 0.4], pickup: [1.94, 0.3],
   ambulance: [2.02, 0.3], van: [2.23, 0.3], swat: [2.38, 0.3], monster: [2.95, 0.3],
+  rv: [2.27, 0.6], // the over-cab nose: the driver sits at RV_SIT_Y (rv-mesh.ts) so the face shows in the windscreen
 };
 /** A seated rider's head top is AVATAR_TOP * scale above its root. */
 const AVATAR_TOP = 1.6, ROOF_LINING = 0.08, HIPS = 0.25;

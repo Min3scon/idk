@@ -1,15 +1,12 @@
 // The Lucky Rover: the crew's free RV (DECISIONS 0006/0008/0009, tickets R1/R2). Layout in car-local metres measured
 // from public/models/rv/rv.glb + rv_interior.glb (x = the van's left, z = forward, floor at RV_FLOOR), the door
-// rules both the host and clients use, and the Rover's room: its inside is its own realm far from town, built
-// from rv_interior scaled up RV_SCALE (bigger on the inside; the crew stays the same size).
+// rules both the host and clients use, and the walk-in cabin (RV3): the crew stand inside the real van.
 import type { Collider } from "./colliders";
 
 export const RV_ID = "rv";
 export const RV_COLOR = "#ffd23f";
-/** Teleport-safe: no stepping in or out, or boarding, while it moves faster than this (m/s). */
+/** No walking in, taking or leaving the wheel while it moves faster than this (m/s). Jumping out is always allowed. */
 export const RV_ENTER_MAX_SPEED = 2;
-/** Passengers standing in the aisle on top of the 4 seats. */
-export const RV_STANDING = 2;
 /** A wrecked Rover is towed home to the trailer park after this long. */
 export const RV_RESPAWN_MS = 60_000;
 /** Interior floor height in the van (standing passengers stand on it). */
@@ -18,7 +15,6 @@ export const RV_FLOOR = 0.62;
 export const RV_DOOR = { x: -1.3, z: 1.35 };
 const OUTSIDE = { x: -2.2, z: 1.35 }; // under the awning
 const DRIVER_DOOR = { x: 2.0, z: 2.75 }; // seat_driver is on the van's left
-const INSIDE = { x: -0.3, z: 1.35 }; // in the aisle, clear of the counter end: W walks straight down it (QA Q1 bug 1)
 
 export interface RvPose { x: number; z: number; ry: number }
 
@@ -54,26 +50,42 @@ export function doorAction(rv: RvPose & { speed: number }, x: number, z: number)
 /** Host rule for getting a seat: only while it is (nearly) stopped. */
 export const canBoard = (rv: { speed: number }) => Math.abs(rv.speed) <= RV_ENTER_MAX_SPEED;
 
-// ---- The Rover's room (a realm like ticket 15's interiors: far from town, facing +z, floor at y = 0) ----
+// ---- Walk-in Rover (ticket RV3): the crew stand and walk INSIDE the real van while it drives. Their spot is kept in
+// car-local metres (Player.aboard), so they ride along with it on every screen; rv_interior.glb is drawn in the van at
+// scale 1 (same origin and footprint as rv.glb).
 
-/** Bigger on the inside: rv_interior is drawn this much larger, the crew at their usual size. */
-export const RV_SCALE = 1.35;
-const S = RV_SCALE, RX = 3800, RZ = 3800;
-const at = (lx: number, lz: number) => ({ x: RX + lx * S, z: RZ + lz * S });
-/** Centre of the room (the van's origin), its inside door spot and the way you face coming in. */
-export const RV_REALM = { x: RX, z: RZ, door: at(INSIDE.x, INSIDE.z), doorRy: Math.PI / 2 };
-/** Walkable: the aisle (rv_interior keeps x -0.7..0.6 clear, booth/sofa/bed start at 0.62) from the telly up to the
- *  cab seat backs, plus the doorway (host clamp). */
-export const RV_ROOM = { minX: RX - 1.2 * S, maxX: RX + 0.4 * S, minZ: RZ - 3.3 * S, maxZ: RZ + 2.4 * S };
-/** Door side (client collision): kitchen counter, brew station, fridge and cabinet behind the doorway, the shoe
- *  cubby in front of it (rv_interior.py: counters end at x -0.71). */
-export const RV_ROOM_SOLIDS: readonly Collider[] = [
-  { kind: "box", minX: RX - 1.3 * S, maxX: RX - 0.7 * S, minZ: RZ - 3.4 * S, maxZ: RZ + 0.88 * S },
-  { kind: "box", minX: RX - 1.3 * S, maxX: RX - 0.86 * S, minZ: RZ + 1.85 * S, maxZ: RZ + 2.45 * S },
+/** Walkable cabin, car-local (the player's centre stays RADIUS inside it): the aisle (rv_interior keeps x -0.7..0.6
+ *  clear, booth/sofa/bed start at 0.62) from the telly up to the cab seat backs, plus the doorway. */
+export const RV_CABIN = { minX: -1.2, maxX: 0.62, minZ: -3.3, maxZ: 2.4 };
+/** The inner shell (host clamp; the client walks the tighter RV_CABIN with the furniture). */
+export const RV_SHELL = { minX: -1.22, maxX: 1.22, minZ: -3.92, maxZ: 3.42 };
+/** Door side, car-local: kitchen counter, brew station, fridge and cabinet behind the doorway, the shoe cubby in front of
+ *  it (rv_interior.py: counters end at x -0.71). */
+export const RV_CABIN_SOLIDS: readonly Collider[] = [
+  { kind: "box", minX: -1.3, maxX: -0.7, minZ: -3.4, maxZ: 0.88 },
+  { kind: "box", minX: -1.3, maxX: -0.86, minZ: 1.85, maxZ: 2.45 },
 ];
+/** Just inside the side door, and the way you face stepping in (towards +x, the far wall). */
+export const RV_IN = { x: -0.75, z: 1.35, ry: Math.PI / 2 };
+/** Standing up from the driver's seat: in the aisle behind it, facing the back. */
+export const RV_BEHIND_WHEEL = { x: 0.1, z: 1.95, ry: Math.PI };
 /** Where you stand to use the brew station (rv_interior.py brew_station at x -0.97 on the door-side counter). */
-export const RV_BREW = at(-0.45, 0.1);
+export const RV_BREW = { x: -0.25, z: 0.1 };
+export const RV_BREW_R = 1.0;
+/** Reach (m) of a home lab's brewing gear (H1/H2). */
 export const BREW_R = 1.6;
-export const inRvRoom = (x: number, z: number) => x >= RV_ROOM.minX - 0.5 && x <= RV_ROOM.maxX + 0.5 && z >= RV_ROOM.minZ - 0.5 && z <= RV_ROOM.maxZ + 0.5;
-/** Standing at the inside of the side door (E steps out). */
-export const realmDoor = (x: number, z: number) => Math.hypot(x - RV_REALM.door.x, z - RV_REALM.door.z) <= 1.2;
+/** Reach (m) for the cabin's E spots. */
+const REACH = 0.9;
+const DRIVE_AT = { x: 0.15, z: 1.95 }, SIT_AT = { x: -0.45, z: 1.95 };
+
+/** What E does inside the Rover at car-local (x, z). */
+export function cabinAction(x: number, z: number): "exit" | "drive" | "sit" | null {
+  const d = (p: { x: number; z: number }) => Math.hypot(x - p.x, z - p.z);
+  const door = d(RV_IN), drive = d(DRIVE_AT), sit = d(SIT_AT), best = Math.min(door, drive, sit);
+  if (best > REACH) return null;
+  return best === door ? "exit" : best === drive ? "drive" : "sit";
+}
+/** Close enough to the wheel to take it (F works from anywhere at the front). */
+export const canReachWheel = (x: number, z: number) => Math.hypot(x - DRIVE_AT.x, z - DRIVE_AT.z) <= REACH + 0.1;
+/** Jumping out faster than this (m/s) is a tumble. */
+export const RV_TUMBLE_SPEED = 4;

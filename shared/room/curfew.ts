@@ -58,7 +58,7 @@ export class CurfewModule implements RoomModule {
   }
   private npcs() { return this.api.mod<NpcsModule>("npcs"); }
   private wanted() { return this.api.mod<WantedModule>("wanted"); }
-  private outside(p: Player) { return !p.realm && !p.challenge && (this.api.mod<InteriorsModule>("interiors")?.buildingOf(p.id) ?? -1) < 0; }
+  private outside(p: Player) { return !p.realm && !p.aboard && !p.challenge && (this.api.mod<InteriorsModule>("interiors")?.buildingOf(p.id) ?? -1) < 0; }
   private say(n: Npc, text: string) { this.npcs()?.say(n.id, text); }
   private tell(p: Player, ev: CurfewServerMsg["ev"], text: string) { this.api.send(p.id, { t: "curfew", ev, text }); }
 

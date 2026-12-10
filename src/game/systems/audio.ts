@@ -9,6 +9,7 @@ import { playSample } from "../../audio/samples";
 import { districtOf, isIndoors } from "../../../shared/town";
 import { interiorFor } from "../../../shared/interiors";
 import { interiorStats } from "./interiors";
+import { roverAboard } from "./rover";
 import { daylightAt } from "../../world/daylight";
 import { currentHour } from "./world";
 import type { Settings } from "../../ui/settings";
@@ -51,9 +52,9 @@ export const audioSystem: System = {
     }
     // Footsteps land on the stride: twice per cycle.
     const ph = me.stepPhase;
-    const district = districtOf(me.x, me.z), indoors = !!me.realm || isIndoors(me.x, me.z);
+    const district = districtOf(me.x, me.z), indoors = !!me.realm || roverAboard() || isIndoors(me.x, me.z);
     if (me.speed > 0.5 && me.grounded && ((lastStepPhase < 0.5 && ph >= 0.5) || ph < lastStepPhase)) {
-      const room = me.realm && interiorStats.inside >= 0 ? interiorFor(interiorStats.inside).kind : null;
+      const room = roverAboard() ? "rover" : me.realm && interiorStats.inside >= 0 ? interiorFor(interiorStats.inside).kind : null;
       if (!playSample(`step_${surfaceAt(me.x, me.z, room)}`)) footstep();
     }
     updateAmbience(dt, district, daylightAt(currentHour).lamps, indoors);

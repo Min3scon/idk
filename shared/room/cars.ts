@@ -9,7 +9,7 @@ import { AMBIENT_MODELS, CAR_CAP, CAR_ENTER_RANGE, CAR_RESALE, CRASH_DAMAGE, MAX
 import { CAR_HP } from "../combat/weapons";
 import { clamp, num, pub, quant, validLook, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
 import type { EconomyModule } from "./economy";
-import { RV_COLOR, RV_ID, RV_RESPAWN_MS, RV_STANDING, canBoard } from "../rv";
+import { RV_COLOR, RV_ID, RV_RESPAWN_MS, canBoard } from "../rv";
 import { RV_SPOT } from "../town";
 import type { NpcsModule } from "./npcs";
 import type { CombatModule } from "./combat";
@@ -187,7 +187,7 @@ export class CarsModule implements RoomModule {
     const speed = Math.abs(car.speed), spec = carSpec(car.model);
     if (!spec || speed < RUN_OVER_MIN) return false;
     const t = kind === "player" ? this.api.player(id) : kind === "npc" ? this.api.mod<NpcsModule>("npcs")?.get(id) : undefined;
-    if (!t || (kind === "player" && (id === p.id || (t as Player).inCar))) return false;
+    if (!t || (kind === "player" && (id === p.id || (t as Player).inCar || (t as Player).aboard))) return false; // aboard: riding inside the Rover
     if (!carHits(car.x, car.z, car.ry, spec.length, spec.width, t.x, t.z, 0.45 + 2 + speed * 0.25)) return false;
     const now = this.api.now();
     if (now - (this.hitAt.get(id) ?? 0) < 800) return false;
@@ -318,6 +318,18 @@ export class CarsModule implements RoomModule {
     p.lastMoveAt = this.api.now();
     p.anim = "idle";
     this.api.send(null, { t: "car", car: carPub(car) });
+    this.api.send(null, { t: "player", player: pub(p) });
+  }
+
+  /** The Rover's driver stands up into its cabin (the lobby module has put them there): the seat empties, the van stops. */
+  standUp(p: Player) {
+    const rv = this.rv();
+    if (rv.driver !== p.id) return;
+    rv.driver = null;
+    rv.speed = 0;
+    p.inCar = null;
+    p.anim = "idle";
+    this.api.send(null, { t: "car", car: carPub(rv) });
     this.api.send(null, { t: "player", player: pub(p) });
   }
 
@@ -459,7 +471,7 @@ export class CarsModule implements RoomModule {
           this.api.mod<WantedModule>("wanted")?.alarm({ kind: "carjack", x: car.x, z: car.z, by: p.id, victim: "cop" });
         }
         if (!car.driver) car.driver = p.id;
-        else if (car.passengers.length < spec.seats - 1 + (car.id === RV_ID ? RV_STANDING : 0)) car.passengers.push(p.id);
+        else if (car.id !== RV_ID && car.passengers.length < spec.seats - 1) car.passengers.push(p.id); // the Rover: walk in (lobby.ts)
         else return err("Car's full");
         p.inCar = car.id;
         p.x = car.x;

@@ -228,7 +228,7 @@ export class HomesModule implements RoomModule {
 
   /** Remember where you stand outdoors (not inside, in the Rover or in a challenge). */
   private mark(p: Player) {
-    if (!p.pkey || !p.connected || p.realm || p.challenge) return;
+    if (!p.pkey || !p.connected || p.realm || p.aboard || p.challenge) return;
     // In a car: its door, not its middle (a reload puts nobody back in a car).
     const car = p.inCar ? this.api.mod<CarsModule>("cars")?.get(p.inCar) : undefined, spec = car && carSpec(car.model);
     const at = car && spec ? carExitSpot(car, spec, car.driver === p.id ? 0 : car.passengers.indexOf(p.id) + 1) : p;
@@ -391,7 +391,7 @@ export class HomesModule implements RoomModule {
     this.nextWhere = now + 15_000;
     // Browsers keep the run from state messages (reloads, host migration): resend when someone's wandered off.
     for (const p of this.api.players()) {
-      if (!p.pkey || !p.connected || p.realm || p.challenge) continue;
+      if (!p.pkey || !p.connected || p.realm || p.aboard || p.challenge) continue;
       const w = this.where.get(keyHash(p.pkey));
       if (!w || Math.hypot(p.x - w[0], p.z - w[1]) > 25) return this.api.sendState();
     }

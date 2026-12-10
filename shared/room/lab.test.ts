@@ -99,7 +99,7 @@ test("home is the safe base: brewing at home never draws the police; brewing in 
   s.ctl.forced = null;
   assert.equal(brewed(s, s.ann.id)?.bottles, 5);
   assert.equal(wanted.stars(s.ann.id), 0, "never at home");
-  Object.assign(s.ben.p, RV_BREW);
+  Object.assign(s.ben.p, { aboard: { ...RV_BREW, ry: 0 } }); // in the Rover at its brew station (car-local)
   s.ctl.forced = 0.99;
   brew(s, s.ben, "Rover Fizz");
   assert.equal(wanted.stars(s.ben.id), 0, "a lucky Rover brew");
