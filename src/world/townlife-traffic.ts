@@ -20,6 +20,7 @@ import { glow, toon } from "./materials";
 import { add, edgeLookup, merged, type Parts, type RoadGraph } from "./townlife-geo";
 import { createTrack, pushSample, sampleAt } from "../npc/net/interp";
 import type { TrafficInfo } from "../../shared/room/traffic";
+import { soft } from "./soft";
 
 const B = new BoxGeometry(1, 1, 1), S = new SphereGeometry(1, 12, 8), C = new CylinderGeometry(1, 1, 1, 14), CO = new ConeGeometry(1, 1, 10);
 
@@ -207,7 +208,9 @@ export function createTraffic(graph: RoadGraph, count: number, rand: () => numbe
   const lm = new Matrix4(), lq = new Quaternion(), lv = new Vector3(), ls = new Vector3(0.1, 0.1, 0.1);
   const cornerOf = (k: number) => nodes[k].trim * 0.95 + 0.6;
   // there are ~330 light junctions: only those within TL_FAR are drawn, the full model within TL_NEAR, the far LOD beyond
-  const TL_NEAR = quality === "high" ? 90 : 50, TL_FAR = quality === "high" ? 320 : 220;
+  const TL_NEAR = soft.on ? 0 : quality === "high" ? 90 : 50, TL_FAR = soft.on ? 100 : quality === "high" ? 320 : 220;
+  // software tier: cars drawn only within 60 m, full car meshes only within 14 m (the drive logic is the same)
+  const hide = soft.on ? 60 : HIDE, near = soft.on ? 14 : NEAR;
   /** Lights near the viewer and their lit lamps for a stage: the east-west head (lenses +-x, 3.4 m towards -z from the pole)
    *  and the north-south one (lenses +-z, 3.4 m towards -x); red 5.25, amber 4.95, green 4.65 m up, 0.19 m out
    *  (assets-src/prop/trafficlight.py). Re-run 4x a second and when the stage changes. */
@@ -638,13 +641,13 @@ export function createTraffic(graph: RoadGraph, count: number, rand: () => numbe
   function draw(c: Car, i: number, t: number, dt: number, vx: number, vz: number) {
     lastVX = vx; lastVZ = vz;
     const d = Math.hypot(c.x - vx, c.z - vz);
-    if (c.gone || d > HIDE || (c.parked && c.spot < 0)) {
+    if (c.gone || d > hide || (c.parked && c.spot < 0)) {
       if (!c.hidden) { hideInstances(c, i); dropMesh(c); c.hidden = true; }
       return;
     }
     c.hidden = false;
-    if (c.mesh && d > NEAR + 5) dropMesh(c);
-    else if (!c.mesh && d < NEAR) takeMesh(c);
+    if (c.mesh && d > near + 5) dropMesh(c);
+    else if (!c.mesh && d < near) takeMesh(c);
     const bounce = c.parked ? 0 : Math.abs(Math.sin(t * 7 + c.phase)) * 0.05 * Math.min(1, c.v / 4) + 0.02;
     const ry = Math.atan2(c.fx, c.fz);
     blink(c, i, ry);

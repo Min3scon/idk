@@ -15,6 +15,7 @@ import { oof, yelp } from "../../audio/voices";
 import { playSound } from "../../ui/sounds";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
+import { soft } from "../../world/soft";
 
 // Weak PCs draw fewer, closer people (each avatar is a handful of draw calls); the host sends up to 160 m.
 const LOD_DIST = 45, LOD_STEP = 1 / 15, STALE_MS = 1500, POOF_MS = 8000, RENDER_DELAY = 130;
@@ -214,6 +215,7 @@ export const npcsSystem: System = {
     ctx = c;
     puffs = createPuffs(c.scene);
     if (c.quality === "high") { maxAvatars = 40; drawR = 95; }
+    if (soft.on) { maxAvatars = 8; drawR = 40; } // software tier: at most 8 people drawn, within 40 m
   },
   update(dt, now) {
     puffs.update(dt);

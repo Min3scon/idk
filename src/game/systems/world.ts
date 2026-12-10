@@ -25,6 +25,9 @@ import { createTownLife } from "../../world/townlife";
 import { onSettingsChange, type Settings } from "../../ui/settings";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
+import { soft } from "../../world/soft";
+/** Software tier draw distance (m): fog closes in at ~90 m, about the three or four chunks around you. */
+const SOFT_DRAW = 110;
 
 /** Builds the whole world synchronously, in the order the scene has always been filled. */
 export function buildWorld(scene: Scene, quality: "low" | "high", vehicleOpts: VehiclesOpts) {
@@ -110,7 +113,7 @@ function roomHour(now: number) {
 }
 
 function applyDrawDistance(s: Settings) {
-  const d = s.drawDistance === "auto" ? (ctx.quality === "high" ? 400 : 250) : s.drawDistance;
+  const d = soft.on ? SOFT_DRAW : s.drawDistance === "auto" ? (ctx.quality === "high" ? 400 : 250) : s.drawDistance;
   ctx.world.town.setDrawDistance(d);
   ctx.camera.far = d + 20;
   ctx.camera.updateProjectionMatrix();

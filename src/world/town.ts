@@ -22,6 +22,7 @@ import { KIT, kitBuilding, storeys, type KitPiece, type KitPut } from "./town-ki
 import { LISTINGS } from "../../shared/homes";
 import { CHUNK, CHUNK_MARGIN, chunkDist, chunkKey, chunkOf, chunkX, chunkZ, wantedChunks } from "./chunks";
 import { createTerrain } from "./terrain";
+import { soft } from "./soft";
 
 export interface Town {
   root: Group;
@@ -518,9 +519,9 @@ type Slot = { pool: Pool; at: number; n: number };
 interface Built { meshes: Mesh[]; slots: Slot[]; seen: number; near: boolean; kitSlots: Slot[]; nearMesh?: Mesh; farMesh?: Mesh; flat?: Mesh; marksAt: number; marksOff?: boolean }
 const BUDGET_MS = 3, LRU_SPARE = 12;
 /** Chunks this close (m, to their square) show the building kit; the rest the old boxes. Out again past NEAR + 32. */
-const NEAR = { high: 90, low: 40, strip: 60 };
+const NEAR = { high: 90, low: 40, strip: 60, soft: 12 };
 /** Road marks are not drawn on chunks further than this (m): they would z-fight the road and are too thin to read. */
-const MARKS_FAR = 200;
+const MARKS_FAR = 200, MARKS_FAR_SOFT = 60;
 /** Districts whose chunks use the shorter kit ring on high (neon-heavy shopfronts: draw calls). */
 const STRIPPY = new Set(["strip", "casino"]);
 /** Kit pieces drawn at every distance: big silhouettes, few of them. */
@@ -845,7 +846,7 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
   const lod = (b: Built, k: number) => {
     const d = chunkDist(k, wx, wz), nd = nearOf(k);
     if (b.near ? d > nd + 32 : d <= nd) setNear(k, b, !b.near);
-    const off = d > MARKS_FAR;
+    const off = d > (soft.on ? MARKS_FAR_SOFT : MARKS_FAR);
     if (b.flat && off !== b.marksOff) { b.marksOff = off; b.flat.geometry.setDrawRange(0, off ? b.marksAt : Infinity); }
   };
   function free(key: number, b: Built) {
@@ -859,7 +860,7 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
   }
 
   let drawDist = high ? 400 : 250, cam: PerspectiveCamera | undefined;
-  const nearDist = high ? NEAR.high : NEAR.low;
+  const nearDist = soft.on ? NEAR.soft : high ? NEAR.high : NEAR.low;
   const wanted: number[] = [];
   let wx = Infinity, wz = Infinity, wd = 0, frameNo = 0, warm = true;
   let job: Generator<void, Built> | null = null, jobKey = 0, jobMs = 0;

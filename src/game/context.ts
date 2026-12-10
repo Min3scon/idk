@@ -17,6 +17,7 @@ import { sanitizeLook } from "../progress/unlocks";
 import { toastAll } from "../ui/achievements";
 import { loadSettings, onSettingsChange, type Settings } from "../ui/settings";
 import { buildWorld, type World } from "./systems/world";
+import { soft } from "../world/soft";
 
 /** What the local player is doing. Set once per frame by the registry. */
 export type Mode = "menu" | "onFoot" | "driving" | "seated" | "challenge";
@@ -151,6 +152,7 @@ function warnSoftwareGpu() {
 export function createGameCtx(): GameCtx {
   const params = new URLSearchParams(location.search);
   const slowGpu = params.get("q") !== "high" && softwareGpu();
+  soft.on = slowGpu;
   if (slowGpu) warnSoftwareGpu();
   const lowPower = slowGpu || params.get("q") === "low" || (params.get("q") !== "high" && (matchMedia("(pointer: coarse)").matches || navigator.hardwareConcurrency <= 4));
   const quality = lowPower ? "low" : "high";
