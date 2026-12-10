@@ -9,11 +9,15 @@ import { PLACES, type District } from "../town";
 import { BREW_R, RV_BREW } from "../rv";
 import {
   BASES, BATCH, CAULDRON_COST, EFFECTS, LOYALTY, MAX_MIX, ORDER_MS, ORDER_TTL, REFER_AT, REFER_CHANCE, brewEffects, effectNames,
-  fairPrice, hourText, isBase, isEffect, isMixin, likesSample, matches, orderGap, respond, supplyPrice,
+  cleanPotionName, fairPrice, hourText, isBase, isEffect, isMixin, likesSample, matches, orderGap, respond, supplyPrice,
   type BaseId, type Customer, type EffectId, type PotionData,
 } from "../potions";
 import { clamp, num, strip, type Player, type RoomApi, type RoomModule } from "./module";
 import type { InventoryModule } from "./inventory";
+import type { InteriorsModule } from "./interiors";
+import type { HomesModule } from "./homes";
+import { homeSpots } from "../homes";
+import { interiorFor } from "../interiors";
 import { citizen, type LifeModule } from "./life";
 import type { NpcsModule } from "./npcs";
 import { timeOfDay, type ClockModule } from "./clock";
@@ -74,7 +78,13 @@ export class PotionsModule implements RoomModule {
 
   private atStation(p: Player) {
     if (Math.hypot(p.x - RV_BREW.x, p.z - RV_BREW.z) <= BREW_R) return true;
-    this.api.error(p.id, "Use the brew station in the Rover");
+    // or the brewing corner of a crew home (H1)
+    const b = this.api.mod<InteriorsModule>("interiors")?.buildingOf(p.id) ?? -1;
+    if (b >= 0 && this.api.mod<HomesModule>("homes")?.ownedAt(b)) {
+      const at = homeSpots(interiorFor(b)).brew.at;
+      if (Math.hypot(p.x - at.x, p.z - at.z) <= BREW_R) return true;
+    }
+    this.api.error(p.id, "Use the brew station in the Rover or a home's brewing corner");
     return false;
   }
 
@@ -88,12 +98,13 @@ export class PotionsModule implements RoomModule {
     const B = BASES[base];
     if (!this.api.take(p.id, B.cost, "potion base")) return this.api.error(p.id, `The ${B.name} base costs $${B.cost}`);
     for (const [id, n] of need) inv.remove(p.id, id, n);
-    const name = strip(m.name, 24) ?? `${B.name} Potion`, effects = brewEffects(base, mix), value = fairPrice(base, effects);
+    const name = cleanPotionName(strip(m.name, 24)) ?? `${B.name} Potion`, effects = brewEffects(base, mix), value = fairPrice(base, effects);
     const bottles = BATCH[this.cauldron] + Math.round(2 * clamp(num(m.q) ? m.q : 0, 0, 1));
     const data: PotionData = { name, base, effects, value };
-    const left = inv.add(p.id, "potion", bottles, data); // shortcut: bottles that don't fit fizzle out; drop them once inventory exposes dropAt
+    const left = inv.add(p.id, "potion", bottles, data);
+    if (left) inv.dropAt(p.x, p.z, { id: "potion", n: left, data: data as unknown as Record<string, unknown> }); // a full bag: the rest land at your feet
     this.recipes = [{ name, base, mix: [...mix] }, ...this.recipes.filter((r) => r.name !== name)].slice(0, 12);
-    this.api.send(p.id, { t: "feed", text: `Brewed ${bottles - left} ${name}: ${effectNames(effects)}. Worth about $${value} a bottle${left ? ` (${left} didn't fit)` : ""}`, kind: "win" });
+    this.api.send(p.id, { t: "feed", text: `Brewed ${bottles - left} ${name}: ${effectNames(effects)}. Worth about $${value} a bottle${left ? ` (${left} didn't fit: they're on the floor)` : ""}`, kind: "win" });
     if (!this.customers.length) for (let i = 0; i < STARTERS; i++) this.addCustomer(DISTRICTS[0] ?? "oldtown", p.id, this.api.now() + 20_000 + i * 40_000);
     this.api.sendState();
   }
@@ -159,6 +170,9 @@ export class PotionsModule implements RoomModule {
       let near = false;
       for (const p of this.api.players()) if (p.connected && !p.realm && Math.hypot(p.x - o.x, p.z - o.z) < SHOW_R) near = true;
       const c = near ? this.customers.find((x) => x.id === o.cid) : undefined;
+      // a fast reorder: the same person can't still be wandering off from the last deal
+      const was = c && this.left.get(c.id), npcs = this.api.mod<NpcsModule>("npcs");
+      if (c && was !== undefined) { this.left.delete(c.id); if (npcs?.get(was)?.mood === "walk") { npcs.remove(was); life.ambient.delete(was); } }
       const n = c && life.person(o.x, o.z, 0, { ambient: false, seed: c.seed });
       if (!n) continue;
       n.mood = "busy"; n.anim = "phone"; n.until = Infinity;
@@ -186,12 +200,15 @@ export class PotionsModule implements RoomModule {
   }
 
   /** The customer leaves (back into the street crowd, who wander off and despawn far from everyone). */
+  /** customer id -> the NPC that walked off after their last order (removed if they reorder before despawning). */
+  private left = new Map<string, string>();
   private close(o: Order) {
     this.orders.delete(o.id);
     const n = o.npc ? this.api.mod<NpcsModule>("npcs")?.get(o.npc) : undefined;
     if (!n) return;
     n.mood = "walk"; n.anim = "walk"; n.until = this.api.now() + 8000; n.hx = Math.sin(n.ry); n.hz = Math.cos(n.ry);
     this.api.mod<LifeModule>("life")?.ambient.add(n.id);
+    this.left.set(o.cid, n.id);
   }
 
   private sour(c: Customer, now: number) {

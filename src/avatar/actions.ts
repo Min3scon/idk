@@ -304,6 +304,19 @@ export const ACT_DEFS: Record<Kind, ActDef> = {
 
 export const ACT_TRACKS = Object.fromEntries(Object.entries(ACT_DEFS).map(([k, d]) => [k, compile(d, !!d.loop)])) as Record<Kind, ActTrack>;
 
+/** Left-right mirror of a pose: swap the Arm/Leg L and R channels, negate sideways moves and Y/Z rotations. */
+export function mirrorPose(k: Record<string, number>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [c, v] of Object.entries(k)) {
+    const m = c.replace(/^(Arm|Leg)([LR])/, (_, a: string, s: string) => a + (s === "L" ? "R" : "L"));
+    out[m] = c === "BodyX" || /R[YZ]$/.test(c) || /^(Arm|Leg)[LR]Z$/.test(c) ? -v : v;
+  }
+  return out;
+}
+/** Getting in / out on the far side of the car (front passenger, right rear) plays the driver-side act mirrored. */
+export const MIRROR_TRACKS: Partial<Record<Kind, ActTrack>> = Object.fromEntries((["enterCar", "exitCar"] as const).map((k) =>
+  [k, compile({ ...ACT_DEFS[k], keys: ACT_DEFS[k].keys.map(([t, p]) => [t, mirrorPose(p as Record<string, number>)]) } as ActDef, false)]));
+
 const smooth = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 
 /** Blend weight at te seconds into the act: smoothstep in, smoothstep out before a one-shot ends or after stopAt (-1 = not stopped). */

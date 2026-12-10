@@ -271,7 +271,7 @@ export class InventoryModule implements RoomModule {
     return !!this.api.mod<CombatModule>("combat")?.isDowned(p.id) || p.koUntil > this.api.now();
   }
 
-  private dropAt(x: number, z: number, s: ItemStack) {
+  dropAt(x: number, z: number, s: ItemStack) {
     if (this.pickups.size >= MAX_PICKUPS) this.pickups.delete(this.pickups.keys().next().value!);
     const id = "i" + this.nextPickup++;
     this.pickups.set(id, { id, x, z, s, until: this.api.now() + ITEM_PICKUP_MS });

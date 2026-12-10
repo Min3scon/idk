@@ -81,7 +81,8 @@ export class LifeModule implements RoomModule {
     for (const p of players) {
       let have = 0;
       for (const id of this.ambient) { const n = npcs.get(id)!; if (Math.hypot(n.x - p.x, n.z - p.z) < DESPAWN_R) have++; } // everyone still kept counts
-      for (let k = 0; k < 3 && have < want && npcs.count() < NPC_CAP - RESERVED; k++) have += this.spawnNear(p, players, now) || want; // no spot: try next second
+      // driving into town from the desert: a thin street fills twice as fast so the city has life when you arrive
+      for (let k = 0, n = have < want / 2 ? 6 : 3; k < n && have < want && npcs.count() < NPC_CAP - RESERVED; k++) have += this.spawnNear(p, players, now) || want; // no spot: try next second
     }
   }
 

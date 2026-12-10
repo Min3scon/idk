@@ -105,7 +105,7 @@ test("snapshots carry only NPCs near you; full details the first time you see on
   assert.equal(mine[0][0].id, n.id);
   assert.equal(mine[0][0].full?.name, n.name);
   assert.equal(mine[1][0].full, undefined, "details only once");
-  assert.ok(snaps(b).every((l) => l.length === 0), "too far away to see it");
+  assert.ok(snaps(b).every((l) => !l.some((e) => e.id === n.id)), "too far away to see it"); // Bob may have street life of his own
 });
 
 test("hit lines fit what happened: a blast never gets a lunch or punch line", () => {

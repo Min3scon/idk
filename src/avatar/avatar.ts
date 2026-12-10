@@ -26,7 +26,7 @@ import { ANIMS, type Anim, type EmoteId, type Look } from "../../shared/protocol
 import { type Quality, geo, mat, merge, seg } from "./toon";
 import { EMOTE_TRACKS, P, SHOT_TRACKS, addFlinch, addRecoil, poseFor, sampleTrack, shotWeight, FLINCH, type FireKind, type Fx, type Mouth, type Shot, type Track } from "./poses";
 import { type HeldItem } from "./props";
-import { ACT_TRACKS, actEvents, actWeight, type ActEv, type ActProp, type ActTrack } from "./actions";
+import { ACT_TRACKS, MIRROR_TRACKS, actEvents, actWeight, type ActEv, type ActProp, type ActTrack } from "./actions";
 import { ACT_PROP_PARTS } from "./act-props";
 import type { ActKind } from "../../shared/acts";
 import { avatarModelsReady, buildLook, loadAvatarModels } from "./look-parts";
@@ -77,7 +77,7 @@ export interface Avatar {
   /** The emote playing now, or null. */
   emoteId(): EmoteId | null;
   /** Action anim (AN1): layered over the base anim, eased in/out; "stop" eases the current one out. Walking cancels non-sticky acts. */
-  playAct(kind: ActKind): void;
+  playAct(kind: ActKind, mirror?: boolean): void;
   /** The act playing now (not easing out), or null. */
   actKind(): ActKind | null;
   /** 0..1 camera framing strength of the act playing now. */
@@ -927,10 +927,10 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     held.material = parts.mats;
   }
   function endAct() { act = null; actK = null; actW = 0; showProp(heldItem); }
-  function playAct(kind: ActKind) {
+  function playAct(kind: ActKind, mirror = false) {
     if (kind === "stop") { if (act && actStop < 0) actStop = actTe; return; }
     if (act && actW > 0.01) { actHold.set(pose); holdW = actW; }
-    act = ACT_TRACKS[kind]; actK = kind; actTe = 0; actStop = -1; actW = 0;
+    act = (mirror && MIRROR_TRACKS[kind]) || ACT_TRACKS[kind]; actK = kind; actTe = 0; actStop = -1; actW = 0;
     emOn = false;
   }
   const fireAct = (e: ActEv) => {
@@ -1082,7 +1082,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     if (koW > 0.5 || rd === 2) lid = 0.08; // out cold
     const ws0 = weights[4];
     lid *= 1 - ws0 * 0.3; // droopy when sad
-    eyes.scale.set(lid > 1 ? lid : 1, lid, 1);
+    eyes.scale.set(1, lid, 1); // x capped at 1: wide panic eyes poked out through hats (A1b)
     eyes.position.y = eyeY0 + eyeSq * (1 - lid);
     if (glb) eyes.position.x = eyeX0 + (pup[0] + lookY * 0.06) * 0.25;
     pupils.scale.set(1, lid, 1);

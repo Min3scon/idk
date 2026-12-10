@@ -91,6 +91,10 @@ test("robbing a convenience store: hands up, the bag fills faster while you aim,
   s.sent.length = 0;
   s.send({ t: "shop_rob" });
   assert.match(s.errors().join(), /empty|Nobody/);
+  const saved = s.room.save().shops as { robbed: [number, number][] };
+  assert.ok(saved.robbed.some(([b]) => b === s.b), "the emptied till is saved");
+  const r = (s.room as unknown as { modules: { name: string; restoreRun?(d: unknown): void }[] }).modules.find((m) => m.name === "shops")!;
+  r.restoreRun!({ robbed: [[99999, 1], ["x", 2], [s.b, 3]] }); // junk is dropped
 });
 
 test("a robbery stops when you walk off or go quiet, and pays nothing", () => {

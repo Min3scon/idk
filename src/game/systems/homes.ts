@@ -274,7 +274,11 @@ function update() {
     const l = LISTING_AT.get(b);
     if (l && st.owned[l.id]) {
       const s = homeSpots(interiorFor(b));
-      for (const k of Object.keys(VERB) as SpotKind[]) if (Math.hypot(s[k].at.x - me.x, s[k].at.z - me.z) < 1.3) { label(VERB[k], () => use(k, l)); break; }
+      { // the nearest spot wins (bed and stash can stand within 1.3 m of each other)
+        let best: SpotKind | null = null, bd = 1.3;
+        for (const k of Object.keys(VERB) as SpotKind[]) { const d = Math.hypot(s[k].at.x - me.x, s[k].at.z - me.z); if (d < bd) { bd = d; best = k; } }
+        if (best) { const k = best; label(VERB[k], () => use(k, l)); }
+      }
     } else if (b === AGENCY_BUILDING) {
       // the agent's own "Talk to" prompt opens the listings; this is the desk itself, should she be off sick
       const a = agentSpot(), x = a.x + Math.sin(a.ry) * 1.1, z = a.z + Math.cos(a.ry) * 1.1;

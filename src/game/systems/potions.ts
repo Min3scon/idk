@@ -12,6 +12,7 @@ import { phone } from "../../hud/phone";
 import { playSound } from "../../ui/sounds";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
+import { brewingHook } from "./homes";
 import { doAct } from "./acts";
 
 let ctx: GameCtx;
@@ -220,7 +221,7 @@ function updateWaypoint() {
 
 export const potionsSystem: System = {
   name: "potions",
-  init(c) { ctx = c; },
+  init(c) { ctx = c; brewingHook.open = () => open(brewPanel); }, // a home's brewing corner works like the Rover's
   update(_dt, now) {
     if (Math.floor(now / 250) !== Math.floor((now - 17) / 250)) updateWaypoint();
   },

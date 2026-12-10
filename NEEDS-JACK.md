@@ -1,0 +1,22 @@
+# Needs Jack
+
+Things only you can do or decide. Everything else is being done by Claude.
+
+## Try (only a human can check these)
+
+- **Listen to the sounds.** 43 CC0 sounds were wired in overnight, but no one has heard them. The engine
+  loops came from a sci-fi pack and may sound odd. Tell me which ones are bad.
+- **Play with Lucas and Charlie.** The opening cutscene, the casino's Rocket Rover and the big wheel
+  were built to play the same for everyone, but no one has seen them with 2+ real players yet.
+- **Try a weak PC or laptop.** Performance was measured on your RTX 3070 only.
+- **Watch the cutscene with sound on** and tell me what's not 10/10.
+
+## Decide
+
+- **Trailer:** you said only when the game is 100% finished. Tell me when you think it is.
+- **Selling homes:** you can buy houses, flats and apartments, but not sell them back. Want that?
+
+## Housekeeping
+
+- An agent loaded a game room into an old tab in the app's browser pane (it shows a dead
+  localhost:5141 page). Close it whenever.

@@ -17,7 +17,7 @@ import type { CombatClientMsg, CombatPublic, CombatServerMsg } from "./room/comb
 
 import type { NpcSnap, NpcsClientMsg, NpcsServerMsg } from "./room/npcs";
 import type { LifeClientMsg } from "./room/life";
-import type { TrafficInfo, TrafficServerMsg } from "./room/traffic";
+import type { TrafficClientMsg, TrafficInfo, TrafficServerMsg } from "./room/traffic";
 import type { LobbyClientMsg, LobbyServerMsg } from "./room/lobby";
 import type { InteriorsClientMsg, InteriorsServerMsg } from "./room/interiors";
 import type { ShopsClientMsg, ShopsServerMsg } from "./room/shops";
@@ -340,6 +340,7 @@ export type ClientMsg =
   | SettingsClientMsg
   | ChallengesClientMsg
   | CarsClientMsg
+  | TrafficClientMsg
   | ScuffleClientMsg
   | SocialClientMsg
   | CombatClientMsg

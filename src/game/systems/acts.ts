@@ -1,6 +1,7 @@
 // Action anims in game (AN1). My actions: play on my avatar + one `act` event so everyone plays it too.
 // Host-driven ones need no extra traffic: everyone derives them from the host's own messages (a search started or
 // looted, cash handed over, busted, getting in / out of a car, explosions to glance at).
+import { Vector3 } from "three";
 import type { ActKind } from "../../../shared/acts";
 import type { ServerMsg } from "../../../shared/protocol";
 import { ACT_HOOKS, type ActEv } from "../../avatar/avatar";
@@ -12,6 +13,7 @@ import { npcAvatar } from "./npcs";
 
 let ctx: GameCtx | null = null;
 const inCar = new Map<string, string | null>();
+const _p = new Vector3();
 const SEARCH_ACT: Record<string, ActKind> = { drawer: "rummage", locker: "rummage", register: "register", safe: "safeCrack", jewels: "jewelSmash" };
 /** Placeholder sounds until S1 attaches real ones through ACT_HOOKS. */
 const SOUND: Record<ActEv, SoundName> = { impact: "punch", glass: "ko", sparks: "tick", cash: "coin", click: "tick", door: "whoosh", whoosh: "whoosh", junk: "card" };
@@ -31,9 +33,12 @@ function carChange(id: string, now: string | null) {
   if (was === undefined || was === now || !ctx) return;
   const av = ctx.avatarOf(id);
   if (!av) return;
-  if (now && !av.actKind()) av.playAct("enterCar"); // a carjack already shows the hop-in
-  else if (!now) av.playAct("exitCar");
   const car = now ?? was;
+  // far-side seats (front passenger, right rear) climb in and out of their own door: seats with local x < 0 are mirrored
+  const o = car ? ctx.world.vehicles.carObject(car) : undefined, s = now ? ctx.world.vehicles.seatPosition(now, id) : null;
+  const side = o ? o.worldToLocal(_p.set(s?.x ?? av.root.position.x, s?.y ?? av.root.position.y, s?.z ?? av.root.position.z)).x : 1;
+  if (now && !av.actKind()) av.playAct("enterCar", side < 0); // a carjack already shows the hop-in
+  else if (!now) av.playAct("exitCar", side < 0);
   if (car) ctx.world.vehicles.fx(car, "jack"); // the door swings and the car dips
 }
 

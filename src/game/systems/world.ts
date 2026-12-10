@@ -1,6 +1,7 @@
 // World: builds the casino, the town and everything in them at boot; ticks every world module after the camera moves.
 
 import type { Scene } from "three";
+import { carSpec } from "../../../shared/cars";
 import { DAY_MINUTES, START_HOUR } from "../../../shared/room/clock";
 import { isIndoors } from "../../../shared/town";
 import { createVehicles, type VehiclesOpts } from "../../vehicles/manager";
@@ -42,7 +43,15 @@ export function buildWorld(scene: Scene, quality: "low" | "high", vehicleOpts: V
   const vehicles = createVehicles(scene, quality, {
     ...vehicleOpts,
     bodies: (x, z, r, add) => townLife.traffic.bodies(x, z, r, add),
-    knock: (i, jx, jz, px, pz) => townLife.traffic.knock(i, jx, jz, px, pz),
+    knock: (i, jx, jz, px, pz) => {
+      // host traffic: the host knocks its own car (one message per car per 0.3 s of contact); local cars knock here
+      const c = townLife.traffic.car(i), m = c && carSpec(c.model)?.mass;
+      if (!c || c.tid < 0 || !m) return townLife.traffic.knock(i, jx, jz, px, pz);
+      const t = performance.now();
+      if (!ctx?.net || t < (knockAt.get(c.tid) ?? 0)) return;
+      knockAt.set(c.tid, t + 300);
+      ctx.net.send({ t: "traffic_knock", id: c.tid, vx: jx / m, vz: jz / m });
+    },
   });
   const interior = createInteriorView(scene);
   return { casino, effects, machines3d, horseTrack, poker3d, props, bank, extras, dealership, town, sky, casinoExt, townLife, vehicles, interior };
@@ -50,6 +59,7 @@ export function buildWorld(scene: Scene, quality: "low" | "high", vehicleOpts: V
 export type World = ReturnType<typeof buildWorld>;
 
 let ctx: GameCtx;
+const knockAt = new Map<number, number>();
 let wasOutside = false;
 let compiled = false;
 let forced: number | null = null, scale = 1, lampsOn: boolean | null = null;
@@ -63,6 +73,8 @@ export function setTime(hour?: number) {
 }
 /** Debug (__ll.timeScale): how fast the day runs, 1 = the room clock's pace. */
 export function setTimeScale(x: number) { scale = x; }
+/** The opening film (systems/cutscene.ts) points the world at its shot: stream round here, lit indoors or out. */
+export const film = { on: false, x: 0, z: 0, indoors: false };
 
 const dayMs = () => ctx.net?.state.clock?.dayMs ?? DAY_MINUTES * 60_000;
 /** Hour of day as a fraction (timeOfDay's maths without its rounding to minutes); a local clock until we're online. */
@@ -91,6 +103,7 @@ export const worldSystem: System = {
     const t = now / 1000;
     const { casino, effects, props, extras, dealership, townLife, town, casinoExt, bank, poker3d, machines3d, horseTrack } = ctx.world;
     const { me, net } = ctx;
+    const focus = film.on ? film : me;
     casino.update(t, dt);
     effects.update(dt);
     props.update(t, dt);
@@ -101,11 +114,11 @@ export const worldSystem: System = {
     townLife.root.visible = !inside;
     if (inside) town.root.visible = false;
     else {
-      townLife.update(t, dt, me);
-      town.update(t, dt, me, ctx.camera);
+      townLife.update(t, dt, focus);
+      town.update(t, dt, focus, ctx.camera);
     }
     casinoExt.update(t, dt);
-    const outside = !ctx.challenge && !inside && !ctx.me.realm && !isIndoors(ctx.camera.position.x, ctx.camera.position.z);
+    const outside = film.on ? !film.indoors : !ctx.challenge && !inside && !ctx.me.realm && !isIndoors(ctx.camera.position.x, ctx.camera.position.z);
     if (outside !== wasOutside) {
       wasOutside = outside;
       town.setOutside(outside);
@@ -123,7 +136,7 @@ export const worldSystem: System = {
     town.setNight(day.lamps);
     if (day.lamps > 0.5 !== lampsOn) { lampsOn = day.lamps > 0.5; ctx.world.vehicles.setLights(lampsOn); ctx.world.townLife.traffic.setNight(lampsOn); }
     ctx.world.sky.root.visible = outside;
-    if (outside) ctx.world.sky.update(day, ctx.camera, me, t);
+    if (outside) ctx.world.sky.update(day, ctx.camera, focus, t);
     if (net) bank.update(t, net.state.savings ?? 0);
     poker3d.update(t, dt);
     if (net) {
