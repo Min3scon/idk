@@ -3,14 +3,18 @@
 // two-car garage, a bed (sleep till morning when the whole crew agrees), a wardrobe and a safe spot from the police,
 // and furniture from a small catalogue. Listings and placement rules are pure (shared/homes.ts).
 
-import type { CarModel } from "../cars";
-import { AGENCY_BUILDING, AGENT_NAME, LISTING_AT, LISTING_BY, SIGN_RANGE, STASH_ITEMS, VIEW_MS, agentSpot, buyShares, type Listing, type Placed } from "../homes";
+import { carSpec, type CarModel } from "../cars";
+import { RV_ID } from "../rv";
+import { AGENCY_BUILDING, AGENT_NAME, GARAGE_MAX, GARAGE_R, GARAGE_REACH, LISTING_AT, LISTING_BY, MORNING_HOUR, SIGN_RANGE, SLEEP_VOTE_MS, STASH_ITEMS, VIEW_MS, agentSpot, buyShares, type Listing, type Placed } from "../homes";
 import type { FurnitureKind } from "../interiors";
 import { ITEMS, type ItemStack } from "../items";
 import type { ClientMsg, RoomState, ServerMsg } from "../protocol";
 import { keyHash } from "./economy";
 import { num, type Player, type RoomApi, type RoomModule } from "./module";
 import type { InteriorsModule } from "./interiors";
+import type { CarsModule } from "./cars";
+import type { CombatModule } from "./combat";
+import { timeOfDay, type ClockModule } from "./clock";
 import type { InventoryModule } from "./inventory";
 import type { LifeModule } from "./life";
 import type { NpcsModule } from "./npcs";
@@ -129,6 +133,7 @@ export class HomesModule implements RoomModule {
       case "home_chip": this.chip(p, l, mm.amount); break;
       case "home_view": this.view(p, l); break;
       case "home_stash": this.stash(p, l, mm); break;
+      case "home_garage": this.garage(p, l, mm); break;
     }
     return true;
   }
@@ -230,11 +235,74 @@ export class HomesModule implements RoomModule {
       this.owned.set(id, { owner: h.owner.slice(0, 64), name: h.name.slice(0, 24), stash: num(h.stash) && h.stash > 0 ? Math.floor(h.stash) : 0, items, garage: this.cleanGarage(h.garage), furn: this.cleanFurn(id, h.furn) });
     }
   }
-  private cleanGarage(_g: unknown): GarageSlot[] { return []; }
+  private cleanGarage(g: unknown): GarageSlot[] {
+    const ok = (k: Partial<GarageSlot> | null) => !!k && typeof k.model === "string" && !!carSpec(k.model) && typeof k.color === "string";
+    return (Array.isArray(g) ? (g as Partial<GarageSlot>[]) : []).filter(ok).slice(0, GARAGE_MAX).map((k) => ({ model: k.model!, color: k.color!.slice(0, 16), out: null }));
+  }
+
+  /** Two cars: an empty one parked at the garage spot goes in; out they come at the same spot. */
+  private garage(p: Player, l: Listing, m: Extract<HomesClientMsg, { t: "home_garage" }>) {
+    const h = this.owned.get(l.id), cars = this.api.mod<CarsModule>("cars"), g = l.garage;
+    if (!h || !cars) return;
+    if (this.inside(p) >= 0 || Math.hypot(p.x - g.x, p.z - g.z) > GARAGE_REACH) return this.api.error(p.id, "Go round to the garage");
+    if (typeof m.store === "string") {
+      const c = cars.get(m.store);
+      if (!c || c.id === RV_ID || c.wreck || c.driver || c.passengers.length || Math.hypot(c.x - g.x, c.z - g.z) > GARAGE_R) return this.api.error(p.id, "Park an empty car right outside the garage");
+      const back = h.garage.find((k) => k.out === c.id);
+      if (back) back.out = null;
+      else if (h.garage.length >= GARAGE_MAX) return this.api.error(p.id, `The garage holds ${GARAGE_MAX} cars`);
+      else h.garage.push({ model: c.model, color: c.color, out: null });
+      cars.despawn(c.id);
+    } else if (whole(m.take) && h.garage[m.take]) {
+      const k = h.garage[m.take];
+      if (k.out) return this.api.error(p.id, "That one's already out");
+      const c = cars.spawn(k.model, k.color, g.x, g.z, g.ry, "crew", null);
+      if (!c) return this.api.error(p.id, "Too many cars about. Try again in a bit");
+      k.out = c.id;
+    } else return;
+    this.api.sendState();
+  }
+
+  /** A car out of the garage that's gone (written off, cleared away): it's back in the garage. */
+  private garageCheck() {
+    const cars = this.api.mod<CarsModule>("cars");
+    let changed = false;
+    for (const h of this.owned.values()) for (const k of h.garage) {
+      const c = k.out ? cars?.get(k.out) : undefined;
+      if (k.out && (!c || c.wreck)) { k.out = null; changed = true; }
+    }
+    if (changed) this.api.sendState();
+  }
   private cleanFurn(_id: string, _f: unknown): Placed[] { return []; }
 
-  private sleep(_p: Player, _on: boolean) {}
-  private sleepNews() {}
+  /** The first vote comes from a bed in a crew home; everyone else agrees from wherever they are. */
+  private sleep(p: Player, on: boolean) {
+    if (!on) { if (this.votes.delete(p.id)) this.sleepNews(); return; }
+    if (this.votes.has(p.id)) return;
+    if (!this.votes.size) {
+      if (!this.ownedAt(this.inside(p))) return this.api.error(p.id, "Get into bed at a crew home first");
+      this.voteAt = this.api.now();
+    }
+    this.votes.add(p.id);
+    const crew = [...this.api.players()].filter((q) => q.connected);
+    if (crew.every((q) => this.votes.has(q.id))) return this.morning(crew);
+    this.sleepNews();
+  }
+  private sleepNews() {
+    const need = [...this.api.players()].filter((q) => q.connected).length;
+    this.send(null, { t: "home", ev: "sleep", votes: [...this.votes].map((id) => this.api.player(id)?.name ?? "?"), need });
+    this.api.sendState();
+  }
+  private morning(crew: Player[]) {
+    const clock = this.api.mod<ClockModule>("clock"), now = this.api.now(), { day, hour } = timeOfDay(clock.clock, now);
+    const days = (hour < MORNING_HOUR ? day - 1 : day) + MORNING_HOUR / 24;
+    clock.clock = { epoch: Math.round(now - days * clock.clock.dayMs), dayMs: clock.clock.dayMs };
+    for (const q of crew) this.api.mod<CombatModule>("combat")?.heal(q.id, 1000);
+    this.votes.clear();
+    this.send(null, { t: "home", ev: "morning" });
+    this.api.send(null, { t: "feed", text: "Everyone slept like a baby. Rise and shine: it's 07:00!", kind: "info" });
+    this.api.sendState();
+  }
 
   tick(now: number) {
     if (now < this.nextCheck) return;
@@ -249,5 +317,7 @@ export class HomesModule implements RoomModule {
       if (n) { Object.assign(n, { name: AGENT_NAME, mood: "busy", anim: "idle", until: Infinity }); this.agent = n.id; }
     }
     for (const [pid, v] of this.viewing) if (v.until < now) this.viewing.delete(pid);
+    if (this.votes.size && now - this.voteAt > SLEEP_VOTE_MS) { this.votes.clear(); this.sleepNews(); }
+    this.garageCheck();
   }
 }

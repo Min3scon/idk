@@ -181,3 +181,62 @@ test("ownership is saved and restored (junk in the save is ignored), and the own
   assert.equal(ann.p.cash >= 300, true);
   assert.equal(t.homes.home(s.l.id)?.stash, 0);
 });
+
+type Cars = { spawn(m: string, c: string, x: number, z: number, ry: number, o: string, d: string | null): { id: string } | null; get(id: string): { id: string; x: number; z: number } | undefined; despawn(id: string): void };
+
+test("garage: two cars go in from the street outside, come out there, and a lost one is back in the garage", () => {
+  const s = owner(), g = s.l.garage, cars = s.mod<Cars>("cars");
+  s.ann.send({ t: "exit" });
+  s.at(s.ann, g.x + 2, g.z);
+  const park = (m: string) => cars.spawn(m, "#ffffff", g.x, g.z, g.ry, "world", null)!;
+  const store = (id: string) => s.ann.send({ t: "home_garage", listing: s.l.id, store: id });
+  const slots = () => s.homes.home(s.l.id)!.garage.map((k) => [k.model, k.out !== null]);
+  const a = park("sedan"), b = park("taxi"), c = park("van");
+  s.at(s.ann, g.x + 40, g.z);
+  store(a.id);
+  assert.deepEqual(slots(), [], "too far away");
+  s.at(s.ann, g.x + 2, g.z);
+  store(a.id); store(b.id); store(c.id);
+  assert.deepEqual(slots(), [["sedan", false], ["taxi", false]]);
+  assert.equal(cars.get(a.id), undefined);
+  assert.ok(cars.get(c.id), "a third car stays out: the garage holds two");
+  cars.despawn(c.id);
+  store("rv");
+  assert.equal(slots().length, 2);
+  s.ann.send({ t: "home_garage", listing: s.l.id, take: 0 });
+  const out = s.homes.home(s.l.id)!.garage[0].out!;
+  const car = cars.get(out)!;
+  assert.ok(Math.hypot(car.x - g.x, car.z - g.z) < 3);
+  s.ann.send({ t: "home_garage", listing: s.l.id, take: 0 });
+  assert.equal([...s.homes.home(s.l.id)!.garage].filter((k) => k.out).length, 1, "already out");
+  // written off: it's back in the garage (it respawns there)
+  cars.despawn(out);
+  s.advance(1500);
+  assert.deepEqual(slots(), [["sedan", false], ["taxi", false]]);
+  // parking it back in fills its own slot again
+  s.ann.send({ t: "home_garage", listing: s.l.id, take: 1 });
+  store(s.homes.home(s.l.id)!.garage[1].out!);
+  assert.deepEqual(slots(), [["sedan", false], ["taxi", false]]);
+});
+
+test("sleep: someone in bed at a crew home asks, everyone agrees, and it's 07:00 with everyone patched up", () => {
+  const s = owner();
+  const clock = s.mod<{ clock: { epoch: number; dayMs: number } }>("clock");
+  const hour = () => { const t = (s.now() - clock.clock.epoch) / clock.clock.dayMs; return Math.floor((t - Math.floor(t)) * 24); };
+  const combat = s.mod<{ f: Map<string, { hp: number }> }>("combat");
+  combat.f.get(s.ben.id)!.hp = 40;
+  s.advance(6 * 60_000); // 14:00
+  s.ben.send({ t: "home_sleep", on: true });
+  assert.deepEqual(s.room.fullState().homes?.sleep, [], "nobody's in bed");
+  s.ann.send({ t: "home_sleep", on: true });
+  assert.deepEqual(s.room.fullState().homes?.sleep, ["Ann"]);
+  assert.equal(hour(), 14);
+  s.advance(91_000);
+  assert.deepEqual(s.room.fullState().homes?.sleep, [], "the vote lapsed");
+  s.ann.send({ t: "home_sleep", on: true });
+  s.ben.send({ t: "home_sleep", on: true });
+  assert.equal(hour(), 7);
+  assert.deepEqual(s.room.fullState().homes?.sleep, []);
+  assert.equal(combat.f.get(s.ben.id)!.hp, 100);
+  assert.ok(s.sent.some(({ msg }) => msg.t === "home" && msg.ev === "morning"));
+});
