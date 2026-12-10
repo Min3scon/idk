@@ -59,7 +59,7 @@ export class ShopsModule implements RoomModule {
     this.api = api;
     const inv = api.mod<InventoryModule>("inventory");
     if (inv) inv.uses.grog = (p) => {
-      this.api.mod<CombatModule>("combat")?.heal(p.id, 5);
+      inv.eat(p, "grog"); // tipsy even at full health
       this.send(null, { t: "shop", ev: "tipsy", id: p.id, ms: TIPSY_MS });
       return true;
     };
