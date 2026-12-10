@@ -2,7 +2,7 @@
 // the car I drive (sends car_move at 12 Hz, crash energy as car_crash), wheel spin/steer, body roll, dust puffs,
 // honks, engine hum. Health comes from the host (CarState.hp): smoke and dents, fire at 0, a charred wreck after
 // the explosion. Alarms flash and honk; a carjack swings the driver's door open; a smashed window shatters.
-import { Color, DynamicDrawUsage, InstancedMesh, Matrix4, Object3D, Quaternion, Scene, SphereGeometry, Vector3 } from "three";
+import { BoxGeometry, Color, DynamicDrawUsage, InstancedMesh, Matrix4, Mesh, Object3D, Quaternion, Scene, SphereGeometry, Vector3 } from "three";
 import { CAR_HP } from "../../shared/combat/weapons";
 import { carSpec, type CarModel } from "../../shared/cars";
 import type { ClientMsg, CarState } from "../../shared/protocol";
@@ -14,7 +14,6 @@ import { createCarSim, type Bounds, type CarBody, type CarSim, type CollideFn } 
 import type { DriveInput } from "./drive-input";
 import { smoothClock } from "../npc/net/interp";
 import { DRIVER_HANDS, makeSteeringWheel, turnWheel } from "./driver-pose";
-import type { Mesh } from "three";
 import type { Collider } from "../../shared/colliders";
 import { playSample } from "../audio/samples";
 import { playBonk, playHonk, startEngine, startSiren, type Engine } from "./sound";
@@ -96,7 +95,11 @@ interface Car {
   alarmT: number; smashed: boolean;
   /** -1..1 share of full lock, + = right; the steering wheel everyone sees (null: the Rover has its own, software tier none) */
   steerN: number; wheel: Mesh | null;
+  /** Dark underbody between the wheels: riders sunk under a low roof would show their hips below the sills (null: none) */
+  under: Mesh | null;
 }
+
+let underGeo: BoxGeometry | undefined, underMat: ReturnType<typeof toon> | undefined;
 
 const PUFFS = 64;
 /** Emergency models: siren lights while someone drives them (and the wail for the driver). */
@@ -107,11 +110,12 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
   const cars = new Map<string, Car>();
   // Thin posts (street signs, meters: r < 0.25 m) don't stop a car dead, it drives through them (Q3 #11: the Rover got stuck on one).
   const carOut: Collider[] = [];
-  const collide: CollideFn = opts.collide ?? ((x, z, r) => {
+  const world: CollideFn = opts.collide ?? townCollidersNear;
+  const collide: CollideFn = (x, z, r) => {
     carOut.length = 0;
-    for (const c of townCollidersNear(x, z, r)) if (c.kind !== "circle" || c.r >= 0.25) carOut.push(c);
+    for (const c of world(x, z, r)) if (c.kind !== "circle" || c.r >= 0.25) carOut.push(c);
     return carOut;
-  });
+  };
   const bounds = opts.bounds ?? TOWN_BOUNDS;
   let sim: CarSim | null = null, simId: string | null = null;
   let sendT = 0, lastSent = { x: Infinity, z: 0, ry: 0, speed: 0 }, rclock = 0;
@@ -170,6 +174,7 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
       bt: new Float64Array(BUF), bx: new Float64Array(BUF), bz: new Float64Array(BUF), bry: new Float64Array(BUF), bs: new Float64Array(BUF), bn: 0, bi: 0,
       spin: 0, steer: 0, roll: 0, pitch: 0, prevRy: st.ry, prevSpeed: 0, puffT: 0, damage: 0, alarmT: 0, smashed: false,
       steerN: 0, wheel: st.model !== "rv" && quality !== "low" ? makeSteeringWheel() : null,
+      under: ROOF[st.model] && quality !== "low" ? new Mesh((underGeo ??= new BoxGeometry(1, 1, 1).translate(0, 0.5, 0)), (underMat ??= toon(0x15121c))) : null,
     };
     return c;
   }
@@ -275,6 +280,11 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
       c.wheel.position.set(_v.x, _v.y + DRIVER_HANDS.y * s, _v.z + DRIVER_HANDS.z * s);
       c.wheel.scale.setScalar(s);
       turnWheel(c.wheel, c.state.driver ? c.steerN : 0);
+    }
+    if (c.under && c.under.parent !== m.bodyRoll) {
+      m.bodyRoll.add(c.under);
+      c.under.scale.set(spec.width * 0.7, 0.4, spec.length * 0.45);
+      c.under.position.y = 0.03;
     }
     // body roll (lean out of the turn) and pitch (squat on accel, dive on brake)
     const lat = yawRate * sp;
