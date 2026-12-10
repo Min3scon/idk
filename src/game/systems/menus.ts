@@ -1,6 +1,8 @@
 // HUD and menus: title, customise, join, pause, settings, invite; the HUD; money moments, casino events, run progress.
 
 import type { ServerMsg } from "../../../shared/protocol";
+import { EVENT_DEFS } from "../../../shared/events";
+const EVENT_NAMES = new Set(Object.values(EVENT_DEFS).map((d) => d.name));
 import { crowdCheer, crowdGroan } from "../../audio/music";
 import { openNet } from "../../net";
 import { addXp, saveProfile } from "../../progress";
@@ -261,12 +263,14 @@ function onWallet(m: Extract<ServerMsg, { t: "wallet" }>) {
     }
   }
   juice.moneyPop(m.delta, sx, sy);
-  if (m.delta >= 500 && loadSettings().winScreens) juice.bigWin(m.delta, m.reason);
-  else if (m.delta <= -500 && !isStake && loadSettings().winScreens) juice.bigLoss(-m.delta, m.reason);
+  // Casino events get the HUD's own plate (one amount, queued past menus); big screens never cover a menu.
+  const big = loadSettings().winScreens && !ctx.modalOpen && !EVENT_NAMES.has(m.reason);
+  if (m.delta >= 500 && big) juice.bigWin(m.delta, m.reason);
+  else if (m.delta <= -500 && !isStake && big) juice.bigLoss(-m.delta, m.reason);
   else if (m.delta < 0 && !isStake) juice.shake(0.25, 0.3);
   if (m.delta > 0) {
     teamStreak++;
-    if (teamStreak >= 2) juice.streak(teamStreak);
+    if (teamStreak >= 2 && !ctx.modalOpen) juice.streak(teamStreak);
   } else if (!isStake) teamStreak = 0;
   if (m.delta >= 500) crowdCheer();
   else if (m.delta <= -500) crowdGroan();

@@ -10,9 +10,8 @@ export const RV_COLOR = "#ffd23f";
 export const RV_ENTER_MAX_SPEED = 2;
 /** Passengers standing in the aisle on top of the 4 seats. */
 export const RV_STANDING = 2;
-/** An empty Rover with no crew member within RV_LOST_RANGE (or in its room) for this long goes home. */
+/** A wrecked Rover is towed home to the trailer park after this long. */
 export const RV_RESPAWN_MS = 60_000;
-export const RV_LOST_RANGE = 400;
 /** Interior floor height in the van (standing passengers stand on it). */
 export const RV_FLOOR = 0.62;
 /** The side door is on the van's right (-x), hinged at its front edge. */

@@ -361,9 +361,10 @@ export class EconomyModule implements RoomModule {
     this.nextEventAt = ev.endsAt + nextEventDelayMs(rng, 1);
     this.api.send(null, { t: "event", event: ev });
     this.api.send(null, { t: "feed", text: `${ev.name}: ${ev.blurb}`, kind: "info" });
-    // Wallet events (Tax Man, Lucky Penny) hit each player's own cash; the Tax Man only finds you in The House.
+    // Wallet events (Tax Man, Lucky Penny, Slot Jam) hit the cash of players inside The House only: no free money
+    // popping up while you drive across town (a few per in-game day at most, for whoever is at the casino).
     for (const q of crew) {
-      if (ev.kind === "tax_man" && (q.realm || !isIndoors(q.x, q.z))) continue;
+      if (q.realm || !isIndoors(q.x, q.z)) continue;
       const d = walletEffect(ev, q.cash);
       if (d > 0) this.give(q.id, d, ev.name);
       else if (d < 0) this.take(q.id, -d, ev.name);

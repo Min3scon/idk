@@ -123,10 +123,10 @@ export function pickEvent(rng: () => number, now: number, ctx: EventContext): Ca
   } else if (kind === "tax_man") {
     ev.data = { cap: Math.max(0, Math.round(target * TAX_CAP_OF_TARGET)) };
   } else if (kind === "lucky_penny") {
-    // 1-3% of the target, at least 20.
-    ev.data = { amount: Math.max(20, Math.round(target * lerp(0.01, 0.03, clamp01(rng())))) };
+    // A small find, not a payday: the debt is paid by playing, not by waiting.
+    ev.data = { amount: Math.round(lerp(20, 60, clamp01(rng()))) };
   } else if (kind === "slot_jam") {
-    ev.data = { amount: Math.max(30, Math.round(target * lerp(0.02, 0.04, clamp01(rng())))) };
+    ev.data = { amount: Math.round(lerp(30, 80, clamp01(rng()))) };
   }
   return ev;
 }
