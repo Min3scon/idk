@@ -13,6 +13,11 @@ import {
   MeshToonMaterial,
   Object3D,
   Vector3,
+  Matrix4,
+  Skeleton,
+  SkinnedMesh,
+  Sphere,
+  type Bone,
   SphereGeometry,
   Sprite,
   SpriteMaterial,
@@ -548,6 +553,9 @@ function fxGeo(kind: Burst, q: Quality) {
     : new SphereGeometry(kind === "steam" ? 0.08 : 0.04, seg(8, s), seg(6, s)));
 }
 
+/** Part meshes that only serve as bones of the skinned avatar: never drawn, but their children (held items) are. */
+const BONE = new MeshToonMaterial({ visible: false });
+
 export function createAvatar(look: Look, quality: Quality): Avatar {
   const q = quality;
   const root = new Group();
@@ -621,8 +629,13 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
   let bubT = 0;
 
   let current: Look = { ...look };
-  // Blender character kit (look-parts.ts): 8 draw calls; the procedural body above is the fallback.
+  // Blender character kit (look-parts.ts): one rigidly skinned mesh whose bones are the part meshes above (hidden: they
+  // only carry the animated transforms) and three mouth bones (the shown mouth at scale 1). 1 draw call; procedural fallback.
   let glb = false;
+  let skin: SkinnedMesh | null = null;
+  const mouthBones: Record<Mouth, Object3D> = { grin: new Object3D(), o: new Object3D(), frown: new Object3D() };
+  mouthBones.o.scale.setScalar(0);
+  mouthBones.frown.scale.setScalar(0);
   let eyeY0 = 0, eyeX0 = 0, eyeSq = EYE_Y, mouthY0 = 0, mouthZ0 = 0, mouthSq = MOUTH_Y, mouthK = 1;
   let mouthGeos: Record<Mouth, BufferGeometry> | null = null;
   function useModels(l: Look): boolean {
@@ -652,6 +665,16 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     mouthGeos = b.mouths;
     mouth.geometry = mouthGeos.grin; // curMouth is declared further down (TDZ on the first call)
     for (const m of [hair, pupils, brows, outfitExtra, hatMeshes[0], hatMeshes[1], accMesh]) m.visible = false;
+    if (!skin) {
+      mouth.add(mouthBones.grin, mouthBones.o, mouthBones.frown);
+      const bones = [torso, head, armL, armR, legL, legR, eyes, mouthBones.grin, mouthBones.o, mouthBones.frown] as Object3D[] as Bone[]; // SKIN_PARTS order
+      skin = new SkinnedMesh(b.skinned, vc);
+      skin.bind(new Skeleton(bones, bones.map(() => new Matrix4())), new Matrix4());
+      skin.boundingSphere = new Sphere(new Vector3(0, 0.6, 0), 1.6); // hips space: covers raised arms and held poses
+      skin.castShadow = q === "high";
+      hips.add(skin);
+    } else skin.geometry = b.skinned;
+    for (const m of [torso, head, armL, armR, legL, legR, eyes, mouth]) m.material = BONE; // children (held item) still draw
     glb = true;
     return true;
   }
@@ -738,7 +761,10 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
   let sqVel = 0;
   let curMouth: Mouth = "grin";
   function setMouth(m: Mouth) {
-    if (m !== curMouth) { curMouth = m; mouth.geometry = mouthGeos ? mouthGeos[m] : mouthGeo(m, q); }
+    if (m === curMouth) return;
+    curMouth = m;
+    if (mouthGeos) for (const k in mouthBones) mouthBones[k as Mouth].scale.setScalar(k === m ? 1 : 0);
+    else mouth.geometry = mouthGeo(m, q);
   }
   let aim = 0;
   const held = new Mesh<BufferGeometry, MeshToonMaterial | MeshToonMaterial[]>(undefined, mat("#ffffff"));
@@ -1343,6 +1369,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
       bub.tex.dispose();
       bub.sprite.material.dispose();
       fx?.dispose();
+      skin?.skeleton.dispose();
       root.removeFromParent();
       void current;
     },
