@@ -34,7 +34,7 @@ test("reverses, slower than forward", () => {
   const sim = createCarSim(spec);
   run(sim, 10, { throttle: -1, steer: 0, brake: false });
   assert.ok(sim.speed < -1, "moving backwards");
-  assert.ok(sim.speed >= -spec.topSpeed * 0.4 - 1e-9, `reverse capped: ${sim.speed}`);
+  assert.ok(sim.speed >= -spec.topSpeed * 0.45 - 1e-9, `reverse capped: ${sim.speed}`);
   assert.ok(sim.z < -5, "went backwards along -Z");
 });
 
@@ -130,7 +130,7 @@ test("parked car with no input does not creep", () => {
   assert.equal(sim.x, 3); assert.equal(sim.z, 4); assert.equal(sim.ry, 1);
 });
 
-test("every model has full specs; emergency and military rides are not for sale; the server speed cap is unchanged", () => {
+test("every model has full specs; emergency and military rides are not for sale; the server speed cap follows the fastest car", () => {
   const ids = ["putt", "sedan", "taxi", "pickup", "sports", "limo", "monster", "hatchback", "muscle", "van", "police", "swat", "ambulance", "bus", "truck", "armoredVan", "tank", "lowrider", "beachBuggy", "rv"];
   assert.deepEqual(CARS.map((c) => c.model).sort(), [...ids].sort());
   for (const c of CARS) {
@@ -140,7 +140,7 @@ test("every model has full specs; emergency and military rides are not for sale;
   for (const m of ["police", "swat", "ambulance", "armoredVan", "tank"]) assert.equal(carSpec(m)!.price, 0, m);
   assert.equal(carSpec("tank")!.class, "military");
   assert.equal(carSpec("police")!.class, "emergency");
-  assert.equal(MAX_CAR_SPEED, 37.5);
+  assert.equal(MAX_CAR_SPEED, 48.75); // VEH3: every car ~30% faster (Zoomer GT 39 m/s)
 });
 
 test("wall hits cost damage by impact energy (½mv², kJ / hp); gentle nudges and teleports cost nothing", () => {

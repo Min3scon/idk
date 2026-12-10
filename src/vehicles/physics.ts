@@ -77,7 +77,7 @@ const POWERSLIDE_DECEL = 2.5; // handbrake while on the gas: slide, don't stop
 const DRIFT_HOLD = 0.35; // 1/s: drift fades this slowly while you stay on the gas and keep sliding
 const DRIFT_RECOVER = 2.5; // 1/s: grip comes back this fast otherwise
 const BURNOUT_YAW = 1.4; // rad/s: donut spin at full lock
-const REVERSE_SHARE = 0.4; // reverse top speed as a share of topSpeed
+const REVERSE_SHARE = 0.45; // reverse top speed as a share of topSpeed
 const STEER_RATE = 3.2; // rad/s the front wheels turn
 const MAX_STEER = 0.6; // rad at walking pace
 const WALL_BOUNCE = 0.15;
@@ -98,7 +98,7 @@ export function createCarSim(spec: CarSpec, opts: { bounds?: Bounds; x?: number;
   const wheelbase = spec.length * 0.6;
   const reach = spec.length / 2 + 1;
   const top = spec.topSpeed, accel = spec.accel;
-  const brakeDecel = Math.max(10, accel * 2.2);
+  const brakeDecel = Math.max(14, accel * 2.2); // arcade brakes: even the bus stops on a dime-ish
   const grip0 = GRIP * spec.grip;
   const steerRate = STEER_RATE * Math.min(1.3, Math.max(0.45, Math.sqrt(1200 / spec.mass))); // heavy = lazy wheel
 
@@ -167,7 +167,7 @@ export function createCarSim(spec: CarSpec, opts: { bounds?: Bounds; x?: number;
       else {
         const rtop = top * REVERSE_SHARE;
         const t = Math.max(0, -vF) / rtop;
-        const a = accel * 0.7 * -throttle * Math.max(0.15, 1 - t * t);
+        const a = accel * -throttle * Math.max(0.15, 1 - t * t); // quick reverse
         vF = Math.max(vF - a * h, Math.min(vF, -rtop));
       }
     } else {
