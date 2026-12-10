@@ -16,7 +16,7 @@ export function street(x: number, z: number): { x: number; z: number } {
 }
 import { PLACES, ROADS, onRoad, townBlocked } from "../town";
 import { carSpec, type CarModel } from "../cars";
-import { copLook, driveStep, onto, roadAhead, roadNet, type Drive, type RoadNet } from "../npc/cop";
+import { chaseStep, copLook, driveStep, onto, roadAhead, roadNet, type Drive, type RoadNet } from "../npc/cop";
 import { npcName, steer, type Npc, type NpcWorld } from "../npc/sim";
 import { COMBAT_DEBUG, type CombatModule } from "./combat";
 import type { CarsModule } from "./cars";
@@ -65,6 +65,8 @@ export const HELI_STARS = 4;
 export const FORCE: CarModel[][] = [[], ["police"], ["police", "police"], ["police", "police", "police"], ["police", "police", "swat"], ["police", "police", "swat", "swat"], ["police", "swat", "truck", "tank"]];
 /** Roadblocks from 3 stars when you drive: cruisers parked across the road BLOCK_AHEAD m ahead, one every BLOCK_EVERY ms. */
 export const BLOCK_STARS = 3, BLOCK_AHEAD = 80, BLOCK_EVERY = 25_000, BLOCK_MS = 40_000;
+/** From 2 stars cruisers within RAM_R m of a wanted driver leave the road to box them in and ram (PIT). */
+export const RAM_STARS = 2, RAM_R = 45;
 /** The host's browser runs the low preset (set by the client wanted system): at most LOW_UNITS chasing units and
  *  one-car roadblocks, so a weak PC isn't drowned in cop cars. */
 export const WANTED_CAPS = { low: false };
@@ -90,7 +92,10 @@ interface Unit {
   model: CarModel; car: string | null; cops: string[]; foot: boolean; drive: Drive; stuck: number; wx: number; wz: number; leaving: number; fireAt: number;
   /** A roadblock: parked at (x, z) facing traffic coming along (dx, dz), until the target is past or `until`. */
   post?: { x: number; z: number; dx: number; dz: number; until: number };
+  /** Driving off the road net (ramming, or on the way back to a road). */
+  off?: boolean;
 }
+const solid = (x: number, z: number) => townBlocked(x, z, 1);
 
 const police = (n: Npc) => n.kind === "cop" || n.kind === "army";
 const up = (n: Npc) => n.mood !== "ko" && n.mood !== "dead";
@@ -447,7 +452,20 @@ export class WantedModule implements RoomModule {
     const chasing = !!p && !!h?.seen && !u.leaving;
     if (!u.foot && car) {
       const top = Math.min(carSpec(u.model)?.topSpeed ?? 20, u.model === "tank" ? 8 : 24);
-      const left = driveStep(this.roads(), u.drive, tx, tz, top, dt);
+      // 2+ stars and the target drives within RAM_R: leave the road to box them in and ram.
+      const pc = chasing && h!.stars >= RAM_STARS && u.model !== "tank" && p!.inCar && Math.hypot(p!.x - car.x, p!.z - car.z) < RAM_R ? cars.get(p!.inCar) : undefined;
+      if (pc) {
+        u.off = true;
+        const fx = Math.sin(pc.ry), fz = Math.cos(pc.ry), lead = Math.max(0, pc.speed) * 0.3, role = this.units.indexOf(u) % 3;
+        // 0: PIT the rear quarter, 1: cut across the nose, 2: lean on the other side
+        const side = role === 2 ? -1 : 1, fwd = role === 1 ? 6 + lead : role === 0 ? lead - 1.5 : lead;
+        chaseStep(u.drive, pc.x + fx * fwd + fz * side * 0.9, pc.z + fz * fwd - fx * side * 0.9, top + 4, dt, solid);
+      } else if (u.off) { // back onto the road, then follow it again
+        const r = onto(this.roads(), u.drive.x, u.drive.z, u.drive.ry);
+        if (Math.hypot(r.x - u.drive.x, r.z - u.drive.z) < 1.5) { r.speed = u.drive.speed; u.drive = r; u.off = false; }
+        else chaseStep(u.drive, r.x, r.z, 10, dt, solid);
+      }
+      const left = u.off ? Math.hypot(tx - u.drive.x, tz - u.drive.z) : driveStep(this.roads(), u.drive, tx, tz, top, dt);
       cars.place(car.id, u.drive.x, u.drive.z, u.drive.ry, u.drive.speed);
       for (const n of cops) { n.x = u.drive.x; n.z = u.drive.z; n.ry = u.drive.ry; n.anim = "drive"; }
       u.stuck = u.drive.speed < 0.5 && left > 25 ? u.stuck + dt : 0;

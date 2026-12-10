@@ -71,6 +71,17 @@ export function driveStep(net: RoadNet, d: Drive, tx: number, tz: number, top: n
   return Math.hypot(tx - d.x, tz - d.z);
 }
 
+/** Off-road chase driving (boxing in, ramming): turn toward (tx, tz) at up to 3 rad/s, floor it unless the target is
+ *  behind, stop dead against anything solid. d's road position (seg, u) goes stale: onto() it again to rejoin a road. */
+export function chaseStep(d: Drive, tx: number, tz: number, top: number, dt: number, blocked: (x: number, z: number) => boolean) {
+  const turnBy = ((Math.atan2(tx - d.x, tz - d.z) - d.ry + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+  d.ry += Math.max(-3 * dt, Math.min(3 * dt, turnBy));
+  d.speed = Math.max(0, d.speed + Math.max(-16 * dt, Math.min(9 * dt, (Math.abs(turnBy) > 1.6 ? 6 : top) - d.speed)));
+  const nx = d.x + Math.sin(d.ry) * d.speed * dt, nz = d.z + Math.cos(d.ry) * d.speed * dt;
+  if (blocked(nx, nz)) d.speed = 0;
+  else { d.x = nx; d.z = nz; }
+}
+
 /** The spot `dist` m ahead along the road at (x, z) for heading (hx, hz), and whether that road runs along X.
  *  null: not on a road, not heading along it, or the road ends first. */
 export function roadAhead(net: RoadNet, x: number, z: number, hx: number, hz: number, dist: number): { x: number; z: number; alongX: boolean } | null {

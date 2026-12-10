@@ -305,15 +305,15 @@ test("hiding spots: in an alley the police only spot you up close, and the searc
 });
 
 /** Ann drives east along Big Wheel Hwy at 20 m/s; step(fn) runs fn after each 100 ms. */
-function drive(s: ReturnType<typeof setup>, x0: number, ms: number, step: (x: number) => boolean | void) {
+function drive(s: ReturnType<typeof setup>, x0: number, ms: number, step: (x: number) => boolean | void, z = -512, v = 20) {
   const cars = s.mod<CarsModule>("cars"), ann = s.players.get(s.a)!;
-  const car = cars.get(ann.inCar ?? "") ?? cars.spawn("sedan", "#e8dcc0", x0, -512, Math.PI / 2, "world", s.a)!;
+  const car = cars.get(ann.inCar ?? "") ?? cars.spawn("sedan", "#e8dcc0", x0, z, Math.PI / 2, "world", s.a)!;
   ann.inCar = car.id;
   let x = x0;
   for (let t = 0; t < ms; t += 100) {
-    x += 2;
-    cars.place(car.id, x, -512, Math.PI / 2, 20);
-    Object.assign(ann, { x, z: -512 });
+    x += v / 10;
+    cars.place(car.id, x, z, Math.PI / 2, v);
+    Object.assign(ann, { x, z });
     s.advance(100);
     if (step(x)) break;
   }
@@ -337,4 +337,23 @@ test("3 stars at the wheel: a roadblock of cruisers parked across the road ahead
   const bx = block[0].x;
   drive(s, cars.get(car.id)!.x, 30_000, (x) => x > bx + 200 && ![...cars.list()].some((c) => c.id === block[0].id));
   assert.ok(![...cars.list()].some((c) => c.id === block[0].id), "the roadblock packs up once she's well past");
+});
+
+test("2 stars at the wheel: cruisers leave the centre line to box you in and ram (PIT)", () => {
+  const s = setup();
+  s.wanted.dispatch = true;
+  const cars = s.mod<CarsModule>("cars");
+  s.put(s.a, -200, -506);
+  s.wanted.set(s.a, 2);
+  let closest = Infinity, offLine = false;
+  drive(s, -200, 30_000, (x) => {
+    for (const c of cars.list()) {
+      if (c.owner !== "police" || !c.driver) continue;
+      if (Math.abs(c.z + 512) > 1.5) offLine = true;
+      closest = Math.min(closest, Math.hypot(c.x - x, c.z + 506));
+    }
+    return closest < 3;
+  }, -506, 10);
+  assert.ok(offLine, "a cruiser left the centre line");
+  assert.ok(closest < 3, `a cruiser rammed Ann's car in the right lane (${closest.toFixed(1)} m)`);
 });
