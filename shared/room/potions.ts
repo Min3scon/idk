@@ -16,7 +16,9 @@ import { clamp, num, strip, type Player, type RoomApi, type RoomModule } from ".
 import type { InventoryModule } from "./inventory";
 import type { InteriorsModule } from "./interiors";
 import type { HomesModule } from "./homes";
-import { homeSpots } from "../homes";
+import { LISTING_AT, frontOf, homeSpots, pieceOf } from "../homes";
+import { ROVER_HEAT, isLab, labPower } from "../lab";
+import type { WantedModule } from "./wanted";
 import { interiorFor } from "../interiors";
 import { citizen, type LifeModule } from "./life";
 import type { NpcsModule } from "./npcs";
@@ -78,21 +80,26 @@ export class PotionsModule implements RoomModule {
     return false;
   }
 
-  private atStation(p: Player) {
-    if (Math.hypot(p.x - RV_BREW.x, p.z - RV_BREW.z) <= BREW_R) return true;
-    // or the brewing corner of a crew home (H1)
-    const b = this.api.mod<InteriorsModule>("interiors")?.buildingOf(p.id) ?? -1;
-    if (b >= 0 && this.api.mod<HomesModule>("homes")?.ownedAt(b)) {
-      const at = homeSpots(interiorFor(b)).brew.at;
-      if (Math.hypot(p.x - at.x, p.z - at.z) <= BREW_R) return true;
+  private atStation(p: Player) { return this.station(p) !== null; }
+  /** Where p can brew: "rover", or the lab gear kinds of the crew home they're in (H1's brewing corner or, H2,
+   *  any lab piece; [] = just the corner); null = nowhere (with an error). */
+  private station(p: Player): "rover" | string[] | null {
+    if (Math.hypot(p.x - RV_BREW.x, p.z - RV_BREW.z) <= BREW_R) return "rover";
+    const b = this.api.mod<InteriorsModule>("interiors")?.buildingOf(p.id) ?? -1, l = LISTING_AT.get(b);
+    const h = l && this.api.mod<HomesModule>("homes")?.home(l.id);
+    if (h) {
+      const near = (f: { x: number; z: number }) => Math.hypot(p.x - f.x, p.z - f.z) <= BREW_R;
+      const lab = h.furn.filter((f) => isLab(f.kind));
+      if (near(homeSpots(interiorFor(b)).brew.at) || lab.some((f) => near(frontOf(pieceOf(f)!)))) return lab.map((f) => f.kind);
     }
     this.api.error(p.id, "Use the brew station in the Rover or a home's brewing corner");
-    return false;
+    return null;
   }
 
   private brew(p: Player, m: Extract<ClientMsg, { t: "potion_brew" }>) {
-    if (!this.atStation(p)) return;
-    const { base, mix } = m;
+    const at = this.station(p);
+    if (!at) return;
+    const lab = labPower(at === "rover" ? [] : at), { base, mix } = m;
     if (!isBase(base) || !Array.isArray(mix) || mix.length > MAX_MIX || !mix.every(isMixin)) return this.api.error(p.id, "That recipe won't brew");
     const inv = this.inv(), need = new Map<ItemId, number>();
     for (const id of mix) need.set(id, (need.get(id) ?? 0) + 1);
@@ -100,13 +107,18 @@ export class PotionsModule implements RoomModule {
     const B = BASES[base];
     if (!this.api.take(p.id, B.cost, "potion base")) return this.api.error(p.id, `The ${B.name} base costs $${B.cost}`);
     for (const [id, n] of need) inv.remove(p.id, id, n);
-    const name = cleanPotionName(strip(m.name, 24)) ?? `${B.name} Potion`, effects = brewEffects(base, mix), value = fairPrice(base, effects);
-    const bottles = BATCH[this.cauldron] + Math.round(2 * clamp(num(m.q) ? m.q : 0, 0, 1));
+    const name = cleanPotionName(strip(m.name, 24)) ?? `${B.name} Potion`, effects = brewEffects(base, mix), value = Math.round(fairPrice(base, effects) * (1 + lab.value));
+    const bottles = BATCH[this.cauldron] + lab.bottles + Math.round(2 * Math.max(lab.minQ, clamp(num(m.q) ? m.q : 0, 0, 1)));
     const data: PotionData = { name, base, effects, value };
     const left = inv.add(p.id, "potion", bottles, data);
     if (left) inv.dropAt(p.x, p.z, { id: "potion", n: left, data: data as unknown as Record<string, unknown> }); // a full bag: the rest land at your feet
     this.recipes = [{ name, base, mix: [...mix] }, ...this.recipes.filter((r) => r.name !== name)].slice(0, 12);
     this.api.send(p.id, { t: "feed", text: `Brewed ${bottles - left} ${name}: ${effectNames(effects)}. Worth about $${value} a bottle${left ? ` (${left} didn't fit: they're on the floor)` : ""}`, kind: "win" });
+    // H2: home is the safe base; the Rover's fizz can be smelled from the street (light heat)
+    if (at === "rover" && this.api.rng() < ROVER_HEAT) {
+      this.api.mod<WantedModule>("wanted")?.alarm({ kind: "fizz", x: p.x, z: p.z, by: p.id });
+      this.api.send(p.id, { t: "feed", text: "A nosy neighbour smelled the fizz from the Rover and called the cops! Brew at home: nobody smells a thing there.", kind: "danger" });
+    }
     if (!this.customers.length) for (let i = 0; i < STARTERS; i++) this.addCustomer(DISTRICTS[0] ?? "oldtown", p.id, this.api.now() + 20_000 + i * 40_000);
     this.api.sendState();
   }

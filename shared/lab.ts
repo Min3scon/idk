@@ -13,6 +13,8 @@ export const LAB: Record<LabKind, LabPiece> = {
   lab_rack: { name: "Drying Rack", price: 300, w: 1.2, d: 0.5, h: 1.8, adds: "+15% bottle value (dried mix-ins)", value: 0.15 },
   lab_fridge: { name: "Potion Fridge", price: 350, w: 0.8, d: 0.7, h: 1.9, adds: "+10% bottle value (served chilled)", value: 0.1 },
 };
+/** The Rover's brew station: the chance a brew there draws light heat (home never does). */
+export const ROVER_HEAT = 0.25;
 export const isLab = (k: unknown): k is LabKind => typeof k === "string" && k in LAB;
 
 /** What a home's lab adds to a brew there. Each kind counts once. */

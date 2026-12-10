@@ -6,7 +6,10 @@ import { Room } from "../room";
 import type { ClientMsg, Look, ServerMsg } from "../protocol";
 import { LISTINGS, canPlace, type Listing, type Placed } from "../homes";
 import { interiorFor, type Interior } from "../interiors";
-import { LAB, LAB_KINDS, type LabKind } from "../lab";
+import { LAB, LAB_KINDS, labPower, type LabKind } from "../lab";
+import { frontOf, homeSpots, pieceOf } from "../homes";
+import { RV_BREW } from "../rv";
+import type { WantedModule } from "./wanted";
 import type { Player, RoomModule } from "./module";
 import type { HomesModule } from "./homes";
 import type { InventoryModule } from "./inventory";
@@ -102,4 +105,51 @@ test("the lab is saved with the home and comes back on restore", () => {
   const save = s.room.save();
   const t = setup(save);
   assert.deepEqual(t.homes.home(s.l.id)!.furn, s.homes.home(s.l.id)!.furn);
+});
+
+const brewed = (s: ReturnType<typeof setup>, id: string) => {
+  const f = s.sent.filter((m) => m.to === id && m.msg.t === "feed").map((m) => (m.msg as { text: string }).text).filter((t) => t.startsWith("Brewed")).pop() ?? "";
+  const m = /^Brewed (\d+) .*Worth about \$(\d+)/.exec(f);
+  return m ? { bottles: +m[1], value: +m[2] } : null;
+};
+const brew = (s: ReturnType<typeof setup>, who: { send(m: ClientMsg): void }, name: string) => who.send({ t: "potion_brew", base: "fizz", mix: ["glowberry"], name, q: 0 });
+
+test("a home lab makes better batches: more bottles, fewer stirs, higher value; brew at the corner or at any lab piece", () => {
+  const s = setup(), wanted = s.mod<WantedModule>("wanted");
+  s.ann.p.cash = 1000;
+  s.inv.add(s.ann.id, "glowberry", 5);
+  Object.assign(s.ann.p, homeSpots(s.it).brew.at);
+  brew(s, s.ann, "Plain Fizz");
+  const plain = brewed(s, s.ann.id)!;
+  assert.equal(plain.bottles, 5, "the corner alone: a normal batch");
+  const spots: Placed[] = [];
+  for (const k of LAB_KINDS) { s.inv.add(s.ann.id, k, 1); spots.push(s.place(k)); }
+  assert.deepEqual(labPower(LAB_KINDS), { bottles: 5, value: 0.25, stirs: 2, minQ: 0.5 });
+  Object.assign(s.ann.p, frontOf(pieceOf(spots[0])!));
+  brew(s, s.ann, "Lab Fizz");
+  const lab = brewed(s, s.ann.id)!;
+  assert.equal(lab.bottles, 5 + 3 + 2 + 1, "cauldron +3, bottling table +2, a flat stir counts half (+1)");
+  assert.equal(lab.value, Math.round(plain.value * 1.25), "rack +15%, fridge +10%");
+  assert.equal(wanted.stars(s.ann.id), 0);
+});
+
+test("home is the safe base: brewing at home never draws the police; brewing in the Rover can draw light heat", () => {
+  const s = setup(), wanted = s.mod<WantedModule>("wanted");
+  s.ann.p.cash = s.ben.p.cash = 1000;
+  s.inv.add(s.ann.id, "glowberry", 5);
+  s.inv.add(s.ben.id, "glowberry", 5);
+  Object.assign(s.ann.p, homeSpots(s.it).brew.at);
+  s.ctl.forced = 0; // the unluckiest roll
+  brew(s, s.ann, "Home Fizz");
+  s.ctl.forced = null;
+  assert.equal(brewed(s, s.ann.id)?.bottles, 5);
+  assert.equal(wanted.stars(s.ann.id), 0, "never at home");
+  Object.assign(s.ben.p, RV_BREW);
+  s.ctl.forced = 0.99;
+  brew(s, s.ben, "Rover Fizz");
+  assert.equal(wanted.stars(s.ben.id), 0, "a lucky Rover brew");
+  s.ctl.forced = 0;
+  brew(s, s.ben, "Rover Fizz 2");
+  s.ctl.forced = null;
+  assert.equal(wanted.stars(s.ben.id), 1, "someone smelled the fizz: one star");
 });
