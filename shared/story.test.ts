@@ -1,0 +1,40 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { CHAPTERS, CAST, FREE_PLAY, SCENE_LEN, maxBet, missionAt, needFor, ropeOpen } from "./story";
+
+test("five chapters of 4-6 missions, every mission has a reason and a hint, ids unique per chapter", () => {
+  assert.equal(CHAPTERS.length, 5);
+  assert.equal(FREE_PLAY, 6);
+  for (const c of CHAPTERS) {
+    assert.ok(c.missions.length >= 4 && c.missions.length <= 6, c.title);
+    assert.equal(new Set(c.missions.map((m) => m.id)).size, c.missions.length);
+    for (const m of c.missions) assert.ok(m.title && m.hint && m.from && m.text, m.id);
+  }
+  // chapters 2-5 open with a scene that has a length
+  for (const c of CHAPTERS.slice(1)) assert.ok(c.scene && SCENE_LEN[c.scene] > 5);
+  assert.equal(CHAPTERS[0].scene, undefined); // chapter 1 opens with the intro film
+});
+
+test("story characters stand where their mission is, with a name", () => {
+  for (const c of CHAPTERS) for (const m of c.missions) for (const w of m.cast ?? []) {
+    assert.ok(Number.isFinite(w.x) && Number.isFinite(w.z), m.id);
+    assert.ok(CAST[w.who].name);
+  }
+});
+
+test("count goals scale with the crew: x (0.6 + 0.1 x players), at least 1", () => {
+  const sell = missionAt(2, 1)!;
+  assert.equal(sell.ev, "sell");
+  assert.deepEqual([1, 2, 4, 8].map((n) => needFor(sell, n)), [2, 2, 3, 4]);
+  assert.equal(needFor(missionAt(1, 0)!, 8), 1); // not scaled
+  assert.equal(needFor(missionAt(2, 5)!, 3), 1000); // pay Sal $1,000: an amount, not scaled
+  assert.equal(missionAt(9, 0), null);
+});
+
+test("table limits grow by chapter and the velvet rope opens in chapter 4 (cash rule) and 5 (VIP pass)", () => {
+  assert.deepEqual([1, 2, 3, 4, 5, 6].map(maxBet), [25, 50, 250, 1000, Infinity, Infinity]);
+  assert.equal(ropeOpen(3, 1e9, 50_000), false);
+  assert.equal(ropeOpen(4, 49_999, 50_000), false);
+  assert.equal(ropeOpen(4, 50_000, 50_000), true);
+  assert.equal(ropeOpen(5, 0, 50_000), true);
+});

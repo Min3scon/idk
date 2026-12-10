@@ -138,6 +138,7 @@ test("casino: a bet comes out of the bettor's cash", () => {
   const a = s.room.join("s1", join("Alice", "ka"))!;
   const b = s.room.join("s2", join("Bob", "kb"))!;
   s.start(a);
+  s.room.handle(a, { t: "story_jump", ch: 5, m: 0 }); // no table limit from chapter 5 (shared/story.ts)
   const spot = TABLES[0];
   s.place(a, spot.x, spot.z);
   s.room.handle(a, { t: "sit", table: spot.id });
