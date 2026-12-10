@@ -386,3 +386,27 @@ test("police radio barks: dispatch when the stars go up, lost visual, and giving
   assert.deepEqual(lines, ["dispatch", "lost", "escaped"]);
   assert.ok(s.of("radio").every((m) => m.text.length > 8));
 });
+
+test("police arrest rather than kill: a 4-star robber is tased and cuffed (BUSTED), with no shots", () => {
+  const s = setup();
+  s.npc("cop", 3, -512);
+  for (let i = 0; i < 2; i++) s.wanted.alarm({ kind: "rob", x: 0, z: -512, by: s.a });
+  assert.equal(s.wanted.stars(s.a), 4);
+  s.advance(2500);
+  assert.ok(s.of("busted").some((m) => m.id === s.a), "busted");
+  assert.equal(s.of("shot").length, 0, "nobody fired");
+});
+
+test("serious crime: the police shoot, but never at a downed player: they walk up and cuff them", () => {
+  const s = setup();
+  s.wanted.dispatch = true;
+  s.wanted.set(s.a, 4); // 4+ stars from violence: lethal
+  const combat = s.mod<CombatModule>("combat"), ann = s.players.get(s.a)!;
+  combat.damage(ann, 150, null, "pistol"); // down, not out
+  assert.ok(combat.isDowned(s.a));
+  const shots = s.of("shot").length;
+  for (let i = 0; i < 250 && !s.of("busted").length; i++) s.advance(100);
+  assert.equal(s.of("shot").length, shots, "no shots at a downed player");
+  assert.ok(s.of("busted").some((m) => m.id === s.a), "cuffed where she lay: BUSTED, not wasted");
+  assert.ok(!combat.isDowned(s.a) && !s.of("wasted").length);
+});

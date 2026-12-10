@@ -80,6 +80,10 @@ export const FORCE: CarModel[][] = [[], ["police"], ["police", "police"], ["poli
 export const BLOCK_STARS = 3, BLOCK_AHEAD = 80, BLOCK_EVERY = 25_000, BLOCK_MS = 40_000;
 /** From 2 stars cruisers within RAM_R m of a wanted driver leave the road to box them in and ram (PIT). */
 export const RAM_STARS = 2, RAM_R = 45;
+/** Crimes serious enough that the police shoot (Jack's playtest: otherwise they only ever arrest). */
+const LETHAL = new Set<CrimeKind>(["shoot", "bullet", "explosion"]);
+/** Cops on foot keep at least this far apart (m). */
+export const COP_GAP = 0.9;
 /** The host's browser runs the low preset (set by the client wanted system): at most LOW_UNITS chasing units and
  *  one-car roadblocks, so a weak PC isn't drowned in cop cars. */
 export const WANTED_CAPS = { low: false };
@@ -99,7 +103,7 @@ export function hideSpot(x: number, z: number, realm: unknown): string {
 }
 const STATIONS = PLACES.filter((p) => p.kind === "police").map((p) => p.door);
 
-interface Heat { stars: number; heat: number; x: number; z: number; seenAt: number; outfit: string; car: string; seen: boolean; searching: boolean; arrest: number; /** search progress (ms, faster when changed or hiding) and its pace */ prog: number; sent: string; hide: string; barkAt: number }
+interface Heat { stars: number; heat: number; x: number; z: number; seenAt: number; outfit: string; car: string; seen: boolean; searching: boolean; arrest: number; /** search progress (ms, faster when changed or hiding) and its pace */ prog: number; sent: string; hide: string; barkAt: number; /** a serious crime: the police may shoot */ lethal: boolean }
 interface Call { n: Npc; c: Crime; at: number; outfit: string; car: string }
 interface Unit {
   model: CarModel; car: string | null; cops: string[]; foot: boolean; drive: Drive; stuck: number; wx: number; wz: number; leaving: number; fireAt: number;
@@ -170,6 +174,7 @@ export class WantedModule implements RoomModule {
     if (!p) return;
     const h = this.of(pid);
     h.heat = n * 100;
+    h.lethal = n >= 4; // debug stars: 4+ counts as violent
     this.spot(p, h);
     this.setStars(p, h, n);
   }
@@ -225,6 +230,9 @@ export class WantedModule implements RoomModule {
     else if (c.dead) { w += 100; cap = Math.max(cap, 3); }
     const h = this.of(p.id), top = Math.max(h.stars, cap);
     h.heat = Math.min(Math.max(h.heat + w, min * 100), top * 100 + 99);
+    // Serious: shooting or blowing people up, a death, or violence (punches, running people over, hurting a cop)
+    // worth 4+ stars. Anything else (theft, robbery, trespass) the police only ever arrest you for.
+    if (LETHAL.has(c.kind) || c.dead || ((c.kind === "punch" || c.kind === "car" || c.victim === "cop" || c.victim === "army") && h.heat >= 400)) h.lethal = true;
     this.spot(p, h, desc);
     if (desc) ({ x: h.x, z: h.z } = street(c.x, c.z));
     this.setStars(p, h, Math.max(h.stars, Math.min(MAX_STARS, Math.floor(h.heat / 100))));
@@ -234,7 +242,7 @@ export class WantedModule implements RoomModule {
 
   private of(pid: string): Heat {
     let h = this.heat.get(pid);
-    if (!h) this.heat.set(pid, (h = { stars: 0, heat: 0, x: 0, z: 0, seenAt: 0, outfit: "", car: "", seen: false, searching: false, arrest: 0, prog: 0, sent: "", hide: "", barkAt: 0 }));
+    if (!h) this.heat.set(pid, (h = { stars: 0, heat: 0, x: 0, z: 0, seenAt: 0, outfit: "", car: "", seen: false, searching: false, arrest: 0, prog: 0, sent: "", hide: "", barkAt: 0, lethal: false }));
     return h;
   }
 
@@ -257,7 +265,7 @@ export class WantedModule implements RoomModule {
   private setStars(p: Player, h: Heat, n: number) {
     const searching = n > 0 && h.searching;
     if (n === h.stars && searching === h.searching) return;
-    if (n === 0) { h.heat = 0; h.arrest = 0; }
+    if (n === 0) { h.heat = 0; h.arrest = 0; h.lethal = false; }
     if (n > h.stars) this.bark(p, h, "dispatch", false, n);
     h.stars = n; h.searching = searching;
     this.api.send(null, { t: "wanted", id: p.id, stars: n, searching });
@@ -324,6 +332,12 @@ export class WantedModule implements RoomModule {
     this.api.send(null, { t: "radio", id: p.id, ev, text: radioLine(ev, { name: p.name, n, look: p.look, hide: h.hide }, () => this.api.rng()) });
   }
 
+  /** The police may shoot at p: a serious crime and p is still on their feet (never at someone downed). */
+  private lethalOn(p: Player, h: Heat) { return h.lethal && !this.api.mod<CombatModule>("combat")?.isDowned(p.id); }
+
+  /** For other modules (dialogue: a cop talking to you): your stars, whether they're searching, and whether they'd shoot. */
+  status(pid: string) { const h = this.heat.get(pid); return { stars: h?.stars ?? 0, searching: h?.searching ?? false, lethal: h?.lethal ?? false }; }
+
   /** Out of sight long enough: they give up. */
   private escape(p: Player, h: Heat) {
     const stars = h.stars, bonus = escapeBonus(stars);
@@ -337,8 +351,10 @@ export class WantedModule implements RoomModule {
   // ---- busted / wasted / respray ----
 
   private arrest(p: Player, h: Heat, dt: number, now: number) {
-    if (h.stars > 2 || p.inCar || p.koUntil > now) { h.arrest = 0; return; }
-    const r = h.stars === 2 ? TASER_R : ARREST_R;
+    // Police arrest: any star level, unless the crime was serious and you are still up (then they shoot first).
+    const down = !!this.api.mod<CombatModule>("combat")?.isDowned(p.id);
+    if (p.inCar || (h.lethal && !down)) { h.arrest = 0; return; }
+    const r = h.stars >= 2 ? TASER_R : ARREST_R;
     let near = false;
     // Cops still sitting in their car (anim "drive") can't cuff anyone.
     for (const n of this.api.mod<NpcsModule>("npcs")?.all() ?? []) if (police(n) && up(n) && n.anim !== "drive" && Math.hypot(n.x - p.x, n.z - p.z) <= r) { near = true; break; }
@@ -346,6 +362,7 @@ export class WantedModule implements RoomModule {
     if (h.arrest < ARREST_MS) return;
     // Busted: some cash gone, and you wake on the steps of the nearest station.
     this.api.mod<EconomyModule>("economy")?.busted(p.id);
+    this.api.mod<CombatModule>("combat")?.standUp(p.id); // cuffed where you lay: no hospital
     let d = STATIONS[0];
     for (const s of STATIONS) if (Math.hypot(s.x - p.x, s.z - p.z) < Math.hypot(d.x - p.x, d.z - p.z)) d = s;
     p.x = d.x; p.z = d.z; p.lastMoveAt = now;
@@ -382,6 +399,7 @@ export class WantedModule implements RoomModule {
     if (top && need.length && now - this.lastSpawn > 1500) { this.lastSpawn = now; this.spawnUnit(need[0], top[1]); }
     if (top && this.dispatch && top[1].stars >= BLOCK_STARS && now - this.lastBlock > BLOCK_EVERY) this.roadblock(top[0], now);
     this.units = this.units.filter((u) => this.stepUnit(u, now, dt));
+    this.spread();
     // The helicopter (4+ stars): a flying cop with a spotlight that follows you, or circles where you were.
     if (!top || top[1].stars < HELI_STARS || !this.dispatch) this.heli = null;
     else {
@@ -418,6 +436,20 @@ export class WantedModule implements RoomModule {
       if (!car) { for (const id of cops) npcs.remove(id); return; }
       this.units.push({ model, car: car.id, cops, foot: false, drive: d, stuck: 0, wx: h.x, wz: h.z, leaving: 0, fireAt: 0 });
       return;
+    }
+  }
+
+  /** Cops on foot never stand inside each other: pairs closer than COP_GAP split the overlap (a dozen cops at most). */
+  private spread() {
+    const npcs = this.api.mod<NpcsModule>("npcs"), foot: Npc[] = [];
+    if (!npcs) return;
+    for (const u of this.units) if (u.foot) for (const id of u.cops) { const n = npcs.get(id); if (n && up(n)) foot.push(n); }
+    for (let i = 0; i < foot.length; i++) for (let j = i + 1; j < foot.length; j++) {
+      const a = foot[i], b = foot[j], dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz);
+      if (d >= COP_GAP) continue;
+      const k = d > 0.01 ? (COP_GAP - d) / 2 / d : 0, ux = d > 0.01 ? dx * k : COP_GAP / 2, uz = d > 0.01 ? dz * k : 0;
+      if (!townBlocked(a.x - ux, a.z - uz, 0.3)) { a.x -= ux; a.z -= uz; }
+      if (!townBlocked(b.x + ux, b.z + uz, 0.3)) { b.x += ux; b.z += uz; }
     }
   }
 
@@ -462,7 +494,7 @@ export class WantedModule implements RoomModule {
     }
     // Target: the nearest wanted player; seen = chase them, else search round where they were last seen.
     let p: Player | undefined, h: Heat | undefined, best = Infinity;
-    const ux = car?.x ?? cops[0].x, uz = car?.z ?? cops[0].z;
+    const ux = car && !u.foot ? car.x : cops[0].x, uz = car && !u.foot ? car.z : cops[0].z; // on foot: where the cops are (else they idle at a reached waypoint)
     for (const [pid, hh] of this.heat) { const q = this.api.player(pid); if (q?.connected && hh.stars && Math.hypot(q.x - ux, q.z - uz) < best) { best = Math.hypot(q.x - ux, q.z - uz); p = q; h = hh; } }
     let tx = u.wx, tz = u.wz;
     if (u.leaving || !p || !h) { if (!u.leaving) u.leaving = now + 15_000; tx = ux + (ux - (p?.x ?? 0)) * 4; tz = uz + (uz - (p?.z ?? 0)) * 4; }
@@ -476,7 +508,7 @@ export class WantedModule implements RoomModule {
       if (!p || !h || past > 60 || now > u.post.until) u.leaving = now; // they're through (or gone): pack up
       else {
         for (const n of cops) if (up(n)) { n.anim = "idle"; n.ry = Math.atan2(p.x - n.x, p.z - n.z); }
-        if (h.seen && h.stars >= 3) this.shoot(u, cops, p, h, now);
+        if (h.seen && this.lethalOn(p, h)) this.shoot(u, cops, p, h, now);
         return true;
       }
     }
@@ -521,7 +553,7 @@ export class WantedModule implements RoomModule {
         car.driver = cops[0].id; cars.changed(car.id);
       }
     }
-    if (chasing && h!.stars >= 3) this.shoot(u, cops, p!, h!, now);
+    if (chasing && this.lethalOn(p!, h!)) this.shoot(u, cops, p!, h!, now);
     return true;
   }
 

@@ -24,13 +24,15 @@ export function setStars(n: number, searching: boolean, ms = 0, hide = "") {
 .ws-bar{display:none;margin:4px 0 0 auto;width:150px;height:8px;border-radius:4px;background:#1b0f2e;border:2px solid #1b0f2e}.ws-bar>div{height:100%;width:100%;border-radius:3px;background:linear-gradient(90deg,#3f7bff,#ff3f6c)}
 .wanted-stars.searching .ws-bar{display:block}.ws-label{font:800 13px system-ui,sans-serif;letter-spacing:1px;color:#fff;text-shadow:0 2px 0 #1b0f2e;margin-top:3px}
 .wanted-edge{position:fixed;inset:0;z-index:29;pointer-events:none;opacity:0}
-@keyframes ll-edge{0%,50%{opacity:1;box-shadow:inset 0 0 90px 24px #ff2b4f}25%,75%{opacity:1;box-shadow:inset 0 0 90px 24px #2b6bff}100%{opacity:0;box-shadow:inset 0 0 90px 24px #2b6bff}}.wanted-edge.on{animation:ll-edge 1s linear}`;
+@keyframes ll-edge{0%,50%{opacity:1;box-shadow:inset 0 0 90px 24px #ff2b4f}25%,75%{opacity:1;box-shadow:inset 0 0 90px 24px #2b6bff}100%{opacity:0;box-shadow:inset 0 0 90px 24px #2b6bff}}.wanted-edge.on{animation:ll-edge 1s linear}
+@keyframes ll-edge-calm{0%{opacity:1;box-shadow:inset 0 0 90px 24px #ff2b4f}100%{opacity:0;box-shadow:inset 0 0 90px 24px #ff2b4f}}.wanted-edge.calm{animation:ll-edge-calm 1.2s ease-out}`;
     document.head.append(style);
     document.body.append(el, edge);
   }
   if (n > shown) {
     restart(row, "pop");
-    if (!loadSettings().reduceMotion) restart(edge, "on");
+    edge.classList.remove("on", "calm");
+    restart(edge, loadSettings().reduceMotion ? "calm" : "on"); // reduced motion: one red glow that fades, no flashing
     playSound("wanted");
   }
   shown = n;
