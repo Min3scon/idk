@@ -26,7 +26,10 @@ export const MODELS = [
   "furniture/bed", "furniture/hbed", "furniture/bench", "furniture/desk", "furniture/bigdesk", "furniture/safe",
   "furniture/cabinet", "furniture/dresser", "furniture/counter", "furniture/shelf", "furniture/bookshelf", "furniture/fridge",
   "furniture/fridge_shop", "furniture/sofa", "furniture/armchair", "furniture/tv", "furniture/plant", "furniture/lamp",
-  "furniture/coffee", "furniture/dinette", "furniture/display", "furniture/wardrobe", "furniture/locker",
+  "furniture/coffee", "furniture/dinette", "furniture/display", "furniture/wardrobe", "furniture/locker", "furniture/kitchen",
+  "furniture/stove", "furniture/booth", "furniture/jukebox", "furniture/pool", "furniture/toilet", "furniture/sink", "furniture/tub",
+  "furniture/gondola", "furniture/rack", "furniture/crate", "furniture/water", "furniture/piano", "furniture/altar",
+  "furniture/longtable", "furniture/barberchair", "furniture/mailbox", "furniture/cell", "furniture/pallet", "furniture/stairs",
 ] as const;
 export type ModelName = (typeof MODELS)[number];
 export type MaterialKind = "toon" | "glow" | "glass";
