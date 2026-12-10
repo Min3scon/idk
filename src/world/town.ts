@@ -792,14 +792,20 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
     const vbs: VB[] = [], flat = new VB(false, true); // ground, roads, marks: one VB, aLit = layer
     for (let l = 0; l < LAYERS; l++) { const w = l === L_BLD || l === L_NEAR || l === L_FAR; vbs.push(l <= L_MARKS ? flat : new VB(w || l === L_SIGNS, w)); }
     let marksAt = 0;
+    // details go into both the near and the far layer (a chunk shows one of them): one draw call less per chunk. They take
+    // the kit texture's white texel (constant uv: no mip blur), so they keep their colour under bMat.
     if (s) for (let l = 0; l < LAYERS; l++) {
-      const ops = s.ops[l], vb = vbs[l];
+      const ops = s.ops[l], into = l === L_DET ? [vbs[L_NEAR], vbs[L_FAR]] : [vbs[l]];
       if (l === L_MARKS) marksAt = flat.pos.length / 3;
-      for (let i = 0; i < ops.length; i++) {
-        const o = ops[i];
-        vb.lit = l <= L_MARKS ? l : o.lit;
-        (vb[o.m] as unknown as (...a: unknown[]) => void).apply(vb, o.a);
-        if ((i & 31) === 31) yield;
+      for (const vb of into) {
+        if (l === L_DET) { vb.defU = 0.01; vb.defV = 0.98; }
+        for (let i = 0; i < ops.length; i++) {
+          const o = ops[i];
+          vb.lit = l <= L_MARKS ? l : o.lit;
+          (vb[o.m] as unknown as (...a: unknown[]) => void).apply(vb, o.a);
+          if ((i & 31) === 31) yield;
+        }
+        vb.defU = vb.defV = 0.01;
       }
     }
     const out: Built = { meshes: [], slots: [], seen: 0, near: false, kitSlots: [], marksAt };
