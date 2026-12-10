@@ -139,6 +139,8 @@ export async function connectLocal(room: string, profile: { name: string; look: 
   };
 
   const r = new Room({ code: soloCode(room), now: () => Date.now(), rng: secureRandom, send: deliver });
+  // ?debug=1: browser checks reach the solo Room too (window.__llRoom), like a P2P host.
+  if (new URLSearchParams(location.search).has("debug")) (window as unknown as { __llRoom: unknown }).__llRoom = r;
   const saves = localSaves();
   const saved = readSave(saves, r.code);
   if (saved) r.restoreRun(saved);

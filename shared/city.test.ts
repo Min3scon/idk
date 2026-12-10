@@ -2,12 +2,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  CASINO_DOOR, CASINO_EXIT, CITY_SEED, DEALERSHIP, PLACES, ROADS, SEA_Z, SIDEWALKS, SIDEWALK_W, TOWN, TOWN_BOUNDS,
+  CASINO_DOOR, CASINO_EXIT, CITY_BOUNDS, CITY_SEED, DEALERSHIP, PLACES, ROADS, SEA_Z, SIDEWALKS, SIDEWALK_W, TOWN, TOWN_BOUNDS,
   CHUNK, CHUNKS_X, CHUNKS_Z, TOWN_CHUNKS, chunkIndex, generateTown, placeAt, placesNear, townBlocked,
 } from "./town";
 
-test("bounds: about 2 km across with the coast in the south", () => {
-  assert.deepEqual(TOWN_BOUNDS, { minX: -1024, maxX: 1024, minZ: -1024, maxZ: 1060 });
+test("bounds: a 2 km city with the coast in the south, on an island about 5 km across", () => {
+  assert.deepEqual(CITY_BOUNDS, { minX: -1024, maxX: 1024, minZ: -1024, maxZ: 1060 });
+  assert.ok(TOWN_BOUNDS.maxX - TOWN_BOUNDS.minX > 4500 && TOWN_BOUNDS.maxX < 3500, "the island, clear of the interiors at x 3800+");
   assert.equal(SEA_Z, 980);
 });
 
@@ -130,12 +131,15 @@ test("chunks list every building and prop once, by position, and every area wher
   TOWN.areas.forEach((a, i) => assert.ok(TOWN_CHUNKS[chunkIndex((a.minX + a.maxX) / 2, (a.minZ + a.maxZ) / 2)].areas.includes(i)));
 });
 
-test("RV_SPOT: new runs start on clear ground at the trailer park in the outskirts", async () => {
-  const { RV_SPOT, districtOf, isIndoors } = await import("./town");
-  assert.ok(RV_SPOT.x < -768 && RV_SPOT.x > -1000, `x ${RV_SPOT.x}`);
-  assert.equal(districtOf(RV_SPOT.x, RV_SPOT.z), "outskirts");
-  assert.ok(Math.hypot(RV_SPOT.x - -885, RV_SPOT.z - 502) < 40, "near Shady Acres");
-  assert.equal(townBlocked(RV_SPOT.x, RV_SPOT.z, 4), false, "room for the RV and the crew");
+test("RV_SPOT: new runs start at the desert camp, on flat clear ground, a drive away from town", async () => {
+  const { RV_SPOT, TOWN_PLACES, districtOf, isIndoors } = await import("./town");
+  const { PAD, groundY } = await import("./terrain");
+  assert.equal(districtOf(RV_SPOT.x, RV_SPOT.z), "desert");
+  assert.ok(Math.hypot(RV_SPOT.x - PAD.x, RV_SPOT.z - PAD.z) < PAD.r - 60, "in the middle of the flat camp");
+  assert.ok(RV_SPOT.x < CITY_BOUNDS.minX - 1000, "well outside the city");
+  for (const [dx, dz] of [[0, 0], [12, 0], [-12, 0], [0, 12], [0, -12]]) assert.equal(groundY(RV_SPOT.x + dx, RV_SPOT.z + dz), 0);
+  for (const [dx, dz] of [[0, 0], [6, 3], [-6, 3], [0, -6]]) assert.equal(townBlocked(RV_SPOT.x + dx, RV_SPOT.z + dz, 4), false, "room for the RV, the camp and the crew");
   assert.equal(isIndoors(RV_SPOT.x, RV_SPOT.z), false);
   assert.ok(Number.isFinite(RV_SPOT.ry));
+  assert.ok(TOWN_PLACES.some((p) => p.name === "Shady Acres Trailer Park"), "the trailer park is still in town");
 });

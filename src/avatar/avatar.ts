@@ -25,7 +25,10 @@ import {
 import { ANIMS, type Anim, type EmoteId, type Look } from "../../shared/protocol";
 import { type Quality, geo, mat, merge, seg } from "./toon";
 import { EMOTE_TRACKS, P, SHOT_TRACKS, addFlinch, addRecoil, poseFor, sampleTrack, shotWeight, FLINCH, type FireKind, type Fx, type Mouth, type Shot, type Track } from "./poses";
-import { HELD_PARTS, type HeldItem } from "./props";
+import { type HeldItem } from "./props";
+import { ACT_TRACKS, actEvents, actWeight, type ActEv, type ActProp, type ActTrack } from "./actions";
+import { ACT_PROP_PARTS } from "./act-props";
+import type { ActKind } from "../../shared/acts";
 import { avatarModelsReady, buildLook, loadAvatarModels } from "./look-parts";
 import { toon } from "../world/materials";
 
@@ -73,7 +76,18 @@ export interface Avatar {
   stopEmote(): void;
   /** The emote playing now, or null. */
   emoteId(): EmoteId | null;
+  /** Action anim (AN1): layered over the base anim, eased in/out; "stop" eases the current one out. Walking cancels non-sticky acts. */
+  playAct(kind: ActKind): void;
+  /** The act playing now (not easing out), or null. */
+  actKind(): ActKind | null;
+  /** 0..1 camera framing strength of the act playing now. */
+  actCam(): number;
+  /** Turn the head toward a world point for a few seconds (explosions, someone handing you cash). */
+  glance(x: number, z: number, sec: number): void;
 }
+/** Anim event hooks: every avatar's act events (impact, glass, sparks, cash, click, door, whoosh, junk). Sounds attach here. */
+export const ACT_HOOKS = new Set<(e: ActEv, kind: ActKind, av: Avatar) => void>();
+export type { ActEv };
 export type { FireKind, HeldItem };
 
 
@@ -516,8 +530,22 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, maxW: number): string
 
 
 // ---------- factory ----------
-function fxGeo(kind: Fx, q: Quality) {
-  return geo("fx" + kind, q, (s) => (kind === "cash" ? new BoxGeometry(0.16, 0.006, 0.08) : new SphereGeometry(kind === "steam" ? 0.08 : 0.04, seg(8, s), seg(6, s))));
+type Burst = Fx | "glass" | "sparks" | "junk";
+const FX_COL: Record<Burst, string> = { cash: "#3cc46b", tears: "#7fd4ff", steam: "#f4f4f4", glass: "#bfe9ff", sparks: "#ffd23d", junk: "#f1ead2" };
+/** Act bursts, root-local: [x, y, z, vx spread, vy, vy rand, vz, vz rand, life] */
+const BURST: Record<"glass" | "sparks" | "cash" | "junk", number[]> = {
+  glass: [0.1, 1.15, 0.55, 2.6, 1.4, 2, -0.6, 2.6, 1.2],
+  sparks: [0, 0.95, 0.65, 3, 1.5, 2.5, -0.5, 2.5, 0.5],
+  cash: [0.15, 1.0, 0.5, 2, 2, 1.5, -0.4, 1.4, 1.8],
+  junk: [0, 1.0, 0.45, 1.5, 2.6, 1.4, -2.6, 1.2, 1.5],
+};
+function fxGeo(kind: Burst, q: Quality) {
+  return geo("fx" + kind, q, (s) =>
+    kind === "cash" ? new BoxGeometry(0.16, 0.006, 0.08)
+    : kind === "glass" ? new BoxGeometry(0.08, 0.06, 0.01)
+    : kind === "sparks" ? new BoxGeometry(0.07, 0.07, 0.07)
+    : kind === "junk" ? new BoxGeometry(0.12, 0.012, 0.09)
+    : new SphereGeometry(kind === "steam" ? 0.08 : 0.04, seg(8, s), seg(6, s)));
 }
 
 export function createAvatar(look: Look, quality: Quality): Avatar {
@@ -743,7 +771,14 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
   let fx: InstancedMesh | null = null;
   let fxIn = 0;
   let fxAlive = 0;
-  let fxKind: Fx = "cash";
+  let fxKind: Burst = "cash";
+  // action layer (AN1): a keyed act over the base anim; a new act crossfades from the frozen last pose
+  let act: ActTrack | null = null, actK: ActKind | null = null, actTe = 0, actStop = -1, actW = 0;
+  const actHold = new Float32Array(P.N);
+  let holdW = 0;
+  let heldItem: HeldItem | null = null, shownProp: ActProp | null = null;
+  let combo = 0, lastPunch = -9;
+  let glT = 0, glX = 0, glZ = 0;
   const dummy = new Object3D();
 
   function updateRagdoll(dt: number) {
@@ -842,26 +877,70 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     fx!.instanceMatrix.needsUpdate = true;
   }
 
+  function fxUse(kind: Burst) {
+    if (fx && fxKind === kind) return;
+    fxKind = kind;
+    const g = fxGeo(kind, q);
+    if (!fx) {
+      fx = new InstancedMesh(g, mat("#ffffff"), FXN);
+      fx.frustumCulled = false;
+      root.add(fx);
+    }
+    fx.geometry = g;
+    fx.material = mat(FX_COL[kind]);
+  }
   function playEmote(id: EmoteId) {
     emTr = EMOTE_TRACKS[id];
     emId = id;
     emOn = true;
     emTe = 0;
+    if (act) actStop = actTe;
     const kind = emTr.def.fx;
     if (kind) {
-      fxKind = kind;
-      const g = fxGeo(kind, q);
-      if (!fx) {
-        fx = new InstancedMesh(g, mat("#ffffff"), FXN);
-        fx.frustumCulled = false;
-        root.add(fx);
-      }
-      fx.geometry = g;
-      fx.material = mat(kind === "cash" ? "#3cc46b" : kind === "tears" ? "#7fd4ff" : "#f4f4f4");
+      fxUse(kind);
       fxP.fill(0);
       fxIn = 0;
     }
   }
+  /** n particles of an act burst (glass shards, sparks, bills, junk), reusing the emote particle slots */
+  function burst(kind: keyof typeof BURST, n: number) {
+    fxUse(kind);
+    const b = BURST[kind];
+    for (let i = 0, k = 0; i < FXN && k < n; i++) {
+      const o = i * 7;
+      if (fxP[o + 6] > 0) continue;
+      k++;
+      const r = Math.random(), r2 = Math.random(), r3 = Math.random();
+      fxP[o] = b[0] + (r - 0.5) * 0.2; fxP[o + 1] = b[1] + (r2 - 0.5) * 0.15; fxP[o + 2] = b[2];
+      fxP[o + 3] = (r - 0.5) * b[3]; fxP[o + 4] = b[4] + r2 * b[5]; fxP[o + 5] = b[6] + r3 * b[7];
+      fxP[o + 6] = b[8] * (0.7 + r3 * 0.3);
+    }
+    fxAlive = Math.max(fxAlive, 1);
+  }
+  function showProp(p: ActProp | null) {
+    if (p === shownProp) return;
+    shownProp = p;
+    held.visible = !!p;
+    if (!p) return;
+    const parts = ACT_PROP_PARTS(p, q);
+    held.geometry = parts.g;
+    held.material = parts.mats;
+  }
+  function endAct() { act = null; actK = null; actW = 0; showProp(heldItem); }
+  function playAct(kind: ActKind) {
+    if (kind === "stop") { if (act && actStop < 0) actStop = actTe; return; }
+    if (act && actW > 0.01) { actHold.set(pose); holdW = actW; }
+    act = ACT_TRACKS[kind]; actK = kind; actTe = 0; actStop = -1; actW = 0;
+    emOn = false;
+  }
+  const fireAct = (e: ActEv) => {
+    if (e === "glass") burst("glass", 12);
+    else if (e === "sparks") burst("sparks", 10);
+    else if (e === "cash") burst("cash", actK === "safeOpen" ? 9 : 3);
+    else if (e === "junk") burst("junk", 2);
+    if (e === "impact" || e === "glass") sqVel -= 1.2; // jolt
+    for (const f of ACT_HOOKS) f(e, actK!, api);
+  };
   const play = (s: Shot) => { shot = SHOT_TRACKS[s]; shotT = 0; };
 
   function update(dt: number, speed: number) {
@@ -893,6 +972,28 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
       else {
         sampleTrack(emTr, emTe, tmp);
         for (let c = 0; c < P.N; c++) pose[c] += (tmp[c] - pose[c]) * emW;
+      }
+    }
+    // action layer: crossfade out of an interrupted act, then the act on the channels it keys
+    if (holdW > 0) {
+      for (let c = 0; c < P.N; c++) pose[c] += (actHold[c] - pose[c]) * holdW;
+      holdW -= dt * 5;
+    }
+    if (act) {
+      if (actStop < 0 && !act.def.sticky && speed > 1.2) actStop = actTe; // interruptible: walking off eases it out
+      const t0 = actTe;
+      actTe += dt;
+      actEvents(act, t0, actTe, fireAct);
+      if (!act) { /* a hook started or stopped something */ }
+      else {
+        actW = actWeight(act, actTe, actStop);
+        if (actW <= 0 && actTe > 0.05) endAct();
+        else {
+          sampleTrack(act, actTe, tmp);
+          for (let c = 0; c < P.N; c++) if (act.mask[c]) pose[c] += (tmp[c] - pose[c]) * actW;
+          const pa = act.def.propAt;
+          showProp(act.def.prop && (!pa || (actTe >= pa[0] && actTe < pa[1])) ? act.def.prop : heldItem);
+        }
       }
     }
     // one-shots: keyed overrides on the channels they own, then additive recoil / flinch
@@ -936,9 +1037,16 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
       lookGoalY = r < 0.35 ? 0 : (Math.random() - 0.5) * 1.6;
       lookGoalX = (Math.random() - 0.6) * 0.3;
     }
-    const idleW = (weights[0] + weights[2] * 0.6) * (1 - emW);
-    lookY += (lookGoalY * idleW - lookY) * Math.min(1, dt * 7);
-    lookX += (lookGoalX * idleW - lookX) * Math.min(1, dt * 7);
+    const idleW = (weights[0] + weights[2] * 0.6) * (1 - emW) * (1 - actW);
+    let gy = lookGoalY * idleW, gx = lookGoalX * idleW;
+    if (glT > 0) {
+      glT -= dt;
+      const a = Math.atan2(glX - root.position.x, glZ - root.position.z) - root.rotation.y;
+      gy = Math.max(-1.1, Math.min(1.1, Math.atan2(Math.sin(a), Math.cos(a))));
+      gx = -0.08;
+    }
+    lookY += (gy - lookY) * Math.min(1, dt * 7);
+    lookX += (gx - lookX) * Math.min(1, dt * 7);
     headG.rotation.set(pose[P.HeadRX] + lookX, lookY + pose[P.HeadRY], pose[P.HeadRZ] + lean * 0.5);
     armL.rotation.set(pose[P.ArmLX], 0, -pose[P.ArmLZ]);
     armR.rotation.set(pose[P.ArmRX], 0, -pose[P.ArmRZ]);
@@ -1041,9 +1149,9 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
       if (u >= 1) punchT = -1;
       else {
         const e = Math.sin(Math.min(1, u * 1.6) * Math.PI);
-        armR.rotation.x = -1.65 * e;
-        armR.rotation.z = 0.15;
-        body.rotation.y += 0.35 * e;
+        if (combo === 1) { armL.rotation.x = -1.65 * e; armL.rotation.z = -0.15; body.rotation.y -= 0.35 * e; } // left jab
+        else if (combo === 2) { armR.rotation.x = -2.75 * e; armR.rotation.z = 0.4; body.rotation.y += 0.2 * e; body.rotation.x -= 0.2 * e; body.position.y += 0.08 * e; } // uppercut
+        else { armR.rotation.x = -1.65 * e; armR.rotation.z = 0.15; body.rotation.y += 0.35 * e; }
       }
     }
     // hit flinch: head snaps back, body wobbles
@@ -1158,7 +1266,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     bubT = 4;
   }
 
-  return {
+  const api: Avatar = {
     root,
     height: HEIGHT,
     setLook,
@@ -1177,11 +1285,8 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     flop() { flopT = 0; },
     setAim(pitch: number) { aim = Math.max(-1.2, Math.min(1.2, pitch)); },
     setHeld(item: HeldItem | null) {
-      held.visible = !!item;
-      if (!item) return;
-      const p = HELD_PARTS(item, q);
-      held.geometry = p.g;
-      held.material = p.mats;
+      heldItem = item;
+      if (!act || !act.def.prop) showProp(item);
     },
     fire(kind: FireKind) { fireKind = kind; fireT = 0; },
     swing() { play("swing"); },
@@ -1206,6 +1311,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
       sqVel -= 2;
       emOn = false;
       shot = null;
+      endAct();
     },
     getUp() {
       if (rd !== 1 && rd !== 2) return;
@@ -1217,9 +1323,13 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     playEmote,
     stopEmote() { emOn = false; },
     emoteId: () => (emOn ? emId : null),
-    punch() { punchT = 0; },
+    punch() { combo = t - lastPunch < 0.7 ? (combo + 1) % 3 : 0; lastPunch = t; punchT = 0; }, // jab, jab, uppercut
+    playAct,
+    actKind: () => (act && actStop < 0 ? actK : null),
+    actCam: () => (act ? (act.def.cam ?? 0) * actW : 0),
+    glance(x: number, z: number, sec: number) { glX = x; glZ = z; glT = sec; },
     hit() { hitT = 0; sqVel -= 2; },
-    setKO(on: boolean) { if (on !== ko) { ko = on; koStarT = 0; } },
+    setKO(on: boolean) { if (on !== ko) { ko = on; koStarT = 0; if (on) endAct(); } },
     setCarrying(on: boolean) { carrying = on; },
     setCarried(on: boolean) {
       if (on === carried) return;
@@ -1237,4 +1347,5 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
       void current;
     },
   };
+  return api;
 }

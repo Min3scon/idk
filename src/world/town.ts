@@ -16,6 +16,7 @@ import { MODELS, flat, type ModelName } from "../assets/models";
 import { gradientMap } from "./materials";
 import { P, VB } from "./town-geo";
 import { CHUNK, CHUNK_MARGIN, chunkDist, chunkKey, chunkOf, chunkX, chunkZ, wantedChunks } from "./chunks";
+import { createTerrain } from "./terrain";
 
 export interface Town {
   root: Group;
@@ -40,7 +41,7 @@ type Sink = Pick<VB, "add" | "boxMM" | "quad">;
 const Y_BASE = -0.14, Y_AREA = -0.1, Y_WALK = -0.06, Y_ROAD = -0.035, Y_MARK = -0.02;
 const AREA_COL: Record<AreaKind, number> = {
   lawn: 0x4f9a48, park: 0x3f8a44, path: 0xd8c49a, sand: 0xe8d29a, lot: 0x7a7480, parking: 0x6a6672, plaza: 0xa88a9a,
-  yard: 0x7a766e, pond: 0x1f4f8a, carpet: 0xc0202a, dirt: 0x6a5a40, boardwalk: 0x9a6a3a,
+  yard: 0x7a766e, pond: 0x1f4f8a, carpet: 0xc0202a, dirt: 0xb39a72, boardwalk: 0x9a6a3a, // dirt light enough to read at night
 };
 export const SHADOW_BOX = 40; // half-size (m) of the outdoor shadow camera
 const FOG_OUT = { color: 0x2a1c46, near: 60, far: 290 };
@@ -595,12 +596,9 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
   const plain = vcToon();
   const layerMat: Material[] = [plain, vcToon({ polygonOffset: 1 }), vcToon({ polygonOffset: 2 }), bMat, plain, vcGlow, vcGlow, signMat];
 
-  // ---- the sea
-  const water = new Mesh(new PlaneGeometry(8000, 3000), new MeshBasicMaterial({ color: 0x0c1f3e }));
-  water.rotation.x = -Math.PI / 2; water.position.set(0, -0.4, SEA_Z + 1500); water.name = "town-sea";
-  const land = new Mesh(new PlaneGeometry(8000, SEA_Z + 4000), new MeshToonMaterial({ color: 0x34402a, gradientMap: gradientMap() }));
-  land.rotation.x = -Math.PI / 2; land.position.set(0, Y_BASE, (SEA_Z - 4000) / 2); land.name = "town-land";
-  root.add(water, land);
+  // ---- the island: terrain chunks (with scenery and highways) and the sea (src/world/terrain.ts)
+  const terrain = createTerrain(root);
+  let terrainWarm = true;
   // moon glitter on the water: a few flat glow streaks
   const glitter = new VB();
   for (let i = 0; i < 40; i++) glitter.strip(0xfff3c4, 40 + Math.sin(i * 2.3) * 8, SEA_Z + 20 + i * 6, 46 + Math.sin(i * 2.3) * 8, SEA_Z + 20 + i * 6, 0.3, -0.38);
@@ -760,6 +758,7 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
     update(t, dt, viewer, camera) {
       if (camera && camera !== cam) { cam = camera; setDrawDistance(drawDist); }
       stream(viewer.x, viewer.z);
+      terrain.update(viewer.x, viewer.z, drawDist, terrainWarm); terrainWarm = false;
       // from deep inside the casino nothing of the town can be seen: skip drawing it all
       root.visible = !!outside || viewer.z > CASINO_DOOR.z - 14;
       const on = Math.floor(t * 2.5) % 2 === 0;

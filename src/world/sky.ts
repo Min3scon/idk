@@ -7,6 +7,7 @@ import {
   ShaderMaterial, SphereGeometry, Vector3, type Camera, type Scene,
 } from "three";
 import type { Daylight } from "./daylight";
+import { groundY } from "../../shared/terrain";
 import { gradientMap } from "./materials";
 import { SHADOW_BOX, type Town } from "./town";
 
@@ -105,7 +106,7 @@ export function createSky(scene: Scene, quality: "low" | "high", atmos: Town["at
       const key = atmos.sun;
       key.color.setHex(d.key); key.intensity = d.keyI;
       // shadow box centred on the player, snapped to shadow texels so edges don't crawl as you walk
-      key.target.position.set(Math.round(viewer.x / TEXEL) * TEXEL, 0, Math.round(viewer.z / TEXEL) * TEXEL);
+      key.target.position.set(Math.round(viewer.x / TEXEL) * TEXEL, groundY(viewer.x, viewer.z), Math.round(viewer.z / TEXEL) * TEXEL);
       key.position.copy(key.target.position).addScaledVector(dir.fromArray(d.keyDir), 150);
       dome.position.copy(camera.position);
       clouds.position.set(camera.position.x, 0, camera.position.z);

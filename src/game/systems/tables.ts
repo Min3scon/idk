@@ -52,7 +52,10 @@ function react(t: Table, ev: DealerEvent, amount?: number, payout?: number) {
 function myResult(game: string, stake: number, back: number) {
   ctx.achieve({ type: "played", game });
   if (back > stake) ctx.achieve({ type: "win", game, amount: back - stake });
-  else if (back < stake) ctx.achieve({ type: "loss", game, amount: stake - back });
+  else if (back < stake) {
+    ctx.achieve({ type: "loss", game, amount: stake - back });
+    if (stake - back >= 100) playSound("trombone"); // The House (ticket 19): a proper sad trombone for a real loss
+  }
   else ctx.achieve({ type: "push", game });
 }
 

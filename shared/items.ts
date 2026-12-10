@@ -2,6 +2,8 @@
 // backpack UI, ticket U1: .scratch/open-world/issues/I1-inventory.md "Split"). Cash is not an item (wallet).
 // `icon` names a glyph in src/hud/icons.ts (ITEM_ICON); weapon items use their weapon id.
 
+import type { WeaponId } from "./combat/weapons";
+
 export type ItemKind = "weapon" | "ammo" | "potion" | "ingredient" | "valuable" | "food" | "tool" | "key";
 export interface ItemDef { name: string; kind: ItemKind; stack: number; model?: string; icon: string; value: number }
 
@@ -48,3 +50,6 @@ export type InventoryClientMsg =
 
 /** Host -> owner only, the whole inventory on every change. */
 export type InventoryServerMsg = { t: "inventory"; slots: (ItemStack | null)[]; selected: number };
+
+/** The ammo item each gun loads (melee weapons take none). */
+export const AMMO: Partial<Record<WeaponId, ItemId>> = { pistol: "ammo_light", smg: "ammo_light", shotgun: "ammo_shell", rifle: "ammo_rifle", launcher: "rocket" };

@@ -5,7 +5,7 @@ import { DEALERS, dealerKey, dealerLines, dealerReact, type DealerEvent, type Re
 
 const EVENTS: DealerEvent[] = ["sit", "bet", "deal", "win", "bigwin", "lose", "bust", "blackjack", "push", "fold", "jackpot", "broke", "idle", "leave"];
 const ctx: ReactCtx = { money: 123456, target: 1500000, round: 12, brokeMode: true, timeLeftS: 599, playerName: "Maximilian", amount: 250000, payout: 9999999, streak: 12 };
-const games = ["slots", "wheel", "coinflip", "dice", "highlow", "plinko", "crash", "cups"];
+const games = ["slots", "wheel", "coinflip", "dice", "highlow", "plinko", "crash", "cups", "pusher", "scratch"];
 
 test("every table has a dealer or machine attendant", () => {
   for (const t of TABLES) assert.ok(dealerKey(t.id, t.game ?? ""), `no dealer for ${t.id}`);

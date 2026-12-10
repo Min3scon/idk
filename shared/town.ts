@@ -24,13 +24,14 @@
 import { overlaps, type Collider } from "./colliders";
 import { ARENA, FLOOR } from "./layout";
 import { BEACH_NAMES, PLACE_NAMES, SHOP_NAMES, STREETS, STRIP_NAMES, TOWER_NAMES, WAREHOUSE_NAMES } from "./city/names";
+import { DECOR, PAD, WATER_BOXES, WORLD, decorRadius, desertWeight } from "./terrain";
 
 export interface Rect { minX: number; maxX: number; minZ: number; maxZ: number }
 export interface RoadSeg { ax: number; az: number; bx: number; bz: number; width: number; name: string }
 export interface SidewalkSeg { ax: number; az: number; bx: number; bz: number; width: number }
 
 export type District =
-  | "casino" | "strip" | "downtown" | "oldtown" | "suburb" | "hills" | "beach" | "industrial" | "outskirts"
+  | "casino" | "strip" | "downtown" | "oldtown" | "suburb" | "hills" | "beach" | "industrial" | "outskirts" | "desert"
   // old names, no longer produced by districtOf (kept so older callers still type-check)
   | "plaza" | "midtown" | "park" | "edge";
 export type BuildingStyle =
@@ -77,9 +78,12 @@ export interface Place {
   price?: number;
 }
 
-/** The whole walkable/drivable world. The sea starts at SEA_Z; it is solid (colliders) except for the pier. */
-export const TOWN_BOUNDS: Rect = { minX: -1024, maxX: 1024, minZ: -1024, maxZ: 1060 };
+/** The whole walkable/drivable world: the island (shared/terrain.ts). The sea is solid (colliders) except for the pier. */
+export const TOWN_BOUNDS: Rect = WORLD;
+/** The city on its flat basin, down to the beach and the pier. Its sea starts at SEA_Z. */
+export const CITY_BOUNDS: Rect = { minX: -1024, maxX: 1024, minZ: -1024, maxZ: 1060 };
 export const SEA_Z = 980;
+const RV_AT = { x: PAD.x + 15, z: PAD.z - 15, ry: Math.PI / 2 };
 export const CITY_SEED = 0x10cb1;
 
 // ---------------------------------------------------------------- casino building
@@ -145,6 +149,7 @@ const ARTERIALS: RoadSeg[] = (() => {
 // ---------------------------------------------------------------- districts (zoning)
 /** District of a point, by zone: the edges of the zones run along arterials (and the casino block's streets). */
 export function districtOf(x: number, z: number): District {
+  if (x < CITY_BOUNDS.minX || x > CITY_BOUNDS.maxX || z < CITY_BOUNDS.minZ) return desertWeight(x, z) > 0.5 ? "desert" : z < CITY_BOUNDS.minZ ? "hills" : "outskirts";
   if (z > SEASIDE_Z) return x > RING.maxX ? "industrial" : "beach";
   if (x < -768) return "outskirts";
   if (z < RING.minZ) return "hills";
@@ -230,11 +235,11 @@ export function generateTown(seed: number = CITY_SEED): TownData {
   const circle = (x: number, z: number, r: number): Collider => ({ kind: "circle", x, z, r });
 
   // "taken" footprints, bucketed in 32 m cells (generation only)
-  const B = TOWN_BOUNDS, TG = 32, TW = Math.ceil((B.maxX - B.minX) / TG) + 1, TH = Math.ceil((B.maxZ - B.minZ) / TG) + 1;
+  const B = CITY_BOUNDS, W = TOWN_BOUNDS, TG = 32, TW = Math.ceil((W.maxX - W.minX) / TG) + 1, TH = Math.ceil((W.maxZ - W.minZ) / TG) + 1;
   const takenCells: Rect[][] = Array.from({ length: TW * TH }, () => []);
   const eachCell = (q: Rect, m: number, fn: (c: Rect[]) => boolean | void) => {
-    const gx0 = Math.max(0, Math.floor((q.minX - m - B.minX) / TG)), gx1 = Math.min(TW - 1, Math.floor((q.maxX + m - B.minX) / TG));
-    const gz0 = Math.max(0, Math.floor((q.minZ - m - B.minZ) / TG)), gz1 = Math.min(TH - 1, Math.floor((q.maxZ + m - B.minZ) / TG));
+    const gx0 = Math.max(0, Math.floor((q.minX - m - W.minX) / TG)), gx1 = Math.min(TW - 1, Math.floor((q.maxX + m - W.minX) / TG));
+    const gz0 = Math.max(0, Math.floor((q.minZ - m - W.minZ) / TG)), gz1 = Math.min(TH - 1, Math.floor((q.maxZ + m - W.minZ) / TG));
     for (let gz = gz0; gz <= gz1; gz++) for (let gx = gx0; gx <= gx1; gx++) if (fn(takenCells[gx + gz * TW])) return true;
     return false;
   };
@@ -531,6 +536,30 @@ export function generateTown(seed: number = CITY_SEED): TownData {
     for (const l of frontage(tp, [18, 8, 9, 3])) put(l, 4.5, 13, 3, { h: 3.2, style: "trailer", color: pick(PALETTES.trailer), trim: 0xf5f0e6 });
     places.push({ name: "Shady Acres Trailer Park", ...c });
   }
+  // ---- the desert camp where runs start (flat ground, y 0): the RV's spot kept clear, an abandoned gas station at the
+  // end of Dustbowl Hwy, a dead motel, two old trailers and a water tower
+  {
+    const P = PAD;
+    take({ minX: RV_AT.x - 18, maxX: RV_AT.x + 18, minZ: RV_AT.z - 16, maxZ: RV_AT.z + 16 });
+    const gas = addBuilding({ x: P.x + 110, z: P.z - 52, w: 16, d: 12, h: 5, style: "gas", district: "desert", color: 0xd8cfc0, trim: 0x9a6a4a, front: 0, sign: "LAST CHANCE GAS", signColor: "#c8783a", neon: false });
+    areas.push({ kind: "lot", minX: gas.x - 26, maxX: gas.x + 20, minZ: gas.z - 6, maxZ: gas.z + 34 });
+    take({ minX: gas.x - 26, maxX: gas.x + 20, minZ: gas.z + 6, maxZ: gas.z + 34 });
+    for (const [x, z] of [[-9, 12], [9, 12], [-9, 26], [9, 26]]) addProp("canopyPost", gas.x - 4 + x, gas.z + z);
+    for (const x of [-8, 0]) addProp("pump", gas.x + x, gas.z + 19);
+    places.push({ name: "Last Chance Gas", x: gas.x, z: gas.z });
+    addBuilding({ x: P.x - 20, z: P.z + 100, w: 44, d: 10, h: 6, style: "motel", district: "desert", color: 0xd8b48a, trim: 0x5a8a8a, front: 2, sign: "DUSTY REST MOTEL", signColor: "#5a8a8a", neon: false });
+    addBuilding({ x: P.x - 47, z: P.z + 78, w: 10, d: 30, h: 6, style: "motel", district: "desert", color: 0xd8b48a, trim: 0x5a8a8a, front: 1 });
+    areas.push({ kind: "parking", minX: P.x - 40, maxX: P.x + 2, minZ: P.z + 64, maxZ: P.z + 94 });
+    take({ minX: P.x - 40, maxX: P.x + 2, minZ: P.z + 64, maxZ: P.z + 94 });
+    places.push({ name: "Dusty Rest Motel", x: P.x - 20, z: P.z + 100 });
+    for (const [x, z] of [[-95, 10], [-92, -30]]) addBuilding({ x: P.x + x, z: P.z + z, w: 5, d: 13, h: 3.2, style: "trailer", district: "desert", color: pick(PALETTES.trailer), trim: 0x9a8a7a, front: 1 });
+    addProp("watertower", P.x - 60, P.z - 90, 0, 1);
+    take({ minX: P.x - 67, maxX: P.x - 53, minZ: P.z - 97, maxZ: P.z - 83 });
+    addProp("billboard", P.x + 70, P.z + 30, Math.PI / 2);
+    take({ minX: P.x + 69, maxX: P.x + 71, minZ: P.z + 25, maxZ: P.z + 35 });
+    scatter({ minX: P.x - 140, maxX: P.x + 140, minZ: P.z - 140, maxZ: P.z + 140 }, 60, () => (rng() < 0.5 ? "rock" : "bush"), [0.6, 1.3]);
+    places.push({ name: "Dustbowl Camp", x: RV_AT.x, z: RV_AT.z });
+  }
   const whole = new Set(used);
 
   // ---- civic corners: the bank, hospitals, police stations and gas stations, each on a block's south-west corner
@@ -752,6 +781,9 @@ export function generateTown(seed: number = CITY_SEED): TownData {
     if (b.style === "mansion") for (const u of [-0.27, -0.09, 0.09, 0.27]) at(u * width, 2.4);
     else for (let i = 0; i < 4; i++) at((i / 3 - 0.5) * width * 0.65, 1.2);
   }
+  // the island: scenery that stands in the way, and the sea and the lake as walls
+  for (const d of DECOR) { const r = decorRadius(d); if (r) colliders.push(circle(d.x, d.z, r)); }
+  for (const w of WATER_BOXES) colliders.push(box(w.minX, w.maxX, w.minZ, w.maxZ));
   return { buildings, props, areas, colliders, places, blocks: blocks.map(({ side: _s, ...b }) => b), roads, placeList };
 }
 
@@ -762,11 +794,8 @@ export const TOWN_AREAS = TOWN.areas;
 export const TOWN_PLACES = TOWN.places;
 export const TOWN_COLLIDERS: Collider[] = TOWN.colliders;
 export const ROADS: RoadSeg[] = TOWN.roads;
-/** Where the crew's RV is parked and new runs start: the middle of the Shady Acres dirt lot, facing the city (east). */
-export const RV_SPOT: { x: number; z: number; ry: number } = (() => {
-  const tp = TOWN_PLACES.find((p) => p.name === "Shady Acres Trailer Park")!;
-  return { x: tp.x, z: tp.z, ry: Math.PI / 2 };
-})();
+/** Where the crew's RV is parked and new runs start: the desert camp, facing east down Dustbowl Hwy towards the city. */
+export const RV_SPOT: { x: number; z: number; ry: number } = RV_AT;
 /** Every place you can use: shops, ATMs, gas, hospitals, police, houses for sale, the casino and the dealership. */
 export const PLACES: Place[] = TOWN.placeList;
 

@@ -29,10 +29,8 @@ export const controlsSystem: System = {
       dx = smx * a; dy = smy * a;
       smx -= dx; smy -= dy;
     }
-    // Aiming slows the look down; the weapon wheel takes the mouse instead.
-    const k = ctx.combat.wheel ? 0 : ctx.combat.aim ? settings.aimSensitivity : 1;
-    ctx.combat.wheelX += dx;
-    ctx.combat.wheelY += dy;
+    // Aiming slows the look down.
+    const k = ctx.combat.aim ? settings.aimSensitivity : 1;
     // The combat HUD draws its own crosshair while aiming.
     cross.className = "ll-cross " + (settings.crosshair === "none" || !input.enabled || ctx.combat.aim ? "" : settings.crosshair);
     cam.yaw -= dx * LOOK_SPEED * Math.abs(lookScale) * k;

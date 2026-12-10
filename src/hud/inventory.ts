@@ -1,7 +1,8 @@
 // Hotbar (8 slots, bottom-centre) + backpack grid (Tab / I), Schedule 1 style. Renders the host's
 // `{ t: "inventory" }` message (ticket I1 owns the logic); sends inv_select / inv_move / inv_drop / inv_use.
-// Until I1 answers, __ll.fakeInventory() drives it through invmock.ts: the one adapter is send() below.
-// Mouse: drag moves, Shift-drag splits, drag out of the backpack drops, right-click uses. Keys 1-8 select.
+// The host's inventory module (shared/room/inventory.ts) answers; dev pages with no host use __ll.fakeInventory()
+// (invmock.ts) through the same send() adapter. Mouse: drag moves, Shift-drag splits, drag out of the backpack
+// drops, right-click uses. Keys 1-8 or the mouse wheel select; the same key again empties your hands.
 
 import { BACKPACK, HOTBAR, ITEMS, type InventoryClientMsg, type ItemStack } from "../../shared/items";
 import type { WeaponId } from "../../shared/combat/weapons";
@@ -12,7 +13,7 @@ import { formatMoney } from "./format";
 import { ITEM_ICON, WEAPON_ICON, svgIcon } from "./icons";
 import { applyLocal, type InvState } from "./invmock";
 
-export const inv = { live: false, fake: false, open: false, state: { slots: [], selected: 0 } as InvState };
+export const inv = { live: false, fake: false, open: false, state: { slots: [], selected: -1 } as InvState };
 const KIND_LABEL = { weapon: "Weapon", ammo: "Ammo", potion: "Potion", ingredient: "Ingredient", valuable: "Valuable", food: "Food", tool: "Tool", key: "Key" } as const;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, parent: Element, text?: string): HTMLElementTagNameMap[K] {
@@ -92,14 +93,22 @@ export function createInventory(ctx: GameCtx, world: HTMLElement, root: HTMLElem
     const a = document.activeElement;
     if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA")) return;
     if (!(inv.live || inv.fake) || !ctx.net || ctx.mode === "menu" || (ctx.modalOpen && !inv.open)) return;
-    if (e.code === "KeyI" || e.code === "Tab") {
+    if (ctx.input.bindings.backpack.includes(e.code)) {
       e.preventDefault();
       setOpen(!inv.open);
     } else if (/^Digit[1-8]$/.test(e.code) && !inv.open) {
       const slot = Number(e.code.slice(5)) - 1;
-      if (slot !== inv.state.selected) { send({ t: "inv_select", slot }); playSound("click"); }
+      send({ t: "inv_select", slot: slot === inv.state.selected ? -1 : slot });
+      playSound("click");
     }
   });
+
+  // The mouse wheel walks the hotbar (on foot, nothing open).
+  addEventListener("wheel", (e) => {
+    if (!inv.live || inv.open || ctx.modalOpen || ctx.mode !== "onFoot" || !e.deltaY) return;
+    const d = Math.sign(e.deltaY), cur = inv.state.selected;
+    send({ t: "inv_select", slot: cur < 0 ? (d > 0 ? 0 : HOTBAR - 1) : (cur + d + HOTBAR) % HOTBAR });
+  }, { passive: true });
 
   // ---- mouse: drag, split, drop, use, tooltips (backpack open only) ----
   let drag: { from: number; n?: number; x: number; y: number; moved: boolean } | null = null;

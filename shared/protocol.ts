@@ -20,8 +20,9 @@ import type { LifeClientMsg } from "./room/life";
 import type { TrafficInfo, TrafficServerMsg } from "./room/traffic";
 import type { LobbyClientMsg, LobbyServerMsg } from "./room/lobby";
 import type { InteriorsClientMsg, InteriorsServerMsg } from "./room/interiors";
-import type { InventoryClientMsg, InventoryServerMsg } from "./items";
+import type { InventoryClientMsg, InventoryServerMsg, ItemId } from "./items";
 import type { WantedClientMsg, WantedServerMsg } from "./room/wanted";
+import type { HouseClientMsg, HouseServerMsg, HouseState } from "./room/house";
 
 export interface Look {
   /** Body colour, CSS hex like "#5ad1ff". */
@@ -171,7 +172,7 @@ export interface RouletteTable {
   deadline: number;
 }
 
-export type MachineGame = "slots" | "coinflip" | "wheel" | "highlow" | "dice" | "plinko" | "crash" | "cups";
+export type MachineGame = "slots" | "coinflip" | "wheel" | "highlow" | "dice" | "plinko" | "crash" | "cups" | "pusher" | "scratch";
 
 /** Result of one play on a quick machine game. */
 export type MachineDetail =
@@ -185,7 +186,11 @@ export type MachineDetail =
   /** crash: where the rocket blew up (>= 1, 2 decimals); target: the player's cash-out multiplier. */
   | { game: "crash"; crash: number; target: number }
   /** Cups by position 0..2 (left..right). start: ball position before the shuffle; swaps: indices into CUPS_SWAPS (cosmetic). */
-  | { game: "cups"; start: number; swaps: number[]; ball: number; pick: number };
+  | { game: "cups"; start: number; swaps: number[]; ball: number; pick: number }
+  /** Coin pusher (The House): prize = index into PUSHER_PRIZES; lane 0..4 where the coin dropped (cosmetic). */
+  | { game: "pusher"; prize: number; lane: number }
+  /** Scratch card at the bar: 9 indices into SCRATCH_SYMBOLS; win = the tripled symbol or -1. */
+  | { game: "scratch"; cells: number[]; win: number };
 
 /** Quick games one player plays at a time (others can watch). Seats: 1 (slots, coinflip, highlow, dice) or 4 (wheel: everyone bets on the same spin? no: each seat plays in turn). */
 export interface MachineTable {
@@ -311,6 +316,8 @@ export interface RoomState {
   /** Room modules' saveRun() data by module name, kept by every browser for P2P host migration. */
   saved?: Record<string, unknown>;
   combat?: CombatPublic;
+  /** The House: shared jackpot, Rocket Rover, the big wheel, heaters (shared/room/house.ts). */
+  house?: HouseState;
 }
 
 // ---- client -> server ----
@@ -321,6 +328,7 @@ export type ClientMsg =
   | { t: "profile"; name: string; look: Look; level: number }
   // Feature messages live beside their room module (shared/room/*.ts): one line each.
   | TablesClientMsg
+  | HouseClientMsg
   | EconomyClientMsg
   | SettingsClientMsg
   | ChallengesClientMsg
@@ -340,7 +348,7 @@ export type ClientMsg =
 export type ServerMsg =
   | { t: "welcome"; you: string; state: RoomState; challenges: ChallengeInfo[]; serverTime: number }
   /** Per player: only players / cars near you (interest radius), positions to 0.01 m, angles to 0.01 rad. */
-  | { t: "snap"; serverTime: number; players: { id: string; x: number; z: number; ry: number; anim: Anim }[]; cars?: { id: string; x: number; z: number; ry: number; speed: number }[]; /** Dropped cash near you. */ pickups?: { id: string; x: number; z: number; amount: number }[]; npcs?: NpcSnap[]; /** Host traffic near you: [id, x, z, ry, v, flags] per car (shared/room/traffic.ts); tinfo = model + colour the first time. */ traffic?: number[]; tinfo?: TrafficInfo[]; /** Police helicopter near you (5+ stars). */ heli?: { x: number; z: number }[] }
+  | { t: "snap"; serverTime: number; players: { id: string; x: number; z: number; ry: number; anim: Anim }[]; cars?: { id: string; x: number; z: number; ry: number; speed: number }[]; /** Dropped cash (amount) and items (item, n) near you. */ pickups?: { id: string; x: number; z: number; amount: number; item?: ItemId; n?: number }[]; npcs?: NpcSnap[]; /** Host traffic near you: [id, x, z, ry, v, flags] per car (shared/room/traffic.ts); tinfo = model + colour the first time. */ traffic?: number[]; tinfo?: TrafficInfo[]; /** Police helicopter near you (5+ stars). */ heli?: { x: number; z: number }[] }
   | { t: "join"; player: PlayerPublic }
   | { t: "leave"; id: string }
   | { t: "player"; player: PlayerPublic } // profile/seat/connection changed
@@ -348,6 +356,7 @@ export type ServerMsg =
   | { t: "feed"; text: string; kind: "win" | "big" | "loss" | "info" | "danger" }
   | { t: "error"; msg: string }
   | TablesServerMsg
+  | HouseServerMsg
   | EconomyServerMsg
   | ChallengesServerMsg
   | CarsServerMsg

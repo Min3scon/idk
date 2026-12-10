@@ -139,7 +139,7 @@ function installTestHook() {
     get cam() { return ctx.cam; },
     get ko() { return ctx.myKoUntil; },
     /** Debug weapon grant (host must have ?debug=1): give("pistol"), give("armour"). */
-    give(item: string) { ctx.net.send({ t: "debug_give", item: item as never }); },
+    give(item: string, n?: number) { ctx.net.send({ t: "debug_give", item: item as never, n }); },
     /** Wanted (host ?debug=1 for stars): stars(6), strip() to boxers, outfit({top: "suit"}) or outfit() for my own clothes. */
     ...wantedDebug,
   };

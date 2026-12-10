@@ -17,7 +17,7 @@ export const SLOT_TRIPLES = [4, 5, 8, 10, 15, 25, 50] as const;
 /** Every segment is equally likely, so the wheel lands where it looks like it should. */
 export const WHEEL_WEIGHTS: readonly number[] = WHEEL_SEGMENTS.map(() => 1);
 
-export const ANIM_MS: Record<MachineGame, number> = { slots: 1800, coinflip: 1600, wheel: 4000, highlow: 1000, dice: 1400, plinko: 2800, crash: 4800, cups: 3600 };
+export const ANIM_MS: Record<MachineGame, number> = { slots: 1800, coinflip: 1600, wheel: 4000, highlow: 1000, dice: 1400, plinko: 2800, crash: 4800, cups: 3600, pusher: 2600, scratch: 2200 };
 /** Rocket Cashout house edge: P(crash >= m) = CRASH_EDGE / m, so any cash-out has RTP 96%. */
 export const CRASH_EDGE = 0.96;
 /** Shell Shuffle pays this on the right cup: RTP 2.85 / 3 = 95%. */
@@ -25,6 +25,33 @@ export const CUPS_MULT = 2.85;
 export const CUPS_SHUFFLES = 8;
 export const COINFLIP_MULT = 1.95;
 export const MIN_BET = 10;
+/** Coin pusher: what one dropped coin knocks off the ledge (x stake). RTP 94/99 = 94.95% (see shared/house.test.ts). */
+export const PUSHER_PRIZES = [0, 0.5, 1, 2, 5, 25] as const;
+export const PUSHER_WEIGHTS = [49, 20, 14, 10, 5, 1] as const;
+/** Scratch cards: three of a symbol pays SCRATCH_PAYS[symbol] x stake. Tier 0 = no win; RTP exactly 95%. */
+export const SCRATCH_SYMBOLS = ["🍒", "🍋", "🔔", "💎", "7"] as const;
+export const SCRATCH_PAYS = [1, 2, 5, 20, 100] as const;
+export const SCRATCH_WEIGHTS = [630, 200, 110, 50, 9, 1] as const;
+
+/** A 3x3 card for a tier (0 = losing card, k = three of symbol k-1). No other symbol shows up three times. */
+export function scratchCard(tier: number, rng: () => number): number[] {
+  const win = tier - 1;
+  const pool: number[] = [];
+  for (let s = 0; s < SCRATCH_PAYS.length; s++) if (s !== win) pool.push(s, s);
+  shuffle(pool, rng);
+  return shuffle(win >= 0 ? [win, win, win, ...pool.slice(0, 6)] : pool.slice(0, 9), rng);
+}
+
+/** What a card pays (x stake): the symbol that shows up three times, or 0. */
+export function scratchPrize(cells: readonly number[]): number {
+  for (let s = 0; s < SCRATCH_PAYS.length; s++) if (cells.filter((c) => c === s).length >= 3) return SCRATCH_PAYS[s];
+  return 0;
+}
+
+function shuffle<T>(a: T[], rng: () => number): T[] {
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.min(i, Math.floor(rng() * (i + 1))); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
 
 /** Payout multiplier for a slots result (reels are symbol indices 0..6; 0 = 🍒). */
 export function slotsPayout(reels: readonly number[]): number {
@@ -113,7 +140,7 @@ export function createMachine(spot: TableSpot, host: TableHost): TableLogic {
     card: 1 + roll(13),
     busyUntil: 0,
   };
-  const name: Record<MachineGame, string> = { slots: "Slots", coinflip: "Coin Flip", wheel: "Prize Wheel", highlow: "High-Low", dice: "Dice", plinko: "Plonko", crash: "Rocket Cashout", cups: "Shell Shuffle" };
+  const name: Record<MachineGame, string> = { slots: "Slots", coinflip: "Coin Flip", wheel: "Prize Wheel", highlow: "High-Low", dice: "Dice", plinko: "Plonko", crash: "Rocket Cashout", cups: "Shell Shuffle", pusher: "Coin Pusher", scratch: "Scratch Card" };
   const cupPick = (c: unknown) => { const v = typeof c === "number" ? c : typeof c === "string" && c.trim() !== "" ? Number(c) : NaN; return Number.isInteger(v) && v >= 0 && v <= 2 ? v : -1; };
 
   function resolve(choice: string | number | undefined): { detail: MachineDetail; mult: number } | string {
@@ -168,6 +195,14 @@ export function createMachine(spot: TableSpot, host: TableHost): TableLogic {
         for (let i = 0; i < CUPS_SHUFFLES; i++) swaps.push(roll(3));
         const ball = cupsFinal(start, swaps);
         return { detail: { game, start, swaps, ball, pick }, mult: ball === pick ? CUPS_MULT : 0 };
+      }
+      case "pusher": {
+        const prize = weighted(PUSHER_WEIGHTS, host.rng());
+        return { detail: { game, prize, lane: roll(5) }, mult: PUSHER_PRIZES[prize] };
+      }
+      case "scratch": {
+        const tier = weighted(SCRATCH_WEIGHTS, host.rng());
+        return { detail: { game, cells: scratchCard(tier, () => host.rng()), win: tier - 1 }, mult: tier ? SCRATCH_PAYS[tier - 1] : 0 };
       }
     }
   }
