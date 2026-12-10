@@ -3,6 +3,14 @@
 Newest first. Each: what, why, what else was considered. Made overnight on 2026-12-09 while Jack
 slept; he was asked these in chat with these defaults.
 
+## 0016 Cars: smooth, faster, stealable police cars (ticket VEH3, Jack's class playtest)
+- 2026-12-10: other players' cars are drawn 230 ms behind (was 130) from samples stamped with when the driver's car was there (driver clock + the smallest lag the host has seen); drivers send 20 Hz (was 12). Measured jitter seen by the other player fell about 10x (mean 37-40 mm -> 3.5 mm per frame). Considered: keep stamping with the snapshot time (that was the jerk), extrapolate more (overshoots on turns).
+- 2026-12-10: every car ~30% more top speed and accel (#27: Zoomer GT 39 m/s), brakes at least 14 m/s2, reverse at full accel to 45% of top; the Rover only +15% and 6000 kg. Police AI keeps its own 24 m/s cap (POL4 decides chase speed).
+- 2026-12-10: crashes count 40% of their energy as damage and one report takes at most 30% (a 13 m/s wall hit dents a sedan by ~11%); a burning car blows after 6 s (was 4).
+- 2026-12-10: police cars can be taken: a parked or roadblock cruiser, or one whose cop is at the wheel once it's under 4 m/s (the cop is pulled out). It becomes a stolen world car and a carjack the police see at once; H switches its siren and light bar for everyone (other cars still honk on H).
+- 2026-12-10: cars drive through posts thinner than 0.25 m radius (street signs, meters) instead of stopping dead; they don't fall over yet.
+- 2026-12-10: riders stay full size (Jack's earlier rule) and sink under low roofs; a dark underbody box between the wheels hides the hips and feet that showed below the sills.
+
 ## 0015 Potions are the main game: street selling, mixing, the empire (ticket EMP1, Jack's class playtest)
 - 2026-12-10: any stranger on the street can be offered the potion in your hand (E): a price or a free sample. They buy, haggle once (down to what they'd pay), refuse, are broke, call you weird, or (cops/army within 25 m, jumpy tempers) threaten to call the police, which gives light heat. Pay by temper (grumpy x0.8 .. shady x1.25), keenness 30-90% (+30% for a sample), richer districts +10% each, better quality +8% a tier. One answer per stranger for 90 s.
 - 2026-12-10: buyers drink on the spot: everyone sees the drink anim, then 1.3 s later the effect on the stranger for 30 s (eyes red/spiral/glowing, tiny/big head, tint or rainbow, float, bounce, wobble, shiver, moonwalk, sparkles, a line). Players who drink show the same look to the crew. The tint shows on the skinned kit characters only (procedural fallback avatars keep their colour).
