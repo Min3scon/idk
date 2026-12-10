@@ -10,6 +10,7 @@ import { playSound } from "../../ui/sounds";
 import { toon } from "../../world/materials";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
+import { isRobbing } from "./shops";
 import { doAct } from "./acts";
 
 const VERB: Record<Container["kind"], string> = { drawer: "Search the drawers", register: "Empty the till", safe: "Crack the safe", jewels: "Grab the jewels", locker: "Search the locker" };
@@ -97,7 +98,7 @@ function update(now: number) {
     return;
   } else {
     let box: Container | null = null, bd = SEARCH_RANGE - 0.2;
-    for (const c of it.containers) { const d = Math.hypot(c.x - me.x, c.z - me.z); if (d < bd && !looted.has(c.id)) { bd = d; box = c; } }
+    for (const c of it.containers) { const d = Math.hypot(c.x - me.x, c.z - me.z); if (d < bd && !looted.has(c.id) && !(c.kind === "register" && isRobbing())) { bd = d; box = c; } }
     if (box) {
       const c = box;
       setLabel(`${VERB[c.kind]} (hold)`, () => {

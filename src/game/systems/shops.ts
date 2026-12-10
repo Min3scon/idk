@@ -64,6 +64,9 @@ function open() {
   });
 }
 
+/** A hold-up is running: the till is mine to empty here, so interiors offers no "Empty the till" over it. */
+export const isRobbing = () => robbing !== null;
+
 function showBar(k: number | null) {
   bar.style.display = k === null ? "none" : "block";
   if (k !== null) (bar.lastElementChild!.firstElementChild as HTMLElement).style.width = `${Math.min(100, k * 100)}%`;

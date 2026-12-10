@@ -194,5 +194,11 @@ export class ShopsModule implements RoomModule {
       this.api.mod<WantedModule>("wanted")?.alarm({ kind: "rob", x: d.x, z: d.z, by: a.by });
     }
   }
-  // shortcut: emptied tills and running robberies are not in saveRun (a P2P host migration refills the tills).
+  /** Emptied tills (building -> in-game day robbed) survive a save and a host migration; running hold-ups don't. */
+  saveRun() { return { robbed: [...this.robbed] }; }
+
+  restoreRun(data: unknown) {
+    const a = data && typeof data === "object" ? (data as { robbed?: unknown }).robbed : null;
+    if (Array.isArray(a)) for (const e of a) if (Array.isArray(e) && Number.isInteger(e[0]) && DOORS[e[0]] && Number.isInteger(e[1])) this.robbed.set(e[0], e[1]);
+  }
 }

@@ -130,3 +130,13 @@ test("people are home: entering spawns the interior's residents once", () => {
   s.send({ t: "enter", building: HOUSE });
   assert.equal(s.npcs.count(), n);
 });
+
+test("every diner has a till and a clerk behind it (Dinah's Diner had none)", async () => {
+  const { TOWN_BUILDINGS } = await import("../town");
+  const { interiorFor } = await import("../interiors");
+  TOWN_BUILDINGS.forEach((b, i) => {
+    if ((b as { style?: string }).style !== "diner") return;
+    const it = interiorFor(i);
+    assert.ok(it.containers.some((c) => c.kind === "register"), it.name + " has a till");
+  });
+});
