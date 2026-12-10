@@ -14,6 +14,11 @@ const GUN: Partial<Record<WeaponId, Voice>> = {
   launcher: { cut: 900, len: 0.3, vol: 0.7, f0: 260, thump: 0.5 },
 };
 
+/** Recorded pops (CC0) per weapon; rate = pitch. The launcher stays synth. Synth is the fallback until the file has loaded. */
+const GUN_SAMPLE: Partial<Record<WeaponId, { id: "gun_pop" | "gun_big"; vol: number; rate: number }>> = {
+  pistol: { id: "gun_pop", vol: 1, rate: 1 }, smg: { id: "gun_pop", vol: 0.7, rate: 1.3 }, rifle: { id: "gun_pop", vol: 1, rate: 0.8 }, shotgun: { id: "gun_big", vol: 1, rate: 0.85 },
+};
+
 function burst(cut: number, len: number, vol: number, f0: number, thump: number, delay = 0, type: BiquadFilterType = "lowpass") {
   const b = sfxBus();
   if (!b || vol < 0.02) return;
@@ -63,6 +68,11 @@ export function gunSound(w: WeaponId, dist: number) {
   const v = GUN[w];
   if (!v) return;
   const k = fall(dist);
+  const smp = GUN_SAMPLE[w];
+  if (smp && playSample(smp.id, { dist, vol: smp.vol, rate: smp.rate })) {
+    if (dist < 10 && w !== "launcher") playSample("shell", { delay: 0.3 + Math.random() * 0.15, vol: w === "shotgun" ? 1.4 : 1 });
+    return;
+  }
   burst(v.cut * (dist > 40 ? 0.45 : 1), v.len * (1 + dist / 80), v.vol * k, v.f0, v.thump * k);
   if (dist < 10 && w !== "launcher") playSample("shell", { delay: 0.3 + Math.random() * 0.15, vol: w === "shotgun" ? 1.4 : 1 });
 }
