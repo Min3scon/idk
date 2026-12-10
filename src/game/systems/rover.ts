@@ -3,6 +3,7 @@
 // and line up), the doors (E at the side door: its room; E/F at the driver's door: drive), the Rover's room (a
 // realm far from town, rv_interior scaled up, painted window backdrop, third-person camera held inside its
 // walls), eased camera blends between menu, play and seats, and the waypoint to Fortune Bay.
+import "../../ui/waypoint.css";
 import { BackSide, BufferAttribute, Color, ConeGeometry, CylinderGeometry, Group, Mesh, MeshBasicMaterial, PointLight, Quaternion, SphereGeometry, BoxGeometry, Vector3, type Material, type Object3D } from "three";
 import { RV_ID, RV_REALM, RV_ROOM, RV_ROOM_SOLIDS, RV_SCALE, RV_FLOOR, besideDoor, doorAction, realmDoor, toLocal, toWorld } from "../../../shared/rv";
 import { RV_SPOT } from "../../../shared/town";

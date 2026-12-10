@@ -27,6 +27,7 @@ import { roverSystem } from "./systems/rover";
 import { houseSystem } from "./systems/house";
 import { actsSystem } from "./systems/acts";
 import { pickupsSystem } from "./systems/pickups";
+import { cutsceneSplitSystem, cutsceneSystem } from "./systems/cutscene";
 import { potionsSystem } from "./systems/potions";
 
 /** Run order each frame. Movement owners (challenges, vehicles, players) before the camera; world modules after it. */
@@ -53,7 +54,9 @@ export const SYSTEMS: System[] = [
   audioSystem,
   cameraSystem,
   roverSystem,
+  cutsceneSystem,
   worldSystem,
+  cutsceneSplitSystem,
   perfSystem,
   actsSystem,
 ];

@@ -24,6 +24,8 @@ export interface Town {
    *  camera.far matched to the draw distance. */
   update(t: number, dt: number, viewer: { x: number; z: number }, camera?: PerspectiveCamera): void;
   setOutside(outside: boolean): void;
+  /** Build everything in range on the next update, at once (a hitch: call it under a cut or a fade). */
+  prewarm(): void;
   /** Draw distance in metres (250 / 400 / 600): chunks kept, fog far and camera far follow it. */
   setDrawDistance(m: number): void;
   /** 0 = day (windows and lamps off), 1 = night (today's look). */
@@ -751,6 +753,7 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
   return {
     root,
     setOutside,
+    prewarm() { warm = true; terrainWarm = true; },
     setDrawDistance,
     atmos: { hemi, sun: moon, fog: fogOut, bg: sky },
     setNight(v) { night.value = v; headMat.color.setScalar(0.3 + 0.7 * v); poolMat.opacity = 0.18 * v; },
