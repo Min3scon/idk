@@ -11,6 +11,7 @@ import { combatSystem } from "./systems/combat";
 import { controlsSystem } from "./systems/controls";
 import { interactSystem } from "./systems/interact";
 import { interiorsSystem } from "./systems/interiors";
+import { shopsSystem } from "./systems/shops";
 import { menusSystem } from "./systems/menus";
 import { npcSystem } from "./systems/npc";
 import { npcsSystem } from "./systems/npcs";
@@ -38,6 +39,7 @@ export const SYSTEMS: System[] = [
   carjackSystem,
   pickupsSystem,
   interactSystem,
+  shopsSystem, // before interiors: at a staffed counter, E is "Shop" / "Rob", not "Empty the till"
   interiorsSystem,
   tablesSystem,
   menusSystem,

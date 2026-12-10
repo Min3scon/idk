@@ -32,8 +32,8 @@ export type ShopsServerMsg =
   | { t: "shop"; ev: "sold"; item: ItemId; n: number; cash: number }
   /** To everyone: a robbery started (k 0) or the bag filled to k (robber only). Hook for AN1's clerk anims. */
   | { t: "shop"; ev: "rob"; building: number; by: string; clerk: string; k: number }
-  | { t: "shop"; ev: "rob_stop"; building: number; by: string }
-  | { t: "shop"; ev: "robbed"; building: number; by: string; cash: number }
+  | { t: "shop"; ev: "rob_stop"; building: number; by: string; clerk: string }
+  | { t: "shop"; ev: "robbed"; building: number; by: string; clerk: string; cash: number }
   /** The clerk went for the shotgun under the counter. */
   | { t: "shop"; ev: "fight"; building: number; by: string; clerk: string }
   | { t: "shop"; ev: "alarm"; building: number; x: number; z: number }
@@ -174,14 +174,14 @@ export class ShopsModule implements RoomModule {
     this.api.give(p.id, cash, `robbed ${interiorFor(r.b).name}`);
     if (r.kind === "jeweller") inv?.loot(p, "jewels");
     c.until = now + 3000; // hands stay up a moment, then they run for it
-    this.send(null, { t: "shop", ev: "robbed", building: r.b, by: p.id, cash });
+    this.send(null, { t: "shop", ev: "robbed", building: r.b, by: p.id, clerk: r.clerk, cash });
   }
 
   private stop(pid: string, r: Rob) {
     this.robs.delete(pid);
     const c = this.api.mod<NpcsModule>("npcs")?.get(r.clerk);
     if (c?.mood === "cower") c.until = this.api.now() + 1500;
-    this.send(null, { t: "shop", ev: "rob_stop", building: r.b, by: pid });
+    this.send(null, { t: "shop", ev: "rob_stop", building: r.b, by: pid, clerk: r.clerk });
   }
 
   tick(now: number) {
