@@ -140,7 +140,7 @@ test("rank: rep opens ranks with a crew-wide feed line and a story event", () =>
 
 test("mixing: a new recipe is a crew discovery with an auto name; fancy bottles cost a little and sell for more", () => {
   const s = setup();
-  Object.assign(s.pl(s.a), { x: RV_BREW.x, z: RV_BREW.z });
+  Object.assign(s.pl(s.a), { aboard: { ...RV_BREW, ry: 0 } }); // at the Rover's brewing corner (car-local)
   s.inv.add(s.a, "glowberry", 2);
   s.inv.add(s.a, "thunder_tabs", 2);
   s.room.handle(s.a, { t: "potion_brew", base: "fizz", mix: ["glowberry", "thunder_tabs"], name: "", q: 1, color: "#ff4f8b" });
@@ -226,7 +226,7 @@ test("dealers get arrested sometimes: stock gone, half the takings, out of jail 
 
 test("lab helper: hire at Potion Peddler, fund them, they brew the chosen recipe onto the shelf, take it at a brew station", () => {
   const s = setup();
-  Object.assign(s.pl(s.a), { x: RV_BREW.x, z: RV_BREW.z });
+  Object.assign(s.pl(s.a), { aboard: { ...RV_BREW, ry: 0 } }); // at the Rover's brewing corner (car-local)
   s.inv.add(s.a, "honey", 1);
   s.room.handle(s.a, { t: "potion_brew", base: "fizz", mix: ["honey"], name: "", q: 0 });
   s.pl(s.a).cash = 5000;
