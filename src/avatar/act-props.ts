@@ -29,6 +29,8 @@ function parts(p: Exclude<ActProp, HeldItem>, s: number): Part[] {
       return [[cyl(0.014, 0.42, 6, 0, -0.22, 0.04), "#8a5a2b"], [new SphereGeometry(0.045, n, seg(6, s)).scale(1, 0.5, 1.3).translate(0, -0.44, 0.04), "#8a5a2b"]];
     case "cash":
       return [[box(0.17, 0.035, 0.09, 0, -0.03, 0.09), "#3cc46b"], [box(0.03, 0.038, 0.094, 0, -0.03, 0.09), "#f2c230"]];
+    case "potion": // P1's round bottle: purple brew, glass neck, cork
+      return [[new SphereGeometry(0.075, n, seg(6, s)).translate(0, 0.0, 0.11), "#b04fe8"], [cyl(0.025, 0.07, n, 0, 0.1, 0.11), "#d8f0f0"], [cyl(0.03, 0.03, n, 0, 0.145, 0.11), "#8a5a2b"]];
   }
 }
 

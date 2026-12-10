@@ -19,13 +19,13 @@ const GEARS: Record<EngineClass, { gears: number; rise: number; jump: number }> 
   emg: { gears: 5, rise: 0.7, jump: 0.4 },
   mil: { gears: 1, rise: 1.1, jump: 0 }, // one long growl
 };
-/** Playback rate for an engine loop: climbs inside a gear, dips at each fake shift. 0.5..2.2. */
+/** Playback rate for an engine loop: climbs inside a gear, dips at each fake shift. 0.7..2 (0.8 = idle of the recording). */
 export function engineRate(speed: number, top: number, cls: EngineClass): number {
   const { gears, rise, jump } = GEARS[cls];
   const k = Math.min(1.2, Math.abs(speed) / Math.max(1, top));
   const gear = Math.min(gears - 1, Math.floor(k * gears));
-  const r = 0.55 + (k * gears - gear) * rise * 0.55 + gear * jump * 0.35;
-  return Math.max(0.5, Math.min(2.2, r));
+  const r = 0.8 + (k * gears - gear) * rise * 0.55 + gear * jump * 0.35;
+  return Math.max(0.7, Math.min(2, r));
 }
 
 export interface Ambience { birds: number; waves: number; traffic: number; crickets: number; crowd: number }

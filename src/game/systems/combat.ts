@@ -9,7 +9,7 @@ import {
   newGun, rayCircle, rayWall, segBlocked, settle, startReload, tryFire, type Gun, type WeaponId,
 } from "../../../shared/combat/weapons";
 import { COMBAT_DEBUG, type HitPart } from "../../../shared/room/combat";
-import type { HeldItem } from "../../avatar/avatar";
+import type { ActProp } from "../../avatar/actions";
 import type { Action } from "../../input";
 import { npcLine, type NpcGag } from "../../npc/reactions";
 import { playSound } from "../../ui/sounds";
@@ -22,7 +22,7 @@ import type { GameCtx } from "../context";
 import type { System } from "../system";
 import { doAct } from "./acts";
 import { inv } from "../../hud/inventory";
-import { ITEMS } from "../../../shared/items";
+import { ITEMS, type ItemId, type ItemKind } from "../../../shared/items";
 
 let ctx: GameCtx;
 let lastPunch = 0;
@@ -53,7 +53,12 @@ let lastAutoReload = 0;
 const KICK: Partial<Record<WeaponId, number>> = { pistol: 0.035, smg: 0.014, rifle: 0.02, shotgun: 0.09, launcher: 0.12 };
 const SHAKE: Partial<Record<WeaponId, number>> = { pistol: 0.06, smg: 0.04, rifle: 0.06, shotgun: 0.22, launcher: 0.3 };
 const TRACER: Partial<Record<WeaponId, [number, number]>> = { pistol: [0xfff1a8, 1], smg: [0x3ff3ff, 0.8], rifle: [0xffe14a, 1.1], shotgun: [0xffa53f, 0.7], launcher: [0xff3fa4, 3] };
-const heldItem = (w: WeaponId): HeldItem | null => (w === "fists" ? null : w);
+/** The non-weapon item in my hand, as the host last said (held). */
+let myItem: ItemId | null = null;
+const ITEM_PROP: Partial<Record<ItemKind, ActProp>> = { potion: "potion", food: "burger", valuable: "cashBag", ingredient: "cashBag" };
+/** What a hand shows: the weapon, else the item in it (potion bottle, burger, loot bag, phone...). */
+const heldItem = (w: WeaponId, item?: ItemId | null): ActProp | null =>
+  w !== "fists" ? w : !item ? null : item === "phone" || item === "crowbar" ? item : item === "soda" || item === "grog" ? "drink" : item === "duffel" ? "cashBag" : ITEM_PROP[ITEMS[item].kind] ?? null;
 
 /** Raycast result (reused: no per-shot allocation). */
 const hit = { t: 0, kind: "none" as "none" | "world" | "player" | "car" | "npc", id: "", part: "body" as HitPart };
@@ -272,19 +277,21 @@ function onArsenal(m: Extract<ServerMsg, { t: "arsenal" }>) {
   }
   hp = m.hp;
   armour = m.armour;
-  if (m.held !== held) { held = m.held; ctx.myAvatar.setHeld(heldItem(held)); }
+  if (m.held !== held) { held = m.held; ctx.myAvatar.setHeld(heldItem(held, myItem)); }
 }
 
 function onWelcome(m: Extract<ServerMsg, { t: "welcome" }>) {
   guns.clear();
   guns.set("fists", newGun("fists"));
   held = "fists";
+  myItem = null;
   ctx.myAvatar.setHeld(null);
   downed.clear();
   myDownedUntil = 0;
   const c = m.state.combat;
   if (c) {
     for (const [id, w] of Object.entries(c.held)) ctx.avatarOf(id)?.setHeld(heldItem(w));
+    for (const [id, it] of Object.entries(c.items ?? {})) if (id !== m.you) ctx.avatarOf(id)?.setHeld(heldItem("fists", it));
     for (const [id, until] of Object.entries(c.downed)) if (id === m.you) myDownedUntil = until; else downed.set(id, until);
   }
   // Re-selecting my slot makes the host answer with my inventory and arsenal (a reconnect keeps everything).
@@ -588,7 +595,10 @@ export const combatSystem: System = {
     else if (m.t === "hurt") onHurt(m);
     else if (m.t === "boom") onBoom(m);
     else if (m.t === "arsenal") onArsenal(m);
-    else if (m.t === "held") { if (m.id !== ctx.net.myId) ctx.avatarOf(m.id)?.setHeld(heldItem(m.weapon)); }
+    else if (m.t === "held") {
+      if (m.id === ctx.net.myId) myItem = m.item ?? null;
+      (m.id === ctx.net.myId ? ctx.myAvatar : ctx.avatarOf(m.id))?.setHeld(heldItem(m.weapon, m.item));
+    }
     else if (m.t === "revived") { upAgain(m.id); if (m.id === ctx.net.myId) { hp = m.hp; ctx.toast("Back on your feet!"); } }
     else if (m.t === "wasted") { upAgain(m.id, m.x, m.z); if (m.id === ctx.net.myId) { hp = MAX_HP; armour = 0; hud.wasted(); } }
     else if (m.t === "busted" && m.id === ctx.net.myId) hud.busted();

@@ -18,6 +18,7 @@ import { createPokerTable3D } from "../../world/poker3d";
 import { createProps } from "../../world/props";
 import { createSky } from "../../world/sky";
 import { createInteriorView } from "../../world/interior";
+import { createDoors } from "../../world/doors";
 import { createTown } from "../../world/town";
 import { createCasinoExterior } from "../../world/town-exterior";
 import { createTownLife } from "../../world/townlife";
@@ -60,7 +61,8 @@ export function buildWorld(scene: Scene, quality: "low" | "high", vehicleOpts: V
     },
   });
   const interior = createInteriorView(scene);
-  return { casino, effects, machines3d, horseTrack, poker3d, props, bank, extras, dealership, town, sky, casinoExt, townLife, vehicles, interior };
+  const doors = createDoors(scene);
+  return { casino, effects, machines3d, horseTrack, poker3d, props, bank, extras, dealership, town, sky, casinoExt, townLife, vehicles, interior, doors };
 }
 export type World = ReturnType<typeof buildWorld>;
 
@@ -77,7 +79,7 @@ export let currentHour = 8;
 // in the film, or has the door in view. ~50 draw calls (tables, machines, the House floor) saved around Lucky Lane.
 const INSIDE_LAYER = 1;
 /** Top-level groups never tagged: they move, stream or hold the player. */
-const NOT_INTERIOR = new Set(["town", "townlife", "sky", "avatar", "interior", "casino-exterior", "lucky-rover"]);
+const NOT_INTERIOR = new Set(["town", "townlife", "sky", "avatar", "interior", "casino-exterior", "lucky-rover", "doors"]);
 /** Pure casino modules: their unculled instanced parts (reels, levers, horses) never leave the floor either. */
 const CASINO_ONLY = new Set(["machines3d", "horse-track"]);
 let interiorTagged = false, seeInside = true;
@@ -163,6 +165,12 @@ export const worldSystem: System = {
     else {
       townLife.update(t, dt, focus);
       town.update(t, dt, focus, ctx.camera);
+      // doors swing for me and the crew (positions everyone has, so every screen agrees)
+      const mv = ctx.world.doors.movers;
+      mv.length = 0;
+      mv.push(me);
+      for (const r of ctx.remotes.values()) mv.push(r.avatar.root.position);
+      ctx.world.doors.update(dt);
     }
     casinoExt.update(t, dt);
     const outside = film.on ? !film.indoors : !ctx.challenge && !inside && !ctx.me.realm && !isIndoors(ctx.camera.position.x, ctx.camera.position.z);

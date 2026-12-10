@@ -217,7 +217,16 @@ export const SHOUT = {
   push: ["I warned you!", "MOVE IT!", "Outta my way!"],
   around: ["Unbelievable.", "Idiot in the road...", "Tsk."],
   abandon: ["Nope! Nope nope nope!", "Keep the car!", "I'm out!"],
+  yelp: ["Hey!", "Watch it!", "Excuse YOU.", "Rude!", "Eek!"],
+  shoveBack: ["Oh, you wanna go?", "Don't push me!", "Back off, pal!", "Two can play that game!"],
 } as const;
+
+/** Shoved in the street: nervous people run, brave and grumpy ones shove back, shady ones might; the rest just yelp. */
+export function shovedBy(p: Person, rng: () => number): "yelp" | "flee" | "shove" {
+  if (p.temper === "nervous") return "flee";
+  if (p.temper === "brave" || p.temper === "grumpy" || (p.temper === "shady" && rng() < 0.5)) return "shove";
+  return rng() < 0.6 ? "yelp" : "flee";
+}
 
 /** One person placed inside a building, doing what the building is for. y = seat / bed height. */
 export interface Occupant { job: Job; x: number; z: number; ry: number; y: number; anim: Anim }

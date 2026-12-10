@@ -6,7 +6,7 @@
 import type { Anim, ClientMsg, Look } from "../protocol";
 import { onRoad, townBlocked } from "../town";
 import { carjacked, hurt, makeNpc, npcName, provoke, react, scare, stepNpc, type DamageKind, type Npc, type NpcKind, type NpcState, type NpcWorld } from "../npc/sim";
-import { SHOUT } from "../npc/life";
+import { SHOUT, shovedBy } from "../npc/life";
 import { randomLook } from "../look";
 import { districtOf } from "../town";
 import { timeOfDay, type ClockModule } from "./clock";
@@ -17,8 +17,10 @@ import { WEAPON } from "../combat/weapons";
 import { num, quant, validLook, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
 import type { ScuffleModule } from "./scuffle";
 
-export type PromoteReason = "punch" | "shoot" | "talk" | "rob" | "car";
-const REASONS: readonly string[] = ["punch", "shoot", "talk", "rob", "car"];
+export type PromoteReason = "punch" | "shoot" | "talk" | "rob" | "car" | "shove";
+const REASONS: readonly string[] = ["punch", "shoot", "talk", "rob", "car", "shove"];
+/** How far a shove reaches (the client aims at 2 m; slack for lag). */
+const SHOVE_R = 3;
 
 export type NpcsClientMsg =
   /** I touched my ambient pedestrian `local`: make them a networked NPC where I see them. */
@@ -81,6 +83,8 @@ export class NpcsModule implements RoomModule {
   private lastTick = 0;
   private lastPanic = -Infinity;
   private n = 0;
+  /** NPCs about to shove a player back (a beat after they were shoved). */
+  private shoveBacks: { id: string; target: string; at: number }[] = [];
 
   init(api: RoomApi) {
     this.api = api;
@@ -141,6 +145,33 @@ export class NpcsModule implements RoomModule {
 
   say(id: string, text: string) { this.api.send(null, { t: "npc", ev: "say", id, text }); }
 
+  /** Player p shoved NPC id (V): a stumble step away, then a yelp, a run or a shove back, by temperament. */
+  shove(p: Player, id: string): boolean {
+    const n = this.npcs.get(id), now = this.api.now();
+    if (!n || n.mood === "ko" || n.mood === "dead") return false;
+    const dx = n.x - p.x, dz = n.z - p.z, d = Math.hypot(dx, dz);
+    if (d > SHOVE_R) return false;
+    const ux = d > 0.01 ? dx / d : Math.sin(p.ry), uz = d > 0.01 ? dz / d : Math.cos(p.ry);
+    if (!this.world.blocked(n.x + ux * 0.7, n.z + uz * 0.7, 0.4)) { n.x += ux * 0.7; n.z += uz * 0.7; }
+    const rng = () => this.api.rng(), r = n.person ? shovedBy(n.person, rng) : "flee";
+    if (r === "flee") scare(n, p.x, p.z, now);
+    if (r === "shove" && !this.shoveBacks.some((s) => s.id === id)) this.shoveBacks.push({ id, target: p.id, at: now + 450 });
+    this.say(id, pick(r === "shove" ? SHOUT.shoveBack : SHOUT.yelp, rng));
+    return true;
+  }
+
+  private landShoveBacks(now: number) {
+    for (let i = this.shoveBacks.length - 1; i >= 0; i--) {
+      const s = this.shoveBacks[i];
+      if (now < s.at) continue;
+      this.shoveBacks.splice(i, 1);
+      const n = this.npcs.get(s.id), p = this.api.player(s.target);
+      if (!n || !p || p.inCar || n.mood === "ko" || n.mood === "dead" || Math.hypot(p.x - n.x, p.z - n.z) > SHOVE_R) continue;
+      n.ry = Math.atan2(p.x - n.x, p.z - n.z);
+      this.api.send(null, { t: "act", id: n.id, kind: "shove", target: p.id });
+    }
+  }
+
   /** Bystanders: flee, cower, film it on their phone or come and gawp (life.witness); never join in. */
   private witness(n: Npc, c: Crime) {
     if (n.id === c.vid) return; // the victim was provoked in damage()
@@ -171,11 +202,13 @@ export class NpcsModule implements RoomModule {
     // A punch goes through the scuffle module's rules (range, cooldown...), then lands via damage().
     if (m.reason === "punch") this.api.mod<ScuffleModule>("scuffle").handle(p, { t: "punch", target: n.id });
     else if (m.reason === "car") { if (!this.api.mod<CarsModule>("cars")?.runOver(p, "npc", n.id)) scare(n, p.x, p.z, this.api.now()); }
+    else if (m.reason === "shove") this.shove(p, n.id);
     else if (m.reason !== "talk") scare(n, p.x, p.z, this.api.now());
     return true;
   }
 
   tick(now: number) {
+    if (this.shoveBacks.length) this.landShoveBacks(now);
     if (now - this.lastTick < NPC_TICK_MS) return;
     const dt = Math.min(0.25, (now - this.lastTick) / 1000);
     this.lastTick = now;

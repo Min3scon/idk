@@ -12,6 +12,7 @@ import type { System } from "../system";
 import { npcHeld } from "./combat";
 import { chooseAnim } from "../anim";
 import { roverSolids } from "./rover";
+import { doAct } from "./acts";
 
 let ctx: GameCtx;
 let moveTimer = 0;
@@ -76,6 +77,7 @@ export const playersSystem: System = {
       vehicles.solids(me.x, me.z, 3, addSolid);
       me.setExtraSolids(solids);
       if ((input.takeJump() || (input.enabled && input.pressed("jump"))) && !ctx.knockedOut()) me.jump();
+      if (me.takeVault()) doAct("vault");
     } else if (ctx.mode === "seated") me.speed = 0;
 
     if (now > ctx.reactUntil) {

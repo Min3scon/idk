@@ -52,7 +52,7 @@ export function collidersNear(x: number, z: number): Collider[] {
 export class PlayerController {
   x: number;
   z: number;
-  /** Visual height above the floor (jump). Gameplay/collision ignores it. */
+  /** Height above the floor (jump). Only low colliders (with a height, e.g. fences) care: you pass over them. */
   y = 0;
   /** Potion effects: jump and gravity multipliers, and always sprinting (zoomies). */
   fx = { jump: 1, gravity: 1, run: false };
@@ -76,6 +76,15 @@ export class PlayerController {
   realm: { bounds: { minX: number; maxX: number; minZ: number; maxZ: number }; solids: readonly Collider[] } | null = null;
   private jumpBuffer = 0;
   private sinceGrounded = 0;
+  /** This jump carried me over something low (a collider with a height): 0 none, 1 new (not yet taken), 2 taken. */
+  private vaulted = 0;
+
+  /** True once per jump that clears a fence, bench or bush (play the vault act). */
+  takeVault() {
+    if (this.vaulted !== 1) return false;
+    this.vaulted = 2;
+    return true;
+  }
 
   constructor(x: number, z: number) {
     this.x = x;
@@ -199,6 +208,7 @@ export class PlayerController {
       this.jumpBuffer -= h;
       if (this.vy <= 0 && this.sinceGrounded <= COYOTE && this.y <= 0.05) {
         this.vy = JUMP_VELOCITY * this.fx.jump;
+        this.vaulted = 0;
         this.jumpBuffer = 0;
         this.sinceGrounded = COYOTE + 1; // consumed: no double jump
       }
@@ -280,6 +290,7 @@ export class PlayerController {
             pz = nz < 0 ? c.minZ - RADIUS : nz > 0 ? c.maxZ + RADIUS : this.z;
           }
         }
+        if (c.h !== undefined && this.y >= c.h) { if (!this.vaulted) this.vaulted = 1; continue; } // feet over it: vaulting
         hit = true;
         this.x = px; this.z = pz;
         const vn = this.vx * nx + this.vz * nz;
