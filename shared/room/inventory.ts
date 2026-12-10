@@ -226,7 +226,7 @@ export class InventoryModule implements RoomModule {
     this.add(p.id, id, Number.isInteger(n) && (n as number) > 0 ? (n as number) : isWeapon(id) ? 1 : ITEMS[id].stack);
     const ammo = isWeapon(id) ? AMMO[id] : undefined;
     if (ammo) this.add(p.id, ammo, WEAPON[id as keyof typeof WEAPON].mag * START_MAGS);
-    const slot = b.slots.findIndex((x, i) => i < HOTBAR && x?.id === id);
+    const slot = isWeapon(id) ? b.slots.findIndex((x, i) => i < HOTBAR && x?.id === id) : -1;
     if (slot >= 0) b.selected = slot;
     this.changed(p.id);
   }
