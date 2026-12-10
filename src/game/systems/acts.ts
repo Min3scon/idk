@@ -4,6 +4,7 @@
 import type { ActKind } from "../../../shared/acts";
 import type { ServerMsg } from "../../../shared/protocol";
 import { ACT_HOOKS, type ActEv } from "../../avatar/avatar";
+import { playSample } from "../../audio/samples";
 import { playSound, type SoundName } from "../../ui/sounds";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
@@ -78,7 +79,12 @@ export const actsSystem: System = {
     ctx = c;
     ACT_HOOKS.add((e, _kind, av) => {
       const p = av.root.position;
-      if (Math.hypot(p.x - c.me.x, p.z - c.me.z) < 14) playSound(SOUND[e]);
+      if (Math.hypot(p.x - c.me.x, p.z - c.me.z) > 14) return;
+      // S1 samples where they exist, the old synth for the rest (S1 can take these over through ACT_HOOKS)
+      if (e === "impact") playSample("punch", { vol: 0.4, rate: 1.3 });
+      else if (e === "glass") playSample("glass_smash");
+      else if (e === "door") playSample("car_door");
+      else playSound(SOUND[e]);
     });
   },
   onMessage,

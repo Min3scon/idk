@@ -5,6 +5,7 @@
 import { BoxGeometry, InstancedMesh, Matrix4, Quaternion, Vector3 } from "three";
 import { DOORS, ENTER_RANGE, SEARCH_MS, SEARCH_RANGE, interiorFor, type Container } from "../../../shared/interiors";
 import { timeOfDay } from "../../../shared/room/clock";
+import { lootedSound, playSample, searchSound } from "../../audio/samples";
 import { playSound } from "../../ui/sounds";
 import { toon } from "../../world/materials";
 import type { GameCtx } from "../context";
@@ -101,6 +102,7 @@ function update(now: number) {
       const c = box;
       setLabel(`${VERB[c.kind]} (hold)`, () => {
         ctx.net.send({ t: "search", container: c.id });
+        searchSound(c.kind);
         searching = { c, start: performance.now(), ms: SEARCH_MS[c.kind] };
         bar.style.display = "block";
       });
@@ -148,7 +150,7 @@ export const interiorsSystem: System = {
           ctx.cam.snap = true;
         });
         interiorStats.inside = m.building;
-        playSound("whoosh");
+        if (!playSample("door_open")) playSound("whoosh");
         break;
       }
       case "exit":
@@ -161,11 +163,13 @@ export const interiorsSystem: System = {
           placeDoors();
         });
         interiorStats.inside = -1;
+        playSample("door_close");
         searching = null;
         bar.style.display = "none";
         break;
       case "looted":
         looted.add(m.id);
+        lootedSound(ctx.world.interior.active?.containers.find((c) => c.id === m.id)?.kind ?? "");
         if (m.by === ctx.net.myId) { playSound("coin"); ctx.toast(`+$${m.amount}`); }
         break;
       case "noise":

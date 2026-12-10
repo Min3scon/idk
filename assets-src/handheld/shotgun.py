@@ -25,4 +25,4 @@ for i in range(3):
 node("shotgun", parts)
 empty("grip")
 empty("muzzle", (0, -0.70, Z))
-result = finish("handheld", "shotgun", view=(1.0, -0.3, 0.45))
+result = gate("handheld", "shotgun", 800, need=("grip",), view=(1.0, -0.3, 0.45))

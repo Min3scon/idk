@@ -28,4 +28,4 @@ for r in range(4):
         parts.append(plate(0.014, 0.009, ((c - 1) * 0.019, -0.0123, 0.015 - r * 0.014), "white"))
 node("phone", parts)
 empty("grip")
-result = finish("handheld", "phone", view=(0.6, -1.0, 0.35))
+result = gate("handheld", "phone", 800, need=("grip",), view=(0.6, -1.0, 0.35))

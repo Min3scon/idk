@@ -4,6 +4,7 @@
 // window (the host rolls for the alarm). The ambient car is held still until the host answers.
 import { CAR_ENTER_RANGE } from "../../../shared/cars";
 import { HATS, OUTFITS } from "../../../shared/cosmetics";
+import { playSample } from "../../audio/samples";
 import { isIndoors } from "../../../shared/town";
 import type { Look } from "../../../shared/protocol";
 import type { GameCtx } from "../context";
@@ -76,6 +77,7 @@ export const carjackSystem: System = {
   onMessage(m) {
     if (m.t === "car_promoted") {
       traffic().release(m.local);
+      if (pending === m.local) playSample("car_door");
       if (pending === m.local) pending = -1;
     }
   },

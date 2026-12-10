@@ -21,4 +21,4 @@ for x, y, z, r in ((0.02, -0.02, 0.01, 0.012), (-0.025, 0.01, 0.006, 0.009), (0.
     parts.append(ball(r, (x, y, z), "mint", mat="glow", seg=6, rings=4))
 node("potion", parts, smooth_angle=60)
 empty("grip")
-result = finish("handheld", "potion", view=(0.5, -1.0, 0.35))
+result = gate("handheld", "potion", 800, need=("grip",), view=(0.5, -1.0, 0.35))

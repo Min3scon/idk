@@ -3,6 +3,7 @@
 import { Vector3 } from "three";
 import { carSpec } from "../../../shared/cars";
 import { ARENA, FLOOR, TABLES } from "../../../shared/layout";
+import { groundY } from "../../../shared/terrain";
 import { isIndoors } from "../../../shared/town";
 import { chaseCamera, resetChaseCamera } from "../../vehicles/camera";
 import { applyAimCamera } from "../../combat/aim";
@@ -44,7 +45,7 @@ function placeCamera(dt: number) {
   if (mine) {
     const st = vehicles.state(mine.id);
     chaseCamera(camera, mine, dt, 0, st ? carSpec(st.model)?.length : undefined);
-    camTarget.set(mine.x, 1.55, mine.z);
+    camTarget.set(mine.x, 1.55 + groundY(mine.x, mine.z), mine.z);
     collide(camTarget, camera.position, dt);
     cam.yaw = mine.ry + Math.PI;
     return;
@@ -53,7 +54,7 @@ function placeCamera(dt: number) {
   const table = seat ? TABLES.find((x) => x.id === seat.table) : null;
   let pitch = cam.pitch;
   let dist = cam.dist * (camera.aspect < 1 ? 1.25 : 1);
-  let px = me.x, pz = me.z, py = 1.55;
+  let px = me.x, pz = me.z, py = 1.55 + groundY(me.x, me.z);
   if (challenge) {
     // Jobs have walls and corridors: look down over them from a bit higher.
     pitch = Math.max(pitch, 0.7);
@@ -104,7 +105,8 @@ function placeCamera(dt: number) {
   if (oz < 0) d = Math.min(d, (b.minZ + m - camTarget.z) / oz);
   if (oy > 0) d = Math.min(d, (b.top - camTarget.y) / oy);
   d = Math.max(0.8, d);
-  camPos.set(camTarget.x + ox * d, Math.max(0.35, camTarget.y + oy * d), camTarget.z + oz * d);
+  const camX = camTarget.x + ox * d, camZ = camTarget.z + oz * d;
+  camPos.set(camX, Math.max(groundY(camX, camZ) + 0.35, camTarget.y + oy * d), camZ);
   if (outdoors) collide(camTarget, camPos, dt);
   else if (inside) camPos.lerpVectors(camTarget, camPos, smoothPull(collideBoxes(camTarget, camPos, pulled, inside.walls, inside.height), dt));
   camera.position.copy(camPos);

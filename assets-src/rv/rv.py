@@ -1,5 +1,7 @@
 # "Toybox Neon" crew RV: a beat-up 1980s camper (~8.6 m). Front faces -Y (glTF +Z), door + awning on -X.
-# Nodes: rv (body), door (pivot on its hinge), awning (pivot where it meets the wall).
+# Nodes: rv (body), door (pivot on its hinge), awning (pivot where it meets the wall), steering_wheel (pivot at
+# the hub; its local Z in three is the column, rv-mesh.ts spins rotation.z), wheel_*, light_*, seat_* empties.
+# Gated by lib.gate: nothing floats, nothing pokes through anything it should not.
 # Modelled from bevelled primitives: two-tone paint and faded stripes are loop cuts + painted faces,
 # wheel arches / windows / door opening / panel lines are boolean cut-ins, everything is unioned into
 # one clean shell per node (lib.node).
@@ -70,16 +72,24 @@ for sx in (1, -1):
 body += [box((2.06, 0.05, 0.6), (0, -3.53, 1.72), "ink", bevel=0.02)]
 cut([cab, body[-1]], box((1.94, 0.16, 0.5), (0, -3.525, 1.72), "ink", bevel=0.0))
 body.append(box((1.94, 0.012, 0.5), (0, -3.5, 1.72), "glass", "glass", bevel=0.0))  # windshield
+# the cab behind the windscreen and side windows: a real cavity with a dashboard and gauges (driver sits behind it)
+cut([cab], box((2.0, 0.6, 0.54), (0, -3.25, 1.72), "charcoal", bevel=0.0))  # no face coplanar with the windscreen cut
+body += [box((1.96, 0.26, 0.18), (0, -3.35, 1.53), "charcoal", bevel=0.03),  # dash, behind the glass
+         plate(0.16, 0.08, (0.55, -3.219, 1.575), "screen", rot=(-90, 0, 0), mat="glow"),
+         plate(0.1, 0.07, (0.2, -3.219, 1.575), "neon_green", rot=(-90, 0, 0), mat="glow"),
+         box((0.34, 0.1, 0.04), (-0.5, -3.33, 1.63), "pink", bevel=0.01, rot=(0, 0, 8))]  # a stray magazine
 for sx in (1, -1):  # cab door panel lines
     cut([cab], box((0.06, 0.025, 1.3), (sx * 1.2, -2.38, 1.25), "ink", bevel=0.0))
 DY0, DY1, DZ0, DZ1 = -1.75, -0.95, 0.62, 2.62
-cut([living], box((0.08, DY1 - DY0 + 0.04, DZ1 - DZ0 + 0.04), (-W, (DY0 + DY1) / 2, (DZ0 + DZ1) / 2), "ink", bevel=0.0))
+# doorway: a dark entry well behind the door (seen when it swings open) with a tread at floor height
+cut([living], box((0.5, DY1 - DY0 + 0.04, DZ1 - DZ0 + 0.04), (-W + 0.21, (DY0 + DY1) / 2, (DZ0 + DZ1) / 2), "charcoal", bevel=0.0))
+body.append(box((0.44, 0.78, 0.04), (-1.1, (DY0 + DY1) / 2, DZ0 - 0.02), "steel", bevel=0.005))
 
 # --- front and rear
 body += [box((1.2, 0.05, 0.42), (0, -4.17, 0.98), "charcoal", bevel=0.02),               # grille
          box((2.5, 0.22, 0.2), (0, -4.2, 0.62), "chrome", bevel=0.07, seg=2),             # bumpers
          box((2.6, 0.22, 0.2), (0, 4.04, 0.62), "chrome", bevel=0.07, seg=2),
-         plate(0.42, 0.2, (0, -4.325, 0.62), "yellow"),
+         plate(0.42, 0.2, (0, -4.318, 0.62), "yellow"),
          text("Lucky Rover", 0.32, (W + 0.001, 1.0, 2.75), 0x8A5A3C, rot=(90, 0, 90), depth=0.012)]
 for z in (0.9, 1.0, 1.1):
     body.append(box((1.1, 0.03, 0.03), (0, -4.2, z), "chrome", bevel=0.0))
@@ -113,15 +123,15 @@ for x in (-0.95, 0.95):
     body.append(box((0.06, 4.0, 0.06), (x, 1.5, 3.42), "charcoal", bevel=0.0))
     for y in (-0.4, 3.4):
         body.append(box((0.06, 0.06, 0.3), (x, y, 3.27), "charcoal", bevel=0.0))
-for y in (-0.4, 0.3, 1.5, 2.6, 3.4):
-    body.append(box((1.96, 0.06, 0.06), (0, y, 3.42), "charcoal", bevel=0.0))
+for y in (-0.4, 0.3, 1.5, 2.6, 3.4):  # cross bars a touch thinner: no coplanar faces where they meet the rails
+    body.append(box((1.96, 0.05, 0.05), (0, y, 3.42), "charcoal", bevel=0.0))
 mat_ = box((1.5, 2.0, 0.24), (0.1, 2.5, 3.56), "lilac", bevel=0.09, seg=2, rot=(0, 0, 5))
 slice(mat_, 0, [-0.45 + 0.3 * i for i in range(5)])
 paint(mat_, "white", lambda c, n: int((c.x + 1.05) / 0.3) % 2 == 0 and n.z > -0.5)
 body += [mat_,
          box((1.6, 0.06, 0.3), (0.04, 1.9, 3.56), "tan", bevel=0.01, rot=(0, 0, 5)),
          box((1.6, 0.06, 0.3), (0.15, 3.1, 3.56), "tan", bevel=0.01, rot=(0, 0, 5))]
-BZ, BX = 3.78, 0.15
+BZ, BX = 3.73, 0.15  # wheels sit in the tray
 body.append(box((0.1, 1.8, 0.04), (BX, 0.4, 3.43), "grey", bevel=0.0))
 for y in (-0.2, 1.0):
     body += [cyl(0.33, 0.05, (BX, y, BZ), "ink", seg=10, rot=(0, 90, 0)),
@@ -150,10 +160,12 @@ body += [cyl(0.035, 0.6, (-0.75, -1.45, 3.45), "grey", seg=6),
 body += [box((0.1, 0.14, 0.14), (-1.33, -0.72, 2.5), "chrome", bevel=0.02),
          box((0.04, 0.1, 0.1), (-1.38, -0.72, 2.5), "lamp", "glow", bevel=0.01),
          box((0.36, 0.72, 0.05), (-1.48, -1.35, 0.42), "steel", bevel=0.015),
-         box((0.3, 0.72, 0.05), (-1.62, -1.35, 0.22), "steel", bevel=0.015),
-         box((0.04, 0.04, 0.26), (-1.62, -1.68, 0.32), "grey", bevel=0.0),
-         box((0.04, 0.04, 0.26), (-1.62, -1.02, 0.32), "grey", bevel=0.0)]
-node("rv", body)
+         box((0.3, 0.72, 0.05), (-1.62, -1.35, 0.22), "steel", bevel=0.015)]
+for y in (-1.7, -1.0):  # fold-out step: two side stringers bolted under the floor carry both treads
+    body.append(prism([(0, 0.62), (0, 0.5), (-0.3, 0.17), (-0.48, 0.17), (-0.48, 0.27), (-0.2, 0.62)], 0.04,
+                      (0, 0, 0), "grey", bevel=0.0))
+    body[-1].data.transform(Matrix.Translation((-1.17, y, 0)) @ Matrix.Rotation(math.radians(90), 4, "Z"))
+mend(node("rv", body), dissolve=1.0)
 
 # --- the mismatched teal replacement door, hinged on its front edge
 DX = -W - 0.005
@@ -167,7 +179,9 @@ dpl = lambda y, z, l, h, c, off: wall_plate(0, -1, W + 0.03, y, z, l, h, c, off)
 node("door", [door, dframe, box((0.01, 0.4, 0.46), (DX - 0.012, -1.35, 2.12), "glass", "glass", bevel=0.0),
               box((0.06, 0.16, 0.05), (DX - 0.045, -1.05, 1.5), "chrome", bevel=0.015),
               dpl(-1.35, 1.75, 0.36, 0.14, "white", 0.006), dpl(-1.35, 1.75, 0.3, 0.04, "red", 0.009),
-              cyl(0.07, 0.012, (DX - 0.026, -1.15, 1.3), "yellow", seg=10, rot=(0, 90, 0))],
+              cyl(0.07, 0.012, (DX - 0.026, -1.15, 1.3), "yellow", seg=10, rot=(0, 90, 0)),
+              box((0.05, 0.14, 0.05), (DX + 0.045, -1.05, 1.5), "chrome", bevel=0.015)]  # inside handle
+     + [cyl(0.028, 0.18, (DX - 0.03, DY0 - 0.012, z), "steel", seg=6) for z in (0.95, 2.3)],  # hinges
      pivot=(DX, DY0, DZ0))
 
 # --- rolled-out awning: one striped canvas (loop cuts + paint), roller, valance, poles, fairy lights
@@ -182,13 +196,16 @@ awn = [canvas,
        cyl(0.07, AY1 - AY0 + 0.1, (OX, (AY0 + AY1) / 2, OZ), "white", seg=8, rot=(90, 0, 0)),
        box((0.03, AY1 - AY0, 0.24), (OX - 0.02, (AY0 + AY1) / 2, OZ - 0.11), "teal", bevel=0.0),
        cyl(0.07, AY1 - AY0 + 0.15, (-W - 0.05, (AY0 + AY1) / 2, AZ), "grey", seg=8, rot=(90, 0, 0)),
-       cyl(0.008, AY1 - AY0 - 0.1, (OX - 0.05, (AY0 + AY1) / 2, OZ - 0.25), "charcoal", seg=4, rot=(90, 0, 0))]
+       ]
 for y in (AY0 + 0.1, AY1 - 0.1):
     awn.append(cyl(0.03, OZ, (OX + 0.05, y, OZ / 2), "grey", seg=6))
 bulbs = ("lamp", "neon_pink", "neon_cyan", "neon_green", "mustard")
+# string lights hang from the valance hem: a drooping wire between hooks, one bulb at each low point
+hooks = [Vector((OX - 0.02, AY0 + 0.1 + j * (AY1 - AY0 - 0.2) / 7, OZ - 0.225)) for j in range(8)]
 for i in range(7):
-    awn.append(ball(0.045, (OX - 0.05, AY0 + 0.15 + i * (AY1 - AY0 - 0.3) / 6, OZ - 0.27), bulbs[i % 5], "glow",
-                    seg=5, rings=3))
+    low = (hooks[i] + hooks[i + 1]) / 2 - Vector((0, 0, 0.09))
+    awn += [rod(hooks[i], low, 0.007, "ink", seg=3, over=0.004), rod(low, hooks[i + 1], 0.007, "ink", seg=3, over=0.004),
+            ball(0.045, low - Vector((0, 0, 0.03)), bulbs[i % 5], "glow", seg=5, rings=3)]
 node("awning", awn, pivot=(-W, (AY0 + AY1) / 2, AZ))
 # --- drivable bits: wheels pivot at their hubs; lights the game switches; seats for the crew.
 # Front is -Y, so the vehicle's left is +X (wheel_fl at +X).
@@ -197,11 +214,24 @@ for k, sx, y in (("fl", 1, -3.1), ("fr", -1, -3.1), ("rl", 1, 2.5), ("rr", -1, 2
                         cyl(0.22, 0.04, (sx * 1.28, y, 0.45), "chrome", seg=8, bevel=0.02, rot=(0, 90, 0)),
                         cyl(0.06, 0.04, (sx * 1.3, y, 0.45), "charcoal", seg=6, rot=(0, 90, 0))],
          pivot=(sx * 1.1, y, 0.45))
+# steering wheel: modelled flat round its local Y axis (three local Z), tilted 50 deg so the column runs down into
+# the dash; rv-mesh.ts turns rotation.z, i.e. about the column
+ring = lathe([(0.16 + 0.022 * math.cos(math.radians(a)), 0.022 * math.sin(math.radians(a))) for a in range(45, 360, 90)],
+             color="ink", seg=12, loop=True, rot=(90, 0, 0))
+sw = [ring, cyl(0.045, 0.06, (0, 0, 0), "chrome", seg=6, rot=(90, 0, 0)), rod((0, 0, 0), (0, -0.2, 0), 0.025, "charcoal", seg=5),
+      plate(0.05, 0.05, (0, 0.031, 0), "red", rot=(-90, 0, 0))]
+for a in (90, 210, 330):  # three spokes from the hub into the rim
+    c, s_ = math.cos(math.radians(a)), math.sin(math.radians(a))
+    sw.append(rod((0.03 * c, 0, 0.03 * s_), (0.165 * c, 0, 0.165 * s_), 0.014, "charcoal", seg=4))
+wheel = node("steering_wheel", sw)
+wheel.location, wheel.rotation_euler = (0.55, -3.12, 1.72), (math.radians(50), 0, 0)
 node("light_head", [cyl(0.15, 0.05, (sx * 0.82, -4.19, 0.98), "lamp", "glow", seg=10, rot=(90, 0, 0)) for sx in (1, -1)])
 node("light_brake", [box((0.18, 0.05, 0.36), (sx * 1.02, 4.0, 1.05), "red", "glow", bevel=0.0) for sx in (1, -1)])
 node("light_reverse", [box((0.12, 0.05, 0.12), (sx * 0.76, 4.0, 1.05), "white", "glow", bevel=0.0) for sx in (1, -1)])
 for n, loc in (("seat_driver", (0.55, -2.75, 1.05)), ("seat_1", (-0.55, -2.75, 1.05)),
                ("seat_2", (0.8, -1.72, 1.08)), ("seat_3", (0.8, -0.38, 1.08))):
     empty(n, loc)
-result = finish("rv", "rv", view=(-1.0, -1.15, 0.75), need=("rv", "door", "awning", "wheel_fl", "wheel_fr", "wheel_rl",
-                "wheel_rr", "light_head", "light_brake", "light_reverse", "seat_driver", "seat_1", "seat_2", "seat_3"))
+ON_BODY = ("door", "awning", "light_head", "light_brake", "light_reverse", "steering_wheel")
+result = gate("rv", "rv", 8000, view=(-1.0, -1.15, 0.75), need=("rv", "door", "awning", "steering_wheel", "wheel_fl", "wheel_fr",
+              "wheel_rl", "wheel_rr", "light_head", "light_brake", "light_reverse", "seat_driver", "seat_1", "seat_2", "seat_3"),
+              attach={n: ("rv",) for n in ON_BODY}, ok=[(n, "rv") for n in ON_BODY], zoom=1.0)
