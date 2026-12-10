@@ -38,7 +38,8 @@ export function createRvMesh(): RvMesh {
   let cabin: Object3D | null = null, cabinOn = false, cabinLoading = false;
   const glass: Object3D[] = [];
   root.userData.body = bodyRoll; // the cabin's frame: players inside and their camera ride on it (rover.ts)
-  const roll = () => { if (awning) { awning.scale.x = Math.max(0.03, rolled); awning.visible = rolled > 0.02; } };
+  let awningX = 1; // the node's own scale (rv.glb nodes are in mm: 0.001)
+  const roll = () => { if (awning) { awning.scale.x = awningX * Math.max(0.03, rolled); awning.visible = rolled > 0.02; } };
 
   const relight = () => { for (const k of ["head", "brake", "reverse"] as const) if (lamps[k]) lamps[k]!.visible = lit[k]; };
   const syncWheels = () => {
@@ -72,7 +73,7 @@ export function createRvMesh(): RvMesh {
       if (name === "light_head") lamps.head = src;
       else if (name === "light_brake") lamps.brake = src;
       else if (name === "light_reverse") lamps.reverse = src;
-      else if (name === "awning") awning = src;
+      else if (name === "awning") { awning = src; awningX = src.scale.x; }
       else if (name === "door") door = src;
       else if (name === "steering_wheel") { wheel = src; src.position.y = WHEEL_AT.y; src.position.z = WHEEL_AT.z; }
     }

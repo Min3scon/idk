@@ -56,6 +56,8 @@ let lastRvRy = NaN;
 let cabD = 1.6;
 /** Camera walls inside: the shell (minus a margin) and the door-side counters/fridge (up to the ceiling). */
 const CAB_BOX = { minX: -1.05, maxX: 1.05, minZ: -3.75, maxZ: 2.4, top: 2.85 };
+/** The walkway between the kitchen counter (x < -0.7) and the booth and sofa (x > 0.64). */
+const AISLE = { minX: -0.55, maxX: 0.45 };
 const CAB_WALLS = RV_CABIN_SOLIDS.filter((c) => c.kind === "box") as { minX: number; maxX: number; minZ: number; maxZ: number }[];
 const _a = new Vector3(), _b = new Vector3(), _c = new Vector3(), _m = new Vector3(), _o = new Vector3();
 /** The title orbit eases in front of a rock and back out (camera-collide). */
@@ -304,7 +306,7 @@ function cabinCamera(dt: number, p: Pose) {
     // over the right shoulder: the pivot shifts to the screen's right, so you stand left of centre
     const B = CAB_BOX, sh = 0.32;
     _t.set(cabin.x + Math.cos(yawL) * sh, RV_FLOOR + 1.5 + me.y * 0.6, cabin.z - Math.sin(yawL) * sh);
-    _t.x = Math.max(B.minX + 0.1, Math.min(B.maxX - 0.1, _t.x));
+    _t.x = Math.max(AISLE.minX, Math.min(AISLE.maxX, _t.x)); // the pivot stays over the aisle: the boom runs down it, not into the counters
     let d = Math.min(cam.dist, 2.6);
     if (ox > 0) d = Math.min(d, (B.maxX - _t.x) / ox);
     if (ox < 0) d = Math.min(d, (B.minX - _t.x) / ox);
@@ -312,7 +314,7 @@ function cabinCamera(dt: number, p: Pose) {
     if (oz < 0) d = Math.min(d, (B.minZ - _t.z) / oz);
     if (oy > 0) d = Math.min(d, (B.top - _t.y) / oy);
     _c.set(_t.x + ox * d, _t.y + oy * d, _t.z + oz * d);
-    d *= collideBoxes(_t, _c, _c, CAB_WALLS, B.top + 1);
+    d *= collideBoxes(_t, _c, _c, CAB_WALLS, B.top + 1, 0.12);
     d = Math.max(0.35, d);
     cabD = d < cabD ? d : cabD + (d - cabD) * Math.min(1, dt * 3); // pull in at once, ease back out
     _a.set(_t.x + ox * cabD, _t.y + oy * cabD, _t.z + oz * cabD);

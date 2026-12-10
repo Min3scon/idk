@@ -97,9 +97,9 @@ function enterCyl(fx: number, fy: number, fz: number, dx: number, dy: number, dz
 }
 
 /** Entry into a box; a head already inside the padded box (hugging the wall) still gets the bare wall, never sees through it. */
-function enterBox(fx: number, fy: number, fz: number, dx: number, dy: number, dz: number, x0: number, x1: number, top: number, z0: number, z1: number): number {
-  const h = enter(fx, fy, fz, dx, dy, dz, x0 - PAD, x1 + PAD, top + PAD, z0 - PAD, z1 + PAD);
-  if (h !== Infinity || fx < x0 - PAD || fx > x1 + PAD || fz < z0 - PAD || fz > z1 + PAD || fy > top + PAD) return h;
+function enterBox(fx: number, fy: number, fz: number, dx: number, dy: number, dz: number, x0: number, x1: number, top: number, z0: number, z1: number, pad = PAD): number {
+  const h = enter(fx, fy, fz, dx, dy, dz, x0 - pad, x1 + pad, top + pad, z0 - pad, z1 + pad);
+  if (h !== Infinity || fx < x0 - pad || fx > x1 + pad || fz < z0 - pad || fz > z1 + pad || fy > top + pad) return h;
   return enter(fx, fy, fz, dx, dy, dz, x0, x1, top, z0, z1);
 }
 
@@ -140,14 +140,15 @@ export function camPullSmoother(inRate = 90, outRate = 4) {
   };
 }
 
-/** Same as cameraCollide against a fixed list of boxes `top` high (a building interior's walls). No allocation. */
-export function collideBoxes(fromTarget: V3, desiredPos: V3, out: V3, boxes: readonly { minX: number; maxX: number; minZ: number; maxZ: number }[], top: number): number {
+/** Same as cameraCollide against a fixed list of boxes `top` high (a building interior's walls). No allocation.
+ *  pad: how far the lens stays off them (smaller in the Rover's tight aisle). */
+export function collideBoxes(fromTarget: V3, desiredPos: V3, out: V3, boxes: readonly { minX: number; maxX: number; minZ: number; maxZ: number }[], top: number, pad = PAD): number {
   const fx = fromTarget.x, fy = fromTarget.y, fz = fromTarget.z;
   const dx = desiredPos.x - fx, dy = desiredPos.y - fy, dz = desiredPos.z - fz;
   let t = 1;
   for (let i = 0; i < boxes.length; i++) {
     const c = boxes[i];
-    const h = enterBox(fx, fy, fz, dx, dy, dz, c.minX, c.maxX, top - PAD, c.minZ, c.maxZ);
+    const h = enterBox(fx, fy, fz, dx, dy, dz, c.minX, c.maxX, top - pad, c.minZ, c.maxZ, pad);
     if (h < t) t = h;
   }
   out.x = fx + dx * t; out.y = fy + dy * t; out.z = fz + dz * t;
