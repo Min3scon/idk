@@ -8,7 +8,7 @@ import { DOORS, interiorFor, type Interior } from "../interiors";
 import { ITEMS, type ItemId } from "../items";
 import { normalizeLook } from "../look";
 import { FIGHT_MS, type Npc } from "../npc/sim";
-import { ALARM_MS, COUNTER_R, DUFFEL_BONUS, ROB_IDLE_MS, ROB_R, SILENT, STOCK, TILL, TIPSY_MS, fightsBack, fillRate, pawnPrice, shopKindOf, type ShopKind } from "../shops/catalog";
+import { ALARM_MS, COUNTER_R, DUFFEL_BONUS, ROB_IDLE_MS, ROB_R, SILENT, TILL, TIPSY_MS, fightsBack, fillRate, pawnPrice, shopKindOf, stockOf, type ShopKind } from "../shops/catalog";
 import { pub, type Player, type RoomApi, type RoomModule } from "./module";
 import { timeOfDay, type ClockModule } from "./clock";
 import type { CombatModule } from "./combat";
@@ -103,7 +103,7 @@ export class ShopsModule implements RoomModule {
   private buy(p: Player, id: unknown) {
     const s = this.counter(p);
     if (!s) return;
-    const w = STOCK[s.kind].find((x) => x.id === id);
+    const w = stockOf(s.it).find((x) => x.id === id);
     if (!w) return this.api.error(p.id, "They don't sell that here");
     if (!this.api.take(p.id, w.price, `bought ${w.name}`)) return this.api.error(p.id, `Not enough cash for ${w.name}`);
     const refund = (why: string) => { this.api.give(p.id, w.price, "refund"); this.api.error(p.id, why); };

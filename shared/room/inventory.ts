@@ -20,7 +20,9 @@ export const ITEM_PICKUP_MS = 5 * 60_000;
 const MAX_PICKUPS = 200;
 const PICKUP_VIEW = 120;
 /** Health a bite or a sip gives back. */
-export const FOOD_HP: Partial<Record<ItemId, number>> = { burger: 35, soda: 12, crisps: 10, pie: 50 };
+export const FOOD_HP: Partial<Record<ItemId, number>> = { burger: 35, soda: 12, crisps: 10, pie: 50,
+  coffee: 8, donut: 15, hotdog: 25, fries: 15, pancakes: 40, hashbrown: 12, eggs: 25, milkshake: 18, milk: 8, lettuce: 5, energy: 10,
+  root_beer: 10, nachos: 20, peanuts: 8, pizza: 30, taco: 25, waffle: 25, noodles: 35, juice: 15, bubble_tea: 14, protein: 20 };
 /** These fill the backpack before the hotbar (the hotbar is for things you hold). */
 const PACK_FIRST = new Set<ItemKind>(["ammo", "ingredient", "valuable", "key"]);
 /** What a robbed container holds besides its cash: [item, how many, chance]. */

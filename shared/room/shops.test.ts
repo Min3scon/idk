@@ -8,6 +8,7 @@ import type { RoomModule } from "./module";
 import type { NpcsModule } from "./npcs";
 import type { InventoryModule } from "./inventory";
 import type { ClockModule } from "./clock";
+import { STOCK, stockOf } from "../shops/catalog";
 
 /** mulberry32: a fixed but varied stream (a constant rng loops forever in some spawn searches). */
 const seeded = (a: number) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t ^= t + Math.imul(t ^ (t >>> 7), 61 | t); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -54,7 +55,7 @@ test("buying a pistol at the gun shop: at the counter, with the cash, it lands i
   s.send({ t: "shop_buy", ware: "burger" }); // not sold here
   s.send({ t: "shop_buy", ware: "pistol" });
   assert.equal(s.inv.count(s.a, "pistol"), 1);
-  assert.equal(s.me.cash, 5000 - 400);
+  assert.equal(s.me.cash, 5000 - stockOf(s.it).find((w) => w.id === "pistol")!.price);
   assert.equal(s.ev("bought").length, 1);
   s.me.cash = 10;
   s.send({ t: "shop_buy", ware: "ammo_light" });
@@ -174,7 +175,7 @@ test("a hoodie from the clothes shop goes straight on you; a Fizzy Grog makes yo
   const s = setup("clothes");
   s.send({ t: "shop_buy", ware: "top:hoodie" });
   assert.equal(s.me.look.top, "hoodie");
-  assert.equal(s.me.cash, 5000 - 45);
+  assert.equal(s.me.cash, 5000 - stockOf(s.it).find((w) => w.id === "top:hoodie")!.price);
   assert.equal((s.ev("bought")[0].look as Look).top, "hoodie");
   const b = setup("bar");
   b.send({ t: "shop_buy", ware: "grog" });
@@ -182,4 +183,16 @@ test("a hoodie from the clothes shop goes straight on you; a Fizzy Grog makes yo
   b.send({ t: "inv_use", slot: 0 });
   assert.equal(b.ev("tipsy").length, 1);
   assert.equal(b.inv.count(b.a, "grog"), 0);
+});
+
+test("a shop sells its own list (I2): its signature ware, not another shop's", () => {
+  const s = setup("convenience");
+  const own = stockOf(s.it), only = own.find((w) => w.item && !STOCK.convenience.some((x) => x.id === w.id));
+  assert.ok(only, `${s.it.name} sells nothing of its own`);
+  s.send({ t: "shop_buy", ware: only.id });
+  assert.equal(s.inv.count(s.a, only.item!), only.n ?? 1);
+  assert.equal(s.me.cash, 5000 - only.price);
+  s.send({ t: "shop_buy", ware: "painting" }); // the gallery's, not this shop's
+  assert.equal(s.inv.count(s.a, "painting"), 0);
+  assert.equal(s.me.cash, 5000 - only.price);
 });
