@@ -5,7 +5,7 @@
 
 import type { ClientMsg, RoomState } from "../protocol";
 import { BANK } from "../layout";
-import { PLACES } from "../town";
+import { PLACES, isIndoors } from "../town";
 import { isEventActive, nextEventDelayMs, pickEvent, walletEffect, type CasinoEvent } from "../events";
 import { num, pub, quant, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
 import { timeOfDay, type ClockModule } from "./clock";
@@ -357,8 +357,9 @@ export class EconomyModule implements RoomModule {
     this.nextEventAt = ev.endsAt + nextEventDelayMs(rng, 1);
     this.api.send(null, { t: "event", event: ev });
     this.api.send(null, { t: "feed", text: `${ev.name}: ${ev.blurb}`, kind: "info" });
-    // Wallet events (Tax Man, Lucky Penny) hit each player's own cash.
+    // Wallet events (Tax Man, Lucky Penny) hit each player's own cash; the Tax Man only finds you in The House.
     for (const q of crew) {
+      if (ev.kind === "tax_man" && (q.realm || !isIndoors(q.x, q.z))) continue;
       const d = walletEffect(ev, q.cash);
       if (d > 0) this.give(q.id, d, ev.name);
       else if (d < 0) this.take(q.id, -d, ev.name);

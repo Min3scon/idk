@@ -180,7 +180,7 @@ test("ready/start: solo starts at once; a leaver stops blocking; ready is lobby-
   assert.deepEqual(s.room.fullState().ready, []);
 });
 
-test("late join: after the start you appear beside the Rover's door, wherever it is parked", () => {
+test("late join: after the start you appear in the line-up beside the Rover's door, wherever it is parked, a step apart", () => {
   const s = setup();
   const a = s.room.join("s", join("Al"))!;
   s.room.handle(a, { t: "start" });
@@ -190,8 +190,11 @@ test("late join: after the start you appear beside the Rover's door, wherever it
   s.room.handle(a, { t: "car_exit" });
   const late = s.room.join("s", join("Late"))!;
   const p = s.me(late), want = besideDoor(s.rv());
-  assert.ok(Math.hypot(p.x - want.x, p.z - want.z) < 0.02);
+  assert.ok(Math.hypot(p.x - want.x, p.z - want.z) < 3);
   assert.ok(clearOfRv(s.rv(), p.x, p.z), "outside the van");
+  const q = s.me(s.room.join("s", join("Later"))!);
+  assert.ok(Math.hypot(p.x - q.x, p.z - q.z) > 0.8, "not on the same spot");
+  assert.ok(clearOfRv(s.rv(), q.x, q.z), "outside the van");
 });
 
 test("the Rover can't be sold and holds a driver, 3 seated and 2 standing", () => {
