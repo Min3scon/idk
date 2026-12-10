@@ -26,19 +26,19 @@ export function tripAt(fx: readonly EffectId[], t: number, age: number, left: nu
   const r = { ...SOBER, tint: [1, 1, 1] as [number, number, number] };
   const tint = (a: number, b: number, c: number) => { r.tint[0] *= a; r.tint[1] *= b; r.tint[2] *= c; };
   const has = (e: EffectId) => fx.includes(e);
-  if (has("bouncy")) r.wobble += 0.012 * Math.abs(Math.sin(t * 6)) + 0.004; // jelly screen on every boing
-  if (has("glowing")) { r.sat *= 1.35; tint(1.18, 1.14, 0.92); }
-  if (has("giggly")) r.roll += 0.07 * Math.sin(t * 9) * Math.abs(Math.sin(t * 1.3)); // giggle fits
-  if (has("squeaky")) r.pitch *= 1.5;
+  if (has("bouncy")) r.wobble += 0.02 * Math.abs(Math.sin(t * 6)) + 0.005; // jelly screen on every boing
+  if (has("glowing")) { r.sat *= 1.4; tint(1.35, 1.3, 0.95); r.double += 0.004; }
+  if (has("giggly")) r.roll += 0.09 * Math.sin(t * 9) * Math.abs(Math.sin(t * 1.3)); // giggle fits
+  if (has("squeaky")) { r.pitch *= 1.5; r.fisheye += 0.2; }
   if (has("hiccups")) r.fisheye += 0.6 * Math.max(0, 1 - ((t * 1000) % 2400) / 250); // a bulge on each hic
   if (has("burps")) r.hue += 1.2 * Math.max(0, Math.sin(t * 1.4)) ** 3; // fizzy colour bursts
   if (has("moonwalk")) { r.steer += Math.PI; r.roll += 0.03 * Math.sin(t * 2); }
   if (has("zoomies")) { r.lines += 0.8; r.fisheye += 0.3; }
-  if (has("cold_feet")) { r.steer += 0.7 * Math.sin(t * 0.9); tint(0.82, 0.95, 1.3); } // skating on ice
-  if (has("toast")) { tint(1.22, 1.02, 0.72); r.double += 0.006; } // a warm toasty haze
-  if (has("rainbow")) { r.hue += t * 1.6; r.sat *= 1.6; }
-  if (has("floaty")) { r.slow *= 0.55; r.pitch *= 0.72; r.wobble += 0.006; }
-  if (has("dragon")) { tint(1.3, 0.85, 0.65); r.wobble += 0.005; } // heat haze
+  if (has("cold_feet")) { r.steer += 0.7 * Math.sin(t * 0.9); tint(0.7, 0.92, 1.45); r.sat *= 0.8; } // skating on ice
+  if (has("toast")) { tint(1.3, 1.0, 0.6); r.sat *= 0.7; r.double += 0.008; } // a warm toasty haze
+  if (has("rainbow")) { r.hue += t * 1.6; r.sat *= 1.4; }
+  if (has("floaty")) { r.slow *= 0.55; r.pitch *= 0.72; r.wobble += 0.008; r.double += 0.006; }
+  if (has("dragon")) { tint(1.45, 0.75, 0.5); r.wobble += 0.01; } // heat haze
   if (has("grumpy")) { r.sat *= 0.25; r.pitch *= 0.88; }
   if (has("sneezy")) { r.double += 0.012 + 0.02 * Math.max(0, 1 - ((t * 1000) % 2400) / 400); r.roll += 0.02 * Math.sin(t * 3); }
   const lerp = (a: number, b: number) => a + (b - a) * k;
