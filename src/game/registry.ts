@@ -12,6 +12,7 @@ import { controlsSystem } from "./systems/controls";
 import { interactSystem } from "./systems/interact";
 import { interiorsSystem } from "./systems/interiors";
 import { homesSystem } from "./systems/homes";
+import { shopsSystem } from "./systems/shops";
 import { menusSystem } from "./systems/menus";
 import { npcSystem } from "./systems/npc";
 import { npcsSystem } from "./systems/npcs";
@@ -26,6 +27,7 @@ import { roverSystem } from "./systems/rover";
 import { houseSystem } from "./systems/house";
 import { actsSystem } from "./systems/acts";
 import { pickupsSystem } from "./systems/pickups";
+import { potionsSystem } from "./systems/potions";
 
 /** Run order each frame. Movement owners (challenges, vehicles, players) before the camera; world modules after it. */
 export const SYSTEMS: System[] = [
@@ -39,8 +41,10 @@ export const SYSTEMS: System[] = [
   wantedSystem,
   carjackSystem,
   pickupsSystem,
+  potionsSystem,
   interactSystem,
   homesSystem, // before interiors: the FOR SALE sign takes E at a door that's for sale
+  shopsSystem, // before interiors: at a staffed counter, E is "Shop" / "Rob", not "Empty the till"
   interiorsSystem,
   tablesSystem,
   houseSystem,
@@ -55,7 +59,7 @@ export const SYSTEMS: System[] = [
 ];
 
 /** Server messages fanned out to every system. */
-const MESSAGES: ServerMsg["t"][] = ["welcome", "rv_door", "join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error", "punch", "wake", "event", "grab", "release", "interact", "car", "car_promoted", "car_fx", "honk", "npc", "panic", "traffic", "shot", "hurt", "boom", "revived", "wasted", "held", "arsenal", "interior", "feed", "hand_over", "debt_cleared", "wanted", "busted", "inventory", "act", "house", "home"];
+const MESSAGES: ServerMsg["t"][] = ["welcome", "rv_door", "join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error", "punch", "wake", "event", "grab", "release", "interact", "car", "car_promoted", "car_fx", "honk", "npc", "panic", "traffic", "shot", "hurt", "boom", "revived", "wasted", "held", "arsenal", "interior", "feed", "hand_over", "debt_cleared", "wanted", "busted", "inventory", "act", "house", "shop", "potion_text", "potion_reply", "home"];
 
 function modeOf(ctx: GameCtx): Mode {
   if (!ctx.net) return "menu";

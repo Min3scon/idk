@@ -25,6 +25,17 @@ interface View { info: NpcState; track: Float64Array; av: Avatar | null; lastSna
 let ctx: GameCtx;
 let puffs: ReturnType<typeof createPuffs>;
 const views = new Map<string, View>();
+/** A networked NPC's avatar, when one is drawn (host-driven acts: the held-up clerk filling the bag). */
+export const npcAvatar = (id: string) => views.get(id)?.av ?? undefined;
+/** The nearest networked NPC of a kind within r of (x, z) (shops: whoever is behind the till). */
+export function npcNear(x: number, z: number, r: number, kind: string): { id: string; mood: string } | null {
+  let best: { id: string; mood: string } | null = null, bd = r;
+  for (const [id, v] of views) {
+    const d = Math.hypot(v.lastX - x, v.lastZ - z);
+    if (v.info.kind === kind && d < bd) { bd = d; best = { id, mood: v.info.mood }; }
+  }
+  return best;
+}
 const pool: Avatar[] = [];
 let active = 0, maxAvatars = 26, drawR = 70;
 let talkId: string | null = null;

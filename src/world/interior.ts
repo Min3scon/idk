@@ -1,13 +1,14 @@
 // Building interiors (client): builds the interior you are in from shared/interiors, merged per material (one toon
 // mesh with vertex colours, one glow mesh for lamps, screens, windows and neon), moves two warm point lights into it,
 // and disposes it all when you leave. The lights are made once at boot with intensity 0: changing the light count
-// would recompile every shader at the door. Furniture is simple bevelled shapes for now; a Blender GLB named
-// furniture/<kind> in src/assets/models.ts MODELS replaces a kind with no other change.
+// would recompile every shader at the door. Furniture is a Blender GLB furniture/<kind> (src/assets/models.ts MODELS)
+// scaled to the piece's w x h x d and merged into the same batches; its moving nodes (safe door + dial, drawers) stay
+// separate objects in a group named furniture:<kind> for the animations. Bevelled shapes are the fallback.
 
-import { BoxGeometry, BufferGeometry, CylinderGeometry, Group, Mesh, PointLight, SphereGeometry, type Scene } from "three";
+import { Box3, BoxGeometry, BufferGeometry, CylinderGeometry, Euler, Group, Matrix4, Mesh, PointLight, Quaternion, SphereGeometry, Vector3, type Scene } from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { WALL_T, type Furniture, type Interior, type RoomKind } from "../../shared/interiors";
-import { MODELS, instance, load, type ModelName } from "../assets/models";
+import { MODELS, anchor, flat, movers, type ModelName } from "../assets/models";
 import { glow, toon } from "./materials";
 import { addAt, merged, rng, type Parts } from "./townlife-geo";
 
@@ -42,6 +43,7 @@ export function createInteriorView(scene: Scene): InteriorView {
   const lights = [new PointLight(0xffb86b, 0, 16, 1), new PointLight(0xffd29a, 0, 12, 1)];
   for (const l of lights) scene.add(l);
   const toonMat = toon(0xffffff, { vertexColors: true }), glowMat = glow(0xffffff, { vertexColors: true });
+  const glassMat = toon(0xffffff, { vertexColors: true, opacity: 0.45 }); // models.ts "glass"
   let meshes: Mesh[] = [];
 
   const view: InteriorView = {
@@ -50,7 +52,7 @@ export function createInteriorView(scene: Scene): InteriorView {
     show(it, night) {
       const t0 = performance.now();
       view.hide();
-      const tp: Parts = [], gp: Parts = [];
+      const tp: Parts = [], gp: Parts = [], sp: Parts = [];
       const r = rng(it.seed + it.building);
       const pick = <T,>(a: readonly T[]) => a[Math.floor(r() * a.length)];
       const wallCol = KIND_WALL[it.kind] ?? pick(WALLS), wood = pick(WOOD), accent = pick(ACCENT), accent2 = pick(ACCENT), trim = 0xfff6e6;
@@ -95,25 +97,11 @@ export function createInteriorView(scene: Scene): InteriorView {
       }
 
       // furniture
-      const glbs: Furniture[] = [];
-      for (const f of it.furniture) {
-        if ((MODELS as readonly string[]).includes(`furniture/${f.kind}`)) { glbs.push(f); continue; }
-        furnish(f, tp, gp, { wood, accent, accent2, r, night });
-      }
-      const geoT = merged(tp), geoG = merged(gp);
-      for (const g of [...tp, ...gp]) g.dispose();
-      meshes = [new Mesh(geoT, toonMat), new Mesh(geoG, glowMat)];
+      for (const f of it.furniture) if (!place(f, tp, gp, sp, root)) furnish(f, tp, gp, { wood, accent, accent2, r, night });
+      meshes = [new Mesh(merged(tp), toonMat), new Mesh(merged(gp), glowMat)];
+      if (sp.length) meshes.push(new Mesh(merged(sp), glassMat));
+      for (const g of [...tp, ...gp, ...sp]) g.dispose();
       for (const m of meshes) { m.matrixAutoUpdate = false; root.add(m); }
-      for (const f of glbs) {
-        const name = `furniture/${f.kind}` as ModelName;
-        void load(name).then(() => {
-          if (view.active !== it) return;
-          const o = instance(name);
-          o.position.set(f.x, 0, f.z);
-          o.rotation.y = f.ry;
-          root.add(o);
-        });
-      }
 
       // two warm lamps: the main room and the biggest other room
       const other = it.rooms.slice(1).sort((p, q) => (q.maxX - q.minX) * (q.maxZ - q.minZ) - (p.maxX - p.minX) * (p.maxZ - p.minZ))[0] ?? main;
@@ -135,6 +123,44 @@ export function createInteriorView(scene: Scene): InteriorView {
     },
   };
   return view;
+}
+
+const _m = new Matrix4(), _q = new Quaternion(), _e = new Euler(), _p = new Vector3(), _s = new Vector3();
+const sizes = new Map<ModelName, Vector3>();
+
+/** The model for a piece (two kinds have a second look by size), if it exists. */
+function modelOf(f: Furniture): ModelName | undefined {
+  const v = f.kind === "fridge" && Math.max(f.w, f.d) > 1.2 ? "fridge_shop" : f.kind === "longtable" && Math.min(f.w, f.d) < 1.2 ? "altar" : f.kind;
+  const n = `furniture/${v}`;
+  return (MODELS as readonly string[]).includes(n) ? (n as ModelName) : undefined;
+}
+
+/** Blender furniture: the static part scaled to w x d (and to h by the model's "top" empty) merged into the room's
+ *  batches, moving nodes in a group. False when there is no model or it has not loaded (draw the fallback). */
+function place(f: Furniture, tp: Parts, gp: Parts, sp: Parts, root: Group): boolean {
+  const name = modelOf(f), geo = name && flat(name);
+  if (!name || !geo) return false;
+  let size = sizes.get(name);
+  if (!size) { // a "size" empty at the footprint's corner (x, h, z) when the model is smaller than its footprint
+    const ref = anchor(name, "size"), b = new Box3();
+    for (const g of Object.values(geo)) { g.computeBoundingBox(); b.union(g.boundingBox!); }
+    sizes.set(name, size = ref ? new Vector3(2 * Math.abs(ref.x), ref.y, 2 * Math.abs(ref.z)) : b.getSize(new Vector3()));
+  }
+  const q = Math.abs(Math.sin(f.ry)) > 0.5, w = q ? f.d : f.w, d = q ? f.w : f.d;
+  _s.set(w / size.x, f.h / (anchor(name, "top")?.y ?? size.y), d / size.z);
+  _m.compose(_p.set(f.x, 0, f.z), _q.setFromEuler(_e.set(0, f.ry, 0)), _s);
+  for (const [k, g] of Object.entries(geo)) (k === "glow" ? gp : k === "glass" ? sp : tp).push(g.clone().applyMatrix4(_m));
+  const mv = movers(name);
+  if (mv.length) {
+    const grp = new Group();
+    grp.name = `furniture:${f.kind}`;
+    grp.position.copy(_p); grp.rotation.y = f.ry; grp.scale.copy(_s);
+    grp.add(...mv);
+    const door = grp.getObjectByName("door"), dial = grp.getObjectByName("dial");
+    if (door && dial) { grp.updateMatrixWorld(true); door.attach(dial); } // the dial swings open with the door
+    root.add(grp);
+  }
+  return true;
 }
 
 interface Style { wood: number; accent: number; accent2: number; r: () => number; night: boolean }

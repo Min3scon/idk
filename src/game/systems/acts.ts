@@ -8,6 +8,7 @@ import { playSample } from "../../audio/samples";
 import { playSound, type SoundName } from "../../ui/sounds";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
+import { npcAvatar } from "./npcs";
 
 let ctx: GameCtx | null = null;
 const inCar = new Map<string, string | null>();
@@ -64,6 +65,10 @@ function onMessage(m: ServerMsg) {
       return;
     }
     case "busted": c.avatarOf(m.id)?.playAct("busted"); return;
+    case "shop": // a held-up clerk stuffs the bag until it's done or the robber gives up
+      if (m.ev === "rob" && m.k === 0) npcAvatar(m.clerk)?.playAct("clerkFill");
+      else if (m.ev === "robbed" || m.ev === "rob_stop") npcAvatar(m.clerk)?.playAct("stop");
+      return;
     case "boom": {
       const near = (x: number, z: number) => Math.hypot(x - m.x, z - m.z) < 45;
       if (near(c.me.x, c.me.z)) c.myAvatar.glance(m.x, m.z, 2.2);

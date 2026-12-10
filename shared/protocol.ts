@@ -20,8 +20,10 @@ import type { LifeClientMsg } from "./room/life";
 import type { TrafficInfo, TrafficServerMsg } from "./room/traffic";
 import type { LobbyClientMsg, LobbyServerMsg } from "./room/lobby";
 import type { InteriorsClientMsg, InteriorsServerMsg } from "./room/interiors";
+import type { ShopsClientMsg, ShopsServerMsg } from "./room/shops";
 import type { InventoryClientMsg, InventoryServerMsg, ItemId } from "./items";
 import type { WantedClientMsg, WantedServerMsg } from "./room/wanted";
+import type { PotionsClientMsg, PotionsPublic, PotionsServerMsg } from "./room/potions";
 import type { HouseClientMsg, HouseServerMsg, HouseState } from "./room/house";
 import type { HomesClientMsg, HomesServerMsg, HomesState } from "./room/homes";
 
@@ -316,6 +318,8 @@ export interface RoomState {
   tables: Table[];
   /** Room modules' saveRun() data by module name, kept by every browser for P2P host migration. */
   saved?: Record<string, unknown>;
+  /** The potion hustle (shared/room/potions.ts): open orders, the recipe book, cauldron level, customer count. */
+  potions?: PotionsPublic;
   combat?: CombatPublic;
   /** The House: shared jackpot, Rocket Rover, the big wheel, heaters (shared/room/house.ts). */
   house?: HouseState;
@@ -343,9 +347,11 @@ export type ClientMsg =
   | LifeClientMsg
   | LobbyClientMsg
   | InteriorsClientMsg
+  | ShopsClientMsg
   | InventoryClientMsg
   | WantedClientMsg
-  | HomesClientMsg;
+  | HomesClientMsg
+  | PotionsClientMsg;
 
 // ---- server -> client ----
 
@@ -370,9 +376,11 @@ export type ServerMsg =
   | NpcsServerMsg
   | TrafficServerMsg
   | InteriorsServerMsg
+  | ShopsServerMsg
   | InventoryServerMsg
   | WantedServerMsg
   | HomesServerMsg
+  | PotionsServerMsg
   | LobbyServerMsg;
 
 // ---- punching ----
