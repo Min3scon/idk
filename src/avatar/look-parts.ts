@@ -63,7 +63,8 @@ export function loadAvatarModels(): Promise<void> {
 }
 export const avatarModelsReady = () => AVATAR_MODELS.every((n) => peek(n));
 
-interface Piece { mesh: Mesh; tint: Color | null }
+/** paint: recolour every vertex to the tint (white details stay white, dark ones go darker): police caps. */
+interface Piece { mesh: Mesh; tint: Color | null; paint?: boolean }
 const LONG = new Set(["jeans", "trackies", "suit"]);
 const CLOSED = new Set(["sneakers", "boots", "dress"]);
 
@@ -87,7 +88,7 @@ function merge(pieces: Piece[], origin: V3, node: NodeName | null, shape: BodyId
   const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), col = new Float32Array(nv * 3);
   const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
   let ov = 0, oi = 0;
-  for (const { mesh, tint } of pieces) {
+  for (const { mesh, tint, paint } of pieces) {
     const g = mesh.geometry, P = g.attributes.position, N = g.attributes.normal, C = g.attributes.color;
     nm.getNormalMatrix(mesh.matrixWorld);
     for (let i = 0; i < P.count; i++) {
@@ -97,7 +98,8 @@ function merge(pieces: Piece[], origin: V3, node: NodeName | null, shape: BodyId
       v.toArray(pos, (ov + i) * 3);
       n.fromBufferAttribute(N, i).applyMatrix3(nm).normalize().toArray(nor, (ov + i) * 3);
       let r = C ? C.getX(i) : 1, gg = C ? C.getY(i) : 1, b = C ? C.getZ(i) : 1;
-      if (tint && Math.abs(r - gg) < 1e-4 && Math.abs(gg - b) < 1e-4) { r *= tint.r; gg *= tint.g; b *= tint.b; }
+      if (tint && paint) { const l = 0.3 * r + 0.59 * gg + 0.11 * b, k = l > 0.6 ? 0 : l < 0.05 ? 0.5 : 1; if (k) { r = tint.r * k; gg = tint.g * k; b = tint.b * k; } }
+      else if (tint && Math.abs(r - gg) < 1e-4 && Math.abs(gg - b) < 1e-4) { r *= tint.r; gg *= tint.g; b *= tint.b; }
       col[(ov + i) * 3] = r; col[(ov + i) * 3 + 1] = gg; col[(ov + i) * 3 + 2] = b;
     }
     if (g.index) for (let k = 0; k < g.index.count; k++) idx[oi + k] = g.index.getX(k) + ov;
@@ -150,12 +152,12 @@ export function buildLook(look: Look): BuiltLook {
   if (hit) return hit;
   const skin = new Color(o.skin), top = new Color(o.topColor), bottom = new Color(o.bottomColor), hair = new Color(o.hairColor);
   const per = new Map<NodeName, Piece[]>();
-  const add = (model: string, tint: Color | null, skip: (name: string) => boolean = () => false) => {
+  const add = (model: string, tint: Color | null, skip: (name: string) => boolean = () => false, paint = false) => {
     for (const [name, mesh] of meshes(model)) {
       if (skip(name)) continue;
       const node = (name === "head_top" ? "head" : name) as NodeName;
       if (!(node in PIVOT)) continue;
-      (per.get(node) ?? per.set(node, []).get(node)!).push({ mesh, tint });
+      (per.get(node) ?? per.set(node, []).get(node)!).push({ mesh, tint, paint });
     }
   };
   const legsHidden = LONG.has(o.bottom) && CLOSED.has(o.shoes);
@@ -164,7 +166,7 @@ export function buildLook(look: Look): BuiltLook {
   add(o.top === "none" ? "clothing/under_vest" : `clothing/top_${o.top}`, o.top === "none" ? null : top);
   add(o.bottom === "none" ? "clothing/under_boxers" : `clothing/bottom_${o.bottom}`, o.bottom === "none" ? null : bottom);
   if (o.shoes !== "none") add(`clothing/shoes_${o.shoes}`, null);
-  if (o.hat !== "none") add(`hat/${o.hat}`, null);
+  if (o.hat !== "none") add(`hat/${o.hat}`, o.hatColor ? new Color(o.hatColor) : null, undefined, !!o.hatColor);
   if (o.hair !== "bald") add(`hair/${o.hair}`, hair, (name) => name === "head_top" && o.hat !== "none" && o.hat !== "visor");
   if (o.glasses !== "none") add(`clothing/glasses_${o.glasses}`, null);
 

@@ -707,6 +707,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     hair.material = mat(HAIR_COLORS[Math.abs(hsh) % HAIR_COLORS.length]);
     hair.geometry = hairGeo(l.hat === "none" || l.hat === "visor", q);
     const hp = hatParts(l.hat, q);
+    if (hp[0] && l.colors?.hat) hp[0] = { ...hp[0], color: l.colors.hat }; // police caps
     for (let i = 0; i < 2; i++) {
       const p = hp[i];
       if (p) {

@@ -10,6 +10,8 @@ import { PLACES } from "../town";
 import { onto, driveStep, roadNet } from "../npc/cop";
 import type { CarsModule } from "./cars";
 import type { CombatModule } from "./combat";
+import type { InventoryModule } from "./inventory";
+import { COP_SPACE } from "../npc/cop";
 
 const look: Look = { color: "#5ad1ff", hat: "cap", outfit: "tee", accessory: "none", top: "hoodie", bottom: "jeans", shoes: "sneakers", colors: { skin: "#5ad1ff", top: "#ff6b8b", bottom: "#3b7dd8" } };
 const stripped: Look = { ...look, hat: "none", top: "none", bottom: "none", shoes: "none" };
@@ -83,16 +85,14 @@ test("killing a cop is 4 stars even unseen; punches seen by a cop stop at 2", ()
   assert.equal(s.wanted.stars(s.a), 2);
 });
 
-test("stars are shared by crew within 8 m or in the same car while police are looking", () => {
+test("stars are shared by crew riding in the same car while police are looking, never just for standing nearby (Q3 #3)", () => {
   const s = setup();
   s.npc("cop", 12, -512);
-  s.put(s.b, 0, -532);
+  s.put(s.b, 3, -512);
   s.wanted.crime({ kind: "car_theft", x: 0, z: -512, by: s.a });
-  s.advance(500);
-  assert.equal(s.wanted.stars(s.b), 0, "20 m away: not with her");
-  s.put(s.b, 4, -512);
-  s.advance(500);
-  assert.equal(s.wanted.stars(s.b), 2, "standing next to her");
+  s.advance(1000);
+  assert.equal(s.wanted.stars(s.a), 2);
+  assert.equal(s.wanted.stars(s.b), 0, "standing next to her is not a crime");
 
   const t = setup();
   t.npc("cop", 12, -512);
@@ -101,21 +101,22 @@ test("stars are shared by crew within 8 m or in the same car while police are lo
   t.players.get(t.a)!.inCar = t.players.get(t.b)!.inCar = "c99";
   t.advance(500);
   assert.equal(t.wanted.stars(t.b), 2, "riding in her car");
+  assert.ok(t.of("feed").some((m) => /riding with Ann/.test(m.text)), "and Ben is told why");
 });
 
 test("out of sight the stars flash, then clear after 15 s at 1 star and 60 s at 6; being seen refreshes", () => {
   const s = setup();
   s.wanted.set(s.a, 1);
-  s.put(s.a, 200, -100);
+  s.put(s.a, 20, -512); // still inside the 35 m search circle
   s.advance(14_000);
   assert.equal(s.wanted.stars(s.a), 1);
   assert.equal(s.wanted.searching(s.a), true);
-  assert.ok(s.of("wanted").some((m) => m.id === s.a && m.stars === 1 && m.searching), "clients hear about the search");
+  assert.ok(s.of("wanted").some((m) => m.id === s.a && m.stars === 1 && m.searching && m.cx === 0 && m.cz === -512 && m.r === 35), "clients hear about the search and its circle");
   s.advance(1500);
   assert.equal(s.wanted.stars(s.a), 0);
 
   s.wanted.set(s.b, 6);
-  s.put(s.b, -400, -100);
+  s.put(s.b, 450, -512);
   s.advance(59_000);
   assert.equal(s.wanted.stars(s.b), 6);
   s.advance(1500);
@@ -149,22 +150,37 @@ test("changed clothes: cops only re-acquire within 10 m (not 40), and the search
   assert.equal(s.wanted.stars(s.b), 2);
 });
 
-test("busted at 1-2 stars: a cop at arm's length for 1.5 s cuffs you (30% of cash, station steps); wasted clears stars too", () => {
+test("busted at 1-2 stars: a cop at arm's length shouts, then cuffs you after 2.5 s (30% of cash, potions taken, side by side on the station steps); wasted clears stars too", () => {
   const s = setup();
   s.players.get(s.a)!.cash = 1000;
   s.wanted.set(s.a, 1);
   s.npc("cop", -1, -512).anim = "drive";
   s.advance(2000);
   assert.equal(s.wanted.stars(s.a), 1, "a cop still in the car can't cuff you");
-  s.npc("cop", 1, -512);
-  s.advance(1000);
+  const inv = s.mod<InventoryModule>("inventory");
+  inv.add(s.a, "potion", 3); inv.add(s.a, "pistol");
+  const cop = s.npc("cop", 0.3, -512);
+  s.advance(2000);
+  assert.ok(Math.hypot(cop.x, cop.z + 512) >= COP_SPACE - 1e-6, "pushed out of her, never standing in her");
+  assert.ok(s.of("npc").some((m) => m.ev === "say" && m.id === cop.id && /Freeze|Stop|Don't move/.test(m.text)), "the cop shouts first");
+  assert.ok(s.of("wanted").some((m) => m.id === s.a && m.cuff), "and she's told she's being cuffed");
   assert.equal(s.wanted.stars(s.a), 1, "not yet");
   s.advance(800);
-  const ann = s.players.get(s.a)!, station = PLACES.find((p) => p.kind === "police" && p.door.x === ann.x && p.door.z === ann.z);
+  const ann = s.players.get(s.a)!, station = PLACES.find((p) => p.kind === "police" && Math.hypot(p.door.x - ann.x, p.door.z - ann.z) < 12);
   assert.equal(s.wanted.stars(s.a), 0);
   assert.equal(ann.cash, 700);
   assert.ok(station, "on the steps of a police station");
-  assert.ok(s.of("busted").some((m) => m.id === s.a));
+  const b = s.of("busted").find((m) => m.id === s.a)!;
+  assert.ok(b && b.fine === 300 && b.took === "3 potions", `fine and contraband on the card (${b?.fine}, ${b?.took})`);
+  assert.equal(inv.count(s.a, "potion"), 0); assert.ok(inv.has(s.a, "pistol"), "weapons stay");
+  // a second busted player stands next to her, not in her
+  s.wanted.set(s.b, 1); s.put(s.b, 0, -512);
+  const cop2 = s.npc("cop", 1.2, -512);
+  s.advance(2600);
+  const ben = s.players.get(s.b)!;
+  assert.equal(s.wanted.stars(s.b), 0);
+  assert.ok(Math.hypot(ben.x - ann.x, ben.z - ann.z) > 1, "side by side, not stacked");
+  void cop2;
 
   s.wanted.set(s.b, 3);
   s.mod<CombatModule>("combat").damage(s.players.get(s.b)!, 500, null, "pistol");
@@ -219,7 +235,7 @@ test("6 stars: an army truck, a cartoon tank and a helicopter spotlight", () => 
   const s = setup();
   s.wanted.dispatch = true;
   s.wanted.set(s.a, 6);
-  s.advance(8000);
+  s.advance(14_000); // one unit every 4 s
   const models = [...s.mod<CarsModule>("cars").list()].filter((c) => c.owner === "police").map((c) => c.model).sort();
   assert.deepEqual(models, ["police", "swat", "tank", "truck"]);
   assert.ok(s.of("snap").some((m) => m.heli?.length), "the helicopter shows up in snapshots");
@@ -347,7 +363,9 @@ test("2 stars at the wheel: cruisers leave the centre line to box you in and ram
   drive(s, -201, 100, () => {}, -506, 10); // at the wheel before the police clock her car
   s.wanted.set(s.a, 2);
   let closest = Infinity, offLine = false;
+  const spotter = s.npc("cop", -200, -500);
   drive(s, -200, 30_000, (x) => {
+    spotter.x = x + 10; spotter.z = -500; spotter.ry = Math.atan2(-10, -6); // facing her
     for (const c of cars.list()) {
       if (c.owner !== "police" || !c.driver) continue;
       if (Math.abs(c.z + 512) > 1.5) offLine = true;
@@ -389,10 +407,16 @@ test("police radio barks: dispatch when the stars go up, lost visual, and giving
 
 test("police arrest rather than kill: a 4-star robber is tased and cuffed (BUSTED), with no shots", () => {
   const s = setup();
-  s.npc("cop", 3, -512);
+  const cop = s.npc("cop", 3, -512), ann = s.players.get(s.a)!;
   for (let i = 0; i < 2; i++) s.wanted.alarm({ kind: "rob", x: 0, z: -512, by: s.a });
   assert.equal(s.wanted.stars(s.a), 4);
-  s.advance(2500);
+  s.advance(1000);
+  assert.ok(s.of("npc").some((m) => m.ev === "say" && m.id === cop.id && /Taser/.test(m.text)), "the cop shouts Taser! first");
+  assert.ok(ann.koUntil <= s.now() && !s.of("busted").length, "and aims a moment: time to run");
+  s.advance(400);
+  assert.ok(ann.koUntil > s.now(), "zapped: stunned");
+  cop.x = 1.4; // walks up
+  s.advance(1200);
   assert.ok(s.of("busted").some((m) => m.id === s.a), "busted");
   assert.equal(s.of("shot").length, 0, "nobody fired");
 });
@@ -405,7 +429,7 @@ test("serious crime: the police shoot, but never at a downed player: they walk u
   combat.damage(ann, 150, null, "pistol"); // down, not out
   assert.ok(combat.isDowned(s.a));
   const shots = s.of("shot").length;
-  for (let i = 0; i < 250 && !s.of("busted").length; i++) s.advance(100);
+  for (let i = 0; i < 600 && !s.of("busted").length; i++) s.advance(100);
   assert.equal(s.of("shot").length, shots, "no shots at a downed player");
   assert.ok(s.of("busted").some((m) => m.id === s.a), "cuffed where she lay: BUSTED, not wasted");
   assert.ok(!combat.isDowned(s.a) && !s.of("wasted").length);

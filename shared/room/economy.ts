@@ -199,13 +199,14 @@ export class EconomyModule implements RoomModule {
     this.changed(p, -n, "wasted");
   }
 
-  /** Arrested: lose 25% of cash. */
-  busted(pid: string) {
+  /** Arrested: lose BUSTED_LOSS of the cash on you (the bank is safe); returns the fine. */
+  busted(pid: string): number {
     const p = this.api.player(pid);
     const n = p ? Math.floor(p.cash * BUSTED_LOSS) : 0;
-    if (!p || !n) return;
+    if (!p || !n) return 0;
     p.cash -= n;
     this.changed(p, -n, "busted");
+    return n;
   }
 
   private pickup(p: Player, id: unknown) {

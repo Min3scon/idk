@@ -116,6 +116,6 @@ export function copLook(kind: "police" | "swat" | "army", rng: () => number): Lo
   return {
     color: skin, hat: kind === "police" ? "cap" : kind === "army" ? "beanie" : "none", outfit: "suit", accessory: "none",
     top: kind === "police" ? "shirt" : "puffer", bottom: kind === "police" ? "suit" : "trackies", shoes: "boots",
-    glasses: kind === "swat" ? "visor" : kind === "police" ? "shades" : "none", colors: { skin, top, bottom },
+    glasses: kind === "swat" ? "visor" : kind === "police" ? "shades" : "none", colors: { skin, top, bottom, ...(kind === "police" ? { hat: "#1d2a5c" } : {}) },
   };
 }
