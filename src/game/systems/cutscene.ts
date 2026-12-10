@@ -44,7 +44,7 @@ export function playFilm(done: () => void): void {
   space = paused = false;
   addEventListener("keydown", onKey, true);
   addEventListener("keyup", onKey, true);
-  if (ctx.params.has("debug")) Object.assign(window, { __film: { seek: (t: number) => film?.seek(t), pause: (p: boolean) => (paused = p), t: () => film?.player.t, shots: () => film?.shots.map((x) => [x.at, x.name]) } });
+  if (ctx.params.has("debug")) Object.assign(window, { __film: { seek: (t: number) => film?.seek(t), pause: (p: boolean) => (paused = p), t: () => film?.player.t, shots: () => film?.shots.map((x) => [x.at, x.name]), who: () => film?.who() } });
 }
 
 function end() {

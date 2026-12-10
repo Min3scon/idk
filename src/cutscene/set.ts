@@ -14,7 +14,7 @@ import { toon } from "../world/materials";
 export const SET = { x: -6000, z: -6000 };
 export const TABLE_Y = 0.86;
 /** The wheel's centre (set-local) and the radii the ball runs on. */
-export const WHEEL = { x: -1.35, z: 0, r: 0.5, rim: 0.43, pocket: 0.33 };
+export const WHEEL = { x: -1.35, y: TABLE_Y + 0.14, z: 0, r: 0.5, rim: 0.43, pocket: 0.33 };
 /** European wheel order; the film's ball lands on 0, The House's pocket. */
 const ORDER = [0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8, 23, 10, 5, 24, 16, 33, 1, 20, 14, 31, 9, 22, 18, 29, 7, 28, 12, 35, 3, 26];
 const RED = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
@@ -184,9 +184,9 @@ export function createCasinoSet(): CasinoSet {
   top.rotation.y = 0;
   const pad = mesh(new TorusGeometry(1, 0.07, 8, 40), rail, 0, TABLE_Y + 0.01, 0); pad.rotation.x = Math.PI / 2; pad.scale.set(2.25, 1.02, 1);
   mesh(new CylinderGeometry(WHEEL.r + 0.1, WHEEL.r + 0.06, 0.16, 32), wood, WHEEL.x, TABLE_Y + 0.05, WHEEL.z);
-  const bowl = mesh(new TorusGeometry(WHEEL.r + 0.04, 0.045, 8, 40), gold, WHEEL.x, TABLE_Y + 0.13, WHEEL.z); bowl.rotation.x = Math.PI / 2;
+  const bowl = mesh(new TorusGeometry(WHEEL.r + 0.04, 0.045, 8, 40), gold, WHEEL.x, WHEEL.y + 0.02, WHEEL.z); bowl.rotation.x = Math.PI / 2;
   const wheel = new Group();
-  wheel.position.set(WHEEL.x, TABLE_Y + 0.11, WHEEL.z);
+  wheel.position.set(WHEEL.x, WHEEL.y, WHEEL.z); // just above the wooden bowl's rim
   const disc = new Mesh(own(new CircleGeometry(WHEEL.r, 48)), toon(0xffffff, { map: own(wheelTex()), key: "film-wheel" }));
   disc.rotation.x = -Math.PI / 2;
   const cone = new Mesh(own(new CylinderGeometry(0.02, 0.09, 0.12, 12)), gold); cone.position.y = 0.06;

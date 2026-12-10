@@ -2,13 +2,14 @@
 // hold-to-skip. Pure (no three.js) and deterministic: everything visual is a function of the playhead, so every
 // client that starts together sees the same frame, and a debug seek lands on exactly what playback would show.
 
-export type EaseName = "linear" | "in" | "out" | "inOut" | "snap";
+export type EaseName = "linear" | "in" | "out" | "inOut" | "snap" | "hold";
 export const EASE: Record<EaseName, (u: number) => number> = {
   linear: (u) => u,
   in: (u) => u * u * u,
   out: (u) => 1 - (1 - u) ** 3,
   inOut: (u) => (u < 0.5 ? 4 * u * u * u : 1 - (-2 * u + 2) ** 3 / 2),
   snap: (u) => 1 - (1 - u) ** 6, // fast out, long settle: whips and slams
+  hold: () => 0, // stay put until the key, then jump: cuts between places
 };
 const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
 

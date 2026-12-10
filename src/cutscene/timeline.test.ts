@@ -95,3 +95,12 @@ describe("createPlayer: the playhead, cues and hold-to-skip", () => {
     assert.equal(p.update(0.35, true), "skipped");
   });
 });
+
+describe("track: hold keys (scene changes)", () => {
+  it("a hold key keeps the previous value right up to its time, then jumps", () => {
+    const keys: [number, number, "hold"?][] = [[0, 5], [10, 900, "hold"], [12, 1000]];
+    assert.equal(track(keys, 9.99), 5);
+    assert.equal(track(keys, 10), 900);
+    assert.ok(track(keys, 11) > 900 && track(keys, 11) < 1000);
+  });
+});
