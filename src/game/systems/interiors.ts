@@ -10,6 +10,7 @@ import { playSound } from "../../ui/sounds";
 import { toon } from "../../world/materials";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
+import { doAct } from "./acts";
 
 const VERB: Record<Container["kind"], string> = { drawer: "Search the drawers", register: "Empty the till", safe: "Crack the safe", jewels: "Grab the jewels", locker: "Search the locker" };
 const DOOR_VIEW = 70, MAX_DOORS = 96, CELL = 32;
@@ -73,6 +74,7 @@ function placeDoors() {
 }
 
 function enterDoor(i: number) {
+  doAct("openDoor");
   ctx.net.send({ t: "enter", building: i });
 }
 
@@ -90,7 +92,7 @@ function update(now: number) {
   } else if (searching) {
     const c = searching.c, k = (now - searching.start) / searching.ms;
     bar.firstElementChild!.setAttribute("style", `width:${Math.min(100, k * 100)}%`);
-    if (!input.down("interact") || Math.hypot(me.x - c.x, me.z - c.z) > SEARCH_RANGE) { searching = null; bar.style.display = "none"; }
+    if (!input.down("interact") || Math.hypot(me.x - c.x, me.z - c.z) > SEARCH_RANGE) { searching = null; bar.style.display = "none"; doAct("stop"); }
     else if (k >= 1) { ctx.net.send({ t: "search", container: c.id, done: true }); searching = null; bar.style.display = "none"; }
     return;
   } else {

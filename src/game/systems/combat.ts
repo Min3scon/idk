@@ -1,11 +1,11 @@
 // Combat: punching (fists), picking people up and throwing them (grab), KO, wriggling free; and weapons:
-// the weapon wheel (hold Tab), over-the-shoulder aim (hold right mouse), firing (left mouse), reload (R),
+// the gun in hand (the selected hotbar slot, src/hud/inventory.ts), over-the-shoulder aim (hold right mouse), firing (left mouse), reload (R),
 // health / armour, downed + revive (hold E by a downed crewmate), wasted. The shooter resolves hits with
 // raycasts and the host validates (shared/room/combat.ts). Hits are cartoon puffs, never blood.
 
 import { GRAB_RANGE, PUNCH_COOLDOWN_MS, PUNCH_RANGE, type ServerMsg } from "../../../shared/protocol";
 import {
-  CAR_R, HEAD_Y, MAX_HP, PLAYER_H, PLAYER_R, REVIVE_MS, REVIVE_RANGE, WEAPON, WEAPON_IDS,
+  CAR_R, HEAD_Y, MAX_HP, PLAYER_H, PLAYER_R, REVIVE_MS, REVIVE_RANGE, WEAPON,
   newGun, rayCircle, rayWall, segBlocked, settle, startReload, tryFire, type Gun, type WeaponId,
 } from "../../../shared/combat/weapons";
 import { COMBAT_DEBUG, type HitPart } from "../../../shared/room/combat";
@@ -20,7 +20,9 @@ import { boomSound, emptySound, gunSound, hitSound, reloadSound } from "../../co
 import { npcOnRay, npcTarget, punchNpc } from "./npcs";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
+import { doAct } from "./acts";
 import { inv } from "../../hud/inventory";
+import { ITEMS } from "../../../shared/items";
 
 let ctx: GameCtx;
 let lastPunch = 0;
@@ -42,8 +44,8 @@ let armour = 0;
 let myDownedUntil = 0;
 /** Other players who are down, until (server time). */
 const downed = new Map<string, number>();
-let wheelOpen = false;
-let wheelSel = -1;
+/** A crewmate is down (interact.ts: no give prompt over the revive). */
+export const crewDown = (id: string) => downed.has(id);
 let reviving: string | null = null;
 let reviveStart = 0;
 let lastDownText = "";
@@ -95,13 +97,6 @@ function targetAhead(fx: number, fz: number, range: number, cone: number) {
     if (!best || d < best.d) best = { id, d, dx, dz };
   }
   return best;
-}
-
-function equip(w: WeaponId) {
-  if (!guns.has(w) || w === held) return;
-  held = w;
-  ctx.myAvatar.setHeld(heldItem(w));
-  ctx.net.send({ t: "equip", weapon: w });
 }
 
 function reload() {
@@ -233,7 +228,7 @@ function onHurt(m: Extract<ServerMsg, { t: "hurt" }>) {
     if (m.blast) { me.vx += m.dx * 8; me.vz += m.dz * 8; }
     if (m.downedUntil) {
       myDownedUntil = m.downedUntil;
-      if (reviving) { net.send({ t: "revive" }); reviving = null; }
+      if (reviving) { net.send({ t: "revive" }); reviving = null; doAct("stop"); }
       if (ctx.panelClose) ctx.panelClose();
       if (ctx.talking) ctx.talking.close();
     }
@@ -292,8 +287,8 @@ function onWelcome(m: Extract<ServerMsg, { t: "welcome" }>) {
     for (const [id, w] of Object.entries(c.held)) ctx.avatarOf(id)?.setHeld(heldItem(w));
     for (const [id, until] of Object.entries(c.downed)) if (id === m.you) myDownedUntil = until; else downed.set(id, until);
   }
-  // The host replies with my real arsenal (a reconnect keeps my guns).
-  ctx.net.send({ t: "equip", weapon: "fists" });
+  // Re-selecting my slot makes the host answer with my inventory and arsenal (a reconnect keeps everything).
+  ctx.net.send({ t: "inv_select", slot: inv.state.selected });
 }
 
 function updateRevive(free: boolean) {
@@ -307,8 +302,8 @@ function updateRevive(free: boolean) {
     if (free && d < nd) { near = id; nd = d; }
   }
   const holding = !!near && input.down("interact");
-  if (holding && reviving !== near) { reviving = near; reviveStart = performance.now(); net.send({ t: "revive", target: near! }); }
-  if (!holding && reviving) { net.send({ t: "revive" }); reviving = null; }
+  if (holding && reviving !== near) { reviving = near; reviveStart = performance.now(); net.send({ t: "revive", target: near! }); doAct("cpr", near!); }
+  if (!holding && reviving) { net.send({ t: "revive" }); reviving = null; doAct("stop"); }
   const name = near ? net.state.players.find((p) => p.id === near)?.name ?? "them" : "";
   hud.prompt(near ? (reviving ? `Reviving ${name}` : `Hold to revive ${name}`) : null, reviving ? Math.min(1, (performance.now() - reviveStart) / REVIVE_MS) : 0);
 }
@@ -319,28 +314,12 @@ function updateWeapons(dt: number) {
   const down = myDownedUntil > 0;
   const onFoot = ctx.mode === "onFoot";
   const free = onFoot && !down && !ctx.knockedOut() && !ctx.carriedBy() && !ctx.panelTable && !ctx.modalOpen && !ctx.talking && !ctx.closeBoard && !ctx.challenge;
-  // Weapon wheel: hold Tab, move the mouse towards a weapon, let go. Once the hotbar is live, Tab is the backpack.
-  const wantWheel = free && input.down("weaponWheel") && !inv.live && !inv.fake;
-  if (wantWheel !== wheelOpen) {
-    if (!wantWheel && wheelSel >= 0) equip(WEAPON_IDS[wheelSel]);
-    wheelOpen = wantWheel;
-    wheelSel = -1;
-    ctx.combat.wheelX = ctx.combat.wheelY = 0;
-  }
-  ctx.combat.wheel = wheelOpen;
-  if (wheelOpen) {
-    const { wheelX: x, wheelY: y } = ctx.combat;
-    if (Math.hypot(x, y) > 25) {
-      const n = WEAPON_IDS.length, i = ((Math.round(Math.atan2(x, -y) / ((Math.PI * 2) / n)) % n) + n) % n;
-      if (guns.has(WEAPON_IDS[i])) wheelSel = i;
-    }
-    hud.wheel(true, wheelSel, (id) => guns.has(id));
-  } else {
-    hud.wheel(false);
-    ctx.combat.wheelX = ctx.combat.wheelY = 0;
-  }
   const w = WEAPON[held];
-  const aiming = free && !wheelOpen && input.down("aim");
+  // Right mouse with food or a potion in hand uses it (eat, drink) instead of raising your fists.
+  const hands = held === "fists" ? inv.state.slots[inv.state.selected] : null;
+  const usable = !!hands && (ITEMS[hands.id].kind === "food" || ITEMS[hands.id].kind === "potion");
+  if (free && usable && input.pressed("aim")) net.send({ t: "inv_use", slot: inv.state.selected });
+  const aiming = free && !usable && input.down("aim");
   ctx.combat.aim = aiming;
   ctx.combat.anim = down && onFoot ? "downed" : aiming ? (w.melee ? "aimMelee" : held === "pistol" ? "aimPistol" : "aimRifle") : null;
   ctx.combat.speed = down ? 0.22 : aiming ? 0.6 : 1;
@@ -350,7 +329,7 @@ function updateWeapons(dt: number) {
     ctx.myAvatar.setAim(aimElevation(ctx.cam.pitch));
   }
   hud.crosshair(aiming && !w.melee, w.spread);
-  if (free && !wheelOpen) {
+  if (free) {
     if (held === "fists") { if (input.pressed("attack")) throwPunch(); }
     else if (w.auto ? input.down("attack") : input.pressed("attack")) fire(aiming);
     if (input.pressed("reload")) reload();

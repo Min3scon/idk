@@ -3,11 +3,13 @@
 import { Vector3 } from "three";
 import { carSpec } from "../../../shared/cars";
 import { ARENA, FLOOR, TABLES } from "../../../shared/layout";
+import { groundY } from "../../../shared/terrain";
 import { isIndoors } from "../../../shared/town";
 import { chaseCamera, resetChaseCamera } from "../../vehicles/camera";
 import { applyAimCamera } from "../../combat/aim";
 import { camPullSmoother, cameraCollide, collideBoxes } from "../../world/camera-collide";
 import type { GameCtx } from "../context";
+import { actFrame } from "./acts";
 import type { System } from "../system";
 
 let ctx: GameCtx;
@@ -22,6 +24,8 @@ function collide(head: Vector3, pos: Vector3, dt: number) {
 }
 /** Seconds left to swing the camera round to face the table you just sat at. */
 let seatTurn = 0;
+/** Smoothed framing for big action moments (smash, safe, carjack...): pull in, drop, swing to a 3/4 view. */
+let frame = 0;
 const ROOM = { ...FLOOR, top: 5.6 };
 const ARENA_BOX = { minX: ARENA.minX - 5, maxX: ARENA.maxX + 5, minZ: ARENA.minZ - 5, maxZ: ARENA.maxZ + 5, top: 30 };
 const OPEN_SKY = { minX: -1e4, maxX: 1e4, minZ: -1e4, maxZ: 1e4, top: 1e4 };
@@ -41,7 +45,7 @@ function placeCamera(dt: number) {
   if (mine) {
     const st = vehicles.state(mine.id);
     chaseCamera(camera, mine, dt, 0, st ? carSpec(st.model)?.length : undefined);
-    camTarget.set(mine.x, 1.55, mine.z);
+    camTarget.set(mine.x, 1.55 + groundY(mine.x, mine.z), mine.z);
     collide(camTarget, camera.position, dt);
     cam.yaw = mine.ry + Math.PI;
     return;
@@ -50,7 +54,7 @@ function placeCamera(dt: number) {
   const table = seat ? TABLES.find((x) => x.id === seat.table) : null;
   let pitch = cam.pitch;
   let dist = cam.dist * (camera.aspect < 1 ? 1.25 : 1);
-  let px = me.x, pz = me.z, py = 1.55;
+  let px = me.x, pz = me.z, py = 1.55 + groundY(me.x, me.z);
   if (challenge) {
     // Jobs have walls and corridors: look down over them from a bit higher.
     pitch = Math.max(pitch, 0.7);
@@ -75,6 +79,10 @@ function placeCamera(dt: number) {
     dist = Math.max(dist, 3.2 + table.r);
   }
   if (!net) cam.yaw += dt * 0.06; // slow orbit behind the title screen
+  frame += (actFrame() - frame) * Math.min(1, dt * 4);
+  dist *= 1 - 0.3 * frame;
+  pitch += (0.22 - pitch) * 0.6 * frame;
+  const yaw = cam.yaw + 0.5 * frame;
   const k = cam.snap ? 1 : Math.min(1, dt * 10);
   cam.snap = false;
   camTarget.x += (px - camTarget.x) * k;
@@ -86,9 +94,9 @@ function placeCamera(dt: number) {
   const inside = ctx.world.interior.active;
   const outdoors = !challenge && !inside && !isIndoors(camTarget.x, camTarget.z);
   const b = challenge ? ARENA_BOX : inside ? ctx.world.interior.box : outdoors ? OPEN_SKY : ROOM;
-  const ox = Math.sin(cam.yaw) * Math.cos(pitch);
+  const ox = Math.sin(yaw) * Math.cos(pitch);
   const oy = Math.sin(pitch);
-  const oz = Math.cos(cam.yaw) * Math.cos(pitch);
+  const oz = Math.cos(yaw) * Math.cos(pitch);
   let d = dist;
   const m = 0.35;
   if (ox > 0) d = Math.min(d, (b.maxX - m - camTarget.x) / ox);
@@ -97,7 +105,8 @@ function placeCamera(dt: number) {
   if (oz < 0) d = Math.min(d, (b.minZ + m - camTarget.z) / oz);
   if (oy > 0) d = Math.min(d, (b.top - camTarget.y) / oy);
   d = Math.max(0.8, d);
-  camPos.set(camTarget.x + ox * d, Math.max(0.35, camTarget.y + oy * d), camTarget.z + oz * d);
+  const camX = camTarget.x + ox * d, camZ = camTarget.z + oz * d;
+  camPos.set(camX, Math.max(groundY(camX, camZ) + 0.35, camTarget.y + oy * d), camZ);
   if (outdoors) collide(camTarget, camPos, dt);
   else if (inside) camPos.lerpVectors(camTarget, camPos, smoothPull(collideBoxes(camTarget, camPos, pulled, inside.walls, inside.height), dt));
   camera.position.copy(camPos);

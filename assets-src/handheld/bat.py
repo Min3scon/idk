@@ -22,4 +22,4 @@ for along, ang, w, h, c in ((0.70, 22.5, 0.05, 0.07, "yellow"), (0.66, 67.5, 0.0
 parts.append(plate(0.018, 0.018, (0.072 * math.cos(math.radians(22.5)) + 0.004, -0.70, 0.072 * math.sin(math.radians(22.5)) + 0.0), "red", rot=(0, 67.5, 0)))
 node("bat", parts, smooth_angle=60)
 empty("grip")
-result = finish("handheld", "bat", view=(1.0, -0.2, 0.5))
+result = gate("handheld", "bat", 800, need=("grip",), view=(1.0, -0.2, 0.5))

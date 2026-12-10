@@ -2,15 +2,19 @@
 // the shooter's browser resolves the hit and says what it hit; the host checks the claim (weapon, ammo,
 // fire rate, range, a building in the way, target alive and near the line of fire) before any damage.
 // Fists stay in scuffle.ts (punch / KO); punches call damage() here so everything shares one damage path.
+// What you own is the inventory (inventory.ts): the weapon in your selected hotbar slot is the one in your hands,
+// its magazine lives in the item (data.mag) and its reserve is the ammo items you carry.
 
 import type { ClientMsg, RoomState } from "../protocol";
 import { PLACES } from "../town";
 import {
   DOWNED_MS, HEAD_Y, MAX_ARMOUR, MAX_HP, REVIVE_HP, REVIVE_MS, REVIVE_RANGE, CAR_R, WEAPON,
   alongRay, applyDamage, isWeapon, newGun, rayWall, segBlocked, settle, shotDamage, startReload, tryFire,
-  type Gun, type WeaponId, type WeaponSpec,
+  type Gun, type WeaponId,
 } from "../combat/weapons";
-import { num, quant, type Player, type RoomApi, type RoomModule } from "./module";
+import { AMMO, type ItemId } from "../items";
+import type { InventoryModule } from "./inventory";
+import { clamp, num, quant, type Player, type RoomApi, type RoomModule } from "./module";
 import type { SettingsModule } from "./settings";
 import type { WantedModule } from "./wanted";
 import type { EconomyModule } from "./economy";
@@ -24,11 +28,10 @@ export type CombatClientMsg =
   /** One trigger pull (or swing). hit = what the shooter's raycast hit; n = shotgun pellets that hit it. */
   | { t: "shoot"; weapon: WeaponId; ox: number; oy: number; oz: number; dx: number; dy: number; dz: number; hit?: { kind: "player" | "npc" | "car"; id: string; part?: HitPart; n?: number } }
   | { t: "reload" }
-  | { t: "equip"; weapon: WeaponId }
   /** Start reviving a downed crewmate in reach (hold E); no target = let go. */
   | { t: "revive"; target?: string }
-  /** ?debug=1 on the host only, until gun shops (ticket 14). */
-  | { t: "debug_give"; item: WeaponId | "armour" };
+  /** ?debug=1 on the host only, until gun shops (ticket 14): any item (n of it) or armour. */
+  | { t: "debug_give"; item: ItemId | "armour"; n?: number };
 
 export type CombatServerMsg =
   /** A shot / swing for tracers and sounds on every screen: from o to e (impact or max range). */
@@ -42,7 +45,7 @@ export type CombatServerMsg =
   | { t: "wasted"; id: string; x: number; z: number }
   /** What a player is holding (for their avatar on everyone's screen). */
   | { t: "held"; id: string; weapon: WeaponId }
-  /** Your own weapons, ammo and health (after every change you made, and on equip). */
+  /** Your health and the gun in your hands (guns: [] when empty-handed), after every change. Ownership is the inventory. */
   | { t: "arsenal"; held: WeaponId; hp: number; armour: number; guns: { id: WeaponId; mag: number; ammo: number; reloadUntil: number }[] };
 
 /** In the welcome's room state, for late joiners. */
@@ -55,8 +58,9 @@ const ORIGIN_SLACK = 3;
 /** Target drift between the shooter's screen and the host (interpolation delay, walking). */
 const HIT_SLACK = 2.2;
 const HOSPITALS = PLACES.filter((p) => p.kind === "hospital").map((p) => p.door);
-const MSGS = new Set<string>(["shoot", "reload", "equip", "revive", "debug_give"]);
+const MSGS = new Set<string>(["shoot", "reload", "revive", "debug_give"]);
 
+/** guns: fire-rate clocks and reloads per weapon kind (the rounds themselves live in the inventory). */
 interface Fighter { hp: number; armour: number; held: WeaponId; guns: Partial<Record<WeaponId, Gun>>; downedUntil: number; reviving: string | null; reviveStart: number }
 
 export class CombatModule implements RoomModule {
@@ -69,7 +73,7 @@ export class CombatModule implements RoomModule {
   }
 
   onJoin(p: Player) {
-    this.f.set(p.id, { hp: MAX_HP, armour: 0, held: "fists", guns: { fists: newGun("fists") }, downedUntil: 0, reviving: null, reviveStart: 0 });
+    this.f.set(p.id, { hp: MAX_HP, armour: 0, held: "fists", guns: {}, downedUntil: 0, reviving: null, reviveStart: 0 });
   }
 
   onLeave(p: Player) {
@@ -104,17 +108,11 @@ export class CombatModule implements RoomModule {
       case "debug_give":
         if (!COMBAT_DEBUG.on) return this.api.error(p.id, "Weapons come from gun shops");
         if (msg.item === "armour") f.armour = MAX_ARMOUR;
-        else if (isWeapon(msg.item)) {
-          f.guns[msg.item] = newGun(msg.item);
-          this.hold(p, f, msg.item);
-        }
-        return this.sendArsenal(p);
-      case "equip":
-        if (isWeapon(msg.weapon) && f.guns[msg.weapon]) this.hold(p, f, msg.weapon);
+        else this.api.mod<InventoryModule>("inventory")?.debugGive(p, msg.item, msg.n);
         return this.sendArsenal(p);
       case "reload": {
-        const g = f.guns[f.held];
-        if (g) startReload(g, WEAPON[f.held], now);
+        const a = this.armed(p, f);
+        if (startReload(a.g, a.wp, now)) a.save();
         return this.sendArsenal(p);
       }
       case "revive": {
@@ -129,38 +127,72 @@ export class CombatModule implements RoomModule {
       case "shoot":
         this.shoot(p, f, msg, now);
         // Always resync the shooter's ammo, accepted or not (their prediction may have spent rounds).
-        if (isWeapon(msg.weapon) && f.guns[msg.weapon]) this.sendArsenal(p);
+        this.sendArsenal(p);
         return;
     }
   }
 
-  private hold(p: Player, f: Fighter, w: WeaponId) {
-    if (f.held === w) return;
-    f.held = w;
-    this.api.send(null, { t: "held", id: p.id, weapon: w });
+  /** The weapon in p's hands as a Gun: magazine from the item (a fresh gun comes loaded), reserve = ammo items. save() writes back what the rules spent. */
+  private armed(p: Player, f: Fighter) {
+    const inv = this.api.mod<InventoryModule>("inventory");
+    const s = inv?.inHand(p.id) ?? null;
+    const w: WeaponId = s && isWeapon(s.id) ? s.id : "fists";
+    const wp = WEAPON[w], g = (f.guns[w] ??= newGun(w)), ammo = AMMO[w];
+    if (s && w !== "fists") {
+      const m = s.data?.mag;
+      g.mag = num(m) ? clamp(Math.floor(m), 0, wp.mag) : wp.mag;
+      g.ammo = ammo ? inv!.count(p.id, ammo) : 0;
+    }
+    const had = g.ammo;
+    const save = () => {
+      if (!s || w === "fists") return;
+      s.data = { ...s.data, mag: g.mag };
+      if (ammo && had > g.ammo) inv!.remove(p.id, ammo, had - g.ammo);
+    };
+    return { w, wp, g, save };
+  }
+
+  /** The inventory changed (selection, weapons, ammo): re-arm. Switching weapons cancels a reload. */
+  sync(pid: string) {
+    const p = this.api.player(pid), f = this.f.get(pid);
+    if (!p || !f) return;
+    const w = this.armed(p, f).w;
+    if (w !== f.held) {
+      const g = f.guns[f.held];
+      if (g) g.reloadUntil = 0;
+      f.held = w;
+      this.api.send(null, { t: "held", id: p.id, weapon: w });
+    }
+    this.sendArsenal(p);
+  }
+
+  /** Food and potions (inventory uses): false when down or already at full health. */
+  heal(pid: string, n: number): boolean {
+    const p = this.api.player(pid), f = this.f.get(pid);
+    if (!p || !f || f.downedUntil || f.hp >= MAX_HP) return false;
+    f.hp = Math.min(MAX_HP, f.hp + n);
+    this.sendArsenal(p);
+    return true;
   }
 
   private sendArsenal(p: Player) {
     const f = this.f.get(p.id);
     if (!f) return;
-    const now = this.api.now();
-    const guns = Object.entries(f.guns).map(([id, g]) => {
-      settle(g, WEAPON[id as WeaponId], now);
-      return { id: id as WeaponId, mag: g.mag, ammo: g.ammo, reloadUntil: g.reloadUntil };
-    });
-    this.api.send(p.id, { t: "arsenal", held: f.held, hp: f.hp, armour: f.armour, guns });
+    const { w, g } = this.armed(p, f);
+    const guns = w === "fists" ? [] : [{ id: w, mag: g.mag, ammo: g.ammo, reloadUntil: g.reloadUntil }];
+    this.api.send(p.id, { t: "arsenal", held: w, hp: f.hp, armour: f.armour, guns });
   }
 
   private shoot(p: Player, f: Fighter, m: Extract<CombatClientMsg, { t: "shoot" }>, now: number) {
     if (!isWeapon(m.weapon) || m.weapon === "fists") return;
-    const wp = WEAPON[m.weapon], g = f.guns[m.weapon];
-    if (!g || f.downedUntil || p.inCar || p.seat || p.challenge || p.carriedBy || p.koUntil > now) return;
+    const a = this.armed(p, f), { wp, g } = a;
+    if (a.w !== m.weapon || f.downedUntil || p.inCar || p.seat || p.challenge || p.carriedBy || p.koUntil > now) return;
     if (![m.ox, m.oy, m.oz, m.dx, m.dy, m.dz].every(num)) return;
     const len = Math.hypot(m.dx, m.dy, m.dz);
     if (len < 0.5 || len > 2 || m.oy < 0 || m.oy > 3 || Math.hypot(m.ox - p.x, m.oz - p.z) > ORIGIN_SLACK) return;
     const dx = m.dx / len, dy = m.dy / len, dz = m.dz / len;
-    this.hold(p, f, m.weapon);
     const fired = tryFire(g, wp, now);
+    a.save();
     if (fired !== "ok") return;
 
     // How far the round can fly: its range, the first building, the ground.
@@ -267,13 +299,21 @@ export class CombatModule implements RoomModule {
         }
       }
       if (f.downedUntil && now >= f.downedUntil) this.wasted(p, f, now);
+      // A reload that has run its time moves rounds from the ammo items into the gun.
+      const g = f.guns[f.held];
+      if (g?.reloadUntil && now >= g.reloadUntil) {
+        const a = this.armed(p, f);
+        settle(a.g, a.wp, now);
+        a.save();
+        this.sendArsenal(p);
+      }
     }
   }
 
   private wasted(p: Player, f: Fighter, now: number) {
     let best = HOSPITALS[0] ?? { x: 0, z: 0 };
     for (const d of HOSPITALS) if (Math.hypot(d.x - p.x, d.z - p.z) < Math.hypot(best.x - p.x, best.z - p.z)) best = d;
-    // Cash drops where they fell (economy.wasted), then they wake at the hospital.
+    // Cash drops where they fell (economy.wasted), then they wake at the hospital. Items are kept (DECISIONS 0012).
     this.api.mod<EconomyModule>("economy")?.wasted?.(p.id);
     this.api.mod<WantedModule>("wanted")?.clear(p.id);
     Object.assign(f, { hp: MAX_HP, armour: 0, downedUntil: 0, reviving: null });

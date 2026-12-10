@@ -61,7 +61,7 @@ const PICKUP_VIEW = 120;
 
 // shortcut: a 53-bit non-crypto hash (cyrb53); good against casual copying of state.saved, not a determined attacker.
 /** Saved money is keyed by a hash of the player key: state.saved reaches every browser, raw keys must not. */
-function keyHash(s: string): string {
+export function keyHash(s: string): string {
   let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i);
@@ -136,7 +136,7 @@ export class EconomyModule implements RoomModule {
 
   snapshot(me: Player, out: SnapshotBuilder) {
     const near = [...this.pickups.values()].filter((m) => Math.hypot(m.x - me.x, m.z - me.z) <= PICKUP_VIEW);
-    if (near.length) out.pickups = near.map((m) => ({ id: m.id, x: quant(m.x), z: quant(m.z), amount: m.amount }));
+    for (const m of near) (out.pickups ??= []).push({ id: m.id, x: quant(m.x), z: quant(m.z), amount: m.amount });
   }
 
   // ---- hooks other modules call ----
