@@ -23,6 +23,7 @@ import { worldSystem } from "./systems/world";
 import { hudSystem } from "./systems/hud";
 import { roverSystem } from "./systems/rover";
 import { pickupsSystem } from "./systems/pickups";
+import { cutsceneSplitSystem, cutsceneSystem } from "./systems/cutscene";
 
 /** Run order each frame. Movement owners (challenges, vehicles, players) before the camera; world modules after it. */
 export const SYSTEMS: System[] = [
@@ -44,7 +45,9 @@ export const SYSTEMS: System[] = [
   audioSystem,
   cameraSystem,
   roverSystem,
+  cutsceneSystem,
   worldSystem,
+  cutsceneSplitSystem,
   perfSystem,
 ];
 

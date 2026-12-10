@@ -1,0 +1,8 @@
+/* The waypoint pill (top centre): the arrow and distance to Fortune Bay after the opening film, until you get there. */
+.hm-waypoint {
+  position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 15; pointer-events: none;
+  display: flex; align-items: center; gap: 10px; padding: 6px 14px 6px 8px;
+  background: #1b0f2e; color: #fff1d6; border-radius: 4px; font: 800 16px "Nunito", sans-serif;
+}
+.hm-waypoint b { font-family: "Bowlby One", Impact, sans-serif; font-weight: 400; color: #f2b632; }
+.hm-waypoint i { width: 0; height: 0; border: 9px solid transparent; border-bottom: 18px solid #f2b632; margin-top: -10px; transform-origin: 50% 70%; }

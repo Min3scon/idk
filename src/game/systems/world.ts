@@ -63,6 +63,8 @@ export function setTime(hour?: number) {
 }
 /** Debug (__ll.timeScale): how fast the day runs, 1 = the room clock's pace. */
 export function setTimeScale(x: number) { scale = x; }
+/** The opening film (systems/cutscene.ts) points the world at its shot: stream round here, lit indoors or out. */
+export const film = { on: false, x: 0, z: 0, indoors: false };
 
 const dayMs = () => ctx.net?.state.clock?.dayMs ?? DAY_MINUTES * 60_000;
 /** Hour of day as a fraction (timeOfDay's maths without its rounding to minutes); a local clock until we're online. */
@@ -91,6 +93,7 @@ export const worldSystem: System = {
     const t = now / 1000;
     const { casino, effects, props, extras, dealership, townLife, town, casinoExt, bank, poker3d, machines3d, horseTrack } = ctx.world;
     const { me, net } = ctx;
+    const focus = film.on ? film : me;
     casino.update(t, dt);
     effects.update(dt);
     props.update(t, dt);
@@ -101,11 +104,11 @@ export const worldSystem: System = {
     townLife.root.visible = !inside;
     if (inside) town.root.visible = false;
     else {
-      townLife.update(t, dt, me);
-      town.update(t, dt, me, ctx.camera);
+      townLife.update(t, dt, focus);
+      town.update(t, dt, focus, ctx.camera);
     }
     casinoExt.update(t, dt);
-    const outside = !ctx.challenge && !inside && !ctx.me.realm && !isIndoors(ctx.camera.position.x, ctx.camera.position.z);
+    const outside = film.on ? !film.indoors : !ctx.challenge && !inside && !ctx.me.realm && !isIndoors(ctx.camera.position.x, ctx.camera.position.z);
     if (outside !== wasOutside) {
       wasOutside = outside;
       town.setOutside(outside);
@@ -123,7 +126,7 @@ export const worldSystem: System = {
     town.setNight(day.lamps);
     if (day.lamps > 0.5 !== lampsOn) { lampsOn = day.lamps > 0.5; ctx.world.vehicles.setLights(lampsOn); ctx.world.townLife.traffic.setNight(lampsOn); }
     ctx.world.sky.root.visible = outside;
-    if (outside) ctx.world.sky.update(day, ctx.camera, me, t);
+    if (outside) ctx.world.sky.update(day, ctx.camera, focus, t);
     if (net) bank.update(t, net.state.savings ?? 0);
     poker3d.update(t, dt);
     if (net) {
