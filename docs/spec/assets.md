@@ -17,7 +17,7 @@ Jack asked for models made in Blender (through the Blender MCP) that "look insan
 - Character body part set: 3,000 total. Clothing piece: 300-900. Hat: 200-600.
 - Car: 2,500-4,500 including wheels. RV: 8,000 exterior + 10,000 interior.
 - Weapon / handheld: 150-800. Street prop: 50-600. Shop furniture: 100-1,000.
-- GLB file under 200 KB each (most well under).
+- GLB file under 200 KB each (most well under; the Rover room rv/rv_interior may use 256 KB, it loads on entry).
 
 ## Export rules
 - One GLB per model in `public/models/<category>/<name>.glb`, glTF binary, Y up, metres, transforms

@@ -63,12 +63,14 @@ const S = RV_SCALE, RX = 3800, RZ = 3800;
 const at = (lx: number, lz: number) => ({ x: RX + lx * S, z: RZ + lz * S });
 /** Centre of the room (the van's origin), its inside door spot and the way you face coming in. */
 export const RV_REALM = { x: RX, z: RZ, door: at(INSIDE.x, INSIDE.z), doorRy: Math.PI / 2 };
-/** Walkable: the aisle from the back wall up between the front seats, plus the doorway step (host clamp). */
-export const RV_ROOM = { minX: RX - 1.2 * S, maxX: RX + 0.5 * S, minZ: RZ - 3.3 * S, maxZ: RZ + 2.6 * S };
-/** The counters and brew station along the door side, either side of the doorway (client collision). */
+/** Walkable: the aisle (rv_interior keeps x -0.7..0.6 clear, booth/sofa/bed start at 0.62) from the telly up to the
+ *  cab seat backs, plus the doorway (host clamp). */
+export const RV_ROOM = { minX: RX - 1.2 * S, maxX: RX + 0.4 * S, minZ: RZ - 3.3 * S, maxZ: RZ + 2.4 * S };
+/** Door side (client collision): kitchen counter, brew station, fridge and cabinet behind the doorway, the shoe
+ *  cubby in front of it (rv_interior.py: counters end at x -0.71). */
 export const RV_ROOM_SOLIDS: readonly Collider[] = [
-  { kind: "box", minX: RX - 1.3 * S, maxX: RX - 0.62 * S, minZ: RZ - 3.4 * S, maxZ: RZ + 1.0 * S },
-  { kind: "box", minX: RX - 1.3 * S, maxX: RX - 0.62 * S, minZ: RZ + 1.7 * S, maxZ: RZ + 2.7 * S },
+  { kind: "box", minX: RX - 1.3 * S, maxX: RX - 0.7 * S, minZ: RZ - 3.4 * S, maxZ: RZ + 0.88 * S },
+  { kind: "box", minX: RX - 1.3 * S, maxX: RX - 0.86 * S, minZ: RZ + 1.85 * S, maxZ: RZ + 2.45 * S },
 ];
 export const inRvRoom = (x: number, z: number) => x >= RV_ROOM.minX - 0.5 && x <= RV_ROOM.maxX + 0.5 && z >= RV_ROOM.minZ - 0.5 && z <= RV_ROOM.maxZ + 0.5;
 /** Standing at the inside of the side door (E steps out). */

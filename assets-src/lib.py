@@ -705,6 +705,24 @@ def overlaps(ok=(), skip=()):
     return bad
 
 
+def keep_clear(lo, hi, skip=()):
+    """Walkway gate: mesh nodes with a vertex inside the box lo..hi or a face crossing it (world space)."""
+    from mathutils.bvhtree import BVHTree
+    lo, hi = Vector(lo), Vector(hi)
+    probe = box(tuple(hi - lo), tuple((lo + hi) / 2), bevel=0.0)
+    pt = BVHTree.FromPolygons([v.co.copy() for v in probe.data.vertices], [p.vertices[:] for p in probe.data.polygons])
+    bpy.data.objects.remove(probe)
+    bad = []
+    for o in bpy.data.objects:
+        if o.type != "MESH" or o.name in skip:
+            continue
+        vs = [o.matrix_world @ v.co for v in o.data.vertices]
+        inside = any(all(lo[k] < v[k] < hi[k] for k in range(3)) for v in vs)
+        if inside or BVHTree.FromPolygons(vs, [p.vertices[:] for p in o.data.polygons]).overlap(pt):
+            bad.append(o.name)
+    return bad
+
+
 def closeups(name, views=((1.0, -1.1, 0.45), (-1.0, 1.2, 0.5), (1.0, 0.05, 0.12), (0.25, -1.0, 0.2)), zoom=1.15,
              cams=None, size=360):
     """Four close views in a 2x2 sheet -> previews/_views/<name>_cu.png. cams = [(loc, target, lens)] perspective
@@ -756,10 +774,10 @@ def closeups(name, views=((1.0, -1.1, 0.45), (-1.0, 1.2, 0.5), (1.0, 0.05, 0.12)
 
 
 def gate(cat, name, max_tris, need=(), attach=None, ok=(), skip=(), open_ok=(), view=(0.9, -1.4, 0.8), zoom=1.0,
-         cu=None, strict=True):
+         cu=None, clear=(), strict=True):
     """Production gate + export: triangle budget, named nodes, no strays, no floating islands, no interpenetrating
-    nodes, closed (manifold) shells except open_ok nodes. Raises (no export) when strict and anything fails.
-    cu = closeups() kwargs (default: four orthographic angles)."""
+    nodes, closed (manifold) shells except open_ok nodes, nothing inside the clear boxes [(lo, hi)] (walkways).
+    Raises (no export) when strict and anything fails. cu = closeups() kwargs (default: four orthographic angles)."""
     rep = check(need)
     fails = []
     if rep["tris"] > max_tris:
@@ -768,6 +786,7 @@ def gate(cat, name, max_tris, need=(), attach=None, ok=(), skip=(), open_ok=(), 
     fails += ["floating: " + s for s in floating(attach)]
     fails += ["overlap: " + s for s in overlaps(ok, skip)]
     fails += ["open shell: %s (%d edges)" % (n, c) for n, c in rep["nonmanifold"].items() if c and n not in open_ok]
+    fails += ["in the walkway %s..%s: %s" % (lo, hi, n) for lo, hi in clear for n in keep_clear(lo, hi)]
     rep["fails"] = fails
     if fails and strict:
         raise AssertionError("%s/%s failed the gate:\n  " % (cat, name) + "\n  ".join(fails))
