@@ -124,7 +124,7 @@ export function witness(p: Person, kind: CrimeKind, dist: number, rng: () => num
     case "shoot": case "bullet": case "explosion":
       if (dist < 6 && (p.temper === "nervous" || r < 0.5)) return "cower";
       return dist > 20 && nosy && r < 0.3 ? "film" : "flee";
-    case "punch": case "rob":
+    case "punch": case "rob": case "pickpocket":
       if (p.temper === "nervous") return dist < 4 ? "cower" : "flee";
       return r < (nosy ? 0.6 : 0.4) ? "film" : r < 0.65 ? "gawk" : "flee";
     case "car": return r < 0.45 ? "gawk" : r < 0.75 ? "film" : "flee"; // someone got run over: a crowd gathers

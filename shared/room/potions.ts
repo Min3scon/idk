@@ -392,6 +392,8 @@ export class PotionsModule implements RoomModule {
     if (price < 0) return;
     const met = this.met.get(n.id);
     if (met && !met.countered) return this.street(p, n.id, "refuse", 0, "I already said. Leave me be!");
+    // ROB1: people you robbed or knocked out don't buy from you
+    if (n.mem?.[p.id] === "robbed" || n.mem?.[p.id] === "hurt") return this.street(p, n.id, "refuse", 0, "From YOU? After what you did? Get lost!");
     let cops = false;
     for (const c of npcs!.all()) if ((c.kind === "cop" || c.kind === "army") && c.mood !== "dead" && c.mood !== "ko" && Math.hypot(c.x - n.x, c.z - n.z) < COP_NEAR) cops = true;
     const q = Number.isInteger(s.data.q) ? (s.data.q as number) : 1; // a better batch fetches more on the street too

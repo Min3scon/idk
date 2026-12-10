@@ -30,6 +30,7 @@ import { HouseModule } from "./room/house";
 import { TrafficModule } from "./room/traffic";
 import { CurfewModule } from "./room/curfew";
 import { PotionsModule } from "./room/potions";
+import { RobbingModule } from "./room/robbing";
 import { ObjectivesModule } from "./room/objectives";
 
 export { START_CASH, START_DEBT } from "./room/economy";
@@ -90,6 +91,7 @@ export class Room {
       new HouseModule(),
       new TrafficModule(),
       new PotionsModule(),
+      new RobbingModule(), // ROB1: after npcs, wanted, inventory and life (hooks, pockets, phone calls)
       new CurfewModule(), // H2: after wanted, inventory and interiors
       new ObjectivesModule(),
       this.economy,
