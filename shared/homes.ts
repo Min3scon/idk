@@ -3,7 +3,7 @@
 // its footprint (the lot), so a new building kit (A5) can swap the exteriors without touching ownership or saves.
 
 import { DOORS, WALL_T, interiorFor, type Furniture, type FurnitureKind, type Interior } from "./interiors";
-import { PLACES, TOWN_BUILDINGS, townBlocked, type District } from "./town";
+import { PLACES, TOWN_BUILDINGS, townBlocked, type District, type Rect } from "./town";
 
 export type HomeKind = "house" | "mansion" | "trailer" | "apartment" | "flat";
 export interface Listing {
@@ -144,9 +144,83 @@ export function frontOf(f: Furniture, gap = 0.6) {
   return { x: f.x + Math.sin(f.ry) * o, z: f.z + Math.cos(f.ry) * o };
 }
 
+const RYQ = [0, Math.PI / 2, Math.PI, -Math.PI / 2];
+const foot = (f: Furniture): Rect => ({ minX: f.x - f.w / 2, maxX: f.x + f.w / 2, minZ: f.z - f.d / 2, maxZ: f.z + f.d / 2 });
+const overlap = (a: Rect, b: Rect) => a.minX < b.maxX - 1e-6 && a.maxX > b.minX + 1e-6 && a.minZ < b.maxZ - 1e-6 && a.maxZ > b.minZ + 1e-6;
+const within = (r: Rect, p: { x: number; z: number }) => p.x > r.minX && p.x < r.maxX && p.z > r.minZ && p.z < r.maxZ;
+const onGrid = (v: number) => Number.isFinite(v) && Math.abs(v / GRID - Math.round(v / GRID)) < 1e-6;
+
+/** Inside the walls, out of every doorway, and (rugs aside) clear of all the other furniture. */
+function fits(it: Interior, f: Furniture, others: Furniture[]): boolean {
+  const r = foot(f), b = it.bounds, m = WALL_T / 2;
+  if (r.minX < b.minX + m || r.maxX > b.maxX - m || r.minZ < b.minZ + m || r.maxZ > b.maxZ - m) return false;
+  if (it.walls.some((w) => overlap(w, r))) return false;
+  for (const d of it.doors) {
+    const along = d.w / 2, deep = 1.3;
+    if (overlap(r, d.axis === "x" ? { minX: d.x - along, maxX: d.x + along, minZ: d.z - deep, maxZ: d.z + deep } : { minX: d.x - deep, maxX: d.x + deep, minZ: d.z - along, maxZ: d.z + along })) return false;
+  }
+  return f.kind === "rug" || !others.some((o) => o.kind !== "rug" && overlap(foot(o), r));
+}
+
+export type SpotKind = "bed" | "wardrobe" | "stash" | "tv" | "brew";
+export interface Spot { f: Furniture; /** Where you stand to use it. */ at: { x: number; z: number }; /** Not in the original layout. */ added: boolean }
+/** What each home needs, the furniture kinds that already do the job, and the piece added when there's none. */
+const NEEDS: [SpotKind, FurnitureKind[], FurnitureKind, number, number, number][] = [
+  ["bed", ["bed", "hbed"], "bed", 1.6, 2.1, 0.6],
+  ["wardrobe", ["wardrobe"], "wardrobe", 1.2, 0.6, 2],
+  ["tv", ["tv"], "tv", 1.4, 0.5, 1.1],
+  ["stash", ["safe"], "safe", 0.8, 0.7, 0.9],
+  ["brew", [], "cabinet", 1.2, 0.6, 1],
+];
+const spotCache = new Map<number, Record<SpotKind, Spot>>();
+
+/** The bed, wardrobe, stash, telly and brewing corner of a home: the layout's own when it has one, otherwise a new
+ *  piece against the nearest outer wall wherever it fits. Deterministic (host and clients agree). */
+export function homeSpots(it: Interior): Record<SpotKind, Spot> {
+  const hit = spotCache.get(it.building);
+  if (hit) return hit;
+  const out = {} as Record<SpotKind, Spot>, others = [...it.furniture];
+  for (const [k, kinds, kind, w, d, h] of NEEDS) {
+    const f = it.furniture.find((o) => kinds.includes(o.kind));
+    if (f) { out[k] = { f, at: frontOf(f), added: false }; continue; }
+    const b = it.bounds;
+    let best: Spot | null = null, bd = Infinity;
+    for (let x = snap(b.minX); x <= b.maxX; x += GRID) for (let z = snap(b.minZ); z <= b.maxZ; z += GRID) {
+      const dl = x - b.minX, dr = b.maxX - x, db = z - b.minZ, df = b.maxZ - z, near = Math.min(dl, dr, db, df);
+      if (near >= bd) continue;
+      const q = near === db ? 0 : near === dl ? 1 : near === df ? 2 : 3, odd = q % 2 === 1;
+      const p: Furniture = { kind, x, z, ry: RYQ[q], w: odd ? d : w, d: odd ? w : d, h }, at = frontOf(p);
+      if (!fits(it, p, others) || others.some((o) => o.kind !== "rug" && within(foot(o), at)) || it.walls.some((r) => within(r, at))) continue;
+      best = { f: p, at, added: true };
+      bd = near;
+    }
+    // shortcut: a room too full for the piece gets it at the entrance; none of the generated homes are (homes.test.ts)
+    out[k] = best ?? { f: { kind, x: it.exit.x, z: it.exit.z - 1.5, ry: 0, w, d, h }, at: it.exit, added: true };
+    others.push(out[k].f);
+  }
+  spotCache.set(it.building, out);
+  return out;
+}
+
+const added = (it: Interior) => Object.values(homeSpots(it)).filter((s) => s.added).map((s) => s.f);
+
+/** Can p go in this home (with `placed` already there)? Snapped to the grid, a quarter turn, inside, no overlap. */
+export function canPlace(it: Interior, placed: Placed[], p: Placed): boolean {
+  if (!p || !Number.isInteger(p.q) || p.q < 0 || p.q > 3 || !onGrid(p.x) || !onGrid(p.z)) return false;
+  const f = pieceOf(p);
+  if (!f) return false;
+  return fits(it, f, [...it.furniture, ...added(it), ...placed.map(pieceOf).filter((o): o is Furniture => !!o)]);
+}
+
+/** The home as you see it: its layout plus the home pieces and the crew's furniture (drawn and walked into). */
+export function decorate(it: Interior, placed: Placed[]): Interior {
+  const extra = [...added(it), ...placed.map(pieceOf).filter((o): o is Furniture => !!o)];
+  return { ...it, furniture: [...it.furniture, ...extra], solids: [...it.solids, ...extra.filter((f) => f.kind !== "rug").map((f) => ({ kind: "box" as const, ...foot(f) }))] };
+}
+
 export function pieceOf(p: Placed): Furniture | null {
   const c = CATALOGUE_BY.get(p.kind);
   if (!c) return null;
   const odd = p.q % 2 === 1;
-  return { kind: p.kind, x: p.x, z: p.z, ry: [0, Math.PI / 2, Math.PI, -Math.PI / 2][p.q], w: odd ? c.d : c.w, d: odd ? c.w : c.d, h: c.h };
+  return { kind: p.kind, x: p.x, z: p.z, ry: RYQ[p.q], w: odd ? c.d : c.w, d: odd ? c.w : c.d, h: c.h };
 }

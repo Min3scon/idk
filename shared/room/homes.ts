@@ -5,8 +5,8 @@
 
 import { carSpec, type CarModel } from "../cars";
 import { RV_ID } from "../rv";
-import { AGENCY_BUILDING, AGENT_NAME, GARAGE_MAX, GARAGE_R, GARAGE_REACH, LISTING_AT, LISTING_BY, MORNING_HOUR, SIGN_RANGE, SLEEP_VOTE_MS, STASH_ITEMS, VIEW_MS, agentSpot, buyShares, type Listing, type Placed } from "../homes";
-import type { FurnitureKind } from "../interiors";
+import { AGENCY_BUILDING, AGENT_NAME, CATALOGUE_BY, FURN_MAX, canPlace, GARAGE_MAX, GARAGE_R, GARAGE_REACH, LISTING_AT, LISTING_BY, MORNING_HOUR, SIGN_RANGE, SLEEP_VOTE_MS, STASH_ITEMS, VIEW_MS, agentSpot, buyShares, type Listing, type Placed } from "../homes";
+import { interiorFor, type FurnitureKind } from "../interiors";
 import { ITEMS, type ItemStack } from "../items";
 import type { ClientMsg, RoomState, ServerMsg } from "../protocol";
 import { keyHash } from "./economy";
@@ -134,6 +134,7 @@ export class HomesModule implements RoomModule {
       case "home_view": this.view(p, l); break;
       case "home_stash": this.stash(p, l, mm); break;
       case "home_garage": this.garage(p, l, mm); break;
+      case "home_furn": this.furnish(p, l, mm); break;
     }
     return true;
   }
@@ -273,7 +274,34 @@ export class HomesModule implements RoomModule {
     }
     if (changed) this.api.sendState();
   }
-  private cleanFurn(_id: string, _f: unknown): Placed[] { return []; }
+  /** Saved pieces that still fit (a new layout may have moved the walls). */
+  private cleanFurn(id: string, f: unknown): Placed[] {
+    const it = interiorFor(LISTING_BY.get(id)!.building), out: Placed[] = [];
+    for (const p of Array.isArray(f) ? (f as Placed[]) : []) {
+      if (out.length < FURN_MAX && p && canPlace(it, out, p)) out.push({ kind: p.kind, x: p.x, z: p.z, q: p.q });
+    }
+    return out;
+  }
+
+  private furnish(p: Player, l: Listing, m: Extract<HomesClientMsg, { t: "home_furn" }>) {
+    const h = this.owned.get(l.id);
+    if (!h || this.inside(p) !== l.building) return;
+    if (!this.mine(p, h)) return this.api.error(p.id, `It's ${h.name}'s place: only they can move the furniture`);
+    if (whole(m.remove)) {
+      const f = h.furn[m.remove];
+      if (!f) return;
+      h.furn.splice(m.remove, 1);
+      this.api.give(p.id, Math.floor(CATALOGUE_BY.get(f.kind)!.price / 2), "sold furniture");
+    } else {
+      const c = typeof m.kind === "string" ? CATALOGUE_BY.get(m.kind) : undefined, piece = { kind: m.kind!, x: m.x!, z: m.z!, q: m.q! };
+      if (!c) return;
+      if (h.furn.length >= FURN_MAX) return this.api.error(p.id, "That's enough furniture for one home");
+      if (!canPlace(interiorFor(l.building), h.furn, piece)) return this.api.error(p.id, "It doesn't fit there");
+      if (!this.api.take(p.id, c.price, `bought a ${c.name}`)) return this.api.error(p.id, `A ${c.name} costs ${money(c.price)}`);
+      h.furn.push(piece);
+    }
+    this.api.sendState();
+  }
 
   /** The first vote comes from a bed in a crew home; everyone else agrees from wherever they are. */
   private sleep(p: Player, on: boolean) {

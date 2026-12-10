@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { Room } from "../room";
 import type { ClientMsg, Look, ServerMsg } from "../protocol";
 import { AGENCY_BUILDING, LISTINGS, type Listing } from "../homes";
-import { DOORS } from "../interiors";
+import { DOORS, interiorFor } from "../interiors";
+import { canPlace } from "../homes";
 import type { RoomModule } from "./module";
 import type { HomesModule } from "./homes";
 
@@ -239,4 +240,36 @@ test("sleep: someone in bed at a crew home asks, everyone agrees, and it's 07:00
   assert.deepEqual(s.room.fullState().homes?.sleep, []);
   assert.equal(combat.f.get(s.ben.id)!.hp, 100);
   assert.ok(s.sent.some(({ msg }) => msg.t === "home" && msg.ev === "morning"));
+});
+
+test("furniture: the owner buys pieces from the catalogue and places them where they fit; a removed piece refunds half", () => {
+  const s = owner(), it = interiorFor(s.l.building), b = it.bounds;
+  let spot: { x: number; z: number } | null = null;
+  for (let x = Math.ceil(b.minX) + 1; x < b.maxX - 1 && !spot; x += 0.5) for (let z = Math.ceil(b.minZ) + 1; z < b.maxZ - 1 && !spot; z += 0.5) if (canPlace(it, [], { kind: "armchair", x, z, q: 2 })) spot = { x, z };
+  const put = (who: { send(m: ClientMsg): void }, x = spot!.x, z = spot!.z) => who.send({ t: "home_furn", listing: s.l.id, kind: "armchair", x, z, q: 2 });
+  s.ann.p.cash = 100;
+  put(s.ann);
+  assert.equal(s.homes.home(s.l.id)!.furn.length, 0, "can't afford it");
+  s.ann.p.cash = 1000;
+  put(s.ann);
+  assert.deepEqual(s.homes.home(s.l.id)!.furn, [{ kind: "armchair", ...spot!, q: 2 }]);
+  assert.equal(s.ann.p.cash, 820);
+  put(s.ann);
+  put(s.ann, b.maxX + 5);
+  assert.equal(s.homes.home(s.l.id)!.furn.length, 1, "no overlap, nothing outside");
+  s.at(s.ben, s.l.door.x, s.l.door.z);
+  s.ben.send({ t: "enter", building: s.l.building });
+  s.ben.p.cash = 1000;
+  s.ben.send({ t: "home_furn", listing: s.l.id, remove: 0 });
+  assert.equal(s.homes.home(s.l.id)!.furn.length, 1, "only the owner rearranges");
+  s.ann.send({ t: "home_furn", listing: s.l.id, remove: 0 });
+  assert.equal(s.homes.home(s.l.id)!.furn.length, 0);
+  assert.equal(s.ann.p.cash, 910);
+  // saved furniture that no longer fits (a new layout) is dropped on restore
+  put(s.ann);
+  const saved = JSON.parse(JSON.stringify(s.homes.saveRun()));
+  saved.owned[s.l.id].furn.push({ kind: "armchair", ...spot!, q: 2 }, { kind: "throne", x: 0, z: 0, q: 0 });
+  const t = setup();
+  t.homes.restoreRun(saved);
+  assert.equal(t.homes.home(s.l.id)!.furn.length, 1);
 });
