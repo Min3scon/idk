@@ -216,7 +216,7 @@ body { --prompt-y: calc(clamp(46px, 3.4vw, 66px) + 54px); }
 /* the phone takes the right side (its home screen shows the cash): money steps aside instead of sitting under it */
 .hm-tr { transition: opacity 0.2s ease-out, transform 0.2s ease-out; }
 .hm.phone-open .hm-tr { opacity: 0; visibility: hidden; transform: translateX(12px); }
-.hm.phone-open .hm-sub { max-width: calc(100vw - 720px); }
+.hm.phone-open .hm-sub { opacity: 0; visibility: hidden; } /* the phone has its own screen text */
 .hm.inv-open .hm-left, .hm.off .hm-sub, .hm.off .hm-prompt { opacity: 0; visibility: hidden; }
 .hm-pack { width: min-content; }
 .hm-pack-head { flex-wrap: wrap; }
