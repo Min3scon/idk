@@ -12,9 +12,13 @@ import {
 import {
   ROADS, SEA_Z, SIDEWALK_W, TOWN_AREAS, TOWN_BUILDINGS, TOWN_PROPS, CASINO_DOOR, type TownBuilding, type AreaKind,
 } from "../../shared/town";
+import { BufferAttribute } from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { MODELS, flat, type ModelName } from "../assets/models";
 import { gradientMap } from "./materials";
 import { P, VB } from "./town-geo";
+import { KIT, kitBuilding, storeys, type KitPiece, type KitPut } from "./town-kit";
+import { LISTINGS } from "../../shared/homes";
 import { CHUNK, CHUNK_MARGIN, chunkDist, chunkKey, chunkOf, chunkX, chunkZ, wantedChunks } from "./chunks";
 import { createTerrain } from "./terrain";
 
@@ -30,6 +34,8 @@ export interface Town {
   setDrawDistance(m: number): void;
   /** 0 = day (windows and lamps off), 1 = night (today's look). */
   setNight(v: number): void;
+  /** Hide the FOR SALE signs of these listings (shared/homes.ts ids: the owned homes). */
+  setSold(owned: Iterable<string>): void;
   /** Outdoor hemi light, key light (sun/moon, the one outdoor shadow caster), fog and background: sky.ts drives them. */
   atmos: { hemi: HemisphereLight; sun: DirectionalLight; fog: Fog; bg: Color };
   /** Live streaming numbers for dev pages. */
@@ -38,9 +44,11 @@ export interface Town {
 
 /** Anything the building/prop helpers draw into: a real VB, a chunk recorder or an instance sink. */
 type Sink = Pick<VB, "add" | "boxMM" | "quad">;
+const NOOP: Sink = { add() {}, boxMM() {}, quad() {} };
 
-// layer heights (flat town; small steps + polygon offset keep the layers from fighting)
-const Y_BASE = -0.14, Y_AREA = -0.1, Y_WALK = -0.06, Y_ROAD = -0.035, Y_MARK = -0.02;
+// layer heights (flat town): >= 2 cm apart, which the depth buffer still separates at the fog line (near plane 0.3 m);
+// roads and markings also get polygon offset. Terrain under the city is at -0.14 (terrain.ts Y_BASE).
+const Y_BASE = -0.14, Y_AREA = -0.115, Y_WALK = -0.065, Y_ROAD = -0.035, Y_MARK = -0.02;
 const AREA_COL: Record<AreaKind, number> = {
   lawn: 0x4f9a48, park: 0x3f8a44, path: 0xd8c49a, sand: 0xe8d29a, lot: 0x7a7480, parking: 0x6a6672, plaza: 0xa88a9a,
   yard: 0x7a766e, pond: 0x1f4f8a, carpet: 0xc0202a, dirt: 0xb39a72, boardwalk: 0x9a6a3a, // dirt light enough to read at night
@@ -231,8 +239,29 @@ function addProp(d: Sink, glow: Sink, pools: Sink, heads: Sink, k: (typeof TOWN_
 
 const BILLBOARDS = ["EAT MORE PIE", "LAWYER? PROBABLY.", "TRY OUR NEW GRAVY", "YOU LOOK LUCKY"];
 
+type KitGeo = { opaque?: BufferGeometry; glass?: BufferGeometry; glow?: BufferGeometry };
+/** The building kit flattened per piece: toon + tint parts in one geometry (aTint = 1 on tint vertices, which the kit
+ *  material multiplies by the instance colour), glass and glow apart. Undefined if a piece has not loaded. */
+function kitGeometries(): Record<KitPiece, KitGeo> | undefined {
+  const out = {} as Record<KitPiece, KitGeo>;
+  for (const k of KIT) {
+    const f = flat(`building/${k}` as ModelName);
+    if (!f) return undefined;
+    const parts = (["toon", "tint"] as const).filter((m) => f[m]).map((m) => {
+      const g = f[m]!.clone();
+      g.setAttribute("aTint", new BufferAttribute(new Float32Array(g.attributes.position.count).fill(m === "tint" ? 1 : 0), 1));
+      return g;
+    });
+    out[k] = { opaque: parts.length ? mergeGeometries(parts)! : undefined, glass: f.glass, glow: f.glow };
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- buildings
-function addBuilding(B: Sink, D: Sink, G: Sink, b: TownBuilding, high: boolean) {
+/** The old procedural building. far = the distance LOD behind the kit (town-kit.ts): no small proud details (they
+ *  z-fight far away) and nothing the kit always draws itself (trailers, steeple, canopy, cross, light bar). */
+function addBuilding(B: Sink, D: Sink, G: Sink, b: TownBuilding, high: boolean, far = false) {
+  if (far && b.style === "trailer") return;
   const x0 = b.x - b.w / 2, x1 = b.x + b.w / 2, z0 = b.z - b.d / 2, z1 = b.z + b.d / 2;
   const plainWalls = b.style === "warehouse" || b.style === "stadium" || b.style === "gas" || b.style === "shack" || b.style === "trailer";
   const h = b.h;
@@ -254,7 +283,7 @@ function addBuilding(B: Sink, D: Sink, G: Sink, b: TownBuilding, high: boolean) 
   const half = b.front % 2 === 0 ? b.d / 2 : b.w / 2, width = b.front % 2 === 0 ? b.w : b.d;
   const at = (u: number, o: number) => ({ x: b.x + fx * (half + o) + (b.front % 2 === 0 ? u : 0), z: b.z + fz * (half + o) + (b.front % 2 === 0 ? 0 : -u * fx) });
   const door = at(0, 0.04);
-  if (b.style !== "stadium") D.add(P.box, 0x2a1a14, door.x, 1.2, door.z, 0, ry, 0, Math.min(2.4, width * 0.3), 2.4, 0.08);
+  if (b.style !== "stadium" && !far) D.add(P.box, 0x2a1a14, door.x, 1.2, door.z, 0, ry, 0, Math.min(2.4, width * 0.3), 2.4, 0.08);
 
   switch (b.style) {
     case "house": case "mansion": {
@@ -281,8 +310,8 @@ function addBuilding(B: Sink, D: Sink, G: Sink, b: TownBuilding, high: boolean) 
     }
     case "warehouse": {
       const p = at(0, 0.06);
-      D.add(P.box, 0x6a6a72, p.x, 2.2, p.z, 0, ry, 0, Math.min(6, width * 0.4), 4.4, 0.1);
-      for (let i = 0; i < 6; i++) D.add(P.box, 0x55555e, p.x, 0.4 + i * 0.7, p.z, 0, ry, 0, Math.min(6, width * 0.4) + 0.05, 0.06, 0.14);
+      if (!far) D.add(P.box, 0x6a6a72, p.x, 2.2, p.z, 0, ry, 0, Math.min(6, width * 0.4), 4.4, 0.1);
+      if (!far) for (let i = 0; i < 6; i++) D.add(P.box, 0x55555e, p.x, 0.4 + i * 0.7, p.z, 0, ry, 0, Math.min(6, width * 0.4) + 0.05, 0.06, 0.14);
       D.boxMM(new Color(b.color).multiplyScalar(0.7).getHex(), x0, h, z0, x1, h + 0.6, z1);
       for (let u = -width / 2 + 3; u < width / 2 - 2; u += 6) { const q = at(u, 0.05); G.add(P.box, 0xfff0b0, q.x, h - 1.4, q.z, 0, ry, 0, 2.4, 0.8, 0.04); }
       break;
@@ -300,7 +329,7 @@ function addBuilding(B: Sink, D: Sink, G: Sink, b: TownBuilding, high: boolean) 
         const p = at(0, 0.8);
         D.add(P.box, (b.seed & 1) ? 0xd7263d : 0x1fb5a8, p.x, 3.1, p.z, 0.35, ry, 0, width * 0.85, 0.12, 1.7);
       }
-      if (b.style === "motel") for (let u = -width / 2 + 2.5; u < width / 2 - 1; u += 4) { const q = at(u, 0.05); D.add(P.box, b.trim, q.x, 1.1, q.z, 0, ry, 0, 1.1, 2.2, 0.06); G.add(P.box, (b.seed + u * 7) % 3 ? 0xffd27a : 0x303040, at(u + 1.4, 0.06).x, 1.6, at(u + 1.4, 0.06).z, 0, ry, 0, 1.0, 0.8, 0.04); }
+      if (b.style === "motel" && !far) for (let u = -width / 2 + 2.5; u < width / 2 - 1; u += 4) { const q = at(u, 0.05); D.add(P.box, b.trim, q.x, 1.1, q.z, 0, ry, 0, 1.1, 2.2, 0.06); G.add(P.box, (b.seed + u * 7) % 3 ? 0xffd27a : 0x303040, at(u + 1.4, 0.06).x, 1.6, at(u + 1.4, 0.06).z, 0, ry, 0, 1.0, 0.8, 0.04); }
       if (b.style === "bank") { // marble columns and a pediment
         const p = at(0, 1.2);
         D.add(P.box, 0xf0ead8, p.x, 5.4, p.z, 0, ry, 0, width * 0.8, 0.7, 2.6);
@@ -309,7 +338,7 @@ function addBuilding(B: Sink, D: Sink, G: Sink, b: TownBuilding, high: boolean) 
       }
       if (b.style === "police") { // blue band and a light bar on the roof
         const p = at(0, 0.06);
-        D.add(P.box, 0x1f3f8a, p.x, 3.4, p.z, 0, ry, 0, width, 0.5, 0.06);
+        if (!far) D.add(P.box, 0x1f3f8a, p.x, 3.4, p.z, 0, ry, 0, width, 0.5, 0.06);
         G.add(P.box, 0xff2040, b.x - 1, h + 0.75, b.z, 0, ry, 0, 1.6, 0.4, 0.6);
         G.add(P.box, 0x2060ff, b.x + 1, h + 0.75, b.z, 0, ry, 0, 1.6, 0.4, 0.6);
       }
@@ -331,14 +360,15 @@ function addBuilding(B: Sink, D: Sink, G: Sink, b: TownBuilding, high: boolean) 
     case "chapel": {
       D.add(P.cone4, b.trim, b.x, h + 2, b.z, 0, Math.PI / 4, 0, (b.w / 2 + 0.5) * Math.SQRT2, 4, (b.d / 2 + 0.5) * Math.SQRT2);
       const p = at(0, -2);
-      D.add(P.box, 0xfff4f8, p.x, h + 4, p.z, 0, 0, 0, 3, 8, 3);
-      D.add(P.cone4, b.trim, p.x, h + 10, p.z, 0, Math.PI / 4, 0, 2.4, 4, 2.4);
+      if (!far) D.add(P.box, 0xfff4f8, p.x, h + 4, p.z, 0, 0, 0, 3, 8, 3);
+      if (!far) D.add(P.cone4, b.trim, p.x, h + 10, p.z, 0, Math.PI / 4, 0, 2.4, 4, 2.4);
       G.add(P.torus, 0xff8fd8, p.x, h + 13.2, p.z, 0, ry, 0, 1.1, 1.1, 2);   // a giant neon heart-ish ring
       G.add(P.sph, 0xffffff, p.x, h + 14.5, p.z, 0, 0, 0, 0.4);
       break;
     }
     case "gas": {
       // the canopy over the pumps is drawn here (the pumps/posts are props)
+      if (far) break; // the kit canopy (old: drawn at Gas-o-Rama for every gas building, so they z-fought)
       D.boxMM(0xf5f0e6, 38.5, 5, 127.5, 61.5, 5.8, 142.5);
       G.boxMM(0xff6b00, 38.4, 5.0, 127.4, 61.6, 5.3, 142.6);
       G.boxMM(0xfff3c0, 40, 4.96, 129, 60, 5.0, 141);
@@ -358,9 +388,11 @@ function addBuilding(B: Sink, D: Sink, G: Sink, b: TownBuilding, high: boolean) 
 // ---------------------------------------------------------------- chunk recording
 type OpName = "add" | "boxMM" | "quad" | "rect" | "strip";
 interface Op { m: OpName; a: unknown[]; lit: number }
-const L_GROUND = 0, L_ROADS = 1, L_MARKS = 2, L_BLD = 3, L_DET = 4, L_GLOW = 5, L_BLINK = 6, L_SIGNS = 7, LAYERS = 8;
-const LAYER_NAME = ["ground", "roads", "marks", "buildings", "details", "glow", "blink", "signs"];
-interface ChunkSrc { ops: Op[][]; props: Map<Pool, number[]> }
+// near/far: the building kit's own walls (roofs, friezes, hidden shadow walls) and the old box buildings as its distance
+// LOD; a chunk shows one of the two (and holds the kit's instances only while near)
+const L_GROUND = 0, L_ROADS = 1, L_MARKS = 2, L_BLD = 3, L_DET = 4, L_GLOW = 5, L_BLINK = 6, L_SIGNS = 7, L_NEAR = 8, L_FAR = 9, LAYERS = 10;
+const LAYER_NAME = ["ground", "roads", "marks", "buildings", "details", "glow", "blink", "signs", "near", "far"];
+interface ChunkSrc { ops: Op[][]; props: Map<Pool, number[]>; kit: Map<Pool, number[]> }
 type SrcOf = (key: number) => ChunkSrc;
 
 /** Records VB draw calls into the chunk they belong to (by centre). Flat rects and axis-aligned strips are cut at chunk borders. */
@@ -393,11 +425,14 @@ const I = 19; // floats per recorded instance: matrix (16) + linear rgb (3)
 class Pool {
   mesh!: InstancedMesh;
   total = 0; // instances on the whole map
+  /** false while only the kit LOD uses it: only near chunks take slots, so a share of the map total is enough. */
+  full = false;
   private top = 0; private free: number[] = []; // [start, len] pairs below top
   constructor(readonly geo: BufferGeometry, readonly mat: Material) {}
   init(root: Group, name: string) {
     // shortcut: fixed capacity with 50% slack for fragmentation; alloc refuses (props missing) if it ever runs out
-    const cap = Math.ceil(this.total * 1.5) + 16;
+    // shortcut: kit-only pools get 35% of the map total (peak seen ~19% in old town at 90 m); alloc warns if it ever runs out
+    const cap = Math.ceil(this.total * (this.full ? 1.5 : 0.35)) + 64;
     const m = this.mesh = new InstancedMesh(this.geo, this.mat, cap);
     m.instanceMatrix.setUsage(DynamicDrawUsage); (m.instanceMatrix.array as Float32Array).fill(0);
     m.instanceColor = new InstancedBufferAttribute(new Float32Array(cap * 3), 3).setUsage(DynamicDrawUsage);
@@ -436,13 +471,15 @@ class Pool {
 const _m = new Matrix4(), _q = new Quaternion(), _e = new Euler(), _p = new Vector3(), _s = new Vector3(), _c = new Color();
 /** Records prop parts as instances of (primitive, material) pools, bucketed by chunk. */
 class PropSink {
-  constructor(private mat: Material, private pools: Map<string, Pool>, private src: SrcOf) {}
+  /** which: "kit" = instances a chunk holds only while near the viewer (the building kit's LOD). */
+  constructor(private mat: Material, private pools: Map<string, Pool>, private src: SrcOf, private which: "props" | "kit" = "props") {}
   add(g: BufferGeometry, color: number, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) {
     const id = `${this.mat.id}:${g.id}`;
     let pool = this.pools.get(id);
     if (!pool) this.pools.set(id, pool = new Pool(g, this.mat));
     pool.total++;
-    const props = this.src(chunkKey(chunkOf(x), chunkOf(z))).props;
+    if (this.which === "props") pool.full = true;
+    const props = this.src(chunkKey(chunkOf(x), chunkOf(z)))[this.which];
     let arr = props.get(pool);
     if (!arr) props.set(pool, arr = []);
     _m.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz)), _s.set(sx, sy, sz));
@@ -453,8 +490,13 @@ class PropSink {
   quad() { throw new Error("props are primitives only"); }
 }
 
-interface Built { meshes: Mesh[]; slots: { pool: Pool; at: number; n: number }[]; seen: number }
+type Slot = { pool: Pool; at: number; n: number };
+interface Built { meshes: Mesh[]; slots: Slot[]; seen: number; near: boolean; kitSlots: Slot[]; nearMesh?: Mesh; farMesh?: Mesh }
 const BUDGET_MS = 3, LRU_SPARE = 12;
+/** Chunks this close (m, to their square) show the building kit; the rest the old boxes. Out again past NEAR + 32. */
+const NEAR = { high: 90, low: 40 };
+/** Kit pieces drawn at every distance: big silhouettes, few of them. */
+const KIT_ALWAYS = new Set<KitPiece>(["canopy", "steeple", "trailer", "cross", "lightbar", "tank"]);
 
 // ---------------------------------------------------------------- main
 export function createTown(scene: Scene, quality: "low" | "high"): Town {
@@ -473,7 +515,7 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
   const srcs = new Map<number, ChunkSrc>();
   const src: SrcOf = (k) => {
     let s = srcs.get(k);
-    if (!s) srcs.set(k, s = { ops: Array.from({ length: LAYERS }, () => []), props: new Map() });
+    if (!s) srcs.set(k, s = { ops: Array.from({ length: LAYERS }, () => []), props: new Map(), kit: new Map() });
     return s;
   };
   const rec = (layer: number) => new Rec(layer, src);
@@ -481,11 +523,11 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
   // ---- ground: areas and sidewalks in one layer; roads and markings on top with polygon offset (base rect added per chunk)
   const ground = rec(L_GROUND), roads = rec(L_ROADS), marks = rec(L_MARKS);
   for (const a of TOWN_AREAS) {
-    if (a.kind === "pond") { ground.add(P.disc, AREA_COL.pond, (a.minX + a.maxX) / 2, Y_AREA + 0.01, (a.minZ + a.maxZ) / 2, -Math.PI / 2, 0, 0, (a.maxX - a.minX) / 2, (a.maxZ - a.minZ) / 2, 1); continue; }
-    const y = a.kind === "carpet" ? Y_WALK + 0.012 : a.kind === "plaza" || a.kind === "boardwalk" ? Y_WALK + 0.005 : a.kind === "path" ? Y_AREA + 0.01 : Y_AREA;
+    if (a.kind === "pond") { ground.add(P.disc, AREA_COL.pond, (a.minX + a.maxX) / 2, Y_AREA + 0.02, (a.minZ + a.maxZ) / 2, -Math.PI / 2, 0, 0, (a.maxX - a.minX) / 2, (a.maxZ - a.minZ) / 2, 1); continue; }
+    const y = a.kind === "carpet" ? Y_WALK + 0.03 : a.kind === "plaza" || a.kind === "boardwalk" ? Y_WALK + 0.02 : a.kind === "path" ? Y_AREA + 0.025 : Y_AREA;
     ground.rect(AREA_COL[a.kind], a.minX, a.minZ, a.maxX, a.maxZ, y);
-    if (a.kind === "parking") for (let x = a.minX + 3; x < a.maxX - 1; x += 3) marks.strip(0xe8e8e8, x, a.minZ + 1, x, a.minZ + 6, 0.15, Y_AREA + 0.01), marks.strip(0xe8e8e8, x, a.maxZ - 6, x, a.maxZ - 1, 0.15, Y_AREA + 0.01);
-    if (a.kind === "boardwalk") for (let x = a.minX; x < a.maxX; x += 1.2) marks.strip(0x6a4422, x, a.minZ, x, a.maxZ, 0.08, Y_WALK + 0.01);
+    if (a.kind === "parking") for (let x = a.minX + 3; x < a.maxX - 1; x += 3) marks.strip(0xe8e8e8, x, a.minZ + 1, x, a.minZ + 6, 0.15, Y_AREA + 0.02), marks.strip(0xe8e8e8, x, a.maxZ - 6, x, a.maxZ - 1, 0.15, Y_AREA + 0.02);
+    if (a.kind === "boardwalk") for (let x = a.minX; x < a.maxX; x += 1.2) marks.strip(0x6a4422, x, a.minZ, x, a.maxZ, 0.08, Y_WALK + 0.03);
   }
   for (const r of ROADS) ground.strip(0x9a94a4, r.ax, r.az, r.bx, r.bz, r.width + SIDEWALK_W * 2, Y_WALK, SIDEWALK_W);
   for (const r of ROADS) {
@@ -535,23 +577,60 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
 
   // ---- buildings + details + glow; props into instance pools
   const { map, lit } = windowTextures();
-  const bld = rec(L_BLD), det = rec(L_DET), glw = rec(L_GLOW), blink = rec(L_BLINK);
+  const bld = rec(L_BLD), det = rec(L_DET), glw = rec(L_GLOW), blink = rec(L_BLINK), nearB = rec(L_NEAR), farB = rec(L_FAR);
   const pools = new Map<string, Pool>();
   const propToon = new MeshToonMaterial({ color: 0xffffff, gradientMap: gradientMap() });
   const propGlow = new MeshBasicMaterial({ toneMapped: false });
   const headMat = new MeshBasicMaterial({ toneMapped: false }); // lamp heads: dimmed by setNight
   const poolMat = new MeshBasicMaterial({ transparent: true, opacity: 0.18, depthWrite: false, toneMapped: false });
   poolMat.polygonOffset = true; poolMat.polygonOffsetFactor = -3; poolMat.polygonOffsetUnits = -6;
-  for (const b of TOWN_BUILDINGS) {
+  const night = { value: 1 };
+  // building kit: pools per piece (opaque with per-building tint, window glass lit per window at night, lamps)
+  const kitGeo = kitGeometries();
+  const kitMat = new MeshToonMaterial({ color: 0xffffff, vertexColors: true, gradientMap: gradientMap() });
+  kitMat.onBeforeCompile = (s) => {
+    s.vertexShader = "attribute float aTint;\n" + s.vertexShader.replace("#include <color_vertex>", `vColor = vec4(1.0);
+      vColor.rgb *= color;
+      #ifdef USE_INSTANCING_COLOR
+        vColor.rgb *= mix(vec3(1.0), instanceColor.rgb, aTint);
+      #endif`);
+  };
+  const kitGlass = new MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+  kitGlass.onBeforeCompile = (s) => {
+    s.uniforms.uNight = night;
+    s.fragmentShader = "uniform float uNight;\n" + s.fragmentShader.replace("#include <color_fragment>",
+      "#include <color_fragment>\n diffuseColor.rgb = mix(vec3(0.16, 0.25, 0.36), diffuseColor.rgb, uNight);");
+  };
+  const kitGlow = new MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+  const kT = new PropSink(kitMat, pools, src, "kit"), kG = new PropSink(kitGlass, pools, src, "kit"), kL = new PropSink(kitGlow, pools, src, "kit");
+  const aT = new PropSink(kitMat, pools, src), aG = new PropSink(kitGlass, pools, src), aL = new PropSink(kitGlow, pools, src);
+  const kitPut: KitPut = (p, tint, x, y, z, ry, sx, sy, sz, glass = 0x1c2238) => {
+    const g = kitGeo![p], A = KIT_ALWAYS.has(p);
+    if (g.opaque) (A ? aT : kT).add(g.opaque, tint, x, y, z, 0, ry, 0, sx, sy, sz);
+    if (g.glass) (A ? aG : kG).add(g.glass, glass, x, y, z, 0, ry, 0, sx, sy, sz);
+    if (g.glow) (A ? aL : kL).add(g.glow, 0xffffff, x, y, z, 0, ry, 0, sx, sy, sz);
+  };
+  const listed = new Set(LISTINGS.map((l) => l.building));
+  for (const [bi, b] of TOWN_BUILDINGS.entries()) {
     bld.lit = ((b.seed * 2654435761) >>> 0) / 4294967296; // per-building random share of windows lit at night
-    addBuilding(bld, det, glw, b, high);
-    if (!b.sign) continue;
+    const kit = !!kitGeo && kitBuilding(kitPut, nearB, det, glw, b, bld.lit);
+    if (!kit) addBuilding(bld, det, glw, b, high);
+    else addBuilding(farB, farB, NOOP, b, high, true);
+    if (!b.sign || (kit && listed.has(bi) && b.sign === "FOR SALE")) continue; // listed homes: the yard sign (setSold) instead
     const ry = [0, Math.PI / 2, Math.PI, -Math.PI / 2][b.front], fx = [0, 1, 0, -1][b.front], fz = [1, 0, -1, 0][b.front];
     const half = b.front % 2 === 0 ? b.d / 2 : b.w / 2, width = b.front % 2 === 0 ? b.w : b.d;
     const big = b.style === "tower" || b.style === "hotel" || b.style === "office" || b.style === "stadium";
-    const w = big ? Math.min(width * 0.9, 28) : Math.min(width * 0.85, b.style === "shack" ? 6 : 12), h = w / 4;
-    const y = big ? b.h - h / 2 - 1 : b.style === "shack" ? b.h - 0.9 : Math.min(b.h - h / 2 - 0.2, 4.6);
-    signQuad(b.sign, b.x + fx * (half + 0.12), y, b.z + fz * (half + 0.12), ry, w, h);
+    let w = big ? Math.min(width * 0.9, 28) : Math.min(width * 0.85, b.style === "shack" ? 6 : 12), h = w / 4;
+    let y = big ? b.h - h / 2 - 1 : b.style === "shack" ? b.h - 0.9 : Math.min(b.h - h / 2 - 0.2, 4.6), off = 0.12;
+    if (kit) { // on a board 0.3 m out, clear of sills and cornices; small signs sit between the ground storey and the roof
+      off = 0.3;
+      if (!big) {
+        const S = storeys(b), lo = b.style === "shack" ? 2.62 * S.sh / 3.3 : S.sh + 0.08, hi = b.style === "shack" ? b.h - 0.2 : b.h + 0.9;
+        h = Math.min(h, hi - lo); w = h * 4; y = lo + h / 2;
+      }
+      det.add(P.box, 0x23202b, b.x + fx * (half + 0.14), y, b.z + fz * (half + 0.14), 0, ry, 0, w + 0.16, h + 0.16, 0.28);
+    }
+    signQuad(b.sign, b.x + fx * (half + off), y, b.z + fz * (half + off), ry, w, h);
   }
   // billboard faces
   let bi = 0;
@@ -561,7 +640,7 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
   // Blender props: one pool per model and material (their colour is in the vertices)
   const gT = sink(new MeshToonMaterial({ color: 0xffffff, gradientMap: gradientMap(), vertexColors: true }));
   const gG = sink(new MeshBasicMaterial({ toneMapped: false, vertexColors: true }));
-  for (const p of TOWN_PROPS) addProp(pDet, pGlow, pPools, pHeads, p, high, gT, gG);
+  for (const p of TOWN_PROPS) if (!(kitGeo && p.kind === "canopyPost")) addProp(pDet, pGlow, pPools, pHeads, p, high, gT, gG); // the kit canopy has its posts
   // boardwalk railing and a pier out to sea (beyond the walkable edge)
   {
     const z = SEA_Z, sand = TOWN_AREAS.find((a) => a.kind === "sand" && a.maxZ === SEA_Z);
@@ -581,10 +660,19 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
     det.boxMM(0x5a3a1a, -0.4, -1, fz - 0.2, 0.4, 9, fz + 0.2);
   }
   let pi = 0;
-  for (const p of pools.values()) p.init(root, `town-props-${pi++}`);
+  for (const p of pools.values()) { p.init(root, `town-props-${pi++}`); if (p.mat === kitMat) p.mesh.receiveShadow = high; } // kit walls receive; hidden inset walls cast
+  // FOR SALE signs beside every listed home (shared/homes.ts, ticket H1), one draw call; setSold hides the owned ones
+  const sale = kitGeo?.forsale.opaque ? new InstancedMesh(kitGeo.forsale.opaque, kitMat, LISTINGS.length) : null;
+  const saleAt = LISTINGS.map((l) => { const c = Math.cos(l.door.ry), s = Math.sin(l.door.ry); return new Matrix4().compose(_p.set(l.door.x + c * 2.6, 0, l.door.z - s * 2.6), _q.setFromEuler(_e.set(0, l.door.ry, 0)), _s.set(1, 1, 1)); });
+  const setSold = (owned: Iterable<string>) => {
+    if (!sale) return;
+    const o = new Set(owned);
+    LISTINGS.forEach((l, i) => sale.setMatrixAt(i, o.has(l.id) ? _m.makeScale(0, 0, 0) : saleAt[i]));
+    sale.instanceMatrix.needsUpdate = true;
+  };
+  if (sale) { sale.name = "town-forsale"; sale.frustumCulled = false; root.add(sale); setSold([]); }
 
   // ---- materials per chunk layer (shared by every chunk). Windows: lit share per building, all scaled by uNight.
-  const night = { value: 1 };
   const bMat = vcToon({ map, emissiveMap: lit });
   bMat.onBeforeCompile = (s) => {
     s.uniforms.uNight = night;
@@ -596,7 +684,7 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
   };
   const signMat = new MeshBasicMaterial({ map: atlas.tex, toneMapped: false, side: DoubleSide });
   const plain = vcToon();
-  const layerMat: Material[] = [plain, vcToon({ polygonOffset: 1 }), vcToon({ polygonOffset: 2 }), bMat, plain, vcGlow, vcGlow, signMat];
+  const layerMat: Material[] = [plain, vcToon({ polygonOffset: 1 }), vcToon({ polygonOffset: 2 }), bMat, plain, vcGlow, vcGlow, signMat, bMat, bMat];
 
   // ---- the island: terrain chunks (with scenery and highways) and the sea (src/world/terrain.ts)
   const terrain = createTerrain(root);
@@ -661,7 +749,7 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
   function* buildChunk(key: number): Generator<void, Built> {
     const s = srcs.get(key);
     const vbs: VB[] = [];
-    for (let l = 0; l < LAYERS; l++) vbs.push(new VB(l === L_BLD || l === L_SIGNS, l === L_BLD));
+    for (let l = 0; l < LAYERS; l++) { const w = l === L_BLD || l === L_NEAR || l === L_FAR; vbs.push(new VB(w || l === L_SIGNS, w)); }
     if (s) for (let l = 0; l < LAYERS; l++) {
       const ops = s.ops[l], vb = vbs[l];
       for (let i = 0; i < ops.length; i++) {
@@ -671,12 +759,14 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
         if ((i & 31) === 31) yield;
       }
     }
-    const out: Built = { meshes: [], slots: [], seen: 0 };
+    const out: Built = { meshes: [], slots: [], seen: 0, near: false, kitSlots: [] };
     for (let l = 0; l < LAYERS; l++) {
       if (vbs[l].empty) continue;
       const m = new Mesh(vbs[l].build(), layerMat[l]); // build() sets the bounding box: chunks are frustum culled
       m.name = `town-${LAYER_NAME[l]}`; m.matrixAutoUpdate = false; root.add(m); out.meshes.push(m);
-      if (high && l <= L_DET) { m.receiveShadow = true; m.castShadow = l >= L_BLD; } // ground..details receive; buildings + details cast
+      if (high && (l <= L_DET || l >= L_NEAR)) { m.receiveShadow = true; m.castShadow = l >= L_BLD; } // ground..details receive; buildings + details cast
+      if (l === L_NEAR) { out.nearMesh = m; m.visible = false; }
+      if (l === L_FAR) out.farMesh = m;
       if (l === L_BLINK) blinks.push(m);
       yield;
     }
@@ -686,16 +776,32 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
     }
     return out;
   }
+  /** Swap a chunk between the kit (near) and the old boxes (far): kit instances are taken or given back. */
+  function setNear(key: number, b: Built, near: boolean) {
+    if (near === b.near) return;
+    b.near = near;
+    if (b.nearMesh) b.nearMesh.visible = near;
+    if (b.farMesh) b.farMesh.visible = !near;
+    if (!near) { for (const s of b.kitSlots) s.pool.release(s.at, s.n); b.kitSlots.length = 0; return; }
+    const s = srcs.get(key);
+    if (s) for (const [pool, data] of s.kit) {
+      const n = data.length / I, at = pool.alloc(n);
+      if (at >= 0) { pool.write(at, data); b.kitSlots.push({ pool, at, n }); }
+    }
+  }
+  const lod = (b: Built, k: number) => { const d = chunkDist(k, wx, wz); if (b.near ? d > nearDist + 32 : d <= nearDist) setNear(k, b, !b.near); };
   function free(key: number, b: Built) {
     for (const m of b.meshes) {
       root.remove(m); m.geometry.dispose();
       const i = blinks.indexOf(m); if (i >= 0) blinks.splice(i, 1);
     }
     for (const s of b.slots) s.pool.release(s.at, s.n);
+    for (const s of b.kitSlots) s.pool.release(s.at, s.n);
     built.delete(key);
   }
 
   let drawDist = high ? 400 : 250, cam: PerspectiveCamera | undefined;
+  const nearDist = high ? NEAR.high : NEAR.low;
   const wanted: number[] = [];
   let wx = Infinity, wz = Infinity, wd = 0, frameNo = 0, warm = true;
   let job: Generator<void, Built> | null = null, jobKey = 0, jobMs = 0;
@@ -724,6 +830,8 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
       built.forEach(dropFar);
     }
     for (let i = 0; i < wanted.length; i++) { const b = built.get(wanted[i]); if (b) b.seen = frameNo; }
+    // kit LOD with hysteresis: near chunks hold the kit instances and show their kit walls, far ones the old boxes
+    built.forEach(lod);
     if (built.size > wanted.length + LRU_SPARE) { // LRU: free the chunk wanted least recently
       let ok = -1, old = frameNo;
       for (const [k, b] of built) if (b.seen < old) { old = b.seen; ok = k; }
@@ -736,7 +844,7 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
       const t1 = performance.now(), r = job.next();
       jobMs += performance.now() - t1;
       if (!r.done) continue;
-      r.value.seen = frameNo; built.set(jobKey, r.value); job = null;
+      r.value.seen = frameNo; built.set(jobKey, r.value); setNear(jobKey, r.value, chunkDist(jobKey, wx, wz) <= nearDist); job = null;
       stats.lastBuildMs = jobMs; if (!warm) stats.worstBuildMs = Math.max(stats.worstBuildMs, jobMs);
     }
     warm = false;
@@ -756,7 +864,8 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
     prewarm() { warm = true; terrainWarm = true; },
     setDrawDistance,
     atmos: { hemi, sun: moon, fog: fogOut, bg: sky },
-    setNight(v) { night.value = v; headMat.color.setScalar(0.3 + 0.7 * v); poolMat.opacity = 0.18 * v; },
+    setSold,
+    setNight(v) { night.value = v; headMat.color.setScalar(0.3 + 0.7 * v); kitGlow.color.setScalar(0.55 + 0.45 * v); poolMat.opacity = 0.18 * v; },
     stats,
     update(t, dt, viewer, camera) {
       if (camera && camera !== cam) { cam = camera; setDrawDistance(drawDist); }
