@@ -71,7 +71,28 @@ export function driveStep(net: RoadNet, d: Drive, tx: number, tz: number, top: n
   return Math.hypot(tx - d.x, tz - d.z);
 }
 
-const SKINS = ["#f1b98a", "#c98a5e", "#8d5a3b", "#ffd8b8"];
+/** Off-road chase driving (boxing in, ramming): turn toward (tx, tz) at up to 3 rad/s, floor it unless the target is
+ *  behind, stop dead against anything solid. d's road position (seg, u) goes stale: onto() it again to rejoin a road. */
+export function chaseStep(d: Drive, tx: number, tz: number, top: number, dt: number, blocked: (x: number, z: number) => boolean) {
+  const turnBy = ((Math.atan2(tx - d.x, tz - d.z) - d.ry + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+  d.ry += Math.max(-3 * dt, Math.min(3 * dt, turnBy));
+  d.speed = Math.max(0, d.speed + Math.max(-16 * dt, Math.min(9 * dt, (Math.abs(turnBy) > 1.6 ? 6 : top) - d.speed)));
+  const nx = d.x + Math.sin(d.ry) * d.speed * dt, nz = d.z + Math.cos(d.ry) * d.speed * dt;
+  if (blocked(nx, nz)) d.speed = 0;
+  else { d.x = nx; d.z = nz; }
+}
+
+/** The spot `dist` m ahead along the road at (x, z) for heading (hx, hz), and whether that road runs along X.
+ *  null: not on a road, not heading along it, or the road ends first. */
+export function roadAhead(net: RoadNet, x: number, z: number, hx: number, hz: number, dist: number): { x: number; z: number; alongX: boolean } | null {
+  const d = onto(net, x, z), s = net.segs[d.seg], ax = alongX(s), h = ax ? hx : hz;
+  if (Math.abs(h) < 0.7 || Math.hypot(d.x - x, d.z - z) > s.width) return null;
+  const [lo, hi] = span(s, ax), u = d.u + Math.sign(h) * dist;
+  if (u < lo + 10 || u > hi - 10) return null;
+  return ax ? { x: u, z: s.az, alongX: true } : { x: s.ax, z: u, alongX: false };
+}
+
+const SKINS =["#f1b98a", "#c98a5e", "#8d5a3b", "#ffd8b8"];
 /** Navy cops in caps and shades, SWAT in black with visors, the army in green beanies. */
 export function copLook(kind: "police" | "swat" | "army", rng: () => number): Look {
   const skin = SKINS[Math.floor(rng() * SKINS.length) % SKINS.length];
