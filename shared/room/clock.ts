@@ -37,6 +37,14 @@ export class ClockModule implements RoomModule {
     return { clock: { ...this.clock } };
   }
 
+  /** The run starts: set the clock so it reads 07:24 as the opening film hands over (its last hour, 67.6 s in;
+   *  src/cutscene/film.ts), so gameplay picks up at the film's dawn. */
+  startRun() {
+    const h = 7.4 - (67_600 / this.clock.dayMs) * 24;
+    this.clock.epoch = this.api.now() - (h / 24) * this.clock.dayMs;
+    this.api.sendState();
+  }
+
   /** New day length, same time of day. */
   setDayMs(dayMs: number) {
     const now = this.api.now();

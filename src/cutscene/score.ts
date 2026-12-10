@@ -5,8 +5,7 @@ import { sfxBus } from "../ui/sounds";
 let out: GainNode | null = null, ac: AudioContext | null = null, noise: AudioBuffer | null = null;
 
 /** Open the film's bus (call once per film). */
-export function openScore(): void {
-  const bus = sfxBus();
+export function openScore(bus = sfxBus()): void { // (an offline level check passes its own bus)
   if (!bus) return;
   ({ ac, noise } = bus);
   out = ac.createGain();
@@ -57,7 +56,7 @@ let vampGain: GainNode | null = null;
 export function vamp(bars: number): void {
   if (!ac || !out) return;
   vampGain = ac.createGain();
-  vampGain.gain.value = 1;
+  vampGain.gain.value = 1.6; // C2 level check: the bed sits about 4 dB under the crowd and the stings
   vampGain.connect(out);
   const beat = 60 / 116, prog = [[50, 53, 57, 60], [43, 47, 50, 53], [48, 52, 55, 59], [45, 48, 52, 55]]; // Dm7 G7 Cmaj7 Am7
   for (let bar = 0; bar < bars; bar++) {
@@ -98,8 +97,8 @@ export function clacks(): void {
 /** "Wah wah wah waaah." */
 export function sadTrombone(): void {
   [[58, 0, 0.45], [57, 0.5, 0.45], [56, 1.0, 0.45], [55, 1.5, 1.4]].forEach(([n, at, len]) => {
-    tone("sawtooth", hz(n), at, len, 0.07, out, len > 1 ? hz(n) * 0.97 : undefined);
-    tone("square", hz(n - 12), at, len, 0.025);
+    tone("sawtooth", hz(n), at, len, 0.14, out, len > 1 ? hz(n) * 0.97 : undefined);
+    tone("square", hz(n - 12), at, len, 0.05);
   });
 }
 /** Two honks from Sal's limo. */
@@ -132,10 +131,10 @@ export function mumble(text: string): void {
   const f = ac.createBiquadFilter();
   f.type = "lowpass"; f.frequency.value = 900;
   f.connect(out);
-  for (let i = 0; i < n; i++) tone("square", 105 + ((text.charCodeAt(i * 3 % text.length) * 37) % 80), i * 0.075, 0.07, 0.05, f);
+  for (let i = 0; i < n; i++) tone("square", 105 + ((text.charCodeAt(i * 3 % text.length) * 37) % 80), i * 0.075, 0.07, 0.15, f); // (0.15: Sal clears the bed by 10 dB+ in the offline level check)
 }
 /** The croupier: higher, clipped. */
 export function chirp(text: string): void {
   const n = Math.min(14, Math.ceil(text.length / 3));
-  for (let i = 0; i < n; i++) tone("triangle", 260 + ((text.charCodeAt(i * 3 % text.length) * 53) % 120), i * 0.07, 0.06, 0.04);
+  for (let i = 0; i < n; i++) tone("triangle", 260 + ((text.charCodeAt(i * 3 % text.length) * 53) % 120), i * 0.07, 0.06, 0.12);
 }

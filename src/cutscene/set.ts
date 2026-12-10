@@ -32,7 +32,8 @@ function canvas(w: number, h: number, draw: (g: CanvasRenderingContext2D) => voi
   return t;
 }
 
-const wheelTex = () => canvas(512, 512, (g) => {
+const wheelTex = () => canvas(1024, 1024, (g) => {
+  g.scale(2, 2); // drawn at 512, stored at 1024 so the numbers read in the zero insert
   const c = 256, n = ORDER.length, step = (Math.PI * 2) / n;
   g.fillStyle = "#3a1f14"; g.fillRect(0, 0, 512, 512);
   for (let k = 0; k < n; k++) {
@@ -41,7 +42,7 @@ const wheelTex = () => canvas(512, 512, (g) => {
     g.fillStyle = v === 0 ? "#1f9a4a" : RED.has(v) ? "#c8202e" : "#15121a"; g.fill();
     g.strokeStyle = "#d9b45a"; g.lineWidth = 3; g.stroke();
     g.save(); g.translate(c, c); g.rotate(a0 - step / 2 + Math.PI / 2);
-    g.fillStyle = "#fff4dc"; g.font = "bold 22px sans-serif"; g.textAlign = "center"; g.fillText(String(v), 0, -220);
+    g.fillStyle = "#fff4dc"; g.font = `bold ${v ? 22 : 30}px sans-serif`; g.textAlign = "center"; g.fillText(String(v), 0, -220);
     g.restore();
   }
   g.beginPath(); g.arc(c, c, 150, 0, Math.PI * 2); g.fillStyle = "#6b3a1e"; g.fill();

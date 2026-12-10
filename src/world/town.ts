@@ -91,6 +91,7 @@ function windowTextures(): { map: Texture; lit: Texture } {
 function signAtlas(texts: { text: string; color: string; neon: boolean }[]) {
   const rows = Math.max(1, Math.ceil(texts.length / 4)), c = canvas(1024, rows * 64), g = c.getContext("2d")!;
   g.fillStyle = "#000"; g.fillRect(0, 0, 1024, rows * 64);
+  g.fillStyle = "#fff"; g.fillRect(0, 0, 2, 2); // white texel (outside every slot uv): the chunk glow shares the sign mesh
   const slots = new Map<string, number>();
   texts.forEach(({ text, color, neon }, i) => {
     const x = (i % 4) * 256, y = Math.floor(i / 4) * 64;
@@ -107,7 +108,7 @@ function signAtlas(texts: { text: string; color: string; neon: boolean }[]) {
   });
   const t = tex(c);
   const uv = (i: number) => { const u0 = (i % 4) / 4, v1 = 1 - Math.floor(i / 4) / rows, e = 0.125 / rows; return { u0: u0 + 0.002, u1: u0 + 0.25 - 0.002, v0: v1 - 1 / rows + e, v1: v1 - e }; };
-  return { tex: t, slots, uv };
+  return { tex: t, slots, uv, white: [1 / 1024, 1 - 1 / (rows * 64)] as const };
 }
 
 
@@ -717,7 +718,7 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
         float h = fract(sin(dot(cell, vec2(12.9898, 78.233)) + vLit * 91.7) * 43758.5453);
         totalEmissiveRadiance *= uNight * step(h, 0.7 + 0.3 * vLit); }`);
   };
-  const signMat = new MeshBasicMaterial({ map: atlas.tex, toneMapped: false, side: DoubleSide });
+  const signMat = new MeshBasicMaterial({ map: atlas.tex, vertexColors: true, toneMapped: false, side: DoubleSide }); // + the glow layer (white texel)
   const plain = vcToon();
   // Ground, roads and road marks share one mesh per chunk (PF1). aLit holds the layer (0 ground, 1 roads, 2 marks); each
   // layer is pulled toward the camera in clip space on top of its few cm of height, as the old per-layer polygon offset did.
@@ -792,14 +793,21 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
     const vbs: VB[] = [], flat = new VB(false, true); // ground, roads, marks: one VB, aLit = layer
     for (let l = 0; l < LAYERS; l++) { const w = l === L_BLD || l === L_NEAR || l === L_FAR; vbs.push(l <= L_MARKS ? flat : new VB(w || l === L_SIGNS, w)); }
     let marksAt = 0;
+    // details go into both the near and the far layer (a chunk shows one of them), glow into the signs: two draw calls less
+    // per chunk. They take a white texel of that layer's texture (constant uv: no mip blur), so their colours stay.
     if (s) for (let l = 0; l < LAYERS; l++) {
-      const ops = s.ops[l], vb = vbs[l];
+      const ops = s.ops[l], into = l === L_DET ? [vbs[L_NEAR], vbs[L_FAR]] : l === L_GLOW ? [vbs[L_SIGNS]] : [vbs[l]];
+      const white = l === L_DET ? [0.01, 0.98] : l === L_GLOW ? atlas.white : null;
       if (l === L_MARKS) marksAt = flat.pos.length / 3;
-      for (let i = 0; i < ops.length; i++) {
-        const o = ops[i];
-        vb.lit = l <= L_MARKS ? l : o.lit;
-        (vb[o.m] as unknown as (...a: unknown[]) => void).apply(vb, o.a);
-        if ((i & 31) === 31) yield;
+      for (const vb of into) {
+        if (white) { vb.defU = white[0]; vb.defV = white[1]; }
+        for (let i = 0; i < ops.length; i++) {
+          const o = ops[i];
+          vb.lit = l <= L_MARKS ? l : o.lit;
+          (vb[o.m] as unknown as (...a: unknown[]) => void).apply(vb, o.a);
+          if ((i & 31) === 31) yield;
+        }
+        vb.defU = vb.defV = 0.01;
       }
     }
     const out: Built = { meshes: [], slots: [], seen: 0, near: false, kitSlots: [], marksAt };
