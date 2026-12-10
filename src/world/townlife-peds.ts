@@ -269,7 +269,8 @@ export function createPeds(opts: {
   pigeons.count = NP;
   const dog = new InstancedMesh(dogGeo(), toon(0xffffff, { vertexColors: true }), 1);
   dog.count = dogPed ? 1 : 0;
-  const col = new Color(), shirtOf = new Uint32Array(n), hatOf = new Uint32Array(n);
+  const col = new Color(), shirtOf = new Uint32Array(n), hatOf = new Uint32Array(n), skinOf = new Uint32Array(n);
+  const slotOf = new Int32Array(n).fill(-1); // which ped each drawn slot holds: shown peds are packed first, count skips the rest
   for (let i = 0; i < n; i++) {
     const p = peds[i];
     let shirt = shirts[Math.floor(rand() * shirts.length)], skin = skins[Math.floor(rand() * skins.length)], hat = hats[Math.floor(rand() * hats.length)];
@@ -279,7 +280,7 @@ export function createPeds(opts: {
     if (p.kind === "vendor") { shirt = 0xffffff; hat = P.red; }
     if (p.kind === "busker") { shirt = 0x3a6ad0; hat = 0x6a4020; }
     bodies.setColorAt(i, col.setHex(shirt)); heads.setColorAt(i, col.setHex(skin)); hatsM.setColorAt(i, col.setHex(hat));
-    shirtOf[i] = shirt; hatOf[i] = hat;
+    shirtOf[i] = shirt; hatOf[i] = hat; skinOf[i] = skin; slotOf[i] = i;
   }
   for (const m of [bodies, heads, hatsM, pigeons, dog]) {
     m.instanceMatrix.setUsage(DynamicDrawUsage); m.frustumCulled = false; m.castShadow = opts.castShadow; group.add(m);
@@ -337,11 +338,12 @@ export function createPeds(opts: {
       }
       panicR = 0;
     }
+    let j = 0, recolor = false;
     for (let i = 0; i < n; i++) {
       const p = peds[i];
       if (p.gone) { if (!p.hidden) { hide(i); p.hidden = true; } continue; }
       const dist = Math.hypot(p.x - vx, p.z - vz);
-      if (dist > SHOW) { if (!p.hidden) { hide(i); p.hidden = true; } if (p === dogPed) dog.setMatrixAt(0, _zero); continue; }
+      if (dist > SHOW) { if (!p.hidden) { hide(i); p.hidden = true; } if (p === dogPed) dog.count = 0; continue; }
       p.hidden = false;
       let moving = false, pitch = 0, bobAmp = 0.05, roll = 0, headNod = 0, yOff = 0;
       if (!p.fixed) {
@@ -378,7 +380,7 @@ export function createPeds(opts: {
       let x = p.x, z = p.z;
       if (p === dogPed) {
         _m.compose(_p.set(p.x, Math.abs(Math.sin((t + p.phase) * 7)) * 0.05, p.z), _q.setFromEuler(_e.set(0, p.yaw, Math.sin((t + p.phase) * 7) * 0.08)), _s.set(1, 1, 1));
-        dog.setMatrixAt(0, _m);
+        dog.setMatrixAt(0, _m); dog.count = 1;
         x = p.x - Math.sin(p.yaw) * 1.6; z = p.z - Math.cos(p.yaw) * 1.6;
         pitch = 1.15; yOff = -0.05; bobAmp = 0.03;
       }
@@ -387,17 +389,20 @@ export function createPeds(opts: {
       if (moving) roll = Math.sin(ph) * 0.14;
       _e.set(pitch, p.yaw, roll);
       _m.compose(_p.set(x, yOff + bob, z), _q.setFromEuler(_e), _s.set(p.scale, p.scale, p.scale));
-      bodies.setMatrixAt(i, _m);
+      if (slotOf[j] !== i) { slotOf[j] = i; bodies.setColorAt(j, col.setHex(shirtOf[i])); heads.setColorAt(j, col.setHex(skinOf[i])); hatsM.setColorAt(j, col.setHex(hatOf[i])); recolor = true; }
+      bodies.setMatrixAt(j, _m);
       _l.makeRotationX(headNod + (moving ? Math.sin(ph * 2) * 0.05 : 0)).setPosition(0, 1.12, 0);
       _h.multiplyMatrices(_m, _l);
-      heads.setMatrixAt(i, _h); hatsM.setMatrixAt(i, _h);
+      heads.setMatrixAt(j, _h); hatsM.setMatrixAt(j++, _h);
     }
+    bodies.count = heads.count = hatsM.count = j;
+    if (recolor) for (const m of [bodies, heads, hatsM]) m.instanceColor!.needsUpdate = true;
     // pigeon gang: peck around their spot, scatter when someone walks through, come back acting like nothing happened
     if (pigeonSpot && NP) {
       const dv = Math.hypot(pigeonSpot.x - vx, pigeonSpot.z - vz);
       if (dv < 3.2 && t > fly.until) { fly.t0 = t; fly.until = t + 5; }
-      if (dv > SHOW) for (let k = 0; k < NP; k++) pigeons.setMatrixAt(k, _zero);
-      else for (let k = 0; k < NP; k++) {
+      pigeons.count = dv > SHOW ? 0 : NP;
+      if (dv <= SHOW) for (let k = 0; k < NP; k++) {
         const a = k * 2.39996, r = 0.5 + (k % 3) * 0.45, ph = t * (1.2 + k * 0.13) + k;
         let x = pigeonSpot.x + Math.cos(a + Math.sin(ph * 0.3) * 0.4) * r, z = pigeonSpot.z + Math.sin(a + Math.sin(ph * 0.3) * 0.4) * r, y = 0;
         let yaw = a + Math.PI / 2 + Math.sin(ph * 0.7) * 1.2, pitch = Math.max(0, Math.sin(ph * 4)) * 0.7, sc = 1;

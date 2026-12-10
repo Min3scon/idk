@@ -522,6 +522,8 @@ const BUDGET_MS = 3, LRU_SPARE = 12;
 const NEAR = { high: 90, low: 40, strip: 60, soft: 12 };
 /** Road marks are not drawn on chunks further than this (m): they would z-fight the road and are too thin to read. */
 const MARKS_FAR = 200, MARKS_FAR_SOFT = 60;
+/** Software tier: prop and kit-detail instances (lamps, palms, light bars, sills, FOR SALE signs) drawn only this close (m). Chunks are 128 m, so per instance. */
+const PROPS_SOFT = 40;
 /** Districts whose chunks use the shorter kit ring on high (neon-heavy shopfronts: draw calls). */
 const STRIPPY = new Set(["strip", "casino"]);
 /** Kit pieces drawn at every distance: big silhouettes, few of them. */
@@ -701,12 +703,14 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
   // FOR SALE signs beside every listed home (shared/homes.ts, ticket H1), one draw call; setSold hides the owned ones
   const sale = kitGeo?.forsale.opaque ? new InstancedMesh(kitGeo.forsale.opaque, kitMat, LISTINGS.length) : null;
   const saleAt = LISTINGS.map((l) => { const c = Math.cos(l.door.ry), s = Math.sin(l.door.ry); return new Matrix4().compose(_p.set(l.door.x + c * 2.6, 0, l.door.z - s * 2.6), _q.setFromEuler(_e.set(0, l.door.ry, 0)), _s.set(1, 1, 1)); });
-  const setSold = (owned: Iterable<string>) => {
+  let sold = new Set<string>(), saleX = 0, saleZ = 0;
+  const placeSale = () => { // unsold signs packed first (count skips the rest); the software tier only near ones
     if (!sale) return;
-    const o = new Set(owned);
-    LISTINGS.forEach((l, i) => sale.setMatrixAt(i, o.has(l.id) ? _m.makeScale(0, 0, 0) : saleAt[i]));
-    sale.instanceMatrix.needsUpdate = true;
+    let n = 0;
+    LISTINGS.forEach((l, i) => { const e = saleAt[i].elements; if (!sold.has(l.id) && (!soft.on || Math.hypot(e[12] - saleX, e[14] - saleZ) < PROPS_SOFT)) sale.setMatrixAt(n++, saleAt[i]); });
+    sale.count = n; sale.instanceMatrix.needsUpdate = true;
   };
+  const setSold = (owned: Iterable<string>) => { sold = new Set(owned); placeSale(); };
   if (sale) { sale.name = "town-forsale"; sale.frustumCulled = false; root.add(sale); setSold([]); }
 
   // ---- materials per chunk layer (shared by every chunk). Windows: lit share per building, all scaled by uNight.
@@ -823,12 +827,25 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
       if (l === L_BLINK) blinks.push(m);
       yield;
     }
-    if (s) for (const [pool, data] of s.props) {
-      const n = data.length / I, at = pool.alloc(n);
-      if (at >= 0) { pool.write(at, data); out.slots.push({ pool, at, n }); }
-    }
+    holdProps(out, key);
     return out;
   }
+  const nearProps: number[] = [];
+  /** Give a chunk's prop instances pool slots (b.slots empty); the software tier only those within PROPS_SOFT of the viewer. */
+  function holdProps(b: Built, key: number, kit = false) {
+    const s = srcs.get(key);
+    if (s) for (const [pool, all] of kit ? s.kit : s.props) {
+      let data = all;
+      if (soft.on) {
+        data = nearProps; data.length = 0;
+        for (let i = 0; i < all.length; i += I) if (Math.hypot(all[i + 12] - wx, all[i + 14] - wz) < PROPS_SOFT) for (let j = 0; j < I; j++) data.push(all[i + j]);
+        if (!data.length) continue;
+      }
+      const n = data.length / I, at = pool.alloc(n);
+      if (at >= 0) { pool.write(at, data); (kit ? b.kitSlots : b.slots).push({ pool, at, n }); }
+    }
+  }
+  const dropProps = (b: Built) => { for (const s of [...b.slots, ...b.kitSlots]) s.pool.release(s.at, s.n); b.slots.length = b.kitSlots.length = 0; };
   /** Swap a chunk between the kit (near) and the old boxes (far): kit instances are taken or given back. */
   function setNear(key: number, b: Built, near: boolean) {
     if (near === b.near) return;
@@ -836,11 +853,7 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
     if (b.nearMesh) b.nearMesh.visible = near;
     if (b.farMesh) b.farMesh.visible = !near;
     if (!near) { for (const s of b.kitSlots) s.pool.release(s.at, s.n); b.kitSlots.length = 0; return; }
-    const s = srcs.get(key);
-    if (s) for (const [pool, data] of s.kit) {
-      const n = data.length / I, at = pool.alloc(n);
-      if (at >= 0) { pool.write(at, data); b.kitSlots.push({ pool, at, n }); }
-    }
+    holdProps(b, key, true);
   }
   const nearOf = (k: number) => (high && STRIPPY.has(districtOf(chunkX(k) * CHUNK + CHUNK / 2, chunkZ(k) * CHUNK + CHUNK / 2)) ? NEAR.strip : nearDist);
   const lod = (b: Built, k: number) => {
@@ -887,6 +900,7 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
       wx = vx; wz = vz; wd = drawDist;
       wantedChunks(vx, vz, drawDist, wanted);
       built.forEach(dropFar);
+      if (soft.on) { built.forEach(dropProps); built.forEach((b, k) => { holdProps(b, k); if (b.near) holdProps(b, k, true); }); saleX = vx; saleZ = vz; placeSale(); } // all dropped first: the pools pack from 0
     }
     for (let i = 0; i < wanted.length; i++) { const b = built.get(wanted[i]); if (b) b.seen = frameNo; }
     // kit LOD with hysteresis: near chunks hold the kit instances and show their kit walls, far ones the old boxes
