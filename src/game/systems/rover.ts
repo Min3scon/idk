@@ -253,8 +253,9 @@ function buildCamp(): Group {
     camp.add(m);
   }
   const fabric = [toon(0x2fb9a8), toon(0xff7a59)], leg = toon(0x3a3550);
-  // in front of the door, clear of the lobby line-up (lobbySpot: x -2.7..-3.2, z 0.5 backwards), turned to the fire
-  for (const [i, [lx, lz]] of ([[-4.6, 1.9], [-6.4, 1.2]] as const).entries()) {
+  // against the van behind the lobby line-up (lobbySpot: x -2.7..-3.2), turned to the fire: the title orbit sees the
+  // crew in front of them, never standing in one
+  for (const [i, [lx, lz]] of ([[-1.95, -1.9], [-1.95, -3.1]] as const).entries()) {
     const chair = new Group(), w = at(lx, lz), face = Math.atan2(-5.6 - lx, -0.5 - lz);
     const seat = new Mesh(new BoxGeometry(0.55, 0.08, 0.5), fabric[i]);
     seat.position.y = 0.42;
@@ -535,7 +536,7 @@ export const roverSystem: System = {
       if (m.id !== ctx.net.myId) {
         const av = ctx.avatarOf(m.id);
         if (m.tumble && av && p) {
-          av.ragdoll({ x: Math.sin(p.ry) * m.tumble * 0.5 - Math.cos(p.ry) * 2, y: 3, z: Math.cos(p.ry) * m.tumble * 0.5 + Math.sin(p.ry) * 2 });
+          av.ragdoll({ x: Math.sin(p.ry) * m.tumble * 0.15 - Math.cos(p.ry) * 1.2, y: 2.6, z: Math.cos(p.ry) * m.tumble * 0.15 + Math.sin(p.ry) * 1.2 });
           setTimeout(() => av.getUp(), 1300);
         }
         return;
@@ -564,7 +565,7 @@ export const roverSystem: System = {
       cam.snap = true;
       dip();
       if (m.tumble && p) {
-        ctx.myAvatar.ragdoll({ x: Math.sin(p.ry) * m.tumble * 0.5 - Math.cos(p.ry) * 2, y: 3, z: Math.cos(p.ry) * m.tumble * 0.5 + Math.sin(p.ry) * 2 });
+        ctx.myAvatar.ragdoll({ x: Math.sin(p.ry) * m.tumble * 0.15 - Math.cos(p.ry) * 1.2, y: 2.6, z: Math.cos(p.ry) * m.tumble * 0.15 + Math.sin(p.ry) * 1.2 });
         setTimeout(() => ctx.myAvatar.getUp(), 1300);
       }
     }
