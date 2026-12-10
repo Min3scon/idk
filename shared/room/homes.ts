@@ -3,7 +3,7 @@
 // two-car garage, a bed (sleep till morning when the whole crew agrees), a wardrobe and a safe spot from the police,
 // and furniture from a small catalogue. Listings and placement rules are pure (shared/homes.ts).
 
-import { carSpec, type CarModel } from "../cars";
+import { carExitSpot, carSpec, type CarModel } from "../cars";
 import { RV_ID } from "../rv";
 import { AGENCY_BUILDING, AGENT_NAME, CATALOGUE_BY, FURN_MAX, canPlace, GARAGE_MAX, GARAGE_R, GARAGE_REACH, LISTING_AT, LISTING_BY, MORNING_HOUR, SIGN_RANGE, SLEEP_VOTE_MS, STASH_ITEMS, VIEW_MS, agentSpot, buyShares, type Listing, type Placed } from "../homes";
 import { interiorFor, type FurnitureKind } from "../interiors";
@@ -227,7 +227,11 @@ export class HomesModule implements RoomModule {
 
   /** Remember where you stand outdoors (not inside, in the Rover or in a challenge). */
   private mark(p: Player) {
-    if (p.pkey && p.connected && !p.realm && !p.challenge) this.where.set(keyHash(p.pkey), [Math.round(p.x * 10) / 10, Math.round(p.z * 10) / 10]);
+    if (!p.pkey || !p.connected || p.realm || p.challenge) return;
+    // In a car: its door, not its middle (a reload puts nobody back in a car).
+    const car = p.inCar ? this.api.mod<CarsModule>("cars")?.get(p.inCar) : undefined, spec = car && carSpec(car.model);
+    const at = car && spec ? carExitSpot(car, spec, car.driver === p.id ? 0 : car.passengers.indexOf(p.id) + 1) : p;
+    this.where.set(keyHash(p.pkey), [Math.round(at.x * 10) / 10, Math.round(at.z * 10) / 10]);
   }
 
   /** After the lobby's camp spot: outside your own home if you have one, else where you last stood. */

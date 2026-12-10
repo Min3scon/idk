@@ -421,7 +421,8 @@ export async function connectP2P(
       /* storage full / blocked */
     }
   };
-  const snapshotNow = () => (n.net.state ? takeSnapshot(n.net.state, n.net.serverNow(), Date.now()) : null);
+  // Hosting: the room's own save, fresh (the state mirror's is as old as the last state message: the Rover driven since is lost).
+  const snapshotNow = () => (n.net.state ? takeSnapshot(hostSave ? { ...n.net.state, saved: hostSave() } : n.net.state, n.net.serverNow(), Date.now()) : null);
   // While connected, keep the saved snapshot fresh. While reconnecting, keep the one frozen at the loss.
   let keptAt = 0;
   const saver = setInterval(() => {
@@ -440,6 +441,7 @@ export async function connectP2P(
   let hostPlayer = ""; // player id of the browser running the room (from the host's P2PInfo)
   let conn: P2PConn | null = null; // our channel to the host while we're a client
   let hosting = false;
+  let hostSave: (() => Record<string, unknown>) | null = null;
   let frozen: RunSnapshot | null = null; // run as last seen before losing the host
   let rank = 0;
 
@@ -529,6 +531,7 @@ export async function connectP2P(
     const host = await startHost(code, n, deliver, key, pkey, profile, opts.tickMs ?? TICK_MS, snap, opts.onRoom);
     hostPlayer = n.net.myId;
     accept = host.accept;
+    hostSave = host.save;
     for (const c of early.splice(0)) accept(c);
     n.setStatus("online");
     opts.onMode?.("p2p-host", why);
@@ -730,5 +733,5 @@ async function startHost(
       res();
     });
   });
-  return { accept };
+  return { accept, save: () => room.save() };
 }

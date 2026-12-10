@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { Room } from "../room";
 import type { ClientMsg, Look, ServerMsg } from "../protocol";
 import { carSpec } from "../cars";
-import { RV_SPOT } from "../town";
+import { RV_SPOT, TOWN_BOUNDS } from "../town";
 import { RV_BREW, RV_ID, RV_REALM, RV_ROOM, RV_ROOM_SOLIDS, besideDoor, doorAction, lobbySpot, realmDoor, toLocal } from "../rv";
 
 /** Clear of the Rover's body (8.4 x 2.6 m), with a little air. */
@@ -271,4 +271,53 @@ test("inside the Rover you land in the aisle: walking down it towards the brew s
       assert.ok(Math.hypot(d.x - cx, z - cz) >= R, `blocked at z ${z.toFixed(2)}`);
     }
   assert.ok(realmDoor(d.x, d.z), "E still steps outside from where you land");
+});
+
+test("reload / host migration: the Rover stays where the crew left it (heading, hp, wreck), bought cars too, and you land beside it", () => {
+  const s = setup();
+  const a = s.room.join("s", join("Al"))!;
+  s.room.handle(a, { t: "start" });
+  s.place(a, 60, 104); // the dealership showroom
+  s.room.handle(a, { t: "buy_car", model: "putt", color: "#7ef0c8" });
+  const bought = s.room.fullState().cars.find((c) => c.model === "putt")!;
+  assert.ok(bought, "bought a car");
+  s.place(a, RV_SPOT.x, RV_SPOT.z);
+  s.room.handle(a, { t: "car_enter", car: RV_ID });
+  s.advance(10_000);
+  const far = { x: RV_SPOT.x + 150, z: RV_SPOT.z + 20, ry: 1.2 };
+  s.room.handle(a, { t: "car_move", ...far, speed: 0 });
+  (s.room as unknown as { modules: { name: string; damage?(id: string, n: number, by: null): void }[] }).modules.find((m) => m.name === "cars")!.damage!(RV_ID, carSpec("rv")!.hp - 40, null);
+  const before = s.rv();
+  assert.ok(before.hp !== undefined && before.hp < 100, "the Rover took a knock");
+  const saved = JSON.parse(JSON.stringify(s.room.save())); // still driving it: sessionStorage round trip
+
+  const r = setup();
+  r.room.restoreRun(saved);
+  const rv = r.rv();
+  assert.deepEqual([rv.x, rv.z, rv.ry, rv.hp, !!rv.wreck], [far.x, far.z, far.ry, before.hp, false], "Rover kept its spot, heading and hp");
+  assert.equal(rv.driver, null, "nobody is in a car after a restore");
+  assert.deepEqual(rv.passengers, []);
+  const putt = r.room.fullState().cars.find((c) => c.model === "putt")!;
+  assert.deepEqual([putt?.x, putt?.z, putt?.color], [bought.x, bought.z, bought.color], "the bought car came back");
+  const me = r.me(r.room.join("s", join("Al"))!);
+  assert.equal(me.inCar ?? null, null);
+  assert.ok(Math.hypot(me.x - rv.x, me.z - rv.z) < 4, `beside the Rover, not at the camp (${me.x}, ${me.z})`);
+  assert.ok(clearOfRv(rv, me.x, me.z), "outside the van");
+  r.room.handle(me.id, { t: "car_enter", car: RV_ID });
+  assert.equal(r.rv().driver, me.id, "drivable");
+});
+
+test("reload: a wrecked Rover stays a wreck where it burned; junk save data is ignored", () => {
+  const r = setup();
+  r.room.restoreRun({ cars: { rv: { model: "rv", x: RV_SPOT.x + 50, z: RV_SPOT.z, ry: 0, wreck: true } } });
+  assert.deepEqual([r.rv().x, !!r.rv().wreck], [RV_SPOT.x + 50, true]);
+  const j = setup();
+  for (const junk of [null, 5, "x", { rv: { x: NaN, z: 0, ry: 0 } }, { rv: { x: "1", z: 0, ry: 0 }, bought: [{ model: "police", x: 0, z: 0, ry: 0 }, { model: "nope", x: 0, z: 0, ry: 0 }, null, 7] }]) j.room.restoreRun({ cars: junk });
+  assert.deepEqual([j.rv().x, j.rv().z, !!j.rv().wreck], [RV_SPOT.x, RV_SPOT.z, false], "Rover stays at the camp");
+  assert.equal(j.room.fullState().cars.length, 1, "no police car, no unknown model");
+  const b = setup();
+  b.room.restoreRun({ cars: { bought: Array.from({ length: 30 }, () => ({ model: "putt", color: "#bad", x: 1e9, z: 0, ry: 0, hp: 1e9 })) } });
+  const cars = b.room.fullState().cars.filter((c) => c.id !== RV_ID);
+  assert.ok(cars.length < 30 && cars.length > 0, "capped at the lot size");
+  assert.ok(cars.every((c) => c.color === carSpec("putt")!.colors[0] && c.x <= TOWN_BOUNDS.maxX && c.hp === undefined), "color, bounds and hp validated");
 });
