@@ -3,6 +3,13 @@
 Newest first. Each: what, why, what else was considered. Made overnight on 2026-12-09 while Jack
 slept; he was asked these in chat with these defaults.
 
+## 0016 The story: chapters, crew jobs, never mandatory (ticket ST1, docs/spec/story.md)
+- 2026-12-10: one story per crew, run by the host (shared/room/story.ts, data in shared/story.ts), saved with the run; `chapter` is in the room state. Chapter gating owns only the table limits ($25/$50/$250/$1,000/none) and the high-limit room (closed before ch4, $50,000 cash in ch4, open from ch5). Nothing else is ever locked.
+- 2026-12-10: the story is the expected path, never mandatory (Jack: "like GTA or Schedule 1"): missions wait, no forced police tip-off, chapter scenes wait until most of the crew meets at the chapter's spot or votes to watch; the goal panel and pin can be untracked in phone > Story.
+- 2026-12-10: crew jobs (Jack: co-op must be "really a thing"): a mission can have `parts` with a `role` (seller, driver, brewer, buyer, muscle, high roller) done at the same time by different players; counts scale with crew size; the done line names who did a part. CO1 can hang pings and teamwork bonuses on `role`.
+- 2026-12-10: a game day is 40 real minutes (was 24); reaching Fortune Bay after 16:00 sleeps the crew to 08:00, so the city starts in daylight. Old saves with dayMinutes 24 load as 40 (settings allow 20/40/60).
+- 2026-12-10: avatar glasses sit at the eye style's height (the kit's glasses were modelled for one eye height).
+
 ## 0015 Potions are the main game: street selling, mixing, the empire (ticket EMP1, Jack's class playtest)
 - 2026-12-10: any stranger on the street can be offered the potion in your hand (E): a price or a free sample. They buy, haggle once (down to what they'd pay), refuse, are broke, call you weird, or (cops/army within 25 m, jumpy tempers) threaten to call the police, which gives light heat. Pay by temper (grumpy x0.8 .. shady x1.25), keenness 30-90% (+30% for a sample), richer districts +10% each, better quality +8% a tier. One answer per stranger for 90 s.
 - 2026-12-10: buyers drink on the spot: everyone sees the drink anim, then 1.3 s later the effect on the stranger for 30 s (eyes red/spiral/glowing, tiny/big head, tint or rainbow, float, bounce, wobble, shiver, moonwalk, sparkles, a line). Players who drink show the same look to the crew. The tint shows on the skinned kit characters only (procedural fallback avatars keep their colour).

@@ -59,11 +59,10 @@ paying Sal at his office.
 | # | Mission | Where | Why |
 |---|---|---|---|
 | 1 | Meet Nana Dot at blackjack table 2 | The House | Nana: "Table two. I'm the one knitting." In person: "Old Town is thirsty and I'm too old to carry crates. You brew, I'll make introductions." |
-| 2 | Sell potions to city customers (3) | Old Town (they text you) | Nana: "I gave your number to some friends. Your phone will buzz. Be nice, be on time." |
-| 3 | Steal a faster car | any street | Nana: "You can't do deliveries in a house on wheels, dear. Borrow a car. Permanently." |
-| 4 | Rob a shop | a corner shop | Sal: "Interest went up. Don't ask why. You need quick cash: the corner shops keep it in the till." |
-| 5 | Lose the cops | wherever they find you | Nana: "Someone tipped off the police about a fizz crew. Here they come. Break their line of sight, hide, wait it out." (The tip-off gives the crew a star if nobody has one.) |
-| 6 | Pay Sal $1,000 at his office | Sal's office | Sal: "Come and see me. Bring $1,000. I've missed your faces." |
+| 2 | **Crew job: get the business going.** Seller: sell potions in the city (3, scaled). Driver: steal a faster car. | Old Town, any street | Nana: "I gave your number to some friends, and you can't do deliveries in a house on wheels. Some of you sell, one of you borrows a car. Permanently." |
+| 3 | Rob a shop | a corner shop | Sal: "Interest went up. Don't ask why. You need quick cash: the corner shops keep it in the till." |
+| 4 | Lose the cops | wherever they find you | Nana: "Every crew gets chased sooner or later, dears. When the police come, break their line of sight, hide, wait it out." (It waits for the crew's own chase: a robbery usually starts one. Nobody gets a star forced on them.) |
+| 5 | Pay Sal $1,000 at his office | Sal's office | Sal: "Come and see me. Bring $1,000. I've missed your faces." |
 
 Story moment: **Moving Up** (about 12 s). Sal in his office counting the crew's money: "They paid? They PAID. The
 Owner won't like this." A ginger tail flicks off his desk. Nana: "You need a real base, dears. And a real lab."
@@ -77,9 +76,9 @@ Table limit $250. Teaches: homes, the home lab, mixing, the copper cauldron, reg
 |---|---|---|---|
 | 1 | Buy a home | Home Sweet Loan Realty or any FOR SALE sign | Nana: "A crew needs a front door. Penny Lane at Home Sweet Loan sells anything with walls." |
 | 2 | Set up a home lab (place lab gear) | your home | Nana: "No nosy neighbours smell a home lab. Put some gear in." |
-| 3 | Brew a mixed potion (2+ mix-ins) | any brew station | Nana: "Now the good stuff. One mix-in is a drink. Two is a personality." |
-| 4 | Install a Copper Cauldron | any brew station | Nana: "Bigger batches. My old cauldron's for sale, cash only, no refunds, $750." |
-| 5 | Keep the regulars happy: sell 5 potions | wherever they text | Nana: "Word's getting round. Don't keep them waiting." (EMP1 hook: becomes "Hire your first dealer" once dealers exist.) |
+| 3 | **Crew job: kit out the lab.** Brewer: brew a mixed potion (2+ mix-ins). Buyer: install a Copper Cauldron ($750). | any brew station | Nana: "Now the good stuff: one mix-in is a drink, two is a personality. And bigger batches, dears: my old cauldron is for sale. Cash only, $750." |
+| 4 | Keep the regulars happy: sell 5 potions (scaled) | wherever they text | Nana: "Word's getting round. Don't keep them waiting." |
+| 5 | Hire your first dealer (EMP1) | phone > Fizz Biz | Nana: "You can't be on every corner, dears. Hire a dealer: they sell to your regulars while you sleep. I put a word in for you." (Nana's word = enough rep for Corner Brewer.) |
 
 Story moment: **Mindset Fizz** (about 12 s). A Team Momentum van, a billboard of Chad Momentum's teeth, Chad to
 camera: "Hey, losers! Team Momentum owns this town now. Mindset Fizz: it's not a potion, it's an OPPORTUNITY."
@@ -92,11 +91,10 @@ only.
 
 | # | Mission | Where | Why |
 |---|---|---|---|
-| 1 | Knock out Team Momentum's coaches (3) | Downtown | Nana: "Chad's coaches are pushing Mindset Fizz on our customers. Go and have a word. A firm word." |
-| 2 | Sell 4 potions to win your customers back | wherever they text | Nana: "Remind Old Town what real fizz tastes like." |
-| 3 | Raid Team Momentum's stash house (loot anything inside) | a house in town | Nana: "Their stock sits in a house in the suburbs. It would be a shame if it went missing." |
-| 4 | Showdown: knock out Chad Momentum | the docks | Chad texts: "You want to talk business? Docks. Bring your A-game. I bring my A-game every day. It's called MINDSET." |
-| 5 | Make Chad talk | the docks | Chad, flat on the pier: "Fine! FINE! The Owner backs me. The Owner backs Sal. The Owner backs EVERYTHING. The Owner's in the high-limit room." |
+| 1 | **Crew job: take the streets back.** Muscle: knock out Team Momentum's 3 coaches. Seller: sell 4 potions (scaled) to win the customers back. | Downtown | Nana: "Chad's coaches are pushing Mindset Fizz on our customers. Some of you have a firm word with them; the rest of you remind this town what real fizz tastes like." |
+| 2 | Raid Team Momentum's stash house (loot anything inside) | a house in town | Nana: "Their stock sits in a house in the suburbs. It would be a shame if it went missing." |
+| 3 | Showdown: knock out Chad Momentum | the docks | Chad texts: "You want to talk business? Docks. Bring your A-game. I bring my A-game every day. It's called MINDSET." |
+| 4 | Make Chad talk | the docks | Chad, flat on the pier: "Fine! FINE! The Owner backs me. The Owner backs Sal. The Owner backs EVERYTHING. The Owner's in the high-limit room." |
 
 Story moment: **The House** (about 12 s). Night. The House's neon. Behind the velvet rope Monsieur Velours polishes
 a chip next to a velvet stool with something ginger on it. Velours: "They are coming, Monsieur. Shall I deal them
@@ -109,11 +107,10 @@ No table limit. Nana's VIP pass gets the crew past the velvet rope. GTA heist sh
 | # | Mission | Where | Why |
 |---|---|---|---|
 | 1 | Scope out the high-limit room (get past the velvet rope) | The House | Nana: "Here's your VIP pass. Look at everything. Touch nothing. Yet." |
-| 2 | Prep: steal a getaway car | any street | Nana: "We'll need something faster than a Rover when the alarms go off." |
-| 3 | Distraction: sit at Monsieur Velours' high-limit table | the high-limit room | Nana: "Velours can't resist a whale. Keep him busy while I open the vault's back door." |
-| 4 | Crack the Owner's vault (hold E at the vault door) | The House, by the cage | Nana: "Vault's open a crack. Sal's ledger is in there, with your IOU in it. Shred it. Take what you can carry." Shredding the IOU clears the debt and pays out. The alarm gives you stars. |
-| 5 | Get away: lose the cops | anywhere | Nana: "RUN, dears. Run like I'm watching." |
-| 6 | Face the Owner (talk to the cat on the velvet stool) | The House, by the bar | Sal: "The Owner wants to see you. Bring nothing. Don't touch the tail." |
+| 2 | **Crew job: heist prep.** Driver: steal a getaway car. High roller: sit at Monsieur Velours' high-limit table. | any street, the high-limit room | Nana: "Two jobs, dears. One of you gets us something faster than a Rover. One of you sits with Velours: he can't resist a whale, and I need him busy while I open the vault's back door." |
+| 3 | Crack the Owner's vault (hold E at the vault door) | The House, by the cage | Nana: "Vault's open a crack. Sal's ledger is in there, with your IOU in it. Shred it. Take what you can carry." Shredding the IOU clears the debt and pays out. The alarm gives you stars. |
+| 4 | Get away: lose the cops | anywhere | Nana: "RUN, dears. Run like I'm watching." |
+| 5 | Face the Owner (talk to the cat on the velvet stool) | The House, by the bar | Sal: "The Owner wants to see you. Bring nothing. Don't touch the tail." |
 
 Finale scene **House Money** (about 20 s): the cat's ledger, Velours translating ("Mr. Whiskers says: well played.
 The House... respects you. Also, you are banned from the buffet."), Sal shrugging "Sal still loves you", Nana
@@ -121,6 +118,21 @@ retiring for real (for a week), credits over a dawn flyover, then FREE PLAY: the
 the table limits are gone, and the crew keeps playing.
 
 ## How it plays
+
+- **The story is the expected path, never mandatory (GTA, Schedule 1).** Every system works off-story at any time:
+  cars, shops, homes, potions, robbing, the map. Missions wait patiently: nothing times out and nothing is forced on
+  the crew mid-play (no surprise police tip-off, no scene in the middle of a chase). The only story gates are the
+  table limits and the high-limit room (Jack's choice). The goal panel and the GPS pin are a suggestion: phone >
+  Story turns tracking off (saved per player) and back on, points the GPS at the story, or votes to watch a scene.
+- **Crew jobs.** One mission per chapter after the first is a crew job: parts different players do at the same time
+  (one sells while one steals a car; one brews while one buys the cauldron; muscle fights while sellers sell; a
+  driver steals the getaway car while a high roller keeps Velours busy). Every part has a `role` label for the HUD
+  and for CO1's later teamwork bonuses; anyone can still do any part, and solo you do them in turn. Counts scale
+  with the crew (x 0.6 + 0.1 x players). The goal panel lists the parts with a tick each; MISSION COMPLETE names
+  everyone who did a part ("Get the business going (Ann, Ben, Cal)"), and the chapter card says "starring" the crew.
+- **Chapter scenes wait for the crew.** Finishing a chapter unlocks the next one: a card says where to meet (Nana's
+  table, Sal's office, downtown, the velvet rope; the finale by the Owner). The scene rolls when more than half
+  the crew is at that spot or has voted to watch (phone > Story); the next chapter's missions start after it.
 
 - **One story per crew, run by the host.** Chapter, mission and progress live in the story room module
   (shared/room/story.ts) and are saved with saveRun / restoreRun, so a reload or "Continue crew" keeps them.

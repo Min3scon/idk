@@ -10,8 +10,8 @@ import { inHighLimit } from "../house";
 import { isLab } from "../lab";
 import { RANKS } from "../potions";
 import {
-  CAMPER_SALE, CAST, CAST_IDLE, CAT_STOOL, CHAPTERS, FORTUNE_BAY, FREE_PLAY, NANA, SCENE_LEN, STASH_BUILDING, STORY_DEBT_FIRST,
-  maxBet, missionAt, needFor, type CastId, type SceneId, type StoryEv,
+  CAMPER_SALE, CAST, CAST_IDLE, CAT_STOOL, CHAPTERS, END_MEET, FORTUNE_BAY, FREE_PLAY, NANA, SCENE_LEN, STASH_BUILDING, STORY_DEBT_FIRST,
+  goalsOf, maxBet, missionAt, needFor, type CastId, type SceneId, type StoryEv,
 } from "../story";
 import { clamp, num, type Player, type RoomApi, type RoomModule } from "./module";
 import type { EconomyModule } from "./economy";
@@ -30,19 +30,27 @@ export type StoryClientMsg =
   | { t: "story_act"; id: string }
   /** Vote to skip the scene that's playing (on = holding skip). */
   | { t: "story_skip"; on: boolean }
+  /** Vote to watch the chapter's waiting scene now (instead of meeting at its spot). */
+  | { t: "story_watch"; on: boolean }
   /** Host only (debug): jump to a chapter and mission. */
   | { t: "story_jump"; ch: number; m: number };
-export type StoryServerMsg = { t: "story"; ev: "line"; who: string; text: string };
+export type StoryServerMsg =
+  | { t: "story"; ev: "line"; who: string; text: string }
+  /** A mission is done; who = the crew members who did a part of it. */
+  | { t: "story"; ev: "done"; title: string; who: string[] };
 
 export interface StoryPublic {
-  ch: number; m: number; count: number; need: number;
+  /** Progress per goal: one for a one-step mission, one per part for a crew mission. */
+  ch: number; m: number; count: number[]; need: number[];
   /** The scene everyone is watching: started at room time `at`; votes to skip of `need`. */
   cut: { id: SceneId; at: number; votes: number; need: number } | null;
+  /** The chapter's scene, waiting: `ready` crew members are at its spot or voted to watch, of `need`. */
+  pending: { id: SceneId; ready: number; need: number } | null;
 }
 
 /** Bet messages and where their stake is. */
 const BETS = new Set(["bj_bet", "rl_bet", "play", "horse_bet", "pk_ante", "rr_bet", "wofb_bet"]);
-const VAULT_PAY = 5000, VAULT_STARS = 3, TIP_MS = 15_000, ACT_R = 3.5;
+const VAULT_PAY = 5000, VAULT_STARS = 3, ACT_R = 3.5, MEET_R = 10;
 const money = (n: number) => `$${n.toLocaleString("en-US")}`;
 
 export class StoryModule implements RoomModule {
@@ -50,11 +58,15 @@ export class StoryModule implements RoomModule {
   private api!: RoomApi;
   ch = 1;
   m = 0;
-  count = 0;
-  need = 1;
-  private since = 0;
-  private tipped = false;
+  count: number[] = [0];
+  need: number[] = [1];
   private cut: { id: SceneId; at: number; votes: Set<string> } | null = null;
+  /** The chapter's scene waiting for the crew, and who voted to watch it now. */
+  pending: SceneId | null = null;
+  private watch = new Set<string>();
+  private ready = 0;
+  /** Names of the crew members who did part of the current mission (the done line names them). */
+  private who = new Set<string>();
   /** npc id -> who, for the story characters out in the world. */
   private cast = new Map<string, CastId>();
   private counted = new Set<string>();
@@ -71,8 +83,8 @@ export class StoryModule implements RoomModule {
   }
 
   private potion(e: PotionEvent) {
-    if (e.ev === "sale") { this.hit("sell"); this.hit("camper"); }
-    else if (e.ev === "dealer") this.hit("hire");
+    if (e.ev === "sale") { this.hit("sell", 1, e.by); this.hit("camper", 1, e.by); }
+    else if (e.ev === "dealer") this.hit("hire", 1, e.by);
   }
 
   get mission() { return missionAt(this.ch, this.m); }
@@ -82,29 +94,46 @@ export class StoryModule implements RoomModule {
 
   state(): Partial<RoomState> {
     const c = this.cut;
-    return { chapter: this.ch, story: { ch: this.ch, m: this.m, count: this.count, need: this.need, cut: c && { id: c.id, at: c.at, votes: c.votes.size, need: this.skipNeed() } } };
+    return { chapter: this.ch, story: {
+      ch: this.ch, m: this.m, count: [...this.count], need: [...this.need],
+      cut: c && { id: c.id, at: c.at, votes: c.votes.size, need: this.skipNeed() },
+      pending: this.pending && { id: this.pending, ready: this.ready, need: this.skipNeed() },
+    } };
   }
 
   // ---------------------------------------------------------------- progress
 
-  /** A story event happened (amount = how much of it). */
-  hit(ev: StoryEv, amount = 1) {
+  /** The current mission still waits for this event (its own, or an unfinished part's). */
+  wants(ev: StoryEv) {
     const ms = this.mission;
-    if (!ms || ms.ev !== ev || this.cut || !this.playing()) return;
-    this.count = Math.min(this.need, this.count + amount);
-    if (this.count >= this.need) this.complete();
+    return !!ms && goalsOf(ms).some((g, k) => g.ev === ev && this.count[k] < this.need[k]);
+  }
+
+  /** A story event happened (amount = how much of it; by = the player who did it, if one did). Missions wait while
+   *  the chapter's scene waits or plays. */
+  hit(ev: StoryEv, amount = 1, by?: string | null) {
+    const ms = this.mission;
+    if (!ms || this.cut || this.pending || !this.playing()) return;
+    const k = goalsOf(ms).findIndex((g, i) => g.ev === ev && this.count[i] < this.need[i]);
+    if (k < 0) return;
+    this.count[k] = Math.min(this.need[k], this.count[k] + amount);
+    const p = by ? this.api.player(by) : undefined;
+    if (p) this.who.add(p.name);
+    if (this.count.every((c, i) => c >= this.need[i])) this.complete();
     else this.api.sendState();
   }
 
   private complete() {
     const ms = this.mission!;
+    this.api.send(null, { t: "story", ev: "done", title: ms.title, who: [...this.who] });
     if (ms.done) this.line(null, ms.done[0], ms.done[1]);
     this.m++;
     if (this.m >= (CHAPTERS[this.ch - 1]?.missions.length ?? 0)) {
       this.ch++;
       this.m = 0;
-      const scene = this.ch <= CHAPTERS.length ? CHAPTERS[this.ch - 1].scene : "end";
-      if (scene) this.cut = { id: scene, at: this.api.now(), votes: new Set() };
+      this.pending = (this.ch <= CHAPTERS.length ? CHAPTERS[this.ch - 1].scene : "end") ?? null;
+      this.watch.clear();
+      this.ready = 0;
       if (this.ch === 2) this.daylight();
       this.api.send(null, { t: "feed", text: this.ch <= CHAPTERS.length ? `Chapter ${this.ch}: ${CHAPTERS[this.ch - 1].title}` : "The story is done. The city is yours.", kind: "big" });
     }
@@ -125,15 +154,15 @@ export class StoryModule implements RoomModule {
 
   /** Start the current mission: fresh count, its quota for this crew, its characters. */
   private begin() {
-    this.count = 0;
-    this.need = this.mission ? needFor(this.mission, this.crew().length) : 1;
-    this.since = this.api.now();
-    this.tipped = false;
+    const goals = this.mission ? goalsOf(this.mission) : [];
+    this.need = goals.length ? goals.map((g) => needFor(g, this.crew().length)) : [1];
+    this.count = this.need.map(() => 0);
+    this.who.clear();
     this.counted.clear();
     this.lastDebt = this.api.mod<EconomyModule>("economy")?.debt ?? -1;
     // Nana vouches for the crew, so the dealer mission never waits on a rank they haven't reached.
     const pm = this.api.mod<PotionsModule>("potions");
-    if (this.mission?.ev === "hire" && pm && pm.rep < RANKS[1].rep) pm.addRep(RANKS[1].rep - pm.rep);
+    if (this.wants("hire") && pm && pm.rep < RANKS[1].rep) pm.addRep(RANKS[1].rep - pm.rep);
     this.syncCast();
     this.api.sendState();
   }
@@ -170,6 +199,7 @@ export class StoryModule implements RoomModule {
     switch (msg.t) {
       case "story_act": this.act(p, msg.id); return true;
       case "story_skip": this.vote(p, msg.on === true); return true;
+      case "story_watch": if (this.pending && !this.cut) { if (msg.on === true) this.watch.add(p.id); else this.watch.delete(p.id); this.meet(); } return true;
       case "story_jump": this.jump(p, msg.ch, msg.m); return true;
     }
     return false;
@@ -189,32 +219,32 @@ export class StoryModule implements RoomModule {
     if (!who) return false;
     const npcs = this.api.mod<NpcsModule>("npcs"), n = npcs?.get(id as string);
     if (!n || Math.hypot(n.x - p.x, n.z - p.z) > TALK_RANGE) return true;
-    const ms = this.mission, say = (text: string) => { npcs!.say(n.id, text); this.line(p.id, CAST[who].name, text); };
+    const say = (text: string) => { npcs!.say(n.id, text); this.line(p.id, CAST[who].name, text); };
     if (n.mood === "busy" && !n.y) n.ry = Math.atan2(p.x - n.x, p.z - n.z);
-    if ((who === "twinA" || who === "twinB") && ms?.ev === "camper") {
+    if ((who === "twinA" || who === "twinB") && this.wants("camper") && !this.pending) {
       const inv = this.api.mod<InventoryModule>("inventory"), s = inv?.inHand(p.id);
       if (s?.id === "potion") {
         inv.takeHand(p.id, 1);
         const value = num(s.data?.value) ? s.data.value : 30;
         this.api.give(p.id, clamp(Math.round(value), 20, 90), "potion sale");
         say(CAMPER_SALE[Math.floor(this.api.rng() * CAMPER_SALE.length)]);
-        this.hit("camper");
+        this.hit("camper", 1, p.id);
         return true;
       }
-    } else if (who === "knuckles" && ms?.ev === "knuckles") {
+    } else if (who === "knuckles" && this.wants("knuckles") && !this.pending) {
       const eco = this.api.mod<EconomyModule>("economy");
       if (this.api.take(p.id, STORY_DEBT_FIRST, "paid Knuckles")) {
         eco.debt = Math.max(0, eco.debt - STORY_DEBT_FIRST);
         this.lastDebt = eco.debt;
         say("Thank you. Sal will be so happy. I might cry anyway.");
-        this.hit("knuckles");
+        this.hit("knuckles", 1, p.id);
         return true;
       }
       say(`$${STORY_DEBT_FIRST} cash, please. Sell some fizz first. I'll wait. *sniff*`);
       return true;
-    } else if (who === "chad" && ms?.ev === "chad_talk") {
+    } else if (who === "chad" && this.wants("chad_talk") && !this.pending) {
       say("Okay, okay! I talk! Stop looking at me like that!");
-      this.hit("chad_talk");
+      this.hit("chad_talk", 1, p.id);
       return true;
     }
     say(CAST_IDLE[who][Math.floor(this.api.rng() * CAST_IDLE[who].length)]);
@@ -223,12 +253,12 @@ export class StoryModule implements RoomModule {
 
   private act(p: Player, id: unknown) {
     const near = (o: { x: number; z: number }, r = ACT_R) => Math.hypot(o.x - p.x, o.z - p.z) <= r;
-    const ev = this.mission?.ev;
-    if (id === "nana" && ev === "nana") {
+    if (this.pending || this.cut) return;
+    if (id === "nana" && this.wants("nana")) {
       const t = TABLES.find((s) => s.id === "bj-2");
-      if (t && near(t, t.reach + 1.5)) this.hit("nana");
-    } else if (id === "cat" && ev === "cat" && near(CAT_STOOL)) this.hit("cat");
-    else if (id === "vault" && ev === "vault" && near({ x: VAULT.x, z: VAULT.z + 1 })) this.vault(p);
+      if (t && near(t, t.reach + 1.5)) this.hit("nana", 1, p.id);
+    } else if (id === "cat" && this.wants("cat") && near(CAT_STOOL)) this.hit("cat", 1, p.id);
+    else if (id === "vault" && this.wants("vault") && near({ x: VAULT.x, z: VAULT.z + 1 })) this.vault(p);
   }
 
   /** The heist: the crew's IOU is shredded (debt cleared), cash for whoever cracked it, and the alarm. */
@@ -243,7 +273,7 @@ export class StoryModule implements RoomModule {
     }
     this.api.give(p.id, VAULT_PAY, "the Owner's vault");
     this.api.mod<WantedModule>("wanted")?.set(p.id, VAULT_STARS);
-    this.hit("vault");
+    this.hit("vault", 1, p.id);
   }
 
   private skipNeed() { return Math.floor(this.crew().length / 2) + 1; }
@@ -257,8 +287,21 @@ export class StoryModule implements RoomModule {
 
   private endCut() {
     this.cut = null;
-    this.since = this.api.now();
     this.api.sendState();
+  }
+
+  /** Most of the crew is at the chapter's spot or voted to watch: roll the scene (missions wait for it). */
+  private meet() {
+    if (!this.pending || this.cut) return;
+    const spot = this.ch <= CHAPTERS.length ? CHAPTERS[this.ch - 1].meet : END_MEET;
+    const crew = this.crew(), ready = crew.filter((p) => this.watch.has(p.id) || (!!spot && !p.realm && Math.hypot(p.x - spot.x, p.z - spot.z) <= MEET_R)).length;
+    if (ready >= this.skipNeed()) {
+      this.cut = { id: this.pending, at: this.api.now(), votes: new Set() };
+      this.pending = null;
+      this.watch.clear();
+      this.ready = 0;
+      this.api.sendState();
+    } else if (ready !== this.ready) { this.ready = ready; this.api.sendState(); }
   }
 
   private jump(p: Player, ch: unknown, m: unknown) {
@@ -266,20 +309,21 @@ export class StoryModule implements RoomModule {
     this.ch = clamp(ch as number, 1, FREE_PLAY);
     this.m = clamp(m as number, 0, Math.max(0, (CHAPTERS[this.ch - 1]?.missions.length ?? 1) - 1));
     this.cut = null;
+    this.pending = null;
     this.begin();
   }
 
   /** What other modules said: the events most missions wait for. */
   observe(to: string | null, m: ServerMsg) {
     switch (m.t) {
-      case "potion_fx": if (this.api.player(m.id)) this.hit("drink"); break;
-      case "car_promoted": this.hit("steal"); break;
-      case "shop": if (m.ev === "robbed") this.hit("rob"); break;
-      case "escaped": this.hit("escape"); break;
+      case "potion_fx": if (this.api.player(m.id)) this.hit("drink", 1, m.id); break;
+      case "car_promoted": this.hit("steal", 1, to); break;
+      case "shop": if (m.ev === "robbed") this.hit("rob", 1, m.by); break;
+      case "escaped": this.hit("escape", 1, m.id); break;
       case "busted":
-        if (this.mission?.ev === "escape") { this.line(null, NANA, "Busted? On my watch? Pay the fine, dear, and let's call that a lesson."); this.hit("escape"); }
+        if (this.wants("escape") && !this.pending && !this.cut) { this.line(null, NANA, "Busted? On my watch? Pay the fine, dear, and let's call that a lesson."); this.hit("escape", 1, m.id); }
         break;
-      case "interior": if (m.ev === "looted" && this.api.mod<InteriorsModule>("interiors")?.buildingOf(m.by) === STASH_BUILDING) this.hit("loot_stash"); break;
+      case "interior": if (m.ev === "looted" && this.api.mod<InteriorsModule>("interiors")?.buildingOf(m.by) === STASH_BUILDING) this.hit("loot_stash", 1, m.by); break;
     }
   }
 
@@ -293,46 +337,42 @@ export class StoryModule implements RoomModule {
     this.nextPoll = now + 1000;
     if (this.castFor !== this.ch + "." + this.m) this.syncCast();
     else if (this.mission?.cast) this.keepCast();
+    this.payments(); // keeps the debt mark current; hit() ignores it while a scene waits or plays
+    if (this.pending) return this.meet();
     const ms = this.mission;
     if (!ms || this.cut) return;
-    const crew = this.crew(), ev = ms.ev;
-    if (ev === "escape" && !this.tipped && now - this.since > TIP_MS) this.tipOff(crew);
-    this.poll(ev, crew);
+    const crew = this.crew();
+    goalsOf(ms).forEach((g, k) => { if (this.count[k] < this.need[k]) this.poll(g.ev, crew); });
   }
 
   /** Respawn a story character who went missing (a new host, a wander-off): only while their mission runs. */
   private keepCast() {
     const npcs = this.api.mod<NpcsModule>("npcs");
     if (!npcs || !this.mission?.cast) return;
-    const ko = this.mission.ev === "ko_coach" || this.mission.ev === "ko_chad";
+    const ko = goalsOf(this.mission).some((g) => g.ev === "ko_coach" || g.ev === "ko_chad");
     for (const [id, who] of this.cast) {
       const n = npcs.get(id);
       if (ko && (!n || n.mood === "ko" || n.mood === "dead") && !this.counted.has(id)) {
         this.counted.add(id);
-        if (who === "chad" ? this.mission.ev === "ko_chad" : who === "coach" && this.mission.ev === "ko_coach") this.hit(who === "chad" ? "ko_chad" : "ko_coach");
+        this.hit(who === "chad" ? "ko_chad" : "ko_coach");
       }
       if (!n && !ko) this.cast.delete(id);
     }
     if (!ko && this.mission?.cast && this.cast.size < this.mission.cast.length) this.syncCast();
   }
 
-  /** Nana's "here come the police": nobody had stars when the mission started, so someone gets a tip-off. */
-  private tipOff(crew: Player[]) {
-    this.tipped = true;
-    const wanted = this.api.mod<WantedModule>("wanted");
-    if (!wanted || crew.some((p) => wanted.stars(p.id) > 0)) return;
-    const out = crew.filter((p) => !p.realm);
-    const p = out[Math.floor(this.api.rng() * out.length)];
-    if (p) wanted.alarm({ kind: "fizz", x: p.x, z: p.z, by: p.id });
+  /** Money off the debt counts for "pay Sal": the office, the crew bank's wire, a collection. */
+  private payments() {
+    const eco = this.api.mod<EconomyModule>("economy");
+    if (eco && this.lastDebt >= 0 && eco.debt < this.lastDebt) this.hit("pay_sal", this.lastDebt - eco.debt);
+    if (eco) this.lastDebt = eco.debt;
   }
 
+  /** Missions you can see from the room's state rather than an event. */
   private poll(ev: StoryEv, crew: Player[]) {
-    const eco = this.api.mod<EconomyModule>("economy");
-    if (eco && this.lastDebt >= 0 && eco.debt < this.lastDebt) this.hit("pay_sal", this.lastDebt - eco.debt); // the office, a collection, the bank...
-    if (eco) this.lastDebt = eco.debt;
     switch (ev) {
-      case "brew": { const inv = this.api.mod<InventoryModule>("inventory"); if (crew.some((p) => inv?.has(p.id, "potion"))) this.hit("brew"); break; }
-      case "rover_city": { const rv = this.api.mod<CarsModule>("cars")?.rv(); if (rv && Math.hypot(rv.x - FORTUNE_BAY.x, rv.z - FORTUNE_BAY.z) < 80 && Math.abs(rv.speed) < 2) this.hit("rover_city"); break; }
+      case "brew": { const inv = this.api.mod<InventoryModule>("inventory"), p = crew.find((q) => inv?.has(q.id, "potion")); if (p) this.hit("brew", 1, p.id); break; }
+      case "rover_city": { const rv = this.api.mod<CarsModule>("cars")?.rv(); if (rv && Math.hypot(rv.x - FORTUNE_BAY.x, rv.z - FORTUNE_BAY.z) < 80 && Math.abs(rv.speed) < 2) this.hit("rover_city", 1, rv.driver); break; }
       case "own_home": case "lab_gear": {
         const owned = Object.values(this.api.mod<HomesModule>("homes")?.state()?.homes?.owned ?? {});
         if (ev === "own_home" ? owned.length > 0 : owned.some((h) => h.furn.some((f) => isLab(f.kind)))) this.hit(ev);
@@ -340,15 +380,16 @@ export class StoryModule implements RoomModule {
       }
       case "mix": if (this.api.mod<PotionsModule>("potions")?.recipes.some((r) => r.mix.length >= 2)) this.hit("mix"); break;
       case "cauldron": if ((this.api.mod<PotionsModule>("potions")?.cauldron ?? 0) >= 1) this.hit("cauldron"); break;
-      case "rope": if (crew.some((p) => inHighLimit(p.x, p.z))) this.hit("rope"); break;
-      case "nana": if (crew.some((p) => p.seat?.table === "bj-2")) this.hit("nana"); break;
-      case "sit_high": if (crew.some((p) => p.seat && TABLES.find((s) => s.id === p.seat!.table)?.zone === "high")) this.hit("sit_high"); break;
+      case "rope": { const p = crew.find((q) => inHighLimit(q.x, q.z)); if (p) this.hit("rope", 1, p.id); break; }
+      case "nana": { const p = crew.find((q) => q.seat?.table === "bj-2"); if (p) this.hit("nana", 1, p.id); break; }
+      case "sit_high": { const p = crew.find((q) => q.seat && TABLES.find((s) => s.id === q.seat!.table)?.zone === "high"); if (p) this.hit("sit_high", 1, p.id); break; }
     }
   }
 
   // ---------------------------------------------------------------- save
 
-  saveRun() { return { ch: this.ch, m: this.m, count: this.count, need: this.need }; }
+  /** A scene that was playing comes back as waiting. */
+  saveRun() { return { ch: this.ch, m: this.m, count: [...this.count], need: [...this.need], pending: this.cut?.id ?? this.pending }; }
 
   /** Untrusted (a browser's storage): clamp everything. A scene that was playing is skipped. */
   restoreRun(data: unknown) {
@@ -356,8 +397,14 @@ export class StoryModule implements RoomModule {
     const d = data as Record<string, unknown>, int = (v: unknown) => (Number.isInteger(v) ? (v as number) : 0);
     this.ch = clamp(int(d.ch) || 1, 1, FREE_PLAY);
     this.m = clamp(int(d.m), 0, Math.max(0, (CHAPTERS[this.ch - 1]?.missions.length ?? 1) - 1));
-    this.need = clamp(int(d.need) || 1, 1, 1e6);
-    this.count = clamp(int(d.count), 0, this.need - 1);
+    const goals = this.mission ? goalsOf(this.mission) : [], arr = (v: unknown) => (Array.isArray(v) ? v : [v]);
+    this.need = goals.length ? goals.map((g, k) => clamp(int(arr(d.need)[k]) || needFor(g, 1), 1, 1e6)) : [1];
+    this.count = this.need.map((n, k) => clamp(int(arr(d.count)[k]), 0, n));
+    if (this.count.every((c, k) => c >= this.need[k])) this.count[0] = this.need[0] - 1; // done missions finish on the next event
+    const scenes: unknown[] = ["ch2", "ch3", "ch4", "ch5", "end"];
+    this.pending = scenes.includes(d.pending) ? (d.pending as SceneId) : null;
+    this.watch.clear();
+    this.who.clear();
     this.cut = null;
     for (const id of this.cast.keys()) this.api.mod<NpcsModule>("npcs")?.remove(id);
     this.cast.clear();

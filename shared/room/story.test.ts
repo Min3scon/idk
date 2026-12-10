@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { Room } from "../room";
 import type { Look, ServerMsg } from "../protocol";
 import type { RoomApi, RoomModule } from "./module";
-import { CAST, CHAPTERS, STORY_DEBT_FIRST } from "../story";
+import { CAST, CAT_STOOL, CHAPTERS, STORY_DEBT_FIRST } from "../story";
 import { TABLES, VAULT } from "../layout";
 import type { StoryModule } from "./story";
 import type { EconomyModule } from "./economy";
@@ -44,7 +44,7 @@ test("a new run starts at chapter 1, mission 1 and the room state says so", () =
   assert.deepEqual(s.at(), [1, 0]);
   const st = s.room.fullState();
   assert.equal(st.chapter, 1);
-  assert.deepEqual(st.story, { ch: 1, m: 0, count: 0, need: 1, cut: null });
+  assert.deepEqual(st.story, { ch: 1, m: 0, count: [0], need: [1], cut: null, pending: null });
 });
 
 test("bets over the chapter's limit are turned away; the host's jump to chapter 5 lifts it, a guest can't jump", () => {
@@ -97,7 +97,7 @@ test("chapter 1: taste-test, sell to the Gravel Twins with a potion in hand, pay
   // empty hands: just chat
   Object.assign(s.p(a), { x: twin.x + 1, z: twin.z });
   s.room.handle(a, { t: "npc_talk", id: twin.id });
-  assert.equal(s.story().count, 0);
+  assert.deepEqual(s.story().count, [0]);
   const inv = s.mod<InventoryModule>("inventory");
   inv.add(a, "potion", 3, { name: "Test Fizz", base: "fizz", effects: ["burps"], value: 40 });
   s.room.handle(a, { t: "inv_select", slot: 0 });
@@ -105,8 +105,8 @@ test("chapter 1: taste-test, sell to the Gravel Twins with a potion in hand, pay
   s.room.handle(a, { t: "npc_talk", id: twin.id });
   assert.equal(s.p(a).cash, cash + 40);
   assert.equal(inv.count(a, "potion"), 2);
-  assert.equal(s.story().count, 1);
-  assert.equal(s.story().need, 2); // 3 x 0.7 for a crew of one
+  assert.deepEqual(s.story().count, [1]);
+  assert.deepEqual(s.story().need, [2]); // 3 x 0.7 for a crew of one
   s.room.handle(a, { t: "npc_talk", id: twin.id });
   assert.deepEqual(s.at(), [1, 3], "on to Knuckles");
   s.advance(1100);
@@ -123,62 +123,106 @@ test("chapter 1: taste-test, sell to the Gravel Twins with a potion in hand, pay
   assert.deepEqual(s.at(), [1, 4]);
 });
 
-test("finishing a chapter plays its scene; it ends when more than half the crew votes to skip", () => {
+test("a chapter's scene waits until most of the crew meets at its spot or votes to watch; skip is a crew vote", () => {
   const s = setup();
   const a = s.join("a"), b = s.join("b");
   s.start(a);
-  s.room.handle(a, { t: "story_jump", ch: 2, m: 2 }); // steal a car
-  s.api().send(a, { t: "car_promoted", local: 1, id: "c1" });
-  assert.deepEqual(s.at(), [2, 3]);
+  Object.assign(s.p(a), { x: 300, z: -300 });
+  Object.assign(s.p(b), { x: 300, z: -300 });
   s.room.handle(a, { t: "story_jump", ch: 1, m: 4 });
   s.story().hit("rover_city");
   assert.deepEqual(s.at(), [2, 0]);
-  assert.equal(s.room.fullState().story!.cut!.id, "ch2");
-  s.story().hit("nana"); // nothing counts while the crew watches
+  assert.equal(s.room.fullState().story!.cut, null, "no scene forced on anyone mid-play");
+  assert.equal(s.room.fullState().story!.pending!.id, "ch2");
+  s.advance(60_000);
+  assert.equal(s.room.fullState().story!.cut, null, "it waits patiently");
+  s.story().hit("nana"); // the chapter's missions wait for its scene
   assert.deepEqual(s.at(), [2, 0]);
+  s.room.handle(a, { t: "story_watch", on: true });
+  assert.deepEqual([s.room.fullState().story!.pending!.ready, s.room.fullState().story!.pending!.need], [1, 2]);
+  const meet = CHAPTERS[1].meet!;
+  Object.assign(s.p(b), { x: meet.x + 2, z: meet.z, realm: null });
+  s.advance(1100);
+  assert.equal(s.room.fullState().story!.cut!.id, "ch2", "one voted, one walked in: the scene rolls");
+  assert.equal(s.room.fullState().story!.pending, null);
   s.room.handle(a, { t: "story_skip", on: true });
   assert.equal(s.room.fullState().story!.cut!.votes, 1);
   s.room.handle(b, { t: "story_skip", on: true });
   assert.equal(s.room.fullState().story!.cut, null);
   // and a scene nobody skips ends on its own
-  s.room.handle(a, { t: "story_jump", ch: 2, m: 5 });
+  s.room.handle(a, { t: "story_jump", ch: 2, m: 4 });
   s.story().hit("pay_sal", 5000);
+  s.room.handle(a, { t: "story_watch", on: true });
+  s.room.handle(b, { t: "story_watch", on: true });
   assert.equal(s.room.fullState().story!.cut!.id, "ch3");
   s.advance(14_000);
   assert.equal(s.room.fullState().story!.cut, null);
 });
 
-test("Nana's tip-off: nobody wanted 15 s into 'lose the cops', so someone gets a star; escaping finishes it", () => {
+test("'lose the cops' waits for the crew's own chase: nobody gets a star forced on them; escaping finishes it", () => {
   const s = setup();
   const a = s.join("a");
   s.start(a);
   Object.assign(s.p(a), { x: 300, z: -300 });
-  s.room.handle(a, { t: "story_jump", ch: 2, m: 4 });
-  s.advance(16_500);
-  assert.ok(s.mod<WantedModule>("wanted").stars(a) > 0);
+  s.room.handle(a, { t: "story_jump", ch: 2, m: 3 });
+  s.advance(30_000);
+  assert.equal(s.mod<WantedModule>("wanted").stars(a), 0);
+  assert.deepEqual(s.at(), [2, 3]);
   s.api().send(null, { t: "escaped", id: a, stars: 1, bonus: 0 });
-  assert.deepEqual(s.at(), [2, 5]);
+  assert.deepEqual(s.at(), [2, 4]);
+});
+
+test("crew jobs: parts different players do at once, counts scale with the crew, the done line names everyone; solo does every part", () => {
+  const s = setup();
+  const a = s.join("a"), b = s.join("b"), c = s.join("c");
+  s.start(a);
+  const pm = s.mod<PotionsModule>("potions");
+  s.room.handle(a, { t: "story_jump", ch: 2, m: 1 });
+  assert.deepEqual(s.story().need, [3, 1], "sell 3 x 0.9 for three players, one car");
+  s.api().send(b, { t: "car_promoted", local: 1, id: "c1" }); // b drives
+  assert.deepEqual(s.story().count, [0, 1]);
+  s.api().send(c, { t: "car_promoted", local: 1, id: "c2" }); // a second car doesn't count twice
+  assert.deepEqual(s.story().count, [0, 1]);
+  pm.emit({ ev: "sale", by: a, cash: 50, street: true, first: true }); // a and c sell
+  pm.emit({ ev: "sale", by: c, cash: 50, street: true, first: false });
+  assert.deepEqual(s.at(), [2, 1]);
+  pm.emit({ ev: "sale", by: a, cash: 50, street: true, first: false });
+  assert.deepEqual(s.at(), [2, 2]);
+  const done = [...s.sent].reverse().find((x) => x.msg.t === "story" && x.msg.ev === "done")!.msg as { title: string; who: string[] };
+  assert.equal(done.title, "Get the business going");
+  assert.deepEqual([...done.who].sort(), ["a", "b", "c"]);
+  // solo: one player does both parts in turn
+  const s2 = setup();
+  const d = s2.join("d");
+  s2.start(d);
+  s2.room.handle(d, { t: "story_jump", ch: 2, m: 1 });
+  for (let i = 0; i < s2.story().need[0]; i++) s2.mod<PotionsModule>("potions").emit({ ev: "sale", by: d, cash: 50, street: true, first: i === 0 });
+  assert.deepEqual(s2.at(), [2, 1]);
+  s2.api().send(d, { t: "car_promoted", local: 1, id: "c1" });
+  assert.deepEqual(s2.at(), [2, 2]);
 });
 
 test("the heist: cracking the vault clears the debt, pays out and brings the police", () => {
   const s = setup();
   const a = s.join("a");
   s.start(a);
-  s.room.handle(a, { t: "story_jump", ch: 5, m: 3 });
+  s.room.handle(a, { t: "story_jump", ch: 5, m: 2 });
   Object.assign(s.p(a), { x: VAULT.x + 10, z: VAULT.z + 1 });
   s.room.handle(a, { t: "story_act", id: "vault" });
-  assert.deepEqual(s.at(), [5, 3], "too far");
+  assert.deepEqual(s.at(), [5, 2], "too far");
   Object.assign(s.p(a), { x: VAULT.x, z: VAULT.z + 1.5 });
   const cash = s.p(a).cash;
   s.room.handle(a, { t: "story_act", id: "vault" });
   assert.equal(s.mod<EconomyModule>("economy").debt, 0);
   assert.equal(s.p(a).cash, cash + 5000);
   assert.equal(s.mod<WantedModule>("wanted").stars(a), 3);
-  assert.deepEqual(s.at(), [5, 4]);
-  // the last mission ends the story: the finale plays and free play follows
-  s.room.handle(a, { t: "story_jump", ch: 5, m: 5 });
-  s.story().hit("cat");
+  assert.deepEqual(s.at(), [5, 3]);
+  // the last mission ends the story: the finale plays (the crew is at the Owner) and free play follows
+  s.room.handle(a, { t: "story_jump", ch: 5, m: 4 });
+  Object.assign(s.p(a), { x: CAT_STOOL.x + 1, z: CAT_STOOL.z, realm: null });
+  s.room.handle(a, { t: "story_act", id: "cat" });
   assert.deepEqual(s.at(), [6, 0]);
+  s.advance(1100);
   assert.equal(s.room.fullState().story!.cut!.id, "end");
 });
 
@@ -186,14 +230,21 @@ test("progress is saved and restored; junk is clamped", () => {
   const s = setup();
   const a = s.join("a");
   s.start(a);
-  s.room.handle(a, { t: "story_jump", ch: 3, m: 4 });
+  s.room.handle(a, { t: "story_jump", ch: 3, m: 3 });
   s.story().hit("sell");
   const data = s.story().saveRun();
   const s2 = setup();
   s2.story().restoreRun(data);
-  assert.deepEqual([s2.story().ch, s2.story().m, s2.story().count], [3, 4, 1]);
-  s2.story().restoreRun({ ch: 99, m: -3, count: 1e9, need: "x" });
-  assert.deepEqual([s2.story().ch, s2.story().m, s2.story().count], [6, 0, 0]);
+  assert.deepEqual([s2.story().ch, s2.story().m, s2.story().count], [3, 3, [1]]);
+  // a crew job keeps each part's progress; a scene that was waiting still waits
+  s.room.handle(a, { t: "story_jump", ch: 3, m: 2 });
+  s.story().hit("cauldron");
+  s2.story().restoreRun({ ...s.story().saveRun(), pending: "ch3" });
+  assert.deepEqual([s2.story().m, s2.story().count, s2.story().pending], [2, [0, 1], "ch3"]);
+  s2.story().restoreRun({ ch: 99, m: -3, count: 1e9, need: "x", pending: "nope" });
+  assert.deepEqual([s2.story().ch, s2.story().m, s2.story().count, s2.story().pending], [6, 0, [0], null]);
+  s2.story().restoreRun({ ch: 2, m: 1, count: 4, need: 9 }); // an old save (one number): the first part keeps it
+  assert.deepEqual(s2.story().count, [4, 0]);
   s2.story().restoreRun(null);
   assert.equal(CHAPTERS.length, 5);
 });
@@ -203,10 +254,10 @@ test("EMP1 hooks: potion sales count for sell missions, Nana vouches for the dea
   const a = s.join("a");
   s.start(a);
   const pm = s.mod<PotionsModule>("potions");
-  s.room.handle(a, { t: "story_jump", ch: 3, m: 4 });
-  const need = s.story().need;
+  s.room.handle(a, { t: "story_jump", ch: 3, m: 3 });
+  const need = s.story().need[0];
   for (let i = 0; i < need; i++) pm.emit({ ev: "sale", by: a, cash: 50, street: true, first: i === 0 });
-  assert.deepEqual(s.at(), [3, 5]);
+  assert.deepEqual(s.at(), [3, 4]);
   assert.ok(pm.rep >= 60, "rank Corner Brewer: one dealer slot");
   pm.emit({ ev: "dealer", by: a, name: "Dee" });
   assert.deepEqual(s.at(), [4, 0]);
