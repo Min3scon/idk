@@ -3,7 +3,7 @@
 // along Dustbowl Hwy and dumps it in the desert. Dawn: the phone buzzes, Sal explains the debt (split screen), "the
 // city's that way", the camera cranes up and over Fortune Bay, HOUSE MONEY, and it settles behind you: control.
 // Everything visual is a function of the playhead (timeline.ts); the crew are the real players' looks (you star).
-import { BoxGeometry, Mesh, PerspectiveCamera, type Scene } from "three";
+import { BoxGeometry, Mesh, PerspectiveCamera, type MeshBasicMaterial, type Scene, type Sprite } from "three";
 import type { Anim, EmoteId, Look } from "../../shared/protocol";
 import { toWorld } from "../../shared/rv";
 import { HIGHWAY_LINES, groundY } from "../../shared/terrain";
@@ -11,19 +11,20 @@ import { CASINO_DOOR, RV_SPOT } from "../../shared/town";
 import { crowdCheer, crowdGroan } from "../audio/music";
 import { playSample } from "../audio/samples";
 import { createAvatar, type Avatar, type HeldItem } from "../avatar/avatar";
+import { createPuffs } from "../npc/net/puffs";
 import { createCarMesh, type CarMesh } from "../vehicles/models";
 import { createRvMesh } from "../vehicles/rv-mesh";
 import { toon } from "../world/materials";
 import { BOOTH, SET, TABLE_Y, WHEEL, ZERO_ANGLE, createCasinoSet } from "./set";
 import * as S from "./score";
-import { camAt, createPlayer, track, type Cue, type EaseName, type Keys, type Shot, type V3 } from "./timeline";
+import { camAt, createPlayer, rollSpeed, track, type Cue, type EaseName, type Keys, type Shot, type V3 } from "./timeline";
 import "./film.css";
 
 // ------------------------------------------------------------------ the beat sheet (seconds)
 export const T = {
   card: 0, ext: 2.4, wide: 5.6, bet: 8.8, ooh: 11.0, flick: 12.2, slow: 13.6, faces: 15.4, sal1: 16.6, drop: 17.4, zero: 18.6,
-  house: 20.0, gasp: 21.4, salIn: 23.6, out: 27.4, slam: 31.4, tow: 33.2, dump: 37.2, dawn: 41.6, groggy: 44.6, call: 47.0,
-  way: 57.2, crane: 58.8, fly: 61.8, home: 66.2, end: 69.4,
+  house: 20.0, gasp: 21.4, salIn: 23.6, out: 27.4, slam: 32.2, tow: 34.0, dump: 38.0, dawn: 42.4, groggy: 46.0, call: 48.4,
+  way: 58.6, crane: 60.2, fly: 63.2, home: 67.6, end: 70.8,
 };
 const LAND = 18.35; // the ball drops into zero
 
@@ -130,15 +131,27 @@ export function createFilm(d: FilmDeps) {
   const barMat = toon(0x2a2a30);
   const bar = new Mesh(new BoxGeometry(0.12, 0.12, 1), barMat);
   scene.add(bar);
+  // Sal's driver: a goon in shades at the limo's wheel (seat 0, sunk under the roof the way the game seats riders)
+  const driver = createAvatar(GOON(2), quality);
+  driver.setAnim("drive");
+  driver.root.position.set(limo.seats[0].x, -0.18, limo.seats[0].z);
+  limo.bodyRoll.add(driver.root);
+  // dust where the crew land at dawn: the NPC puffs, tinted sand (createPuffs adds its mesh to the scene last)
+  const dust = createPuffs(scene), dustMesh = scene.children[scene.children.length - 1] as Mesh;
+  (dustMesh.material as MeshBasicMaterial).color.set(0xf0d2a8);
+  const roll = { rover: { x: HOUSE_RV.x, z: HOUSE_RV.z }, limo: { x: 0, z: 0 } };
 
   // ---- who stands where. Crew i at the table (set), carried out by goon i (house), thrown out at dawn (camp).
   const seat = (i: number): V3 => s3([-0.55, 0.35, 1.2, 2.0][i], 0, 1.32);
   const camp = (i: number): V3 => c3([-3.3, -4.3, -3.0, -4.6][i], 0, [-0.8, -1.9, -2.7, -0.1][i]); // clear of the camp chairs and fire
-  const tossAt = (i: number) => T.out + 2.1 + i * 0.4;
+  const tossAt = (i: number) => T.out + 2.4 + i * 0.45; // wound up from 0.35 s before, lands 0.62 s after
+  const dawnOut = (i: number) => T.dawn + 1.5 + i * 0.4; // flung out of the door at dawn, lands 0.45 s after, bounces
   const goonWalk = (i: number) => ({ from: h3(-1.2 + i * 0.8, 0, 0.6), to: h3(DOOR_AT_HOUSE.x - 2.2 + i * 0.7, 0, DOOR_AT_HOUSE.z - CASINO_DOOR.z - 1.6 - (i % 2) * 0.6) });
   const goonRows = (i: number): Row[] => {
     const { from, to } = goonWalk(i), back = i < 2;
-    const booth = s3(back ? -5.6 + i * 2.6 : 4.6 + i * 0.4, 0, back ? -3.9 : -2.4 + i), stand = s3(-3.5 + i * 0.6, 0, -1.6 - (i % 2) * 0.7);
+    // goons 2-3 (bigger crews) wait under the sign, then flank Sal from behind, clear of shot 13's lens
+    const booth = back ? s3(-5.6 + i * 2.6, 0, -3.9) : s3(-1.0 + (i - 2) * 0.7, 0, -5.8);
+    const stand = back ? s3(-3.5 + i * 0.6, 0, -1.6 - i * 0.7) : s3(-2.3 + (i - 2) * 0.3, 0, -3.4 - (i - 2) * 0.5);
     return [
       at(0, booth, face(booth, s3(0, 0, 0))), at(T.salIn + 0.8, booth, face(booth, s3(0, 0, 0))), at(T.salIn + 2.6, stand, face(stand, seat(0))),
       ...jump(T.out - 0.01, from, face(from, to)), at(T.out + 2.0, to, face(from, to), "linear"),
@@ -149,26 +162,29 @@ export function createFilm(d: FilmDeps) {
   // ---------------------------------------------------------- crew
   crew.forEach((c, i) => {
     const me = i === 0, p = seat(i), ry = Math.PI, g = goonWalk(i), lift = 1.85;
-    const door = DOOR_AT_HOUSE, land: V3 = [door.x, 0.9, door.z];
-    const dawnDoor = c3(-1.4, 0.7, 1.35), spot = camp(i), out = T.dawn + 1.0 + i * 0.45, lie = Math.PI / 2 + i * 0.9;
+    const door = DOOR_AT_HOUSE, land: V3 = [door.x, 0.9, door.z], dl = Math.hypot(land[0] - g.to[0], land[2] - g.to[2]) || 1;
+    const back: V3 = [g.to[0] - ((land[0] - g.to[0]) / dl) * 0.4, lift + 0.25, g.to[2] - ((land[2] - g.to[2]) / dl) * 0.4];
+    const dawnDoor = c3(-1.4, 0.7, 1.35), spot = camp(i), out = dawnOut(i), lie = Math.PI / 2 + i * 0.9;
     cast(dressUp(c.look), [
       at(0, p, ry), at(T.bet + 0.4, p, ry), at(T.bet + 0.9, [p[0], 0, p[2] - 0.12], ry, "snap"), at(T.gasp, [p[0], 0, p[2] - 0.12], ry),
       at(T.gasp + 0.5, [p[0] + (me ? 0 : 0.15), 0, p[2] + 0.3], ry + (me ? 0 : 0.3)),
       // carried overhead by goon i (same path, lifted), then thrown through the Rover's door
       ...jump(T.out - 0.01, [g.from[0], lift, g.from[2]], face(g.from, g.to) + Math.PI / 2), at(T.out + 2.0, [g.to[0], lift, g.to[2]], face(g.from, g.to) + Math.PI / 2, "linear"),
-      at(tossAt(i), [g.to[0], lift, g.to[2]], face(g.to, land)), at(tossAt(i) + 0.22, [(g.to[0] + land[0]) / 2, 2.9, (g.to[2] + land[2]) / 2], face(g.to, land) + 2, "out"),
-      at(tossAt(i) + 0.45, land, face(g.to, land) + 4, "in"),
+      at(tossAt(i) - 0.35, [g.to[0], lift, g.to[2]], face(g.to, land)), at(tossAt(i), back, face(g.to, land) - 0.5), // the wind-up
+      at(tossAt(i) + 0.3, [(g.to[0] + land[0]) / 2, 3.2, (g.to[2] + land[2]) / 2], face(g.to, land) + 2, "out"),
+      at(tossAt(i) + 0.62, land, face(g.to, land) + 4, "in"),
       // dawn: flung out of the door onto the sand, then up and into the line-up
-      ...jump(out - 0.01, dawnDoor, -Math.PI / 2), at(out + 0.18, [(dawnDoor[0] + spot[0]) / 2, dawnDoor[1] + 0.8, (dawnDoor[2] + spot[2]) / 2], -Math.PI / 2 + 1.5, "out"),
-      at(out + 0.42, spot, lie, "in"), at(T.groggy + 1.4, spot, lie), at(T.groggy + 1.8, spot, me ? face(spot, CALL_CAM) : lie),
+      ...jump(out - 0.01, dawnDoor, -Math.PI / 2), at(out + 0.2, [(dawnDoor[0] + spot[0]) / 2, dawnDoor[1] + 0.9, (dawnDoor[2] + spot[2]) / 2], -Math.PI / 2 + 1.5, "out"),
+      at(out + 0.45, spot, lie, "in"), at(out + 0.62, [spot[0], spot[1] + 0.3, spot[2]], lie + 0.25, "out"), at(out + 0.8, spot, lie, "in"), // splat, bounce
+      at(T.groggy + 1.4, spot, lie), at(T.groggy + 1.8, spot, me ? face(spot, CALL_CAM) : lie),
       at(T.way - 0.3, spot, me ? face(spot, CALL_CAM) : lie), at(T.way + 0.25, spot, Math.PI / 2, "snap"), // everyone turns to the city
     ], [
       { at: 0, anim: "idle", emote: me ? "laugh" : (["clap", "dance2", "flex"] as const)[(i - 1) % 3] },
       { at: T.bet, emote: me ? "point" : null }, ...(me ? [{ at: T.bet + 1.2, emote: "thumbsUp" as const }] : [{ at: T.bet + 1.4, emote: (["cheer", "clap", "thumbsUp"] as const)[(i - 1) % 3] }]),
-      { at: T.slow - 0.2, emote: "beg" }, ...(me ? [] : [{ at: T.faces + 0.2, emote: null, anim: "pray" as Anim }]),
+      { at: T.slow - 0.2, emote: "beg" }, // all beg, none bow to pray: shot 07 wants their faces
       { at: T.gasp, emote: (["cry", "facepalm", "angry", "beg"] as const)[i % 4], anim: "idle" },
-      { at: T.out - 0.01, emote: null, carried: true }, { at: tossAt(i), say: ["NOOO", "MY SHOES", "AAAA", "NOT THE FACE"][i] }, { at: tossAt(i) + 0.5, show: false, carried: false },
-      { at: out - 0.01, show: true, carried: true }, { at: out + 0.42, carried: false, emote: "layDown" },
+      { at: T.out - 0.01, emote: null, carried: true }, { at: tossAt(i), say: ["NOOO", "MY SHOES", "AAAA", "NOT THE FACE"][i] }, { at: tossAt(i) + 0.66, show: false, carried: false },
+      { at: out - 0.01, show: true, carried: true }, { at: out + 0.45, carried: false, emote: "layDown" },
       ...(me ? [{ at: T.groggy + 1.5, emote: null, anim: "phone" as Anim, held: "phone" as HeldItem }, { at: T.way - 0.2, anim: "idle" as Anim, held: null, emote: "point" as EmoteId }]
         : [{ at: T.call + 3.2 + i * 0.6, emote: null, anim: "idle" as Anim }, { at: T.call + 3.6 + i * 0.7, emote: (["yawn", "facepalm", "shrug"] as const)[(i - 1) % 3] },
           { at: T.call + 7.4 + i * 0.3, emote: (["cry", "shrug", "facepalm"] as const)[(i - 1) % 3] }, { at: T.way - 0.3, emote: null }, { at: T.way + 0.15 + i * 0.1, emote: "point" as EmoteId }]),
@@ -200,7 +216,7 @@ export function createFilm(d: FilmDeps) {
   cast(CROUPIER, [at(0, crou, 0)], [
     { at: 0, anim: "idle" }, { at: T.flick + 0.15, throwIt: true }, { at: T.house + 0.2, emote: "shrug" }, { at: T.gasp + 0.6, emote: "bow" },
   ]);
-  const crowdAt: [number, number, number][] = [[-1.05, 2.35, Math.PI], [0.8, 2.45, Math.PI], [1.85, 2.3, Math.PI + 0.3], [-3.0, -0.9, Math.PI / 2], [2.95, -0.3, -Math.PI / 2], [1.35, -1.5, -0.3]];
+  const crowdAt: [number, number, number][] = [[-1.05, 2.35, Math.PI], [0.8, 2.45, Math.PI], [1.85, 2.3, Math.PI + 0.3], [-3.0, -0.9, Math.PI / 2], [2.95, -0.3, -Math.PI / 2], [2.5, -1.35, -1.07]];
   CROWD.forEach((c, i) => {
     const [x, z, ry] = crowdAt[i];
     cast({ ...CROUPIER, ...c, hat: c.hat ?? "none", glasses: c.glasses ?? "none", eyes: (["wide", "shiny", "dot", "star", "wide", "shiny"] as const)[i], mouth: "open", shoes: "sneakers", bottom: "jeans" } as Look, [at(0, s3(x, 0, z), ry)], [
@@ -226,14 +242,19 @@ export function createFilm(d: FilmDeps) {
   const ballPose = (t: number) => {
     const w = wheelAngle(t);
     if (t < SPIN0) return { a: w + ZERO_ANGLE + 2.2, r: WHEEL.pocket, y: 0.03 };
-    const rem = Math.max(0, DUR - tau(t)), drop = 0.6;
-    const a = w + ZERO_ANGLE + 1.5 * rem * rem; // races the wheel, then the wheel catches it
+    const u = tau(t), rem = Math.max(0, DUR - u), drop = 0.6, settle = Math.max(0, u - DUR);
+    // races the wheel, then the wheel catches it; once it drops in it rocks in the pocket and stills
+    const a = w + ZERO_ANGLE + 1.5 * rem * rem + 0.12 * Math.exp(-settle * 3) * Math.sin(settle * 16);
     const r = rem > drop ? WHEEL.rim : WHEEL.pocket + (WHEEL.rim - WHEEL.pocket) * (rem / drop) ** 1.5;
     const y = rem > drop ? 0.045 : 0.03 + Math.abs(Math.sin(rem * 15)) * 0.05 * (rem / drop);
     return { a, r, y };
   };
   const ballXYZ = (t: number): V3 => { const b = ballPose(t); return s3(WHEEL.x + Math.cos(b.a) * b.r, WHEEL.y + b.y, WHEEL.z - Math.sin(b.a) * b.r); };
-  const zeroBall = ballXYZ(T.house); // where it comes to rest
+  /** A point over pocket 0 on the turning wheel (wheel angle w): r out from the hub, h over the wheel. */
+  const pocket = (w: number, r: number, h: number): V3 => { const a = w + ZERO_ANGLE; return s3(WHEEL.x + Math.cos(a) * r, WHEEL.y + h, WHEEL.z - Math.sin(a) * r); };
+  // the crew's row at the table, so a shot can frame every face whatever the crew size
+  const rowX = crew.map((_, i) => seat(i)[0] - SET.x), rowMid = (Math.min(...rowX) + Math.max(...rowX)) / 2;
+  const rowD = Math.max(2, ((Math.max(...rowX) - Math.min(...rowX)) / 2 + 0.7) / 0.53);
 
   // ---------------------------------------------------------- the convoy
   const dumpA = HWY.pose(HWY.len - 45), dumpB = HWY.pose(HWY.len), limoEnd = toWorld(RV_SPOT, 0, -TOW_GAP), limoGone = toWorld(RV_SPOT, 0, -90);
@@ -243,7 +264,7 @@ export function createFilm(d: FilmDeps) {
     if (t < T.tow) return { ...HOUSE_RV, door: t < T.slam + 0.3 ? 1 : 0 };
     if (t < T.dump) { const p = HWY.pose(TOW_S0 + TOW_V * (t - T.tow)); return { x: p.x, z: p.z, ry: p.ry + Math.PI, door: 0 }; }
     const x = track(dumpX, t), z = track(dumpZ, t), k = Math.min(1, (t - T.dump) / 2.7);
-    const door = t < T.dawn + 0.8 ? 0 : t < T.dawn + 3.0 ? 1 : 0;
+    const door = t < T.dawn + 1.2 ? 0 : t < T.dawn + 3.4 ? 1 : 0;
     return { x, z, ry: dumpA.ry + Math.PI + (RV_SPOT.ry - dumpA.ry - Math.PI) * k, door };
   };
   const limoAt = (t: number) => {
@@ -264,21 +285,21 @@ export function createFilm(d: FilmDeps) {
     { at: T.ext, len: T.wide - T.ext, name: "01-establishing", pos: [h3(-10, 1.0, 46), h3(-6, 2.6, 33)], look: [h3(0, 9.5, 0), h3(0, 8, 0)], fov: [52, 46], sway: 0.05 },
     { at: T.wide, len: T.bet - T.wide, name: "02-the-table", pos: [s3(5.6, 3.9, 5.3), s3(4.3, 3.3, 4.7)], look: [s3(-1.6, 1.4, -2.4), s3(-1.8, 1.3, -2.2)], fov: [50, 46], sway: 0.04 },
     { at: T.bet, len: T.ooh - T.bet, name: "03-all-in", pos: [s3(-0.25, 1.5, -1.95), s3(-0.35, 1.45, -1.7)], look: [s3(-0.55, 1.25, 1.3)], fov: [34, 31], sway: 0.03 },
-    { at: T.ooh, len: T.flick - T.ooh, name: "04-ooh", pos: [s3(1.9, 1.5, -0.9), s3(1.3, 1.45, -0.9)], look: [s3(1.2, 1.45, 2.3), s3(0.6, 1.4, 2.3)], fov: [44, 44], sway: 0.03 },
+    { at: T.ooh, len: T.flick - T.ooh, name: "04-ooh", pos: [s3(0.4, 1.45, 0.85), s3(0.65, 1.42, 0.75)], look: [s3(2.6, 1.62, -0.8), s3(2.7, 1.62, -0.85)], fov: [44, 42], sway: 0.03 }, // the crew's view: the far end gasps
     { at: T.flick, len: T.slow - T.flick, name: "05-no-more-bets", pos: [s3(-2.7, 1.45, 0.95), s3(-2.5, 1.4, 0.8)], look: [s3(-1.5, 1.15, -1.0), s3(-1.45, 1.05, -0.6)], fov: [42, 40], sway: 0.03 },
     { at: T.slow, len: T.faces - T.slow, name: "06-slow-ball", in: "whip", pos: [s3(WHEEL.x + 0.85, TABLE_Y + 0.5, 0.45), s3(WHEEL.x + 0.62, TABLE_Y + 0.4, 0.7)], look: [s3(WHEEL.x, TABLE_Y + 0.08, 0), s3(WHEEL.x - 0.05, TABLE_Y + 0.08, 0)], fov: [40, 34] },
-    { at: T.faces, len: T.sal1 - T.faces, name: "07-sweat", pos: [s3(-1.95, 1.5, 0.15), s3(-1.85, 1.45, 0.25)], look: [s3(0.3, 1.3, 1.3)], fov: [40, 36] },
+    { at: T.faces, len: T.sal1 - T.faces, name: "07-sweat", pos: [s3(rowMid, 1.42, 1.2 - rowD), s3(rowMid, 1.38, 1.5 - rowD)], look: [s3(rowMid, 1.18, 1.2)], fov: [36, 33] }, // every face in the row
     { at: T.sal1, len: T.drop - T.sal1, name: "08-sal-watches", pos: [s3(-3.0, 1.2, -3.0), s3(-3.15, 1.15, -3.2)], look: [s3(-4.45, 0.95, -5.05)], fov: [40, 36] },
     { at: T.drop, len: T.zero - T.drop, name: "09-the-drop", pos: [s3(WHEEL.x + 0.1, TABLE_Y + 1.25, 0.32), s3(WHEEL.x + 0.02, TABLE_Y + 0.95, 0.14)], look: [s3(WHEEL.x, TABLE_Y, 0), s3(WHEEL.x, TABLE_Y, 0)], fov: [40, 40] },
-    { at: T.zero, len: T.house - T.zero, name: "10-zero", pos: [[zeroBall[0] + 0.42, zeroBall[1] + 0.3, zeroBall[2] + 0.16], [zeroBall[0] + 0.36, zeroBall[1] + 0.26, zeroBall[2] + 0.14]], look: [zeroBall], fov: [28, 24] },
+    { at: T.zero, len: T.house - T.zero, name: "10-zero", pos: [pocket(0, 0.15, 0.27), pocket(0, 0.17, 0.23)], look: [pocket(0, 0.365, 0)], fov: [34, 30] }, // rides the wheel (update)
     { at: T.house, len: T.gasp - T.house, name: "11-house-wins", pos: [s3(-0.95, 1.55, 0.6), s3(-1.0, 1.5, 0.45)], look: [s3(-1.5, 1.25, -1.45)], fov: [36, 33] },
     { at: T.gasp, len: T.salIn - T.gasp, name: "12-vertigo", pos: [s3(-0.45, 1.45, -1.9), s3(-0.45, 1.45, -5.0)], look: [s3(-0.55, 1.3, 1.32)], fov: [62, 30], ease: "linear" },
     { at: T.salIn, len: T.out - T.salIn, name: "13-big-sal", pos: [s3(-1.7, 0.5, -1.0), s3(-1.85, 0.6, -1.25)], look: [s3(-3.9, 1.3, -4.4), s3(-2.6, 1.55, -2.3)], fov: [50, 46] },
-    { at: T.out, len: T.slam - T.out, name: "14-thrown-out", pos: [h3(-4.4, 1.8, 4.0), h3(-4.0, 1.9, 4.8)], look: [h3(0.6, 1.6, 6.5), h3(2.2, 1.4, 10.0)], fov: [52, 50], sway: 0.04 },
+    { at: T.out, len: T.slam - T.out, name: "14-thrown-out", pos: [h3(-4.6, 1.8, 7.7), h3(-4.1, 1.9, 8.4)], look: [h3(0.2, 1.7, 6.8), h3(2.0, 1.5, 10.6)], fov: [50, 46], sway: 0.04 }, // out past the neon arch
     { at: T.slam, len: T.tow - T.slam, name: "15-sal-loves-you", pos: [h3(-1.5, 1.35, 6.5), h3(-1.2, 1.3, 7.0)], look: [h3(DOOR_AT_HOUSE.x - 0.8, 1.4, DOOR_AT_HOUSE.z - CASINO_DOOR.z - 1.0)], fov: [42, 40] },
     { at: T.tow, len: T.dump - T.tow, name: "16-towed", ease: "linear", pos: [towCam], look: [0, 1, 2, 3].map((k) => towSample(T.tow + ((T.dump - 0.01 - T.tow) * k) / 3)), fov: [44, 44] },
     { at: T.dump, len: T.dawn - T.dump, name: "17-dumped", pos: [c3(-26, 2.8, -20), c3(-28, 3.4, -22)], look: [c3(0, 8, 8), c3(0, 10, 12)], fov: [54, 56] },
-    { at: T.dawn, len: T.groggy - T.dawn, name: "18-dawn", pos: [c3(-7.2, 1.2, -5.2), c3(-6.6, 1.3, -4.4)], look: [c3(-2.2, 0.9, 0.2), c3(-2.4, 0.8, -0.2)], fov: [48, 46], sway: 0.04 },
+    { at: T.dawn, len: T.groggy - T.dawn, name: "18-dawn", pos: [c3(-7.6, 2.6, -5.6), c3(-7.0, 2.5, -4.8)], look: [c3(-2.6, 0.6, -0.4), c3(-2.8, 0.5, -0.6)], fov: [48, 46], sway: 0.04 }, // over the camp chairs, onto the sand
     { at: T.groggy, len: T.call - T.groggy, name: "19-groggy", pos: [c3(-4.5, 2.5, -1.7), c3(-4.4, 2.2, -1.5)], look: [c3(-3.3, 0.4, -0.8), c3(-3.3, 0.8, -0.8)], fov: [50, 48] },
     { at: T.call, len: T.way - T.call, name: "20-the-call", pos: [CALL_CAM, c3(-6.0, 1.45, 0.6)], look: [c3(-3.3, 1.3, -0.8), c3(-3.3, 1.3, -0.9)], fov: [44, 42], sway: 0.03 },
     { at: T.way, len: T.crane - T.way, name: "21-thats-the-way", pos: [c3(-6.4, 1.1, -7.6), c3(-6.0, 1.1, -7.0)], look: [c3(-3.2, 1.5, 6), c3(-2.8, 1.6, 8)], fov: [50, 48] },
@@ -286,7 +307,7 @@ export function createFilm(d: FilmDeps) {
     { at: T.fly, len: T.home - T.fly, name: "23-house-money", pos: [[-520, 150, 330], [-250, 125, 150], [-40, 110, 10]], look: [[-120, 30, 40], [80, 20, -20], [220, 10, -60]], fov: [55, 52], ease: "linear" },
     { at: T.home, len: T.end - T.home, name: "24-control", in: "whip", pos: [c3(-14, 40, -40), c3(-6, 3, -4)], look: [c3(-2.6, 1.2, 0), c3(-2.6, 1.2, 0)], fov: [52, 52] },
   ];
-  const home = shots[shots.length - 1];
+  const home = shots[shots.length - 1], zero = shots.find((s) => s.name === "10-zero")!;
 
   // ---------------------------------------------------------- words on screen
   const name = (i: number) => (crew[i]?.name || "You").toUpperCase();
@@ -305,7 +326,7 @@ export function createFilm(d: FilmDeps) {
   ];
   const CARDS: [number, number, string, string][] = [
     [0.25, T.ext - 0.15, "FORTUNE BAY", "The House · Saturday · 11:58 PM"],
-    [T.dawn + 0.1, T.dawn + 2.6, "SIX HOURS LATER", "Dustbowl Desert · 6:02 AM"],
+    [T.dawn + 0.1, T.dawn + 1.9, "SIX HOURS LATER", "Dustbowl Desert · 6:02 AM"],
   ];
   const FADE: Keys = [[0, 1], [T.ext - 0.25, 1], [T.ext + 0.35, 0, "out"],
     [T.tow - 0.3, 0], [T.tow, 1, "in"], [T.tow + 0.06, 1], [T.tow + 0.45, 0, "out"],
@@ -332,13 +353,15 @@ export function createFilm(d: FilmDeps) {
     [T.gasp, () => { crowdGroan(); playSample("lose"); S.murmur(T.out - T.gasp, 0.04); }],
     ...lines.map(([t, , , text]): Cue => [t, () => S.mumble(text)]),
     [T.out + 0.1, () => playSample("door_open")],
-    ...crew.map((_, i): Cue => [tossAt(i) + 0.45, () => S.thump(0.35)]),
+    ...crew.map((_, i): Cue => [tossAt(i) + 0.62, () => S.thump(0.35)]),
     [T.slam + 0.3, () => playSample("door_close")],
     [T.tow + 0.2, S.sadTrombone],
     [T.dump + 2.9, () => { playSample("car_door"); S.honk(); }],
     [T.dawn, () => S.birds(T.fly - T.dawn)],
-    [T.dawn + 0.8, () => playSample("door_open")],
-    ...crew.map((_, i): Cue => [T.dawn + 1.42 + i * 0.45, () => S.thump(0.3)]),
+    [T.dawn + 1.2, () => playSample("door_open")],
+    ...crew.flatMap((_, i): Cue[] => { const p = camp(i); return [
+      [dawnOut(i) + 0.45, () => { S.thump(0.3); dust.puff(p[0], p[1] + 0.15, p[2], 0.65, 10); }],
+      [dawnOut(i) + 0.8, () => { S.thump(0.12); dust.puff(p[0], p[1] + 0.1, p[2], 0.3, 4); }]]; }),
     [T.groggy + 0.6, () => playSample("phone_buzz")], [T.groggy + 1.2, () => playSample("phone_buzz")],
     [T.crane, S.whoosh], [T.fly, S.stab], [T.home + 0.1, S.whoosh],
   ];
@@ -405,7 +428,7 @@ export function createFilm(d: FilmDeps) {
       if (b.held !== undefined) av.setHeld(b.held);
       if (b.carry !== undefined) av.setCarrying?.(b.carry);
       if (b.carried !== undefined) av.setCarried?.(b.carried);
-      if (b.say && b.at > t - 3) av.say(b.say); // (a debug seek replays the beats: skip stale lines)
+      if (b.say && t - b.at < 1.5) av.say(b.say); // a debug seek replays the beats: only lines still fresh come back
       if (b.flop) av.flop();
       if (b.throwIt) av.throwThing();
     }
@@ -419,7 +442,7 @@ export function createFilm(d: FilmDeps) {
   salCam.position.set(...s3(-2.6, 1.25, -2.8));
   salCam.lookAt(...s3(-4.2, 1.1, -4.75));
   const frame: FilmFrame = { focus: { x: 0, z: 0, indoors: false, warm: false }, hour: 23, split: 0, realVisible: false };
-  let lastShot = -1;
+  let lastShot = -1, cam: PerspectiveCamera | null = null, near0 = 0.3;
 
   return {
     len: T.end,
@@ -431,15 +454,22 @@ export function createFilm(d: FilmDeps) {
       const state = player.update(dt, skipDown || skipPointer);
       const t = Math.min(player.t, T.end);
       if (t < T.home) { home.pos[1] = game.pos; home.look[1] = game.look; home.pos[0] = [game.pos[0] + (game.pos[0] - game.look[0]) * 1.6, game.pos[1] + 30, game.pos[2] + (game.pos[2] - game.look[2]) * 1.6]; home.look[0] = game.look; }
+      const w = wheelAngle(t); // the insert rides the wheel, so pocket 0 holds still in frame as it slows
+      zero.pos[0] = pocket(w, 0.15, 0.27); zero.pos[1] = pocket(w, 0.17, 0.23); zero.look[0] = pocket(w, 0.365, 0);
       const c = camAt(shots, t);
       camera.position.set(c.pos[0], c.pos[1], c.pos[2]);
       camera.lookAt(c.look[0], c.look[1], c.look[2]);
       if (Math.abs(camera.fov - c.fov) > 0.01) { camera.fov = c.fov; camera.updateProjectionMatrix(); }
+      if (!cam) { cam = camera; near0 = camera.near; }
+      const near = shots[c.shot] === zero ? 0.04 : near0; // the insert sits closer than the game's near plane
+      if (camera.near !== near) { camera.near = near; camera.updateProjectionMatrix(); }
 
       const slow = track(SPEED, t), adt = dt * slow;
       for (const a of actors) act(a, t, adt);
+      driver.update(adt, 0);
+      dust.update(adt);
       // the wheel and the ball, the chips
-      set.wheel.rotation.y = wheelAngle(t);
+      set.wheel.rotation.y = w;
       set.ball.position.set(...ballXYZ(t)).sub(set.root.position);
       const pushed = track([[T.bet + 0.5, 0], [T.bet + 1.1, 1, "snap"]], t), raked = track([[T.house + 0.6, 0], [T.house + 1.4, 1]], t);
       set.pile.position.set(-0.3 + 0.25 * pushed - 1.2 * raked, TABLE_Y, 0.7 - 0.25 * pushed - 1.3 * raked);
@@ -450,6 +480,7 @@ export function createFilm(d: FilmDeps) {
       rover.root.position.set(r.x, groundY(r.x, r.z), r.z);
       rover.root.rotation.y = r.ry;
       rover.setDoor(r.door);
+      if (dt > 0) rover.setWheelSpin(rollSpeed(roll.rover, r.x, r.z, r.ry, dt), dt); // (paused: leave them, and the awning, be)
       rover.root.visible = t < T.home;
       limo.root.visible = !!l && t < T.dawn;
       bar.visible = !!l && t < T.dump + 3.2;
@@ -460,9 +491,7 @@ export function createFilm(d: FilmDeps) {
         bar.position.set((rx + lx) / 2, groundY(rx, rz) + 0.55, (rz + lz) / 2);
         bar.rotation.y = Math.atan2(lx - rx, lz - rz);
         bar.scale.z = Math.max(0.1, Math.hypot(lx - rx, lz - rz));
-        const moving = t > T.tow && t < T.dump + 2.7 ? 1 : 0;
-        limo.setWheelSpin?.(moving * TOW_V, dt);
-        rover.setWheelSpin(-moving * TOW_V, dt);
+        if (dt > 0) limo.setWheelSpin(rollSpeed(roll.limo, l.x, l.z, l.ry, dt), dt);
         limo.setLights(true);
       }
 
@@ -487,7 +516,7 @@ export function createFilm(d: FilmDeps) {
     who: () => actors.map((a) => [a.av.root.position.toArray().map((v) => +v.toFixed(1)), a.av.root.visible, !!a.av.root.parent]),
     seek(t: number) {
       player.seek(t);
-      for (const a of actors) { a.next = 0; a.av.stopEmote(); a.av.setCarried?.(false); a.av.setCarrying?.(false); a.av.setHeld(null); a.av.root.visible = true; }
+      for (const a of actors) { a.next = 0; a.av.stopEmote(); a.av.setCarried?.(false); a.av.setCarrying?.(false); a.av.setHeld(null); a.av.root.visible = true; a.av.root.traverse((o) => { if ((o as Sprite).isSprite) o.visible = false; }); } // no stale bubbles
     },
     dispose() {
       el.classList.add("hmf-out");
@@ -496,6 +525,9 @@ export function createFilm(d: FilmDeps) {
       set.dispose();
       for (const o of [rover.root, limo.root, bar]) o.removeFromParent();
       bar.geometry.dispose();
+      driver.dispose();
+      dustMesh.removeFromParent(); dustMesh.geometry.dispose(); (dustMesh.material as MeshBasicMaterial).dispose();
+      if (cam && cam.near !== near0) { cam.near = near0; cam.updateProjectionMatrix(); }
     },
   };
 }

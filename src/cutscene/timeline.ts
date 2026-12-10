@@ -114,3 +114,11 @@ export function createPlayer(len: number, cues: readonly Cue[]) {
   };
   return p;
 }
+
+/** Signed ground speed (m/s) of a prop moved from prev to (x, z) this frame along heading ry (+ = nose first), for
+ *  spinning its wheels; prev is updated. Clamped so a debug seek's jump can't spin them wild; 0 on a paused frame. */
+export function rollSpeed(prev: { x: number; z: number }, x: number, z: number, ry: number, dt: number): number {
+  const v = dt > 0 ? ((x - prev.x) * Math.sin(ry) + (z - prev.z) * Math.cos(ry)) / dt : 0;
+  prev.x = x; prev.z = z;
+  return Math.max(-40, Math.min(40, v));
+}

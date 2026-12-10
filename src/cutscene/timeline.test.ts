@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { track } from "./timeline";
+import { rollSpeed, track } from "./timeline";
 
 const near = (a: number, b: number, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} ≈ ${b}`);
 
@@ -102,5 +102,23 @@ describe("track: hold keys (scene changes)", () => {
     assert.equal(track(keys, 9.99), 5);
     assert.equal(track(keys, 10), 900);
     assert.ok(track(keys, 11) > 900 && track(keys, 11) < 1000);
+  });
+});
+
+describe("rollSpeed: how fast wheels turn for a moved prop", () => {
+  it("is + driving nose first, - towed backwards, along the heading", () => {
+    near(rollSpeed({ x: 0, z: 0 }, 0, 2, 0, 0.5), 4); // heading 0 = +z
+    near(rollSpeed({ x: 0, z: 0 }, 0, -2, 0, 0.5), -4);
+    near(rollSpeed({ x: 5, z: 1 }, 8, 1, Math.PI / 2, 1), 3); // heading PI/2 = +x
+  });
+  it("is 0 for a sideways slide or a paused frame, and a seek can't send it flying", () => {
+    near(rollSpeed({ x: 0, z: 0 }, 3, 0, 0, 1), 0);
+    near(rollSpeed({ x: 0, z: 0 }, 0, 2, 0, 0), 0);
+    near(rollSpeed({ x: 0, z: 0 }, 0, 900, 0, 1 / 60), 40);
+  });
+  it("remembers where the prop was for the next frame", () => {
+    const p = { x: 0, z: 0 };
+    rollSpeed(p, 1, 2, 0, 1);
+    assert.deepEqual(p, { x: 1, z: 2 });
   });
 });
