@@ -202,6 +202,21 @@ test("chat broadcast, rate limit, emotes", () => {
   s.room.handle(a, { t: "emote", emoji: "🔥" });
   assert.equal(s.last("emote")!.emoji, "🔥");
 });
+test("act: an action start is relayed to everyone; unknown kinds, junk targets and spam are dropped", () => {
+  const s = setup();
+  const a = s.room.join("s1", join("Alice", "ka"))!;
+  s.room.handle(a, { t: "act", kind: "smash", target: "c7" });
+  assert.deepEqual(s.last("act"), { t: "act", id: a, kind: "smash", target: "c7" });
+  assert.equal(s.sent.filter((x) => x.msg.t === "act").at(-1)!.to, null);
+  const n = s.count("act");
+  s.room.handle(a, { t: "act", kind: "cpr" }); // too soon after the last one
+  assert.equal(s.count("act"), n);
+  s.advance(200);
+  s.room.handle(a, { t: "act", kind: "moonwalk" } as never);
+  s.room.handle(a, { t: "act", kind: "give", target: "x".repeat(80) });
+  assert.equal(s.count("act"), n + 1);
+  assert.deepEqual(s.last("act"), { t: "act", id: a, kind: "give" });
+});
 test("anti-cheat: arena is off-limits and challenge scores are capped by the observed path", () => {
   const s = setup({ realTables: false });
   const a = s.room.join("s1", join("Oli", "ko"))!;
