@@ -28,6 +28,8 @@ import type { System } from "../system";
 import { soft } from "../../world/soft";
 /** Software tier draw distance (m): fog closes in at ~90 m, about the three or four chunks around you. */
 const SOFT_DRAW = 110;
+/** Software tier: the casino interior shows through the door only from this close (m); further out the doorway is dark. */
+const SOFT_DOOR = 20;
 
 /** Builds the whole world synchronously, in the order the scene has always been filled. */
 export function buildWorld(scene: Scene, quality: "low" | "high", vehicleOpts: VehiclesOpts) {
@@ -83,8 +85,8 @@ const _fr = new Frustum(), _pv = new Matrix4();
 const doorBox = new Box3(new Vector3(CASINO_DOOR.x - CASINO_DOOR.halfWidth - 0.5, -0.5, CASINO_DOOR.z - 1), new Vector3(CASINO_DOOR.x + CASINO_DOOR.halfWidth + 0.5, 5, CASINO_DOOR.z + 0.5));
 function cullInterior(cam: PerspectiveCamera, outside: boolean) {
   const p = cam.position, S = CASINO_SHELL;
-  let see = !outside || film.on || (p.x > S.minX - 2 && p.x < S.maxX + 2 && p.z > S.minZ - 2 && p.z < S.maxZ + 2);
-  if (!see && p.z > CASINO_DOOR.z - 1) {
+  let see = !outside || (film.on && !soft.on) || (p.x > S.minX - 2 && p.x < S.maxX + 2 && p.z > S.minZ - 2 && p.z < S.maxZ + 2);
+  if (!see && p.z > CASINO_DOOR.z - 1 && (!soft.on || p.z < CASINO_DOOR.z + SOFT_DOOR)) {
     cam.updateMatrixWorld();
     _fr.setFromProjectionMatrix(_pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     see = _fr.intersectsBox(doorBox);
