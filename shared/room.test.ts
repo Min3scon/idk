@@ -414,13 +414,16 @@ test("room settings: host only, validated, broadcast; a new day length keeps the
   assert.equal(s.last("state")!.state.debt, 50_000);
 });
 
+// The run starts at dawn (ClockModule.startRun: 07:24 when the 67.6 s film hands over), so day 2, 06:00 is this far in.
+const TO_6AM = Math.round((30 - (7.4 - (67_600 / 1_440_000) * 24)) * 60_000);
+
 test("shark: collects max($400, 4%) at 06:00 from banks first, then cash, split evenly", () => {
   const s = setup();
   const a = s.room.join("s1", join("Alice", "ka"))!;
   const b = s.room.join("s2", join("Bob", "kb"))!;
   s.start(a);
   s.api().player(a)!.bank = 800;
-  s.advance(22 * 60_000 - 1); // day 2, 05:59
+  s.advance(TO_6AM - 1); // day 2, 05:59
   assert.equal(s.last("state")!.state.debt, 25_000);
   s.advance(1);
   assert.deepEqual([s.money(a), s.money(b)], [[200, 0], [200, 0]]);
@@ -436,7 +439,7 @@ test("shark: a short collection adds a 20% fee and heat (max 3, -1 per good morn
   s.start(a);
   const day = 24 * 60_000;
   const st = () => s.last("state")!.state;
-  s.advance(22 * 60_000);
+  s.advance(TO_6AM);
   assert.deepEqual(s.money(a), [0, 0]);
   assert.deepEqual([st().debt, st().sharkHeat, st().phase], [24_840, 1, "playing"]); // paid 300 of 1000, +140 fee
   s.advance(day);
@@ -503,7 +506,7 @@ test("saves: written by room code, restored in a new room; money comes back by p
   s.api().give(a, 700, "test");
   s.api().player(a)!.bank = 50;
   s.room.handle(a, { t: "room_settings", settings: { shark: "chill" } });
-  s.advance(22 * 60_000); // day 2, 06:00: the shark collects
+  s.advance(TO_6AM); // day 2, 06:00: the shark collects
   const before = s.last("state")!.state;
   const kv = new Map<string, string>();
   const storage = { getItem: (k: string) => kv.get(k) ?? null, setItem: (k: string, v: string) => void kv.set(k, v) };

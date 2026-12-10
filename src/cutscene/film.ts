@@ -27,7 +27,6 @@ export const T = {
   way: 58.6, crane: 60.2, fly: 63.2, home: 67.6, end: 70.8,
 };
 const LAND = 18.35; // the ball drops into zero
-const FILM_SFX = { vol: 0.5 }; // recorded one-shots 6 dB under the game's, so the score and Sal's lines carry (C2 level check)
 
 // ------------------------------------------------------------------ places
 const s3 = (x: number, y: number, z: number): V3 => [SET.x + x, y, SET.z + z];
@@ -151,7 +150,7 @@ export function createFilm(d: FilmDeps) {
   const goonRows = (i: number): Row[] => {
     const { from, to } = goonWalk(i), back = i < 2;
     // goons 2-3 (bigger crews) wait under the sign, then flank Sal from behind, clear of shot 13's lens
-    const booth = back ? s3(-5.6 + i * 2.6, 0, -3.9) : s3(-1.0 + (i - 2) * 0.7, 0, -5.8);
+    const booth = back ? s3(-5.6 + i * 3.4, 0, -3.9 - i * 0.7) : s3(-1.0 + (i - 2) * 0.7, 0, -5.8);
     const stand = back ? s3(-3.5 + i * 0.6, 0, -1.6 - i * 0.7) : s3(-2.3 + (i - 2) * 0.3, 0, -3.4 - (i - 2) * 0.5);
     return [
       at(0, booth, face(booth, s3(0, 0, 0))), at(T.salIn + 0.8, booth, face(booth, s3(0, 0, 0))), at(T.salIn + 2.6, stand, face(stand, seat(0))),
@@ -296,7 +295,7 @@ export function createFilm(d: FilmDeps) {
     { at: T.zero, len: T.house - T.zero, name: "10-zero", pos: [pocket(0, 0.15, 0.27), pocket(0, 0.17, 0.23)], look: [pocket(0, 0.365, 0)], fov: [34, 30] }, // rides the wheel (update)
     { at: T.house, len: T.gasp - T.house, name: "11-house-wins", pos: [s3(-0.95, 1.55, 0.6), s3(-1.0, 1.5, 0.45)], look: [s3(-1.5, 1.25, -1.45)], fov: [36, 33] },
     { at: T.gasp, len: T.salIn - T.gasp, name: "12-vertigo", pos: [s3(-0.45, 1.45, -1.9), s3(-0.45, 1.45, -5.0)], look: [s3(-0.55, 1.3, 1.32)], fov: [62, 30], ease: "linear" },
-    { at: T.salIn, len: T.out - T.salIn, name: "13-big-sal", pos: [s3(-1.7, 0.5, -1.0), s3(-1.85, 0.6, -1.25)], look: [s3(-3.9, 1.3, -4.4), s3(-2.6, 1.55, -2.3)], fov: [50, 46] },
+    { at: T.salIn, len: T.out - T.salIn, name: "13-big-sal", pos: [s3(-2.4, 0.5, -0.8), s3(-2.5, 0.6, -1.05)], look: [s3(-3.9, 1.3, -4.4), s3(-2.6, 1.55, -2.3)], fov: [50, 46] },
     { at: T.out, len: T.slam - T.out, name: "14-thrown-out", pos: [h3(-4.6, 1.8, 7.7), h3(-4.1, 1.9, 8.4)], look: [h3(0.2, 1.7, 6.8), h3(2.0, 1.5, 10.6)], fov: [50, 46], sway: 0.04 }, // out past the neon arch
     { at: T.slam, len: T.tow - T.slam, name: "15-sal-loves-you", pos: [h3(-1.5, 1.35, 6.5), h3(-1.2, 1.3, 7.0)], look: [h3(DOOR_AT_HOUSE.x - 0.8, 1.4, DOOR_AT_HOUSE.z - CASINO_DOOR.z - 1.0)], fov: [42, 40] },
     { at: T.tow, len: T.dump - T.tow, name: "16-towed", ease: "linear", pos: [towCam], look: [towSample(T.tow, 6), towSample(T.tow + 1.4, 6), towSample(T.tow + 2.8), towSample(T.dump - 0.01)], fov: [44, 44] },
@@ -327,7 +326,7 @@ export function createFilm(d: FilmDeps) {
     [T.call + 7.9, T.way + 1.2, "BIG SAL", "Fortune Bay is that way. Go make Sal some money."],
   ];
   const CARDS: [number, number, string, string][] = [
-    [0.25, T.ext - 0.15, "FORTUNE BAY", "The House · Saturday · 11:58 PM"],
+    [0, T.ext - 0.15, "FORTUNE BAY", "The House · Saturday · 11:58 PM"],
     [T.dawn + 0.1, T.dawn + 1.9, "SIX HOURS LATER", "Dustbowl Desert · 6:02 AM"],
   ];
   const FADE: Keys = [[0, 1], [T.ext - 0.25, 1], [T.ext + 0.35, 0, "out"],
@@ -345,26 +344,26 @@ export function createFilm(d: FilmDeps) {
   const cues: Cue[] = [
     [0.05, () => { S.murmur(T.slow - 0.3, 0.045); }],
     [T.ext, () => S.vamp(6)],
-    [T.bet + 0.85, () => playSample("chip_stack", FILM_SFX)],
+    [T.bet + 0.85, () => playSample("chip_stack")],
     [T.ooh, () => crowdCheer()],
     [T.flick + 0.2, () => { S.vampLevel(0.35, 0.15); S.chirp("No more bets."); S.whoosh(); S.rattle(1.3, 0.05); }],
     [T.slow - 0.05, () => { S.vampLevel(0, 0.4); S.whoosh(); S.swell(0.9); S.rattle(T.drop - T.slow, 0.2); }],
     ...[0.5, 1.5, 2.5, 3.5].map((k): Cue => [T.slow + k, S.heartbeat]),
-    [T.drop + 0.3, S.clacks], [LAND, () => playSample("wheel_tick", FILM_SFX)],
+    [T.drop + 0.3, S.clacks], [LAND, () => playSample("wheel_tick")],
     [T.house + 0.15, () => S.chirp("Zero. The House wins.")],
-    [T.gasp, () => { crowdGroan(); playSample("lose", FILM_SFX); S.murmur(T.out - T.gasp, 0.04); }],
+    [T.gasp, () => { crowdGroan(); playSample("lose"); S.murmur(T.out - T.gasp, 0.04); }],
     ...lines.map(([t, , , text]): Cue => [t, () => S.mumble(text)]),
-    [T.out + 0.1, () => playSample("door_open", FILM_SFX)],
+    [T.out + 0.1, () => playSample("door_open")],
     ...crew.map((_, i): Cue => [tossAt(i) + 0.62, () => S.thump(0.35)]),
-    [T.slam + 0.3, () => playSample("door_close", FILM_SFX)],
+    [T.slam + 0.3, () => playSample("door_close")],
     [T.tow + 0.2, S.sadTrombone],
-    [T.dump + 2.9, () => { playSample("car_door", FILM_SFX); S.honk(); }],
+    [T.dump + 2.9, () => { playSample("car_door"); S.honk(); }],
     [T.dawn, () => S.birds(T.fly - T.dawn)],
-    [T.dawn + 1.2, () => playSample("door_open", FILM_SFX)],
+    [T.dawn + 1.2, () => playSample("door_open")],
     ...crew.flatMap((_, i): Cue[] => { const p = camp(i); return [
       [dawnOut(i) + 0.45, () => { S.thump(0.3); dust.puff(p[0], p[1] + 0.15, p[2], 0.65, 10); }],
       [dawnOut(i) + 0.8, () => { S.thump(0.12); dust.puff(p[0], p[1] + 0.1, p[2], 0.3, 4); }]]; }),
-    [T.groggy + 0.6, () => playSample("phone_buzz", FILM_SFX)], [T.groggy + 1.2, () => playSample("phone_buzz", FILM_SFX)],
+    [T.groggy + 0.6, () => playSample("phone_buzz")], [T.groggy + 1.2, () => playSample("phone_buzz")],
     [T.crane, S.whoosh], [T.fly, S.stab], [T.home + 0.1, S.whoosh],
   ];
   const player = createPlayer(T.end, cues);
@@ -412,7 +411,7 @@ export function createFilm(d: FilmDeps) {
     });
     put("lower", String(t > T.salIn + 0.7 && t < T.out - 0.4), () => ui.lower.classList.toggle("on", t > T.salIn + 0.7 && t < T.out - 0.4));
     put("title", String(t > T.fly + 0.5 && t < T.home - 0.1), () => ui.title.classList.toggle("on", t > T.fly + 0.5 && t < T.home - 0.1));
-    put("skipOn", String(t > 1.5 && t < T.end - 2), () => ui.skip.classList.toggle("on", t > 1.5 && t < T.end - 2));
+    put("skipOn", String(t < T.end - 2), () => ui.skip.classList.toggle("on", t < T.end - 2));
     style(ui.skip, "--p", hold.toFixed(3));
   }
 
@@ -440,6 +439,7 @@ export function createFilm(d: FilmDeps) {
     if (t >= T.home) a.av.root.visible = false; // the real crew has the stage now
   }
 
+  overlay(0, 0, 0); // the card and the skip hint are up from the first paint, before anything heavy runs
   const salCam = new PerspectiveCamera(40, 1, 0.1, 60);
   salCam.position.set(...s3(-2.6, 1.25, -2.8));
   salCam.lookAt(...s3(-4.2, 1.1, -4.75));
