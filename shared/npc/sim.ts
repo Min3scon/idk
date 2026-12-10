@@ -98,7 +98,7 @@ export type Reaction = "flee" | "cower" | "film" | "gawk" | "ignore" | "fight" |
 export function react(n: Npc, kind: CrimeKind, x: number, z: number, now: number, rng: () => number, by?: string): Reaction | null {
   if (down(n) || n.mood === "fight") return null;
   if (!n.person) { scare(n, x, z, now, by); return (n.mood as NpcMood) === "fight" ? "fight" : "flee"; }
-  if (n.mood === "flee" || n.mood === "cower") return null; // already running: let them
+  if (n.mood === "flee" || n.mood === "cower" || n.mood === "film") return null; // already running / watching (or on the phone to the police)
   const r = witness(n.person, kind, Math.hypot(n.x - x, n.z - z), rng);
   n.fromX = x; n.fromZ = z;
   if (r === "cower") set(n, "cower", "handsUp", now + COWER_MS);
