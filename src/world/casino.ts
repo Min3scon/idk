@@ -25,6 +25,8 @@ const _m = new Matrix4(), _q = new Quaternion(), _e = new Euler(), _s = new Vect
 /** Collects transformed, vertex-coloured primitives per material and merges them into one mesh per material. */
 class Batch {
   private buckets = new Map<Material, BufferGeometry[]>();
+  /** Parts wholly over the floor get their own meshes, so inside-layer.ts can hide them from outdoors (the rest spans the shell). */
+  private inner = new Map<Material, BufferGeometry[]>();
   add(geo: BufferGeometry, mat: Material, color: number, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1): void {
     const g = geo.index ? geo.clone() : geo.clone();
     _m.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz)), _s.set(sx, sy, sz));
@@ -37,13 +39,15 @@ class Batch {
     if (!g.index) {
       const idx = new Uint32Array(n); for (let i = 0; i < n; i++) idx[i] = i; g.setIndex(new BufferAttribute(idx, 1));
     }
-    let b = this.buckets.get(mat);
-    if (!b) this.buckets.set(mat, (b = []));
+    g.computeBoundingBox(); const bb = g.boundingBox!;
+    const map = bb.min.x > FLOOR.minX && bb.max.x < FLOOR.maxX && bb.min.z > FLOOR.minZ && bb.max.z < FLOOR.maxZ ? this.inner : this.buckets;
+    let b = map.get(mat);
+    if (!b) map.set(mat, (b = []));
     b.push(g);
   }
   build(parent: Group, shadows: boolean): Mesh[] {
     const out: Mesh[] = [];
-    for (const [mat, geos] of this.buckets) {
+    for (const [mat, geos] of [...this.buckets, ...this.inner]) {
       const merged = mergeGeometries(geos, false);
       geos.forEach((g) => g.dispose());
       if (!merged) continue;
@@ -54,7 +58,7 @@ class Batch {
       parent.add(mesh);
       out.push(mesh);
     }
-    this.buckets.clear();
+    this.buckets.clear(); this.inner.clear();
     return out;
   }
 }
