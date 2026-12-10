@@ -11,17 +11,21 @@ export const sampleInfo = (id: SampleId) => catalog[id] as { files: string[]; vo
 
 const MAX_VOICES = 4; // per sound id: more than that and the oldest keeps going, the new one is dropped
 const buffers = new Map<string, AudioBuffer[]>();
-const loading = new Set<string>();
+const loading = new Map<string, Promise<number>>();
 const last = new Map<string, number>();
 const active = new Map<string, number>();
 const base = () => import.meta.env.BASE_URL;
 
 /** Fetch + decode every variant of a sound. Resolves to the number decoded. */
-export async function loadSample(id: SampleId): Promise<number> {
-  if (buffers.has(id)) return buffers.get(id)!.length;
+export function loadSample(id: SampleId): Promise<number> {
+  if (buffers.has(id)) return Promise.resolve(buffers.get(id)!.length);
+  const p = loading.get(id) ?? load(id);
+  loading.set(id, p);
+  return p;
+}
+async function load(id: SampleId): Promise<number> {
   const b = sfxBus();
-  if (!b || loading.has(id)) return 0;
-  loading.add(id);
+  if (!b) return 0;
   try {
     const out = await Promise.all(sampleInfo(id).files.map(async (_, i) => {
       const r = await fetch(`${base()}sfx/${id}_${i}.ogg`);

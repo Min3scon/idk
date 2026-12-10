@@ -1,5 +1,6 @@
 // Audio and mood: volumes from settings, music intensity and danger vignette from the run, footsteps on the stride.
 
+import { installUiHooks } from "../../audio/ui-hooks";
 import { updateAmbience } from "../../audio/ambience";
 import { surfaceFor } from "../../audio/logic";
 import { footstep, setMusicIntensity, setVolumes, startMusic } from "../../audio/music";
@@ -26,6 +27,7 @@ export const audioSystem: System = {
   init(c) {
     ctx = c;
     applyVolumes(ctx.settings);
+    installUiHooks();
     ctx.bus.on("settings", applyVolumes);
     // Browsers only allow audio after a click or key press.
     for (const ev of ["pointerdown", "keydown"]) addEventListener(ev, () => startMusic(), { once: true });

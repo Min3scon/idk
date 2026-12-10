@@ -11,6 +11,7 @@ import { createAvatar, type Avatar } from "../../avatar/avatar";
 import { createPuffs } from "../../npc/net/puffs";
 import { createTrack, pushSample, sampleAt } from "../../npc/net/interp";
 import type { PedInfo } from "../../world/townlife-peds";
+import { oof, yelp } from "../../audio/voices";
 import { playSound } from "../../ui/sounds";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
@@ -134,12 +135,12 @@ function onEvent(m: Extract<ServerMsg, { t: "npc" }>) {
       }
       av.flinch(Math.atan2(-m.dx, -m.dz) - av.root.rotation.y);
       puffs.puff(at.x - m.dx * 0.3, 1.3, at.z - m.dz * 0.3, 0.25, 5);
-      if (Math.hypot(at.x - ctx.me.x, at.z - ctx.me.z) < 14) playSound("punch");
+      if (Math.hypot(at.x - ctx.me.x, at.z - ctx.me.z) < 14) { playSound("punch"); yelp(Math.hypot(at.x - ctx.me.x, at.z - ctx.me.z)); }
       return;
     case "ko":
       v.info.mood = "ko";
       av?.setKO(true);
-      if (at && Math.hypot(at.x - ctx.me.x, at.z - ctx.me.z) < 14) playSound("ko");
+      if (at && Math.hypot(at.x - ctx.me.x, at.z - ctx.me.z) < 14) { playSound("ko"); oof(Math.hypot(at.x - ctx.me.x, at.z - ctx.me.z)); }
       return;
     case "wake": v.info.mood = "flee"; v.anim = ""; av?.setKO(false); av?.getUp(); return;
     case "die":
