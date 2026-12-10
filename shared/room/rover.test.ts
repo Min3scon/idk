@@ -6,7 +6,7 @@ import { Room } from "../room";
 import type { ClientMsg, Look, ServerMsg } from "../protocol";
 import { carSpec } from "../cars";
 import { RV_SPOT } from "../town";
-import { RV_ID, RV_REALM, besideDoor, doorAction, lobbySpot, realmDoor, toLocal } from "../rv";
+import { RV_BREW, RV_ID, RV_REALM, RV_ROOM, RV_ROOM_SOLIDS, besideDoor, doorAction, lobbySpot, realmDoor, toLocal } from "../rv";
 
 /** Clear of the Rover's body (8.4 x 2.6 m), with a little air. */
 const clearOfRv = (rv: { x: number; z: number; ry: number }, x: number, z: number) => {
@@ -256,4 +256,18 @@ test("door rules: in at the side door, drive at the driver's door, nothing while
   const inDoor = { x: RV_REALM.door.x, z: RV_REALM.door.z };
   assert.ok(realmDoor(inDoor.x, inDoor.z));
   assert.ok(!realmDoor(RV_REALM.x, RV_REALM.z - 4));
+});
+
+test("inside the Rover you land in the aisle: walking down it towards the brew station hits nothing (QA Q1 bug 1)", () => {
+  const R = 0.45; // src/player.ts RADIUS
+  const d = RV_REALM.door;
+  assert.ok(d.x - R >= RV_ROOM.minX && d.x + R <= RV_ROOM.maxX, "inside the walkable room");
+  // Sweep the player's circle from the door spot down the aisle (-z) past the brew station.
+  for (let z = d.z; z >= RV_BREW.z - 1; z -= 0.05)
+    for (const c of RV_ROOM_SOLIDS) {
+      if (c.kind !== "box") continue;
+      const cx = Math.min(c.maxX, Math.max(c.minX, d.x)), cz = Math.min(c.maxZ, Math.max(c.minZ, z));
+      assert.ok(Math.hypot(d.x - cx, z - cz) >= R, `blocked at z ${z.toFixed(2)}`);
+    }
+  assert.ok(realmDoor(d.x, d.z), "E still steps outside from where you land");
 });
