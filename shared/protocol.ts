@@ -129,10 +129,8 @@ export interface PlayerPublic {
   carriedBy: string | null;
   /** Car this player is in (driving or riding), or null. */
   inCar: string | null;
-  /** Money on you (at risk when wasted or busted). */
+  /** Money on you (at risk when wasted or busted). The crew's bank is one account: RoomState.crewBank. */
   cash: number;
-  /** Bank account: ATMs, transfers; the shark collects from it first. */
-  bank: number;
 }
 
 // ---- cards: 0..51, rank = c % 13 (0 = A, 9 = 10, 10 = J, 11 = Q, 12 = K), suit = Math.floor(c / 13) (♠ ♥ ♦ ♣). -1 = face down ----
@@ -288,8 +286,10 @@ export type RunPhase = "lobby" | "playing" | "gameover";
 export interface RoomState {
   code: string;
   phase: RunPhase;
-  /** The crew's loan-shark debt (money itself is per player: PlayerPublic cash / bank). */
+  /** The crew's loan-shark debt (cash is per player: PlayerPublic.cash). */
   debt: number;
+  /** The crew bank's balance: one account anyone can use (log: shared/room/economy.ts bankLog). */
+  crewBank: number;
   /** 0..3: missed shark collections (goons act on it). */
   sharkHeat: number;
   /** World clock: shared/room/clock.ts timeOfDay(clock, serverNow). */

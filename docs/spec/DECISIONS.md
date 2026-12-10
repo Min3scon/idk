@@ -3,6 +3,13 @@
 Newest first. Each: what, why, what else was considered. Made overnight on 2026-12-09 while Jack
 slept; he was asked these in chat with these defaults.
 
+## 0014 Crew bank and saved crews (ticket ECO2, Jack's class playtest; supersedes 0006's personal banks)
+- 2026-12-10: cash stays personal; the bank is ONE crew account. Anyone deposits or withdraws; every move is logged (last 30: who, amount, game day and time) and announced in the feed ("Lucas took $500 from the crew bank"). Old saves sum everyone's bank into it.
+- 2026-12-10: deposit anywhere by phone (GTA's rule), but not while you have stars unless you're at an ATM; withdraw only at an ATM or the casino's Piggy Bank booth (both open the phone's Crew bank app). Phone transfers between players are gone: hand cash over face to face.
+- 2026-12-10: Sal is paid from the crew bank by wire from anywhere, or in cash at his office door; the 06:00 collection takes the crew bank first, then splits the rest over cash.
+- 2026-12-10: shops, cars and homes still charge the buyer's cash (withdraw first for a crew buy); no automatic crew-bank spending.
+- 2026-12-10: the host's browser keeps up to 3 save slots (Continue crew: crew names, chapter, game day, crew bank, last played); New crew/Solo with 3 used asks which to overwrite, Delete asks twice. A friend's copy of a crew's save never takes a new slot. Saves happen every 30 s, on page hide, and 1 s after a big moment (a "big" or "win" feed line, a purchase, the debt paid). A story module shows on the card by saving a numeric `chapter`.
+
 ## 0013 Fortune Bay is an island; runs start in the desert (ticket W2)
 Jack (playtest 2): "not a square", real hills and mountains; then "you start the game outside, in an abandoned
 desert ... hop into the RV ... and drive back to the main city. Exactly Schedule 1."
