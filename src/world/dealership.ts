@@ -439,6 +439,15 @@ export function createDealership(scene: Scene, quality: "low" | "high"): Dealers
   const tpos = tubeMesh.geometry.getAttribute("position") as BufferAttribute;
   const tbase = Float32Array.from(tpos.array as Float32Array);
   const SH = TH - 1.1; // shoulder height
+  // The flailing is CPU vertex work (~2 ms a frame), so do it only while he's drawn: every frame up close, 15 Hz far off.
+  // One sphere that holds every pose (sway, flap, fold) replaces a per-frame computeBoundingSphere.
+  tubeMesh.geometry.computeBoundingSphere();
+  tubeMesh.geometry.boundingSphere!.radius += 2;
+  let tubeSeen = -1, tubeFrame = 0; // camera distance when last drawn, -1 = not drawn since the last update
+  tubeMesh.onBeforeRender = (_r, _s, cam) => {
+    const e = tubeMesh.matrixWorld.elements;
+    tubeSeen = Math.hypot(cam.position.x - e[12], cam.position.z - e[14]);
+  };
 
   // ================================================================ animation
   const buckleWorld = new Vector3();
@@ -468,6 +477,9 @@ export function createDealership(scene: Scene, quality: "low" | "high"): Dealers
       // tube guy: wobble, flail, and every so often collapse and re-inflate
       if (t > nextFlop) { flop = 1; nextFlop = t + 7 + Math.random() * 8; }
       flop = Math.max(0, flop - dt * 0.55);
+      const seen = tubeSeen;
+      tubeSeen = -1;
+      if (seen < 0 || (seen > 60 && ++tubeFrame % 4 !== 0)) return;
       const droop = flop > 0 ? Math.sin(flop * Math.PI) * 0.85 : 0; // 0 standing .. 0.85 folded over
       const arr = tpos.array as Float32Array;
       for (let i = 0; i < arr.length; i += 3) {
@@ -496,7 +508,6 @@ export function createDealership(scene: Scene, quality: "low" | "high"): Dealers
       }
       tpos.needsUpdate = true;
       tubeMesh.geometry.computeVertexNormals();
-      tubeMesh.geometry.computeBoundingSphere();
     },
   };
 }
