@@ -1,9 +1,10 @@
 // Avatar geometry from the Blender character kit (assets-src/character/kit.py): every piece a look wears is
 // merged into one vertex-coloured geometry per animated node (torso, head, arm_l, arm_r, leg_l, leg_r) plus
-// eyes and mouth, so an avatar is 8 draw calls with one shared material. Greyscale vertex colours are the tint
+// eyes and mouth (8 animated parts), then rigidly skinned into one geometry: an avatar is 1 draw call (PF1). Greyscale vertex colours are the tint
 // mask (skin / top / bottom / hair colour); body shapes are a deformation applied to body and clothes alike,
 // so nothing can poke through. Results are cached per look.
 import { BufferAttribute, BufferGeometry, Color, Matrix3, type Mesh, type Object3D, Vector3 } from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { load, peek, type ModelName } from "../assets/models";
 import { type BodyId, type Outfit, resolveLook } from "../../shared/look";
 import type { Look } from "../../shared/protocol";
@@ -113,11 +114,27 @@ function merge(pieces: Piece[], origin: V3, node: NodeName | null, shape: BodyId
   return out;
 }
 
+/** Merge parts into one geometry whose part i follows bone i alone (skinIndex i, weight 1): one draw call for the lot. */
+export function rigidSkin(parts: BufferGeometry[]): BufferGeometry {
+  const g = mergeGeometries(parts)!;
+  const n = g.attributes.position.count, si = new Uint8Array(n * 4), sw = new Float32Array(n * 4);
+  let o = 0;
+  parts.forEach((p, i) => { for (let k = 0; k < p.attributes.position.count; k++, o++) { si[o * 4] = i; sw[o * 4] = 1; } });
+  g.setAttribute("skinIndex", new BufferAttribute(si, 4));
+  g.setAttribute("skinWeight", new BufferAttribute(sw, 4));
+  return g;
+}
+
+/** Bone order of BuiltLook.skinned. */
+export const SKIN_PARTS = ["torso", "head", "arm_l", "arm_r", "leg_l", "leg_r", "eyes", "grin", "o", "frown"] as const;
+
 export interface BuiltLook {
   outfit: Outfit;
   nodes: Record<NodeName, BufferGeometry>;
   eyes: BufferGeometry;
   mouths: { grin: BufferGeometry; o: BufferGeometry; frown: BufferGeometry };
+  /** Every part above in one geometry, rigidly skinned in SKIN_PARTS order (the three mouths: show one, scale the rest to 0). */
+  skinned: BufferGeometry;
   /** Pivots for this body shape (root space), and eyes / mouth centres relative to the head pivot. */
   pivots: Record<NodeName, V3>;
   eyesAt: V3;
@@ -165,10 +182,9 @@ export function buildLook(look: Look): BuiltLook {
   const eyes = face("character/eyes", `eyes_${o.eyes}`);
   const mouth = face("character/mouths", `mouth_${o.mouth}`);
   const rel = (at: V3): V3 => [at[0] - PIVOT.head[0], at[1] - PIVOT.head[1], at[2] - PIVOT.head[2]];
-  const built: BuiltLook = {
-    outfit: o, nodes, pivots, eyes: eyes.g, eyesAt: rel(eyes.at), mouthAt: rel(mouth.at),
-    mouths: { grin: mouth.g, o: face("character/mouths", "mouth_o").g, frown: face("character/mouths", "mouth_frown").g },
-  };
+  const mouths = { grin: mouth.g, o: face("character/mouths", "mouth_o").g, frown: face("character/mouths", "mouth_frown").g };
+  const skinned = rigidSkin(SKIN_PARTS.map((p) => (p in nodes ? nodes[p as NodeName] : p === "eyes" ? eyes.g : mouths[p as keyof typeof mouths])));
+  const built: BuiltLook = { outfit: o, nodes, pivots, eyes: eyes.g, eyesAt: rel(eyes.at), mouthAt: rel(mouth.at), mouths, skinned };
   cache.set(key, built);
   return built;
 }
