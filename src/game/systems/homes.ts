@@ -19,6 +19,7 @@ import { playSound } from "../../ui/sounds";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
 import { doAct } from "./acts";
+import { interactHooks } from "./interact";
 import { interiorHooks, interiorStats } from "./interiors";
 import { changeClothes } from "./wanted";
 
@@ -262,11 +263,13 @@ function onState(s: HomesState | undefined) {
 
 function update() {
   mine = null;
+  interactHooks.first = null;
   if (view?.kind === "tv") tickTv();
   const { me, input } = ctx;
   if (view || ctx.myCarId() || ctx.challenge || ctx.panelTable || ctx.modalOpen || ctx.talking || ctx.knockedOut()) return;
-  if (ctx.promptBtn.classList.contains("on")) return; // something nearer (a person, a car...) owns E
   const it = ctx.world.interior.active, b = interiorStats.inside;
+  if (!it) garage();
+  if (ctx.promptBtn.classList.contains("on")) return; // something nearer (a person, a car...) owns E
   if (it && b >= 0) {
     const l = LISTING_AT.get(b);
     if (l && st.owned[l.id]) {
@@ -274,25 +277,40 @@ function update() {
       for (const k of Object.keys(VERB) as SpotKind[]) if (Math.hypot(s[k].at.x - me.x, s[k].at.z - me.z) < 1.3) { label(VERB[k], () => use(k, l)); break; }
     } else if (b === AGENCY_BUILDING) {
       // the agent's own "Talk to" prompt opens the listings; this is the desk itself, should she be off sick
-      const a = agentSpot(), x = a.x + Math.sin(a.ry) * 2, z = a.z + Math.cos(a.ry) * 2;
-      if (Math.hypot(x - me.x, z - me.z) < 1.6) label("Browse the listings", () => show({ kind: "agency" }));
+      const a = agentSpot(), x = a.x + Math.sin(a.ry) * 1.1, z = a.z + Math.cos(a.ry) * 1.1;
+      if (Math.hypot(x - me.x, z - me.z) < 1.2) label("Browse the listings", () => show({ kind: "agency" }));
     }
   } else if (!it) {
     for (const l of LISTINGS) {
       const o = st.owned[l.id];
       if (!o) {
         if (Math.hypot(l.door.x - me.x, l.door.z - me.z) < 2.6) { label(`${l.name}: for sale, ${money(l.price)}`, () => show({ kind: "card", l })); break; }
-        continue;
       }
-      if (Math.hypot(l.garage.x - me.x, l.garage.z - me.z) > 6) continue;
-      let car: { id: string; model: string } | null = null;
-      for (const c of ctx.net.state.cars) if (c.id !== RV_ID && !c.driver && !c.passengers.length && !c.wreck && Math.hypot(c.x - l.garage.x, c.z - l.garage.z) < GARAGE_R) car = c;
-      if (car) { const id = car.id; label(`Put the ${carSpec(car.model)?.name ?? "car"} in the garage`, () => send({ t: "home_garage", listing: l.id, store: id })); break; }
-      const k = o.garage.findIndex((g) => !g.out);
-      if (k >= 0) { label(`Take the ${carSpec(o.garage[k].model)?.name ?? "car"} out (${o.garage.length}/${GARAGE_MAX})`, () => send({ t: "home_garage", listing: l.id, take: k })); break; }
     }
+  } else if (b >= 0 && LISTING_AT.get(b) && !st.owned[LISTING_AT.get(b)!.id] && Math.hypot(it.exit.x - me.x, it.exit.z - me.z) > 2) {
+    const l = LISTING_AT.get(b)!; // a viewing: the card's here too
+    label(`${l.name}: for sale, ${money(l.price)}`, () => show({ kind: "card", l }));
   }
   if (mine && input.pressed("interact")) (mine as () => void)();
+}
+
+/** At a crew home's garage spot: put away the empty car parked there, or take one out. Beats "Drive" (interact.ts). */
+function garage() {
+  const { me } = ctx;
+  for (const l of LISTINGS) {
+    const o = st.owned[l.id];
+    if (!o || Math.hypot(l.garage.x - me.x, l.garage.z - me.z) > 6) continue;
+    let car: { id: string; model: string } | null = null;
+    for (const c of ctx.net.state.cars) if (c.id !== RV_ID && !c.driver && !c.passengers.length && !c.wreck && Math.hypot(c.x - l.garage.x, c.z - l.garage.z) < GARAGE_R) car = c;
+    if (car) {
+      const id = car.id;
+      interactHooks.first = { label: `Put the ${carSpec(car.model)?.name ?? "car"} in the garage`, use: () => send({ t: "home_garage", listing: l.id, store: id }) };
+      return;
+    }
+    const k = o.garage.findIndex((g) => !g.out);
+    if (k >= 0) interactHooks.first = { label: `Take the ${carSpec(o.garage[k].model)?.name ?? "car"} out (${o.garage.length}/${GARAGE_MAX})`, use: () => send({ t: "home_garage", listing: l.id, take: k }) };
+    return;
+  }
 }
 
 export const homesSystem: System = {

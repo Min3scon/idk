@@ -82,11 +82,13 @@ export const AGENCY_BUILDING = AT.get(`${agencyPlace.x},${agencyPlace.z}`) ?? -1
 export const AGENCY_NAME = agencyPlace.name;
 export const AGENT_NAME = "Penny Lane";
 export function agentSpot(): { x: number; z: number; ry: number } {
+  // Reception, just inside the door and facing it: the desks further in belong to the office crowd (interiorCrowd).
   const it = interiorFor(AGENCY_BUILDING);
-  const f = it.furniture.find((k) => k.kind === "desk" || k.kind === "bigdesk" || k.kind === "counter");
-  if (!f) return { x: it.exit.x, z: it.exit.z - 3, ry: 0 };
-  const back = depth(f) / 2 + 0.45;
-  return { x: f.x - Math.sin(f.ry) * back, z: f.z - Math.cos(f.ry) * back, ry: f.ry };
+  for (const dx of [2, -2, 3, -3, 1.2, -1.2]) {
+    const x = it.exit.x + dx, z = it.exit.z - 0.6;
+    if (!it.furniture.some((f) => f.kind !== "rug" && within(foot(f), { x, z }))) return { x, z, ry: 0 };
+  }
+  return { x: it.exit.x + 2, z: it.exit.z - 0.6, ry: 0 };
 }
 
 /** Who pays what: crewmates' pledges first (each up to what they still have), the buyer covers the rest.
