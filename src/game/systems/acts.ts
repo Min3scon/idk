@@ -14,6 +14,8 @@ import { npcAvatar } from "./npcs";
 let ctx: GameCtx | null = null;
 const inCar = new Map<string, string | null>();
 const _p = new Vector3();
+/** Being shoved: held velocity for a moment (a single kick dies in the controller's 0.08 s stop). */
+let push = { x: 0, z: 0, until: 0 };
 const SEARCH_ACT: Record<string, ActKind> = { drawer: "rummage", locker: "rummage", register: "register", safe: "safeCrack", jewels: "jewelSmash" };
 /** Placeholder sounds until S1 attaches real ones through ACT_HOOKS. */
 const SOUND: Record<ActEv, SoundName> = { impact: "punch", glass: "ko", sparks: "tick", cash: "coin", click: "tick", door: "whoosh", whoosh: "whoosh", junk: "card" };
@@ -51,7 +53,14 @@ function onMessage(m: ServerMsg) {
       return;
     case "player": return carChange(m.player.id, m.player.inCar ?? null);
     case "leave": inCar.delete(m.id); return;
-    case "act": if (m.id !== c.net.myId) c.avatarOf(m.id)?.playAct(m.kind); return;
+    case "act":
+      if (m.id !== c.net.myId) c.avatarOf(m.id)?.playAct(m.kind);
+      if (m.kind === "shove" && m.target === c.net.myId && !c.myCarId()) {
+        // Shoved: a push away from the shover on my own controller (the host only checks I stay under top speed).
+        const by = c.avatarOf(m.id)?.root.position, dx = by ? c.me.x - by.x : 0, dz = by ? c.me.z - by.z : 0, d = Math.hypot(dx, dz);
+        if (d > 0.01 && d < 3) { push = { x: (dx / d) * 5.5, z: (dz / d) * 5.5, until: performance.now() + 350 }; c.myAvatar.flinch(0); }
+      }
+      return;
     case "interior": {
       if (m.ev === "enter" || m.ev === "exit") c.myAvatar.playAct("stop"); // never carry a search out the door
       if (m.ev !== "search" && m.ev !== "looted") return;
@@ -83,8 +92,25 @@ function onMessage(m: ServerMsg) {
   }
 }
 
+/** V: shove whoever is right in front of you (a crewmate or a passer-by), or just the air. */
+function shove() {
+  const c = ctx!, fx = Math.sin(c.me.ry), fz = Math.cos(c.me.ry);
+  let best: string | undefined, bd = 2;
+  const look = (id: string, x: number, z: number) => {
+    const dx = x - c.me.x, dz = z - c.me.z, d = Math.hypot(dx, dz);
+    if (d < bd && dx * fx + dz * fz > d * 0.5) { bd = d; best = id; }
+  };
+  for (const [id, r] of c.remotes) look(id, r.avatar.root.position.x, r.avatar.root.position.z);
+  doAct("shove", best);
+}
+
 export const actsSystem: System = {
   name: "acts",
+  update() {
+    if (performance.now() < push.until) { ctx!.me.vx = push.x; ctx!.me.vz = push.z; }
+    const c = ctx!;
+    if (c.input.pressed("shove") && c.net && !c.myCarId() && !c.modalOpen && !c.panelTable && !c.talking && !c.challenge && !c.knockedOut()) shove();
+  },
   init(c) {
     ctx = c;
     ACT_HOOKS.add((e, _kind, av) => {

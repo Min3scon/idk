@@ -8,6 +8,7 @@ import { openMachinePanel } from "../../games/machine-panel";
 import { openPokerPanel } from "../../games/poker-panel";
 import { openTablePanel } from "../../games/table-panel";
 import { openBankPanel } from "../../ui/bank-panel";
+import { doAct } from "./acts";
 import { openDealership } from "../../ui/dealership";
 import { openJobBoard } from "../../ui/job-board";
 import { playSound } from "../../ui/sounds";
@@ -221,6 +222,7 @@ function openBank() {
   ctx.input.reset();
   ctx.input.releaseMouse();
   playSound("click");
+  doAct("atm");
   bankPanel = openBankPanel(ctx.uiRoot, ctx.net, () => {
     bankPanel = null;
     ctx.closeBoard = null;

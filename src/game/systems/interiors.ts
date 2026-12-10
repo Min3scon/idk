@@ -76,9 +76,14 @@ function placeDoors() {
   doorMesh.instanceMatrix.needsUpdate = true;
 }
 
+let knocking = 0;
 function enterDoor(i: number) {
-  doAct("openDoor");
-  ctx.net.send({ t: "enter", building: i });
+  // Homes get a knock first (you're seen doing it), then in you go; everything else just opens.
+  if (!/house|apartment|mansion|trailer/.test(interiorFor(i).kind)) return doAct("openDoor"), ctx.net.send({ t: "enter", building: i });
+  if (performance.now() < knocking) return;
+  knocking = performance.now() + 900;
+  doAct("knock");
+  setTimeout(() => ctx.net.send({ t: "enter", building: i }), 800);
 }
 
 function update(now: number) {
