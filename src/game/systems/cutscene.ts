@@ -81,6 +81,7 @@ export function playScene(id: SceneId, ago: number, h: { votes(): [number, numbe
   const sc = createStoryScene(id, { scene: ctx.scene, quality: ctx.quality, uiRoot: ctx.uiRoot, crew: cast(), onVote: h.vote, votes: h.votes });
   sc.seek(ago);
   film = sc;
+  if (ctx.params.has("debug")) Object.assign(window, { __scene: { seek: (t: number) => sc.seek(t), pause: (p: boolean) => (paused = p) } });
   warmed = true;
   onDone = done;
   view.on = true;

@@ -24,7 +24,7 @@ import "./film.css";
 export const T = {
   card: 0, ext: 2.4, wide: 5.6, bet: 8.8, ooh: 11.0, flick: 12.2, slow: 13.6, faces: 15.4, sal1: 16.6, drop: 17.4, zero: 18.6,
   house: 20.0, gasp: 21.4, salIn: 23.6, out: 27.4, slam: 32.2, tow: 34.0, dump: 38.0, dawn: 42.4, groggy: 46.0, call: 48.4,
-  way: 58.6, crane: 60.2, fly: 63.2, home: 67.6, end: 70.8,
+  way: 61.0, crane: 62.6, fly: 65.6, home: 70.0, end: 73.2,
 };
 const LAND = 18.35; // the ball drops into zero
 
@@ -201,7 +201,7 @@ export function createFilm(d: FilmDeps) {
     ...jump(T.call - 0.01, s3(BOOTH.x + 0.38 * Math.sin(BOOTH.ry), 0, BOOTH.z + 0.38 * Math.cos(BOOTH.ry)), BOOTH.ry),
   ], [
     { at: 0, anim: "sit" }, { at: T.sal1, emote: "thumbsUp" }, { at: T.salIn + 0.5, anim: "walk", emote: null }, { at: T.salIn + 2.4, anim: "idle", emote: "shrug" },
-    { at: T.salIn + 2.6, say: "Tough luck, kids." }, { at: T.out - 0.2, emote: "point" },
+    { at: T.out - 0.2, emote: "point" }, // no bubble in the close-up: it went off the top of the frame (Q3 23); the subtitle says it
     { at: T.out, anim: "idle", emote: "laugh" }, { at: T.slam - 0.6, anim: "walk", emote: null }, { at: T.slam + 0.2, anim: "idle", emote: "wave" },
     { at: T.call, anim: "phone", held: "phone", emote: null }, { at: T.way - 1.6, emote: "point" },
   ]);
@@ -241,12 +241,12 @@ export function createFilm(d: FilmDeps) {
   };
   const ballPose = (t: number) => {
     const w = wheelAngle(t);
-    if (t < SPIN0) return { a: w + ZERO_ANGLE + 2.2, r: WHEEL.pocket, y: 0.03 };
+    if (t < SPIN0) return { a: w + ZERO_ANGLE + 2.2, r: WHEEL.pocket, y: 0.017 };
     const u = tau(t), rem = Math.max(0, DUR - u), drop = 0.6, settle = Math.max(0, u - DUR);
     // races the wheel, then the wheel catches it; once it drops in it rocks in the pocket and stills
     const a = w + ZERO_ANGLE + 1.5 * rem * rem + 0.12 * Math.exp(-settle * 3) * Math.sin(settle * 16);
     const r = rem > drop ? WHEEL.rim : WHEEL.pocket + (WHEEL.rim - WHEEL.pocket) * (rem / drop) ** 1.5;
-    const y = rem > drop ? 0.045 : 0.03 + Math.abs(Math.sin(rem * 15)) * 0.05 * (rem / drop);
+    const y = rem > drop ? 0.032 : 0.017 + Math.abs(Math.sin(rem * 15)) * 0.04 * (rem / drop);
     return { a, r, y };
   };
   const ballXYZ = (t: number): V3 => { const b = ballPose(t); return s3(WHEEL.x + Math.cos(b.a) * b.r, WHEEL.y + b.y, WHEEL.z - Math.sin(b.a) * b.r); };
@@ -286,7 +286,7 @@ export function createFilm(d: FilmDeps) {
     { at: T.ext, len: T.wide - T.ext, name: "01-establishing", pos: [h3(-10, 1.0, 46), h3(-6, 2.6, 33)], look: [h3(0, 9.5, 0), h3(0, 8, 0)], fov: [52, 46], sway: 0.05 },
     { at: T.wide, len: T.bet - T.wide, name: "02-the-table", pos: [s3(5.6, 3.9, 5.3), s3(4.3, 3.3, 4.7)], look: [s3(-1.6, 1.4, -2.4), s3(-1.8, 1.3, -2.2)], fov: [50, 46], sway: 0.04 },
     { at: T.bet, len: T.ooh - T.bet, name: "03-all-in", pos: [s3(-0.25, 1.5, -1.95), s3(-0.35, 1.45, -1.7)], look: [s3(-0.55, 1.25, 1.3)], fov: [34, 31], sway: 0.03 },
-    { at: T.ooh, len: T.flick - T.ooh, name: "04-ooh", pos: [s3(0.4, 1.45, 0.85), s3(0.65, 1.42, 0.75)], look: [s3(2.6, 1.62, -0.8), s3(2.7, 1.62, -0.85)], fov: [44, 42], sway: 0.03 }, // the crew's view: the far end gasps
+    { at: T.ooh, len: T.flick - T.ooh, name: "04-ooh", pos: [s3(0.4, 1.45, 0.85), s3(0.65, 1.42, 0.75)], look: [s3(2.6, 1.62, -0.8), s3(2.7, 1.62, -0.85)], fov: [50, 48], sway: 0.03 }, // the crew's view: the far end gasps (wide enough for their bubbles)
     { at: T.flick, len: T.slow - T.flick, name: "05-no-more-bets", pos: [s3(-2.7, 1.45, 0.95), s3(-2.5, 1.4, 0.8)], look: [s3(-1.5, 1.15, -1.0), s3(-1.45, 1.05, -0.6)], fov: [42, 40], sway: 0.03 },
     { at: T.slow, len: T.faces - T.slow, name: "06-slow-ball", in: "whip", pos: [s3(WHEEL.x + 0.85, TABLE_Y + 0.5, 0.45), s3(WHEEL.x + 0.62, TABLE_Y + 0.4, 0.7)], look: [s3(WHEEL.x, TABLE_Y + 0.08, 0), s3(WHEEL.x - 0.05, TABLE_Y + 0.08, 0)], fov: [40, 34] },
     { at: T.faces, len: T.sal1 - T.faces, name: "07-sweat", pos: [s3(rowMid, 1.42, 1.2 - rowD), s3(rowMid, 1.38, 1.5 - rowD)], look: [s3(rowMid, 1.18, 1.2)], fov: [36, 33] }, // every face in the row
@@ -323,8 +323,10 @@ export function createFilm(d: FilmDeps) {
     [T.call + 0.5, T.call + 2.9, "BIG SAL", "Mornin', sunshine! Big Sal. Your favourite shark."],
     [T.call + 2.9, T.call + 5.3, "BIG SAL", "You bet MY money on red. It came up zero. Classic."],
     [T.call + 5.3, T.call + 7.9, "BIG SAL", `So now your crew owes me ${debt}. Plus interest. Mostly interest.`],
-    [T.call + 7.9, T.way + 1.2, "BIG SAL", "Fortune Bay is that way. Go make Sal some money."],
+    [T.call + 7.9, T.call + 10.3, "BIG SAL", "Fortune Bay is that way. Go make Sal some money."],
+    [T.call + 10.5, T.way + 0.8, "BIG SAL", "*click* ...They took the bait, boss."], // to the cat: the villain, set up
   ];
+  const LOWER = [["BIG SAL", "Loan shark. Hugger. Owns this table."], ["MR. WHISKERS", "Sal's cat. Probably."]] as const;
   const CARDS: [number, number, string, string][] = [
     [0, T.ext - 0.15, "FORTUNE BAY", "The House · Saturday · 11:58 PM"],
     [T.dawn + 0.1, T.dawn + 1.9, "SIX HOURS LATER", "Dustbowl Desert · 6:02 AM"],
@@ -409,7 +411,11 @@ export function createFilm(d: FilmDeps) {
       ui.card.classList.toggle("on", !!c);
       if (c) { ui.card.firstElementChild!.textContent = c[2]; ui.card.lastElementChild!.textContent = c[3]; }
     });
-    put("lower", String(t > T.salIn + 0.7 && t < T.out - 0.4), () => ui.lower.classList.toggle("on", t > T.salIn + 0.7 && t < T.out - 0.4));
+    const low = t > T.salIn + 0.7 && t < T.out - 0.4 ? LOWER[0] : t > T.call + 10.6 && t < T.way - 0.2 ? LOWER[1] : null;
+    put("lower", low?.[0] ?? "", () => {
+      ui.lower.classList.toggle("on", !!low);
+      if (low) { ui.lower.classList.toggle("r", low === LOWER[1]); ui.lower.firstElementChild!.textContent = low[0]; ui.lower.lastElementChild!.textContent = low[1]; }
+    });
     put("title", String(t > T.fly + 0.5 && t < T.home - 0.1), () => ui.title.classList.toggle("on", t > T.fly + 0.5 && t < T.home - 0.1));
     put("skipOn", String(t < T.end - 2), () => ui.skip.classList.toggle("on", t < T.end - 2));
     style(ui.skip, "--p", hold.toFixed(3));
@@ -442,7 +448,8 @@ export function createFilm(d: FilmDeps) {
   overlay(0, 0, 0); // the card and the skip hint are up from the first paint, before anything heavy runs
   const salCam = new PerspectiveCamera(40, 1, 0.1, 60);
   salCam.position.set(...s3(-2.6, 1.25, -2.8));
-  salCam.lookAt(...s3(-4.2, 1.1, -4.75));
+  const SAL_LOOK = s3(-4.2, 1.1, -4.75), CAT_LOOK = s3(-5.0, 0.85, -4.5), CAT_PAN: Keys = [[T.call + 10.2, 0], [T.call + 11.2, 1, "inOut"]];
+  salCam.lookAt(...SAL_LOOK);
   const frame: FilmFrame = { focus: { x: 0, z: 0, indoors: false, warm: false }, hour: 23, split: 0, realVisible: false };
   let lastShot = -1, cam: PerspectiveCamera | null = null, near0 = 0.3;
 
@@ -484,6 +491,9 @@ export function createFilm(d: FilmDeps) {
       set.pile.position.set(-0.3 + 0.25 * pushed - 1.2 * raked, TABLE_Y, 0.7 - 0.25 * pushed - 1.3 * raked);
       set.pile.visible = raked < 1;
       set.salPile.visible = t > T.out;
+      set.cat.update(t, t > T.call + 10.5 && t < T.way ? 0.6 : 0);
+      const pan = track(CAT_PAN, t); // Sal hangs up and looks at his cat: so does the camera
+      salCam.lookAt(SAL_LOOK[0] + (CAT_LOOK[0] - SAL_LOOK[0]) * pan, SAL_LOOK[1] + (CAT_LOOK[1] - SAL_LOOK[1]) * pan, SAL_LOOK[2] + (CAT_LOOK[2] - SAL_LOOK[2]) * pan);
       // the convoy
       const r = roverAt(t), l = limoAt(t);
       rover.root.position.set(r.x, groundY(r.x, r.z), r.z);

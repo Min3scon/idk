@@ -21,6 +21,9 @@
 
 .hmf-lower { position: absolute; left: 5vw; bottom: calc(12vh + 5vh); transform: translateX(-130%); transition: transform 0.5s cubic-bezier(0.2, 1.3, 0.4, 1); }
 .hmf-lower.on { transform: none; }
+.hmf-lower.r { left: auto; right: 5vw; text-align: right; transform: translateX(130%); } /* on Sal's half of the call */
+.hmf-lower.r.on { transform: none; }
+.hmf-lower.r b { margin-left: auto; }
 .hmf-lower b { display: block; width: max-content; padding: 2px 18px 6px; background: #1b0f2e; color: #f2b632; transform: rotate(-3deg);
   font: 400 clamp(30px, 4.2vw, 62px) "Bowlby One", Impact, sans-serif; box-shadow: 6px 6px 0 #ff5fa8; }
 .hmf-lower span { display: inline-block; margin: 12px 0 0 22px; padding: 4px 12px; background: #fff1d6; color: #1b0f2e; font: 800 clamp(13px, 1.3vw, 18px) "Nunito", sans-serif; }

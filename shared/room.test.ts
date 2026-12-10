@@ -455,8 +455,8 @@ test("room settings: host only, validated, broadcast; a new day length keeps the
   assert.equal(s.last("state")!.state.debt, 50_000);
 });
 
-// The run starts at dawn (ClockModule.startRun: 07:24 when the 67.6 s film hands over), so day 2, 06:00 is this far in.
-const TO_6AM = Math.round((30 - (7.4 - (67_600 / DAY) * 24)) * HOUR);
+// The run starts at dawn (ClockModule.startRun: 07:24 when the film hands over, 70.0 s in), so day 2, 06:00 is this far in.
+const TO_6AM = Math.round((30 - (7.4 - (70_000 / DAY) * 24)) * HOUR);
 
 test("shark: collects max($400, 4%) at 06:00 from the crew bank first, then cash, split evenly", () => {
   const s = setup();

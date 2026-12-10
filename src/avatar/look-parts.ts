@@ -3,7 +3,7 @@
 // eyes and mouth (8 animated parts), then rigidly skinned into one geometry: an avatar is 1 draw call (PF1). Greyscale vertex colours are the tint
 // mask (skin / top / bottom / hair colour); body shapes are a deformation applied to body and clothes alike,
 // so nothing can poke through. Results are cached per look.
-import { BufferAttribute, BufferGeometry, Color, Matrix3, type Mesh, type Object3D, Vector3 } from "three";
+import { Box3, BufferAttribute, BufferGeometry, Color, Matrix3, type Mesh, type Object3D, Vector3 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { load, peek, type ModelName } from "../assets/models";
 import { type BodyId, type Outfit, resolveLook } from "../../shared/look";
@@ -63,7 +63,8 @@ export function loadAvatarModels(): Promise<void> {
 }
 export const avatarModelsReady = () => AVATAR_MODELS.every((n) => peek(n));
 
-interface Piece { mesh: Mesh; tint: Color | null }
+/** lift: metres up (glasses sit on whichever eyes the look has). */
+interface Piece { mesh: Mesh; tint: Color | null; lift?: number }
 const LONG = new Set(["jeans", "trackies", "suit"]);
 const CLOSED = new Set(["sneakers", "boots", "dress"]);
 
@@ -87,12 +88,12 @@ function merge(pieces: Piece[], origin: V3, node: NodeName | null, shape: BodyId
   const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), col = new Float32Array(nv * 3);
   const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
   let ov = 0, oi = 0;
-  for (const { mesh, tint } of pieces) {
+  for (const { mesh, tint, lift = 0 } of pieces) {
     const g = mesh.geometry, P = g.attributes.position, N = g.attributes.normal, C = g.attributes.color;
     nm.getNormalMatrix(mesh.matrixWorld);
     for (let i = 0; i < P.count; i++) {
       v.fromBufferAttribute(P, i).applyMatrix4(mesh.matrixWorld);
-      v.set(v.x - origin[0], v.y - origin[1], v.z - origin[2]);
+      v.set(v.x - origin[0], v.y - origin[1] + lift, v.z - origin[2]);
       if (node) shapeVert(node, shape, v);
       v.toArray(pos, (ov + i) * 3);
       n.fromBufferAttribute(N, i).applyMatrix3(nm).normalize().toArray(nor, (ov + i) * 3);
@@ -150,12 +151,12 @@ export function buildLook(look: Look): BuiltLook {
   if (hit) return hit;
   const skin = new Color(o.skin), top = new Color(o.topColor), bottom = new Color(o.bottomColor), hair = new Color(o.hairColor);
   const per = new Map<NodeName, Piece[]>();
-  const add = (model: string, tint: Color | null, skip: (name: string) => boolean = () => false) => {
+  const add = (model: string, tint: Color | null, skip: (name: string) => boolean = () => false, lift = 0) => {
     for (const [name, mesh] of meshes(model)) {
       if (skip(name)) continue;
       const node = (name === "head_top" ? "head" : name) as NodeName;
       if (!(node in PIVOT)) continue;
-      (per.get(node) ?? per.set(node, []).get(node)!).push({ mesh, tint });
+      (per.get(node) ?? per.set(node, []).get(node)!).push({ mesh, tint, lift });
     }
   };
   const legsHidden = LONG.has(o.bottom) && CLOSED.has(o.shoes);
@@ -166,7 +167,13 @@ export function buildLook(look: Look): BuiltLook {
   if (o.shoes !== "none") add(`clothing/shoes_${o.shoes}`, null);
   if (o.hat !== "none") add(`hat/${o.hat}`, null);
   if (o.hair !== "bald") add(`hair/${o.hair}`, hair, (name) => name === "head_top" && o.hat !== "none" && o.hat !== "visor");
-  if (o.glasses !== "none") add(`clothing/glasses_${o.glasses}`, null);
+  if (o.glasses !== "none") {
+    // The kit's glasses sit at one eye height; sleepy or angry eyes sit lower (Q3 playtest: shades above the eyes).
+    const box = new Box3();
+    for (const m of meshes(`clothing/glasses_${o.glasses}`).values()) box.expandByObject(m);
+    const frameY = box.getCenter(v).y, eyes = meshes("character/eyes").get(`eyes_${o.eyes}`);
+    add(`clothing/glasses_${o.glasses}`, null, undefined, eyes ? box.setFromObject(eyes).getCenter(v).y - frameY : 0);
+  }
 
   const nodes = {} as Record<NodeName, BufferGeometry>;
   const pivots = {} as Record<NodeName, V3>;
