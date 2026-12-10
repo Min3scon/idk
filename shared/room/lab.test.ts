@@ -108,3 +108,12 @@ test("home is the safe base: brewing at home never draws the police; brewing in 
   s.ctl.forced = null;
   assert.equal(wanted.stars(s.ben.id), 1, "someone smelled the fizz: one star");
 });
+
+test("pieces never cover where you stand to use the bed, wardrobe, stash, telly or brewing corner", () => {
+  for (const l of LISTINGS.slice(0, 12)) {
+    const it = interiorFor(l.building);
+    for (const s of Object.values(homeSpots(it))) {
+      for (const q of [0, 1]) assert.equal(canPlace(it, [], { kind: "lab_fridge", x: Math.round(s.at.x * 2) / 2, z: Math.round(s.at.z * 2) / 2, q }), false, `${l.id}`);
+    }
+  }
+});

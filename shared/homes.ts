@@ -213,6 +213,8 @@ export function canPlace(it: Interior, placed: Placed[], p: Placed): boolean {
   if (!p || !Number.isInteger(p.q) || p.q < 0 || p.q > 3 || !onGrid(p.x) || !onGrid(p.z)) return false;
   const f = pieceOf(p);
   if (!f) return false;
+  // keep where you stand to use the bed, stash, brewing corner... clear (H2: a lab piece hid the stash)
+  if (Object.values(homeSpots(it)).some((s) => within(foot(f), s.at))) return false;
   return fits(it, f, [...it.furniture, ...added(it), ...placed.map(pieceOf).filter((o): o is Furniture => !!o)]);
 }
 
