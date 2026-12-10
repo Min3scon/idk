@@ -30,7 +30,7 @@ const MENU_HOUR = 18.6;
 let waypoint: HTMLElement | null = null;
 const _q = new Quaternion(), _v = new Vector3(), _t = new Vector3(), prevPos = new Vector3(), prevQuat = new Quaternion(), fromPos = new Vector3(), fromQuat = new Quaternion();
 /** The room's inner walls and ceiling (the camera stays inside them). */
-const S = RV_SCALE, BOX = { minX: RV_REALM.x - 1.1 * S, maxX: RV_REALM.x + 1.1 * S, minZ: RV_REALM.z - 3.6 * S, maxZ: RV_REALM.z + 3.1 * S, top: 2.2 * S };
+const S = RV_SCALE, BOX = { minX: RV_REALM.x - 1.1 * S, maxX: RV_REALM.x + 1.1 * S, minZ: RV_REALM.z - 3.6 * S, maxZ: RV_REALM.z + 2.45 * S, top: 2.2 * S }; // maxZ: stop behind the over-cab bunk (rv_interior y -2.5), or the camera sits in it
 
 type Pose = { x: number; z: number; ry: number; speed: number; obj: Object3D };
 

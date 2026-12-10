@@ -8,6 +8,9 @@ import { MODELS } from "./models";
 
 const DIR = fileURLToPath(new URL("../../public/models/", import.meta.url));
 const MAX_BYTES = 200 * 1024;
+/** Exceptions: the Rover's room is 18 furniture nodes at ~10k tris (16 B per quantized vertex can't fit 200 KB);
+ *  it loads only when someone steps inside. */
+const MAX_BYTES_FOR: Record<string, number> = { "rv/rv_interior": 256 * 1024 };
 /** Triangles per model, by "<category>" or an exact "<category>/<name>" (which wins). */
 const BUDGET: Record<string, number> = {
   handheld: 800, car: 4500, character: 3000, clothing: 900, hat: 600, hair: 600, prop: 600, furniture: 1000,
@@ -51,6 +54,7 @@ for (const name of files) {
     const glb = readFileSync(`${DIR}${name}.glb`);
     const tris = glbTriangles(glb);
     assert.ok(tris > 0 && tris <= budget, `${name}: ${tris} triangles, budget ${budget}`);
-    assert.ok(glb.length <= MAX_BYTES, `${name}: ${(glb.length / 1024).toFixed(1)} KB > 200 KB`);
+    const max = MAX_BYTES_FOR[name] ?? MAX_BYTES;
+    assert.ok(glb.length <= max, `${name}: ${(glb.length / 1024).toFixed(1)} KB > ${max / 1024} KB`);
   });
 }

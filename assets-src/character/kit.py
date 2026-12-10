@@ -721,15 +721,17 @@ HAIR = {"buzz": hair_buzz, "messy": hair_messy, "quiff": hair_quiff, "bob": hair
         "afro": hair_afro, "mohawk": hair_mohawk}
 
 
-def _temple_arm(s, color, r=0.011):
-    return tube([(s * 0.46 * math.sin(math.radians(a)), -0.40 * math.cos(math.radians(a)), 1.07) for a in range(28, 90, 12)], r, color, seg=5)
+def _temple_arm(s, color, r=0.011, x0=None, y0=-0.355):
+    """Arm from the hinge on the frame's outer edge (x0) back along the side of the head to the ear."""
+    pts = [(s * 0.46 * math.sin(math.radians(a)), -0.40 * math.cos(math.radians(a)), 1.07) for a in range(28, 90, 12)]
+    return tube(([(s * x0, y0, 1.065)] if x0 else []) + pts, r, color, seg=5)
 
 
 def glasses_shades(h):
     y = -0.352
     lens = [slab(ell(0.085, 0.058, 12, s * 0.112, 1.058), y - 0.014, y, "ink", bevel=0.004) for s in (-1, 1)]
     bridge = tube([(-0.035, y - 0.006, 1.075), (0, y - 0.01, 1.082), (0.035, y - 0.006, 1.075)], 0.01, "ink", seg=5)
-    return lens + [bridge] + [_temple_arm(s, "ink") for s in (-1, 1)]
+    return lens + [bridge] + [_temple_arm(s, "ink", x0=0.19, y0=y - 0.007) for s in (-1, 1)]
 
 
 def glasses_round(h):
@@ -737,7 +739,7 @@ def glasses_round(h):
     rims = [lathe([(0.06, -0.006), (0.072, -0.006), (0.072, 0.006), (0.06, 0.006)], color="mustard", seg=16, loop=True,
                   loc=(s * 0.112, y - 0.006, 1.055), rot=(90, 0, 0)) for s in (-1, 1)]
     bridge = tube([(-0.042, y - 0.006, 1.07), (0, y - 0.012, 1.08), (0.042, y - 0.006, 1.07)], 0.008, "mustard", seg=5)
-    return rims + [bridge] + [_temple_arm(s, "mustard", 0.009) for s in (-1, 1)]
+    return rims + [bridge] + [_temple_arm(s, "mustard", 0.009, x0=0.178, y0=y - 0.006) for s in (-1, 1)]
 
 
 def glasses_visor(h):
@@ -753,10 +755,24 @@ GLASSES = {"shades": glasses_shades, "round": glasses_round, "visor": glasses_vi
 
 # ---------------------------------------------------------------- build + finish
 
+def on_plate(o):
+    """Face stickers: every island reaches back to the face plate floor (it sits on the face, never hovers)."""
+    return ["%s island %s..%s off the face plate" % (o.name, [round(min(p[k] for p in pts), 3) for k in range(3)],
+                                                    [round(max(p[k] for p in pts), 3) for k in range(3)])
+            for _, pts in lib._islands(o) if max(p.y for p in pts) < FACE_Y - 1e-4]
+
+
 def finish(cat, name, need=(), view=(0.9, -1.4, 0.8), zoom=1.0, spread=()):
     """lib.finish, but variant sets (eyes, mouths) are spread out for the preview after export."""
     rep = check(need)
     rep["tris_per_node"] = {o.name: tris(o) for o in bpy.data.objects if o.type == "MESH"}
+    # production gate (lib.gate's checks; nodes of one piece overlap at the joints by design, so no overlap test)
+    meshes = [o for o in bpy.data.objects if o.type == "MESH"]
+    floats = [s for o in meshes for s in on_plate(o)] if spread else ["floating: " + s for s in lib.floating()]  # eye pairs: per sticker
+    rep["fails"] = (floats + ["missing " + n for n in rep["missing"]]
+                    + ["open shell: %s (%d)" % (n, c) for n, c in rep["nonmanifold"].items() if c])
+    if rep["fails"] and STRICT:
+        raise AssertionError("%s/%s failed the gate:\n  %s" % (cat, name, "\n  ".join(rep["fails"])))
     path = export(cat, name)
     for i, o in enumerate(spread):
         o.location.x += (i - (len(spread) - 1) / 2) * 0.42
@@ -765,7 +781,25 @@ def finish(cat, name, need=(), view=(0.9, -1.4, 0.8), zoom=1.0, spread=()):
     return rep
 
 
+STRICT = True  # False: report gate failures without stopping (audits)
 CAPS = {"top": 560, "bottom": 480, "shoes": 300, "under": 420, "glasses": 260, "hat": 420, "hair": 360}
+
+
+def crumbs(ob):
+    """Drop islands the HAT_Z cut leaves behind that no longer touch the main piece (the tip of a mohawk spike
+    below the line would float in front of a hat brim); the rest of that part lives in head_top."""
+    isl = lib._islands(ob)
+    main = max(range(len(isl)), key=lambda i: len(isl[i][1]))
+    lone = [i for i in range(len(isl)) if i != main and not lib._touch(isl[i], isl[main], 0.004)]
+    if lone:
+        keep = {tuple(round(c, 5) for c in p) for i in lone for p in isl[i][1]}
+        bm = bmesh.new()
+        bm.from_mesh(ob.data)
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if all(tuple(round(c, 5) for c in v.co) in keep for v in f.verts)], context="FACES")
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+        bm.to_mesh(ob.data)
+        bm.free()
+    return ob
 
 
 def make_piece(cat, name, fn, kind="head"):
@@ -783,6 +817,7 @@ def make_piece(cat, name, fn, kind="head"):
         h = mend(budget(fuse(built), cap))
         top = cutaway(dup(h), [below(HAT_Z)])
         cutaway(h, [above(HAT_Z)])
+        crumbs(h)
         node("head", [h], pivot=PIV["head"])
         if top.data.polygons:
             node("head_top", [top], pivot=PIV["head"])

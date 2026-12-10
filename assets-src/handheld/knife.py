@@ -18,4 +18,4 @@ for f in (0.04, 0.0, -0.04):
     parts.append(cyl(0.007, 0.042, (0, -f, 0.0), "steel", seg=6, rot=(0, 90, 0)))
 node("knife", parts)
 empty("grip")
-result = finish("handheld", "knife", view=(1.0, -0.3, 0.45))
+result = gate("handheld", "knife", 800, need=("grip",), view=(1.0, -0.3, 0.45))

@@ -259,6 +259,29 @@ def prism(points, thick, loc=(0, 0, 0), color="charcoal", mat="toon", bevel=0.01
     return _obj(bm, color, mat)
 
 
+def rod(p0, p1, r=0.01, color="steel", seg=6, mat="toon", over=0.0):
+    """Cylinder from p0 to p1 (world points), lengthened by `over` at both ends so it sinks into what it joins."""
+    a, b = Vector(p0), Vector(p1)
+    d = b - a
+    ob = cyl(r, d.length + 2 * over, (0, 0, 0), color, mat, seg=seg)
+    ob.data.transform(Matrix.Translation((a + b) / 2) @ d.to_track_quat("Z", "Y").to_matrix().to_4x4())
+    return ob
+
+
+def conform(ob, target, proud=0.004, d=(0, 1, 0)):
+    """Lay a decal extruded along d (front face towards -d) onto target's surface: each vertex keeps its depth
+    behind the decal's front face and the front face ends `proud` in front of the surface, so a sticker on a
+    curved bag curves with it and never floats. Both objects unparented, before node()."""
+    d = Vector(d).normalized()
+    front = min(v.co.dot(d) for v in ob.data.vertices)
+    for v in ob.data.vertices:
+        ok, loc, _, _ = target.ray_cast(v.co - d * 5, d)
+        if ok:
+            v.co += d * (loc.dot(d) - proud - front)
+    ob.data.update()
+    return ob
+
+
 def text(s, size, loc, color, rot=(90, 0, 0), depth=0.01, mat="toon"):
     """Low-res extruded (closed) text, default reads from -Y. Sink it into a surface to emboss it."""
     cu = bpy.data.curves.new("txt", "FONT")
@@ -381,6 +404,44 @@ def node(name, parts, pivot=None, smooth_angle=50, extra=()):
         base.location = pivot
     base.data.name = name
     return base
+
+
+def mend(ob, dissolve=0.0):
+    """Make a union result watertight (same as character/kit.py): dissolve slivers, weld near-doubles, fill open
+    seams, drop fins where 3+ faces share an edge and re-fill. dissolve = degrees: also merge the flat splits
+    booleans leave (colour and material borders kept) to win back triangles."""
+    def fill(bm):
+        new = bmesh.ops.holes_fill(bm, edges=[e for e in bm.edges if e.is_boundary], sides=0)["faces"]
+        if new:
+            bmesh.ops.triangulate(bm, faces=new)
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    if dissolve:
+        col = bm.loops.layers.color.get("Col")
+        for e in bm.edges:
+            if len(e.link_faces) == 2:
+                a, b = e.link_faces
+                e.seam = a.material_index != b.material_index or bool(col and tuple(a.loops[0][col]) != tuple(b.loops[0][col]))
+        bmesh.ops.dissolve_limit(bm, angle_limit=math.radians(dissolve), use_dissolve_boundaries=False, verts=bm.verts,
+                                 edges=bm.edges, delimit={"SEAM", "MATERIAL"})
+    bmesh.ops.dissolve_degenerate(bm, edges=bm.edges[:], dist=2e-4)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=2e-4)
+    fill(bm)
+    for _ in range(4):
+        fins = {f for e in bm.edges if len(e.link_faces) > 2 for f in e.link_faces}
+        if not fins:
+            break
+        bmesh.ops.delete(bm, geom=list(fins), context="FACES")
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+        fill(bm)
+    bm.to_mesh(ob.data)
+    bm.free()
+    clean(ob, recalc=False)
+    if dissolve:  # faces changed: smooth again like node()
+        ob.data.shade_smooth()
+        ob.data.set_sharp_from_angle(angle=math.radians(50))
+        mod(ob, "WEIGHTED_NORMAL", keep_sharp=True)
+    return ob
 
 
 def empty(name, loc=(0, 0, 0), parent=None):
@@ -545,6 +606,193 @@ def finish(cat, name, view=(0.9, -1.4, 0.8), zoom=1.0, need=("grip",)):
     rep = check(need)
     path = export(cat, name)
     preview(name, view, zoom)
+    rep.update(name=f"{cat}/{name}", kb=round(os.path.getsize(path) / 1024, 1))
+    return rep
+
+
+# ---------------------------------------------------------------- production gate (ticket A1b)
+# gate() replaces finish(): budget, connectivity (no floating parts), interpenetration between separate nodes,
+# manifold sanity, named nodes; it refuses to export a model that fails, then renders a 4-angle close-up sheet.
+
+def _islands(o):
+    """World-space islands of a mesh node: [(BVHTree, points)]."""
+    from mathutils.bvhtree import BVHTree
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    bm.transform(o.matrix_world)
+    bm.faces.ensure_lookup_table()
+    seen, out = set(), []
+    for f0 in bm.faces:
+        if f0.index in seen:
+            continue
+        comp, stack = [], [f0]
+        seen.add(f0.index)
+        while stack:
+            g = stack.pop()
+            comp.append(g)
+            for e in g.edges:
+                for h in e.link_faces:
+                    if h.index not in seen:
+                        seen.add(h.index)
+                        stack.append(h)
+        vs = list({v for g in comp for v in g.verts})
+        ix = {v: i for i, v in enumerate(vs)}
+        pts = [v.co.copy() for v in vs]
+        out.append((BVHTree.FromPolygons(pts, [[ix[v] for v in g.verts] for g in comp]),
+                    pts + [g.calc_center_median() for g in comp]))  # face centres: big flat faces have few verts
+    bm.free()
+    return out
+
+
+def _touch(a, b, tol):
+    """Islands a, b intersect or come within tol (sampled vertices both ways)."""
+    if a[0].overlap(b[0]):
+        return True
+    for x, y in ((a, b), (b, a)):
+        if any(x[0].find_nearest(v, tol)[0] is not None for v in y[1][::max(1, len(y[1]) // 80)]):
+            return True
+    return False
+
+
+def floating(attach=None, tol=0.012):
+    """Connectivity gate. Inside every mesh node each island must reach the node's biggest island through islands
+    that intersect or touch (within tol): no floating bars, bulbs or strings. attach = {node: (targets...)} also
+    requires that node to touch one of the targets (a door on the body, a prop on the floor shell)."""
+    nodes = {o.name: _islands(o) for o in bpy.data.objects if o.type == "MESH"}
+    attach = attach or {}
+    bad = []
+    for name, isl in nodes.items():
+        root = max(range(len(isl)), key=lambda i: len(isl[i][1]))
+        tg = [b for t in attach.get(name, ()) if t in nodes for b in nodes[t]]
+        reach = {root} | {j for j in range(len(isl)) if any(_touch(isl[j], b, tol) for b in tg)}  # lamps set in the body
+        todo = list(reach)
+        while todo:
+            i = todo.pop()
+            for j in range(len(isl)):
+                if j not in reach and _touch(isl[i], isl[j], tol):
+                    reach.add(j)
+                    todo.append(j)
+        for j, (_, pts) in enumerate(isl):
+            if j not in reach:
+                lo = [round(min(p[k] for p in pts), 2) for k in range(3)]
+                hi = [round(max(p[k] for p in pts), 2) for k in range(3)]
+                bad.append("%s island %s..%s" % (name, lo, hi))
+    for name, targets in attach.items():
+        if name in nodes and not any(_touch(a, b, tol) for t in targets if t in nodes for a in nodes[name] for b in nodes[t]):
+            bad.append("%s touches none of %s" % (name, list(targets)))
+    return bad
+
+
+def overlaps(ok=(), skip=()):
+    """Interpenetration gate: separate mesh nodes must not intersect each other (props through props or walls).
+    ok = pairs (a, b) allowed to overlap (a lid sitting in its pot); skip = nodes left out (glass sheets)."""
+    from mathutils.bvhtree import BVHTree
+    allowed = {frozenset(p) for p in ok}
+    trees = {}
+    for o in bpy.data.objects:
+        if o.type == "MESH" and o.name not in skip:
+            me = o.data
+            mw = o.matrix_world
+            trees[o.name] = BVHTree.FromPolygons([mw @ v.co for v in me.vertices], [p.vertices[:] for p in me.polygons])
+    names = sorted(trees)
+    bad = []
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            if frozenset((a, b)) not in allowed:
+                n = len(trees[a].overlap(trees[b]))
+                if n:
+                    bad.append("%s x %s (%d tri pairs)" % (a, b, n))
+    return bad
+
+
+def keep_clear(lo, hi, skip=()):
+    """Walkway gate: mesh nodes with a vertex inside the box lo..hi or a face crossing it (world space)."""
+    from mathutils.bvhtree import BVHTree
+    lo, hi = Vector(lo), Vector(hi)
+    probe = box(tuple(hi - lo), tuple((lo + hi) / 2), bevel=0.0)
+    pt = BVHTree.FromPolygons([v.co.copy() for v in probe.data.vertices], [p.vertices[:] for p in probe.data.polygons])
+    bpy.data.objects.remove(probe)
+    bad = []
+    for o in bpy.data.objects:
+        if o.type != "MESH" or o.name in skip:
+            continue
+        vs = [o.matrix_world @ v.co for v in o.data.vertices]
+        inside = any(all(lo[k] < v[k] < hi[k] for k in range(3)) for v in vs)
+        if inside or BVHTree.FromPolygons(vs, [p.vertices[:] for p in o.data.polygons]).overlap(pt):
+            bad.append(o.name)
+    return bad
+
+
+def closeups(name, views=((1.0, -1.1, 0.45), (-1.0, 1.2, 0.5), (1.0, 0.05, 0.12), (0.25, -1.0, 0.2)), zoom=1.15,
+             cams=None, size=360):
+    """Four close views in a 2x2 sheet -> previews/_views/<name>_cu.png. cams = [(loc, target, lens)] perspective
+    shots instead (inside rooms)."""
+    pv = os.path.join(ROOT, "assets-src", "previews", "_views")
+    os.makedirs(pv, exist_ok=True)
+    sc = bpy.context.scene
+    sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
+    sc.collection.objects.link(sun)
+    sun.data.energy = 3.0
+    sun.rotation_euler = (math.radians(40), math.radians(10), math.radians(30))
+    sc.render.engine = "BLENDER_EEVEE"
+    sc.render.resolution_x = sc.render.resolution_y = size
+    sc.render.resolution_percentage = 100
+    sc.view_settings.view_transform = "Standard"
+    if sc.world is None:
+        sc.world = bpy.data.worlds.new("world")
+    sc.world.color = (0.16, 0.13, 0.22)
+    tiles = []
+    for k in range(4):
+        f = os.path.join(pv, "cu_%d.png" % k)
+        if cams:
+            loc, target, lens = cams[k]
+            cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
+            sc.collection.objects.link(cam)
+            cam.data.lens, cam.data.clip_start = lens, 0.02
+            cam.location = loc
+            cam.rotation_euler = (Vector(target) - Vector(loc)).to_track_quat("-Z", "Y").to_euler()
+            sc.camera = cam
+            sc.render.filepath = f
+            bpy.ops.render.render(write_still=True)
+            bpy.data.objects.remove(cam)
+        else:
+            _render(f, views[k], zoom)
+        img = bpy.data.images.load(f, check_existing=False)
+        tiles.append(np.array(img.pixels[:], dtype=np.float32).reshape(size, size, 4))
+        bpy.data.images.remove(img)
+    bpy.data.objects.remove(sun)
+    sc.render.resolution_x = sc.render.resolution_y = 256
+    grid = np.concatenate([np.concatenate(tiles[2:], 1), np.concatenate(tiles[:2], 1)], 0)
+    im = bpy.data.images.new("cu", 2 * size, 2 * size, alpha=True)
+    im.pixels = grid.ravel()
+    out = os.path.join(pv, name + "_cu.png")
+    im.filepath_raw = out
+    im.file_format = "PNG"
+    im.save()
+    bpy.data.images.remove(im)
+    return out
+
+
+def gate(cat, name, max_tris, need=(), attach=None, ok=(), skip=(), open_ok=(), view=(0.9, -1.4, 0.8), zoom=1.0,
+         cu=None, clear=(), strict=True):
+    """Production gate + export: triangle budget, named nodes, no strays, no floating islands, no interpenetrating
+    nodes, closed (manifold) shells except open_ok nodes, nothing inside the clear boxes [(lo, hi)] (walkways).
+    Raises (no export) when strict and anything fails. cu = closeups() kwargs (default: four orthographic angles)."""
+    rep = check(need)
+    fails = []
+    if rep["tris"] > max_tris:
+        fails.append("tris %d > %d" % (rep["tris"], max_tris))
+    fails += ["missing node " + n for n in rep["missing"]] + ["stray " + n for n in rep["strays"]]
+    fails += ["floating: " + s for s in floating(attach)]
+    fails += ["overlap: " + s for s in overlaps(ok, skip)]
+    fails += ["open shell: %s (%d edges)" % (n, c) for n, c in rep["nonmanifold"].items() if c and n not in open_ok]
+    fails += ["in the walkway %s..%s: %s" % (lo, hi, n) for lo, hi in clear for n in keep_clear(lo, hi)]
+    rep["fails"] = fails
+    if fails and strict:
+        raise AssertionError("%s/%s failed the gate:\n  " % (cat, name) + "\n  ".join(fails))
+    path = export(cat, name)
+    preview(name, view, zoom)
+    rep["closeups"] = closeups(name, **(cu or {}))
     rep.update(name=f"{cat}/{name}", kb=round(os.path.getsize(path) / 1024, 1))
     return rep
 
