@@ -110,5 +110,5 @@ export const strip = (s: unknown, max: number): string | null => {
 
 /** Positions on the snapshot grid too, so a "player" message and a snapshot of the same spot agree. */
 export function pub(p: Player): PlayerPublic {
-  return { id: p.id, name: p.name, look: { ...p.look }, level: p.level, x: quant(p.x), z: quant(p.z), ry: quant(p.ry), anim: p.anim, seat: p.seat ? { ...p.seat } : null, connected: p.connected, koUntil: p.koUntil, carriedBy: p.carriedBy, inCar: p.inCar, cash: p.cash, bank: p.bank };
+  return { id: p.id, name: p.name, look: { ...p.look }, level: p.level, x: quant(p.x), z: quant(p.z), ry: quant(p.ry), anim: p.anim, seat: p.seat ? { ...p.seat } : null, connected: p.connected, koUntil: p.koUntil, carriedBy: p.carriedBy, inCar: p.inCar, cash: p.cash };
 }

@@ -125,7 +125,7 @@ function build(ctx: GameCtx) {
   const delta = el("span", "hm-delta", cashRow);
   const cash = el("span", "", cashRow, "$0");
   const bankRow = el("div", "hm-line", tr);
-  el("span", "", bankRow, "Bank");
+  el("span", "", bankRow, "Crew bank");
   const bank = el("b", "", bankRow);
   const debtRow = el("div", "hm-line hm-debt", tr);
   el("span", "", debtRow, "Crew debt");
@@ -449,7 +449,7 @@ function build(ctx: GameCtx) {
       if (m.t === "event" && m.event) lastEvent = { name: m.event.name, blurb: m.event.blurb };
       if (m.t === "wallet" && m.delta && lastEvent && m.reason === lastEvent.name) api?.moment(lastEvent.name, m.delta, lastEvent.blurb);
       else if (m.t === "challenge_result") feedPush(`${m.by ? nameOf(m.by) : "The house"}: ${CHALLENGE_NAMES[m.kind]} ${Math.round(m.score * 100)}%, ${m.reward > 0 ? "+" : ""}${formatMoney(m.reward)}`, m.reward > 0 ? "money" : "bad");
-      if (m.t === "wallet" && m.delta >= 1000) {
+      if (m.t === "wallet" && m.delta >= 1000 && !/bank/i.test(m.reason)) { // a withdrawal is no jackpot
         playSound("bigwin");
         announce(["Jackpot, baby!", "Big money!", "The house is weeping!"][Math.floor(Math.random() * 3)]);
       }
@@ -516,7 +516,7 @@ function build(ctx: GameCtx) {
       shownCash = Math.abs(diff) < 1 ? cashNow : shownCash + diff * Math.min(1, dt * 7) + Math.sign(diff);
       setText(cash, formatMoney(shownCash));
       if (lastDeltaAt && now - lastDeltaAt > 2200) { delta.classList.remove("on"); lastDeltaAt = 0; }
-      setText(bank, formatMoney(p?.bank ?? 0));
+      setText(bank, formatMoney(s.crewBank ?? 0));
       const debtShow = s.debt > 0 ? "" : "none";
       if (debtRow.style.display !== debtShow) debtRow.style.display = debtShow;
       setText(debt, s.debt > 0 ? `${formatMoney(s.debt)} · Sal collects 06:00` : formatMoney(s.debt));

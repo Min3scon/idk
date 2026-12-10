@@ -4,14 +4,14 @@
 - **Lucky Rover**: the crew's free RV. Runs start at its **camp** in the Dustbowl desert (`RV_SPOT`).
 - **Crew**: the friends in one room. Up to 8.
 - **Cash**: one player's own money on them. Street income goes here; dropped on wasted, cut on busted.
-- **Bank**: one player's own saved money (ATM, bank). Safe from death and arrest.
+- **Crew bank**: the crew's one shared account (DECISIONS 0014). Deposit anywhere (phone), withdraw at an ATM. Every move is logged and announced. Safe from death and arrest. Sal collects from it first.
 - **Stash**: a safe in an owned home; only the owner takes out. Safe from death and arrest.
 - **Debt / Big Sal**: the loan the whole crew owes the shark. No game over: miss payments and goons come.
 - **Goons**: the shark's enforcers, sent when a payment is missed.
 - **Stars / wanted level**: 0-6, per player. Heat that police act on. Cops remember your outfit.
 - **Witness**: an NPC who saw a crime and may flee, film it or phone the police.
 - **Search area**: the circle around where police last saw a wanted player.
-- **Busted / Wasted**: arrested / knocked out cold. Both cost cash, never bank, never items, never the run.
+- **Busted / Wasted**: arrested / knocked out cold. Both cost cash, never the crew bank, never items, never the run.
 - **Downed**: at 0 health a player is down for a few seconds and a crewmate can revive them.
 - **Life**: the host-simulated people and traffic everyone sees (jobs, routines, reactions; DECISIONS 0011).
 - **Promotion**: a client asking the host to take over a person or car it touched (carjack, run-over).

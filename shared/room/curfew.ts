@@ -181,7 +181,7 @@ export class CurfewModule implements RoomModule {
         const a = Math.min(p.cash, v.fine);
         if (a > 0) this.api.take(p.id, a, "curfew fine");
         this.say(n, "Out after curfew again? That's a fine.");
-        text = `Clean pockets, but it's your second time out after curfew: a $${a} fine.`;
+        text = a > 0 ? `Clean pockets, but it's your second time out after curfew: a $${a} fine.` : "Clean pockets, but it's your second time out after curfew. You can't pay a fine, so off home with you.";
       } else {
         this.warned.add(key);
         this.say(n, "Clean pockets. Off home with you! Next time it's a fine.");
