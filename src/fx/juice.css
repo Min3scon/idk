@@ -47,6 +47,14 @@
   -webkit-text-stroke: 5px #1b0f2e; paint-order: stroke fill; text-shadow: 6px 6px 0 #1b0f2e; transform: rotate(-3deg);
 }
 .jx-over.t3 .jx-title { font-size: clamp(30px, 7vw, 82px); animation: jx-wobble .5s ease-in-out infinite alternate; }
+/* The House (ticket 19): jackpot tier, confetti and coin rain */
+.jx-over.t4 .jx-rays { background: repeating-conic-gradient(from 0deg, #ffd23f 0deg 5deg, #ff3d7f 5deg 10deg, #2bb3a3 10deg 15deg, #7dff5c 15deg 20deg); animation-duration: 2s, .4s; }
+.jx-over.t4 .jx-title { font-size: clamp(34px, 8.5vw, 96px); color: #ffd23f; animation: jx-wobble .35s ease-in-out infinite alternate; }
+.jx-burst { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.jx-burst i { position: absolute; top: -40px; left: var(--x); animation: jx-rain var(--d) var(--w) cubic-bezier(.3, .2, .6, 1) both; }
+.jx-conf { width: 10px; height: 16px; background: var(--c); border-radius: 2px; }
+.jx-coin { width: 20px; height: 20px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #fff6b0, #f2b632 45%, #a8741a); box-shadow: 0 0 0 2px #7a5212 inset; }
+@keyframes jx-rain { from { transform: translateY(0) rotate(0); } to { transform: translateY(110vh) rotate(var(--r)); } }
 .jx-amt {
   font-size: clamp(44px, 10vw, 120px); line-height: 1; color: #f2b632; -webkit-text-stroke: 5px #1b0f2e; paint-order: stroke fill;
   text-shadow: 6px 6px 0 #1b0f2e; transform: rotate(2deg); font-variant-numeric: tabular-nums;

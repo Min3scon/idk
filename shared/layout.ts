@@ -85,7 +85,7 @@ export const VAULT = { x: -28, z: FLOOR.maxZ, r: 1.3 };
 /** Big shared screens: Rocket Rover hangs over the lobby, the jackpot sign over the slots hall, the big wheel on the east wall. */
 export const RR_SCREEN = { x: 0, y: 4.3, z: 3, w: 5.6, h: 3 };
 export const JACKPOT_SIGN = { x: 20, y: 3.75, z: FLOOR.minZ + 0.08, w: 7, h: 1.6 };
-export const WOFB_WHEEL = { x: FLOOR.maxX - 0.2, y: 3.2, z: -3, r: 2.3 };
+export const WOFB_WHEEL = { x: FLOOR.maxX - 0.2, y: 2.85, z: -3, r: 2.1 };
 
 /** A single-seat machine; the player stands at +Z (towards the camera). */
 function machine(id: string, game: NonNullable<TableSpot["game"]>, x: number, z: number, r = 0.8): TableSpot {
