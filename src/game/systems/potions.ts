@@ -267,7 +267,7 @@ function drinkFx(dt: number, now: number) {
     if (d.glow) d.glow.scale.setScalar(2.4 + Math.sin(t * 4) * 0.3);
     if (mine) {
       const tp = tripAt(d.fx, t, (now - d.start) / 1000, (d.until - now) / 1000);
-      setTrip(tp, ctx.lowPower || ctx.settings.quality === "low");
+      setTrip(tp, ctx.lowPower || ctx.software || ctx.settings.quality === "low");
       setWorldRate(tp.pitch);
       ctx.me.fx.time = tp.slow;
       ctx.me.fx.steer = tp.steer;
