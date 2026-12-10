@@ -16,7 +16,7 @@ import { CHALLENGE_NAMES } from "../../shared/layout";
 import { announce, playSound } from "../ui/sounds";
 import { formatClock, formatDelta, formatMoney } from "./format";
 import { createInventory, inv } from "./inventory";
-import { HEALTH_LOW, healthShown, weaponShown } from "./layout";
+import { HEALTH_LOW, PANELS, healthShown, weaponShown } from "./layout";
 import { findRoute, roadGraph, type RoadGraph, type Route } from "./gps";
 import { BLIP, GUN_BLIP, HOME_BG, ICON, WEAPON_ICON, drawBlip, homeBlips, icon, svgIcon, type IconName } from "./icons";
 import { districtName, drawWorld } from "./maplayer";
@@ -111,6 +111,7 @@ function build(ctx: GameCtx) {
   const goalText = el("b", "", goalRow);
   const goalHint = el("span", "", goal);
   let goalOn = false;
+  let panelCheckAt = 0;
   // top centre: money moments (Lucky Penny, the Tax Man)
   const moment = el("div", "hm-moment", world);
   moment.dataset.zone = "moment";
@@ -154,7 +155,7 @@ function build(ctx: GameCtx) {
   const hpFill = el("i", "fill", hpTrack);
   const hpArmour = el("i", "armour", hpTrack);
   const hpLabel = el("span", "", health);
-  let shownHp = 100, hurtAt = -1e9, weapActiveAt = -1e9;
+  let shownHp = 100, shownArmour = -1, hurtAt = -1e9, weapActiveAt = -1e9;
 
   // bottom right
   const weap = el("div", "hm-weapon", world);
@@ -481,6 +482,12 @@ function build(ctx: GameCtx) {
       root.classList.toggle("selfie", hudFlags.selfie);
       root.classList.toggle("phone-open", phoneLike());
       root.classList.toggle("driving", ctx.mode === "driving" || ctx.mode === "seated");
+      if (now > panelCheckAt) { // the hotbar is the bottom layer: hidden under any open panel or menu (the backpack keeps it)
+        panelCheckAt = now + 200;
+        let open = ctx.modalOpen || !!ctx.closeBoard || !!ctx.panelTable || !!ctx.talking;
+        if (!open) for (const e of document.querySelectorAll<HTMLElement>(PANELS)) if (e.checkVisibility()) { open = true; break; }
+        root.classList.toggle("panel-open", open && !inv.open);
+      }
       left.classList.toggle("off", hudFlags.off || hudFlags.selfie || hudFlags.overlay || hidden);
       if (sub.classList.contains("on") && now > subUntil) sub.classList.remove("on");
       if (!net) return;
@@ -510,7 +517,8 @@ function build(ctx: GameCtx) {
       setText(cash, formatMoney(shownCash));
       if (lastDeltaAt && now - lastDeltaAt > 2200) { delta.classList.remove("on"); lastDeltaAt = 0; }
       setText(bank, formatMoney(p?.bank ?? 0));
-      debtRow.style.display = s.debt > 0 ? "" : "none";
+      const debtShow = s.debt > 0 ? "" : "none";
+      if (debtRow.style.display !== debtShow) debtRow.style.display = debtShow;
       setText(debt, s.debt > 0 ? `${formatMoney(s.debt)} · Sal collects 06:00` : formatMoney(s.debt));
 
       // wanted: the wanted system's setStars, else state.wanted (number or { stars, searching })
@@ -537,7 +545,8 @@ function build(ctx: GameCtx) {
         hpFill.style.transform = hpGhost.style.transform = `scaleX(${hp / 100})`;
         setText(hpLabel, `${Math.ceil(hp)} / 100`);
       }
-      hpArmour.style.transform = `scaleX(${Math.max(0, Math.min(100, ext.armour)) / 100})`;
+      const armour = Math.max(0, Math.min(100, ext.armour));
+      if (armour !== shownArmour) hpArmour.style.transform = `scaleX(${(shownArmour = armour) / 100})`;
       health.classList.toggle("on", healthShown({ hp, hurtAt, now, open: inv.open, always: false }));
       health.classList.toggle("low", hp < HEALTH_LOW);
 

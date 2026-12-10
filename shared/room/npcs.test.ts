@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { Room } from "../room";
 import type { ClientMsg, Look, ServerMsg } from "../protocol";
 import { NPC_CAP, OUCH, PROMOTE_RANGE, type NpcsModule } from "./npcs";
+import { townBlocked } from "../town";
+import { interiorFor } from "../interiors";
 
 const look: Look = { color: "#5ad1ff", hat: "cap", outfit: "tee", accessory: "none" };
 const join = (name: string, key: string): Extract<ClientMsg, { t: "join" }> => ({ t: "join", room: "ABCD", name, look, level: 1, key });
@@ -156,4 +158,37 @@ test("shoving an ambient pedestrian promotes them and the shove lands", () => {
   s.room.handle(s.a, { t: "npc_promote", local: 3, x: 301, z: 300, ry: 0, look, seed: 5, reason: "shove" });
   const [p] = s.ev("promoted");
   assert.ok(s.npcs.get(p.id as string)!.x > 301.4);
+});
+
+test("N4: a punched pedestrian who was standing in a solid runs off once you step back (no running on the spot)", () => {
+  const s = setup();
+  assert.ok(townBlocked(61, 300, 0.35), "the spot is inside a collider");
+  Object.assign(s.players.get(s.a)!, { x: 60, z: 300 });
+  s.room.handle(s.a, promote(61, 300, "punch"));
+  const n = s.npcs.get(s.ev("promoted")[0].id as string)!;
+  Object.assign(s.players.get(s.a)!, { x: 52 });
+  s.advance(5000);
+  assert.ok(Math.hypot(n.x - 61, n.z - 300) > 6, `moved to (${n.x.toFixed(1)}, ${n.z.toFixed(1)}) as ${n.mood}/${n.anim}`);
+});
+
+test("N4: someone punched inside a building runs about the room, not on the spot", () => {
+  const s = setup();
+  const it = interiorFor(3), n = s.npcs.spawn("ped", it.exit.x, it.exit.z - 3)!;
+  Object.assign(s.players.get(s.a)!, { x: it.exit.x, z: it.exit.z - 2 });
+  s.npcs.damage(n.id, 10, s.a, "punch", { x: 0, z: -1 });
+  Object.assign(s.players.get(s.a)!, { x: 300, z: 300 }); // gone out of the door
+  const b = it.bounds, inside = () => n.x > b.minX && n.x < b.maxX && n.z > b.minZ && n.z < b.maxZ;
+  let far = 0;
+  for (let i = 0; i < 40; i++) { s.advance(100); far = Math.max(far, Math.hypot(n.x - it.exit.x, n.z - it.exit.z + 3)); assert.ok(inside(), "stays inside the walls"); }
+  assert.ok(far > 2, `moved ${far.toFixed(1)} m as ${n.mood}/${n.anim}`);
+});
+
+test("N4: people standing in the same spot push apart, but a cop holds his ground", () => {
+  const s = setup();
+  const a = s.npcs.spawn("ped", 300, 302)!, b = s.npcs.spawn("ped", 300.05, 302)!, cop = s.npcs.spawn("cop", 303, 302)!, c = s.npcs.spawn("ped", 303.2, 302)!;
+  for (const n of [a, b, cop, c]) { n.mood = "busy"; n.anim = "phone"; n.until = 1e15; }
+  s.advance(1000);
+  assert.ok(Math.hypot(a.x - b.x, a.z - b.z) >= 0.69, `a-b ${Math.hypot(a.x - b.x, a.z - b.z).toFixed(2)} m`);
+  assert.deepEqual([cop.x, cop.z], [303, 302]);
+  assert.ok(Math.hypot(c.x - cop.x, c.z - cop.z) >= 0.69, "pushed off the cop");
 });

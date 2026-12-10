@@ -17,6 +17,8 @@ import { npcNear } from "./npcs";
 let ctx: GameCtx;
 let mine: (() => void) | null = null;
 let panel: ReturnType<typeof openShop> | null = null;
+/** The clerk I'm shopping with: their talk line (host, shared/npc/talk.ts: about their shop, or what they see) shows in the panel. */
+let clerkId: string | null = null;
 let robbing: { b: number; k: number; next: number } | null = null;
 let tryRobAt = 0, tipsyUntil = 0, hicAt = 0, wob = { yaw: 0, pitch: 0 };
 let bar: HTMLDivElement;
@@ -60,8 +62,10 @@ function open() {
       tried = w?.look ? { ...ctx.profile.look, [w.look[0]]: w.look[1] } : null;
       ctx.myAvatar.setLook(tried ?? ctx.profile.look);
     },
-    onClose: () => { panel = null; ctx.modalOpen = false; },
+    onClose: () => { panel = null; clerkId = null; ctx.modalOpen = false; },
   }, stockOf(s.it));
+  clerkId = s.clerk?.id ?? null;
+  if (clerkId) ctx.net.send({ t: "npc_talk", id: clerkId });
 }
 
 /** I'm in reach of a staffed till: its "Shop at" / "Rob the till" prompt beats "Talk to <clerk>" (interact.ts). */
@@ -132,6 +136,7 @@ export const shopsSystem: System = {
   },
   onMessage(m) {
     if (m.t === "wallet") panel?.update();
+    if (m.t === "npc" && m.ev === "say" && panel && m.id === clerkId) panel.say(m.text);
     if (m.t === "interior" && m.ev === "exit") { panel?.close(); robbing = null; showBar(null); }
     if (m.t !== "shop") return;
     const me = ctx.net.myId;

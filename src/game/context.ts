@@ -16,6 +16,7 @@ import { createAchievements, type Achievement, type GameEvent } from "../progres
 import { sanitizeLook } from "../progress/unlocks";
 import { toastAll } from "../ui/achievements";
 import { loadSettings, onSettingsChange, type Settings } from "../ui/settings";
+import { softwareGpu } from "./software";
 import { buildWorld, type World } from "./systems/world";
 
 /** What the local player is doing. Set once per frame by the registry. */
@@ -66,6 +67,8 @@ export interface GameCtx {
   camera: PerspectiveCamera;
   quality: "low" | "high";
   lowPower: boolean;
+  /** WebGL runs on the CPU: unlit materials, no point lights, fixed low internal resolution (src/game/software.ts). */
+  software: boolean;
   params: URLSearchParams;
   settings: Settings;
   /** Unset until join (check `if (ctx.net)` in anything that can run on the title screen). */
@@ -119,9 +122,26 @@ export interface GameCtx {
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
+function warnSoftwareGpu() {
+  const d = document.createElement("div");
+  d.setAttribute("role", "alert");
+  d.style.cssText = "position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:99999;max-width:560px;padding:12px 16px;" +
+    "background:#1b1030;color:#ffe9a8;border:2px solid #ffcf3f;border-radius:12px;font:600 15px/1.4 system-ui,sans-serif;box-shadow:0 6px 24px #0008";
+  d.innerHTML = "Your browser isn't using your graphics card, so the game will run very slowly. " +
+    "In Chrome or Edge: Settings → System → turn on <b>Use graphics acceleration when available</b>, then restart the browser. ";
+  const ok = document.createElement("button");
+  ok.textContent = "OK";
+  ok.style.cssText = "margin-left:8px;padding:2px 12px;border-radius:8px;border:0;background:#ffcf3f;color:#1b1030;font-weight:800;cursor:pointer";
+  ok.onclick = () => d.remove();
+  d.append(ok);
+  document.body.append(d);
+}
+
 export function createGameCtx(): GameCtx {
   const params = new URLSearchParams(location.search);
-  const lowPower = params.get("q") === "low" || (params.get("q") !== "high" && (matchMedia("(pointer: coarse)").matches || navigator.hardwareConcurrency <= 4));
+  const slowGpu = softwareGpu();
+  if (slowGpu) warnSoftwareGpu();
+  const lowPower = slowGpu || params.get("q") === "low" || (params.get("q") !== "high" && (matchMedia("(pointer: coarse)").matches || navigator.hardwareConcurrency <= 4));
   const quality = lowPower ? "low" : "high";
   const profile = loadProfile();
   // Achievements + lucky chips + owned cosmetics (permanent, between runs). Drop any look item this browser doesn't own.
@@ -156,7 +176,7 @@ export function createGameCtx(): GameCtx {
   scene.add(myAvatar.root);
 
   const ctx: GameCtx = {
-    renderer, scene, camera, quality, lowPower, params, settings,
+    renderer, scene, camera, quality, lowPower, software: slowGpu, params, settings,
     net: undefined as unknown as Net,
     input: new Input($("view"), $("joy"), $("knob"), settings.bindings),
     me, myAvatar, myPlate,

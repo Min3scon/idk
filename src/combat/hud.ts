@@ -122,6 +122,8 @@ export function createCombatHud() {
     wasted() { card("CASHED OUT", "You wake up at the hospital. The bill came out of your pocket."); },
     /** Busted: the same card, police edition. */
     busted() { card("BUSTED!", "They took a cut of your cash and let you go on the station steps."); },
+    /** Lost the police (ticket C3): the same card, getaway edition. */
+    escaped(stars: number, bonus: number) { card("ESCAPED!", bonus ? `Shook off a ${stars}-star chase. Getaway bonus +$${bonus}!` : "Lost the cops. Smooth."); },
     /** The revive prompt, in the HUD's one prompt style (key E). */
     prompt(text: string | null, progress = 0) {
       setPrompt(text, "E", text ? progress : -1);

@@ -3,6 +3,7 @@
 import type { ServerMsg } from "../../shared/protocol";
 import type { GameCtx, Mode } from "./context";
 import type { System } from "./system";
+import { prof, profAdd, profStart } from "./prof";
 import { audioSystem } from "./systems/audio";
 import { cameraSystem } from "./systems/camera";
 import { challengesSystem } from "./systems/challenges";
@@ -64,7 +65,7 @@ export const SYSTEMS: System[] = [
 ];
 
 /** Server messages fanned out to every system. */
-const MESSAGES: ServerMsg["t"][] = ["welcome", "rv_door", "join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error", "punch", "wake", "event", "grab", "release", "interact", "car", "car_promoted", "car_fx", "honk", "npc", "panic", "traffic", "shot", "hurt", "boom", "revived", "wasted", "held", "arsenal", "interior", "feed", "hand_over", "debt_cleared", "wanted", "busted", "inventory", "act", "house", "shop", "potion_text", "potion_reply", "potion_fx", "home", "objective"];
+const MESSAGES: ServerMsg["t"][] = ["welcome", "rv_door", "join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error", "punch", "wake", "event", "grab", "release", "interact", "car", "car_promoted", "car_fx", "honk", "npc", "panic", "traffic", "shot", "hurt", "boom", "revived", "wasted", "held", "arsenal", "interior", "feed", "hand_over", "debt_cleared", "wanted", "busted", "escaped", "radio", "inventory", "act", "house", "shop", "potion_text", "potion_reply", "potion_fx", "home", "objective"];
 
 function modeOf(ctx: GameCtx): Mode {
   if (!ctx.net) return "menu";
@@ -77,8 +78,11 @@ function modeOf(ctx: GameCtx): Mode {
 export function startGame(ctx: GameCtx): void {
   for (const s of SYSTEMS) s.init?.(ctx);
   const fanOut = (m: ServerMsg) => {
+    const t = prof && performance.now();
     for (const s of SYSTEMS) s.onMessage?.(m);
+    if (prof) msgMs += performance.now() - t!;
   };
+  let msgMs = 0;
   ctx.bus.on("net", (net) => {
     // The starting state takes the same path as a reconnect's fresh welcome.
     fanOut({ t: "welcome", you: net.myId, state: net.state, challenges: net.challenges, serverTime: net.serverNow() });
@@ -95,10 +99,25 @@ export function startGame(ctx: GameCtx): void {
     last = now;
     ctx.input.update();
     ctx.mode = modeOf(ctx);
-    for (const s of SYSTEMS) s.update?.(dt, now);
+    if (prof) {
+      let t = performance.now();
+      const t0 = t;
+      for (const s of SYSTEMS) {
+        profStart(t);
+        s.update?.(dt, now);
+        const t2 = performance.now();
+        profAdd(s.name, t2 - t);
+        t = t2;
+      }
+      profAdd("msgs", msgMs);
+      profAdd("js", t - t0 + msgMs);
+      msgMs = 0;
+    } else for (const s of SYSTEMS) s.update?.(dt, now);
     ctx.juice.update(rawDt);
     if (++shadowFrame % (ctx.settings.shadows === "low" ? 6 : 3) === 0) ctx.renderer.shadowMap.needsUpdate = true;
+    const tr = prof && performance.now();
     ctx.renderer.render(ctx.scene, ctx.camera);
+    if (prof) profAdd("render", performance.now() - tr!);
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);

@@ -25,6 +25,7 @@ import { createTownLife } from "../../world/townlife";
 import { onSettingsChange, type Settings } from "../../ui/settings";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
+import { profLap } from "../prof";
 
 /** Builds the whole world synchronously, in the order the scene has always been filled. */
 export function buildWorld(scene: Scene, quality: "low" | "high", vehicleOpts: VehiclesOpts) {
@@ -131,25 +132,34 @@ export const worldSystem: System = {
     const { me, net } = ctx;
     const focus = film.on ? film : me;
     casino.update(t, dt);
+    profLap("world.casino");
     effects.update(dt);
+    profLap("world.effects");
     props.update(t, dt);
+    profLap("world.props");
     extras.update(t, dt);
+    profLap("world.extras");
     dealership.update(t, dt);
+    profLap("world.dealership");
     // Inside a building the city is hidden and stops streaming (it stays built in memory).
     const inside = !!ctx.world.interior.active;
     townLife.root.visible = !inside;
     if (inside) town.root.visible = false;
     else {
       townLife.update(t, dt, focus);
+      profLap("world.townLife");
       town.update(t, dt, focus, ctx.camera);
+      profLap("world.town");
       // doors swing for me and the crew (positions everyone has, so every screen agrees)
       const mv = ctx.world.doors.movers;
       mv.length = 0;
       mv.push(me);
       for (const r of ctx.remotes.values()) mv.push(r.avatar.root.position);
       ctx.world.doors.update(dt);
+      profLap("world.doors");
     }
     casinoExt.update(t, dt);
+    profLap("world.casinoExt");
     const outside = film.on ? !film.indoors : !ctx.challenge && !inside && !ctx.me.realm && !isIndoors(ctx.camera.position.x, ctx.camera.position.z);
     if (outside !== wasOutside) {
       wasOutside = outside;
@@ -171,8 +181,10 @@ export const worldSystem: System = {
     if (day.lamps > 0.5 !== lampsOn) { lampsOn = day.lamps > 0.5; ctx.world.vehicles.setLights(lampsOn); ctx.world.townLife.traffic.setNight(lampsOn); }
     ctx.world.sky.root.visible = outside;
     if (outside) ctx.world.sky.update(day, ctx.camera, focus, t);
+    profLap("world.sky");
     if (net) bank.update(t, net.state.savings ?? 0);
     poker3d.update(t, dt);
+    profLap("world.poker3d");
     if (net) {
       machines3d.update(t, dt, net.serverNow());
       horseTrack.update(t, dt, net.serverNow());

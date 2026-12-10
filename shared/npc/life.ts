@@ -163,48 +163,8 @@ export function blockedDriver(t: Temper, stuckS: number): "wait" | "honk" | "aro
   return stuckS < AROUND_S ? "honk" : "around";
 }
 
-// ---- lines (school-safe, goofy). shortcut: ~230 lines, not ticket 16's 400; add more per category when there's time.
+// Talk lines (what people say when you talk to them) live in ./talk.ts; shouts stay here.
 export type Memory = "hurt" | "jacked" | "robbed" | "talked" | null;
-const JOB_LINES: Record<Job, readonly string[]> = {
-  office: ["Can't talk, I'm in a meeting. This is the meeting.", "My boss thinks I'm at the dentist.", "Do you know what a spreadsheet is? Lucky.", "I've been on hold since Tuesday.", "Synergy. I don't know what it means either.", "If anyone asks, I was never here.", "Coffee number six. Feeling great. FEELING GREAT.", "I reply-all'd the whole company. I live out here now."],
-  tourist: ["Is this the famous street? It looks famous.", "Can you take our photo? Not like that. Not like that either.", "We came for the beach and the casino. Mostly the buffet.", "Which way is the ocean? It was here a minute ago.", "Everyone's so friendly! Except that man. And that one.", "I bought a hat. It says 'Fortune Bay'. I'm Fortune Bay now.", "My feet hurt and I love it here.", "Do you know a good restaurant? Good meaning cheap."],
-  surfer: ["Waves are gnarly today, dude.", "I've been in the sea so long I'm basically a fish.", "Sand in my everything. Worth it.", "Totally tubular. Not sure what it means. Still true.", "Shark? Nah, that was a big log. Probably.", "The ocean doesn't judge you, man.", "Wipeout of the century, you should've seen it.", "My board's called Kevin."],
-  dock: ["Forty crates before lunch. Forty!", "Don't ask what's in the containers. I don't.", "Seagull stole my sandwich again.", "Big ship comes in at six. Bigger ship at seven.", "Hard hat zone, pal. Where's your hard hat?", "I can lift a fridge. Can't fix one, but I can lift it.", "Forklift licence. Took me three goes.", "Smells like fish and diesel. Smells like home."],
-  retiree: ["In my day this was all fields.", "I'm walking for my heart. My heart wants a bun.", "Have you seen my glasses? Oh, they're on my head.", "Kids these days with their phones. What's that? A game? Show me.", "I've lived here sixty years and I still get lost.", "My grandson says I'm 'iconic'.", "Lovely weather for a sit down.", "I used to be fast. Still am, in my head."],
-  local: ["Nice day for it.", "You're not from round here, are you?", "Mind how you go.", "Seen any good fights today? Kidding. Mostly.", "Bus is late again. Bus is always late.", "My cousin knows a guy. Everyone's cousin knows a guy.", "Stay out of the docks after dark, that's my advice.", "Rent's going up again. Everything's going up."],
-  student: ["I've got an exam tomorrow. I'm out here though.", "Do you know any easy jobs? Asking for me.", "My phone's on two percent. Pray for me.", "Is it bad if I've only had crisps today?", "I'm studying the city. Field work. Very important.", "Group project. I'm the group.", "Lecture was cancelled. Best day ever.", "I'm basically an adult. Basically."],
-  police: ["Move along, citizen.", "Keep it legal, yeah?", "I've got my eye on you. Both eyes.", "Donut break's at three. Don't tell the sarge.", "Paperwork. So much paperwork.", "Nice and calm, that's how we like it."],
-  doctor: ["Take two of these and stop punching people.", "I've been awake for thirty hours. I'm fine. I'm FINE.", "If it hurts, stop doing it. That's medicine.", "Wash your hands. I mean it.", "Another car accident. Look both ways, people.", "Say ahh. No, not you. Never mind."],
-  nurse: ["Bed six wants pudding again.", "Sit down before you fall down, love.", "Visiting hours are over. Unless you've got snacks.", "You look peaky. Drink some water.", "Twelve-hour shift, nine to go.", "Don't touch the beeping thing."],
-  chef: ["Today's special is whatever's left.", "If you smell burning, that's flavour.", "Who ordered the extra-crispy? It's extra-crispy now.", "No, I won't tell you the secret sauce. It's ketchup.", "Out for a minute. The kitchen's on fire. Small fire.", "You look hungry. Everyone looks hungry."],
-  mechanic: ["Sounds like your transmission. Everything sounds like the transmission.", "I can fix that. Tuesday. Maybe Thursday.", "Grease monkey, that's me.", "Your tyres are bald. So am I. We're fine.", "Don't drive like that. I see you drive like that.", "Got a car? I'll find something wrong with it."],
-  priest: ["Bless you, child. Mostly.", "The doors are always open. Please wipe your feet.", "Confession's on Thursdays. Bring a sandwich, it takes a while.", "Peace be with you. And your car. Especially your car.", "Choir practice tonight. We need tenors. Desperately.", "Be good. Or at least be careful."],
-  security: ["Keep it moving.", "I'm not allowed to smile on shift.", "Saw that. Saw everything.", "Nobody gets past me. Except at lunch.", "Radio check. Radio check. Is this on?", "No loitering. That includes you."],
-  clerk: ["We close at ten. Unless I'm sad, then nine.", "Want a receipt? Nobody wants a receipt.", "The slushie machine's broken. Forever.", "If you're going to rob us, the till's empty. Mostly.", "Clean up on aisle three. It's always aisle three.", "Loyalty card? We don't have one. I'd still ask."],
-};
-const TEMPER_LINES: Record<Temper, readonly string[]> = {
-  chill: ["All good, all good.", "No rush. Never a rush.", "Have a good one."],
-  nervous: ["S-sorry, do I know you?", "Please don't do anything weird.", "I'm just going to... go."],
-  grumpy: ["What do YOU want?", "Get out of my face.", "Don't waste my time."],
-  brave: ["Don't try anything funny.", "I'm not scared of you.", "I can handle myself, mate."],
-  chatty: ["Oh hi! So I was just saying to my mum...", "Have you heard about the jeweller? Alarm's broken, apparently. Shh.", "You'll never guess what my neighbour did."],
-  shady: ["You didn't see me.", "Looking for something? I might know a guy.", "Keep walking, friend."],
-};
-const MEMORY_LINES: Record<Exclude<Memory, null>, readonly string[]> = {
-  hurt: ["YOU! Stay away from me!", "You're the one who hit me! I'm calling someone!", "Not you again. My face still hurts.", "Back off! I remember you!"],
-  jacked: ["That's my car you nicked! MY CAR!", "You stole my car! I want my car back!", "Thief! Car thief! Give me my car!", "I had a car this morning. Then I met you."],
-  robbed: ["You robbed me! Get away!", "My wallet! You've got my wallet!", "Thief! Somebody stop that thief!"],
-  talked: ["Oh, you again.", "Back for more chat?", "Twice in one day! We're basically friends.", "Still here? Me too."],
-};
-const HOUR_GREET = (h: number) => (h < 6 ? "It's the middle of the night." : h < 12 ? "Morning." : h < 18 ? "Afternoon." : "Evening.");
-
-/** What they say when you talk to them: what you did to them first, else a line for their job or temperament. */
-export function talkLine(p: Person, memory: Memory, hour: number, rng: () => number): string {
-  if (memory) return pick(MEMORY_LINES[memory], rng());
-  const r = rng();
-  if (r < 0.15) return `${HOUR_GREET(hour)} ${pick(TEMPER_LINES[p.temper], rng())}`;
-  return r < 0.35 ? pick(TEMPER_LINES[p.temper], rng()) : pick(JOB_LINES[p.job], rng());
-}
 
 /** What they shout when something happens to them or in front of them. */
 export const SHOUT = {

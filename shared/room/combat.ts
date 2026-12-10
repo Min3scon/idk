@@ -99,6 +99,17 @@ export class CombatModule implements RoomModule {
     return true;
   }
 
+  /** What a player has in hand ("fists" = nothing). */
+  heldBy(id: string): WeaponId { return this.f.get(id)?.held ?? "fists"; }
+
+  /** Arrested while down (wanted module): back on their feet in cuffs, no hospital. */
+  standUp(id: string) {
+    const f = this.f.get(id);
+    if (!f?.downedUntil) return;
+    f.downedUntil = 0; f.hp = REVIVE_HP;
+    this.api.send(null, { t: "revived", id, by: "", hp: f.hp });
+  }
+
   isDowned(id: string): boolean {
     return !!this.f.get(id)?.downedUntil;
   }

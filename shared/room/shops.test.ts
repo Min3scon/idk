@@ -37,7 +37,7 @@ function setup(kind: string, o: { rng?: () => number } = {}) {
     /** A calm clerk: the next roll (the shotgun chance) comes up high. */
     calm: () => { const r0 = rng; rng = () => { rng = r0; return 0.99; }; },
     send: (m: ClientMsg) => room.handle(a, m),
-    clerk: () => [...npcs.all()].find((n) => n.kind === "clerk" && Math.hypot(n.x - till.x, n.z - till.z) < 2)!,
+    clerk: () => [...npcs.all()].find((n) => n.kind === "clerk" && Math.hypot(n.x - till.x, n.z - till.z) < 30)!, // anywhere in the shop (interior slots are 64 m apart): a robbed clerk runs off
     ev: (e: string) => sent.filter(({ msg }) => msg.t === "shop" && msg.ev === e).map(({ msg }) => msg as Record<string, unknown>),
     errors: () => sent.filter(({ msg }) => msg.t === "error").map(({ msg }) => (msg as { msg: string }).msg),
     advance: (ms: number, every = 0, m?: ClientMsg) => { for (let k = 0; k < ms; k += 100) { t += 100; room.tick(); if (m && every && k % every === 0) room.handle(a, m); } },

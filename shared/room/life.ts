@@ -3,16 +3,26 @@
 // job by district, uniform, temperament, armed or not (shared/npc/life.ts). People walk, stop to do something that
 // fits the hour (phone, sitting, window shopping), stand chatting in little groups, and react to what they see
 // (shared/npc/sim.ts react / provoke). Far from everyone they are removed; new ones appear out of sight.
-// Talk: npc_talk {id} within 3.5 m -> they stop, face you and say something that fits them and what you did to them.
+// Talk: npc_talk {id} within 3.5 m -> they stop, face you and say something that fits them, what you did to them and
+// what they can see (shared/npc/talk.ts: you downed, broke, wanted, armed, in a stolen car, a crime or a fight nearby,
+// a potion, shop staff about their shop). Nobody repeats a line while they have another; no player hears one twice.
 
 import type { ClientMsg, Look } from "../protocol";
 import { randomLook } from "../look";
 import { buildRoadGraph, edgeLookup } from "../roadgraph";
 import { ROADS, districtOf, onRoad, townBlocked, type District } from "../town";
-import { crowdAt, dress, personFor, seeded, talkLine, type Job, type Person } from "../npc/life";
+import { crowdAt, dress, personFor, seeded, type Job, type Person } from "../npc/life";
+import { talkLine, type TalkCtx } from "../npc/talk";
+import { interiorFor } from "../interiors";
+import { shopKindOf } from "../shops/catalog";
 import { npcName, type Npc } from "../npc/sim";
 import { timeOfDay, type ClockModule } from "./clock";
 import { NPC_CAP, type NpcsModule } from "./npcs";
+import type { Crime } from "./npcs";
+import type { CarsModule } from "./cars";
+import type { CombatModule } from "./combat";
+import type { InteriorsModule } from "./interiors";
+import type { WantedModule } from "./wanted";
 import type { Player, RoomApi, RoomModule } from "./module";
 
 export type LifeClientMsg = { t: "npc_talk"; id: string };
@@ -35,6 +45,9 @@ export function citizen(seed: number, district: District, job?: Job): { person: 
 }
 
 const CALM = new Set(["walk", "idle", "busy"]);
+const FIGHTS = new Set<Crime["kind"]>(["punch", "bullet", "shoot", "explosion"]);
+/** How many lines a person / a player remembers saying / hearing. */
+const SAID = 10, HEARD = 40;
 
 export class LifeModule implements RoomModule {
   name = "life";
@@ -43,6 +56,12 @@ export class LifeModule implements RoomModule {
   private near = edgeLookup(this.g);
   private lastPop = 0;
   private talkAt = new Map<string, number>();
+  private crimes: { x: number; z: number; at: number; by: string; kind: Crime["kind"] }[] = [];
+  private hooked = false;
+  private said = new Map<string, string[]>();
+  private heard = new Map<string, string[]>();
+  /** Player id -> under a potion (or the bar's grog) until (potions / shops set it). */
+  readonly tipsy = new Map<string, number>();
   /** Ids of the street people this module looks after. */
   readonly ambient = new Set<string>();
 
@@ -66,9 +85,14 @@ export class LifeModule implements RoomModule {
   }
 
   tick(now: number) {
+    const npcs = this.api.mod<NpcsModule>("npcs");
+    if (npcs && !this.hooked) { // chained after every module's init (wanted, house) so their hooks keep working
+      this.hooked = true;
+      const prev = npcs.hooks.onCrime;
+      npcs.hooks.onCrime = (c: Crime) => { prev(c); this.crimes.push({ x: c.x, z: c.z, at: this.api.now(), by: c.by, kind: c.kind }); if (this.crimes.length > 40) this.crimes.shift(); };
+    }
     if (now - this.lastPop < 1000) return;
     this.lastPop = now;
-    const npcs = this.api.mod<NpcsModule>("npcs");
     if (!npcs) return;
     const players: Player[] = [];
     for (const p of this.api.players()) if (p.connected && !p.realm) players.push(p);
@@ -119,7 +143,14 @@ export class LifeModule implements RoomModule {
     if (now - (this.talkAt.get(p.id) ?? -Infinity) < 1200) return true;
     this.talkAt.set(p.id, now);
     const mem = n.mem?.[p.id] ?? null, rng = () => this.api.rng();
-    const text = talkLine(n.person ?? { job: n.kind === "cop" ? "police" : "local", temper: "chill", armed: false, cash: 0 }, mem, this.hour(), rng);
+    const said = this.said.get(n.id) ?? [], heard = this.heard.get(p.id) ?? [];
+    const text = talkLine(n.person ?? { job: n.kind === "cop" ? "police" : n.kind === "clerk" ? "clerk" : "local", temper: "chill", armed: false, cash: 0 }, mem, this.seen(p, n), rng, [...said, ...heard]);
+    said.push(text); heard.push(text);
+    if (said.length > SAID) said.shift();
+    if (heard.length > HEARD) heard.shift();
+    this.said.delete(n.id); this.said.set(n.id, said); // newest last: the oldest person is forgotten first
+    if (this.said.size > 300) this.said.delete(this.said.keys().next().value!);
+    this.heard.set(p.id, heard);
     if (CALM.has(n.mood)) { // stop, face you and talk (or back off if you've been trouble)
       n.mood = "busy"; n.anim = mem && mem !== "talked" ? "handsUp" : "chat"; n.until = Math.max(n.until === Infinity ? Infinity : 0, now + 5000);
       if (!n.y) n.ry = Math.atan2(p.x - n.x, p.z - n.z);
@@ -129,5 +160,29 @@ export class LifeModule implements RoomModule {
     return true;
   }
 
-  onLeave(p: Player) { this.talkAt.delete(p.id); }
+  /** What a person can see when p talks to them. */
+  private seen(p: Player, n: Npc): TalkCtx {
+    const now = this.api.now(), combat = this.api.mod<CombatModule>("combat"), near = (o: { x: number; z: number }, r: number) => Math.hypot(o.x - n.x, o.z - n.z) < r;
+    const crimes = this.crimes.filter((c) => now - c.at < 90_000 && near(c, 45));
+    const car = p.inCar ? this.api.mod<CarsModule>("cars")?.get(p.inCar) : undefined;
+    let crewFight = crimes.some((c) => c.by !== p.id && FIGHTS.has(c.kind) && now - c.at < 12_000 && near(c, 30) && this.api.player(c.by));
+    for (const q of this.api.players()) if (q !== p && q.connected && now - q.lastPunchAt < 8000 && near(q, 30)) crewFight = true;
+    let shop: TalkCtx["shop"] = null;
+    if (n.kind === "clerk") {
+      const b = this.api.mod<InteriorsModule>("interiors")?.buildingOf(p.id) ?? -1, it = b >= 0 ? interiorFor(b) : null, kind = it && shopKindOf(it);
+      if (it && kind) shop = { kind, name: it.name };
+    }
+    return {
+      hour: this.hour(), name: p.name, cash: p.cash, bank: p.bank, shop,
+      downed: !!combat?.isDowned(p.id) || p.koUntil > now,
+      stars: this.api.mod<WantedModule>("wanted")?.stars(p.id) ?? 0,
+      armed: (combat?.heldBy(p.id) ?? "fists") !== "fists",
+      stolenCar: !!car && car.owner !== "crew",
+      crime: crimes.some((c) => c.by === p.id) ? "you" : crimes.length ? "near" : null,
+      crewFight, tipsy: (this.tipsy.get(p.id) ?? 0) > now,
+      district: p.realm ? undefined : districtOf(n.x, n.z),
+    };
+  }
+
+  onLeave(p: Player) { this.talkAt.delete(p.id); this.heard.delete(p.id); this.tipsy.delete(p.id); }
 }
