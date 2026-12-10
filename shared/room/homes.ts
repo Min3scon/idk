@@ -75,6 +75,7 @@ export class HomesModule implements RoomModule {
   private nextCheck = 0;
   /** keyHash -> last outdoor spot, so a reload or a new host doesn't send you back to the camp. */
   private where = new Map<string, [number, number]>();
+  private nextWhere = 0;
 
   init(api: RoomApi) {
     this.api = api;
@@ -377,5 +378,13 @@ export class HomesModule implements RoomModule {
     for (const [pid, v] of this.viewing) if (v.until < now) this.viewing.delete(pid);
     if (this.votes.size && now - this.voteAt > SLEEP_VOTE_MS) { this.votes.clear(); this.sleepNews(); }
     this.garageCheck();
+    if (now < this.nextWhere) return;
+    this.nextWhere = now + 15_000;
+    // Browsers keep the run from state messages (reloads, host migration): resend when someone's wandered off.
+    for (const p of this.api.players()) {
+      if (!p.pkey || !p.connected || p.realm || p.challenge) continue;
+      const w = this.where.get(keyHash(p.pkey));
+      if (!w || Math.hypot(p.x - w[0], p.z - w[1]) > 25) return this.api.sendState();
+    }
   }
 }

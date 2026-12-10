@@ -315,3 +315,15 @@ test("a reload or a new host puts you outside your home, else where you last sto
   j.room.restoreRun({ economy: { phase: "playing" }, homes: { where: { x: ["a", 1], y: [1e9, 0] } } });
   assert.ok(Math.hypot(j.join("Dan", "d").p.x - RV_SPOT.x, 0) < 30);
 });
+
+test("walking far sends a fresh state now and then, so the crew's copy of the run knows where you are", () => {
+  const s = setup();
+  s.room.restoreRun({ economy: { phase: "playing" } });
+  const ann = s.join("Ann", "a");
+  s.advance(16_000);
+  s.at(ann, RV_SPOT.x + 200, RV_SPOT.z);
+  s.sent.length = 0;
+  s.advance(16_000);
+  const st = s.sent.filter((m) => m.msg.t === "state").map((m) => (m.msg as { state: { saved?: { homes?: { where: Record<string, number[]> } } } }).state.saved?.homes?.where);
+  assert.ok(st.some((w) => w && Object.values(w).some((v) => v[0] === RV_SPOT.x + 200)));
+});
