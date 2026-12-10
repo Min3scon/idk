@@ -183,7 +183,9 @@ export function homeSpots(it: Interior): Record<SpotKind, Spot> {
   if (hit) return hit;
   const out = {} as Record<SpotKind, Spot>, others = [...it.furniture];
   for (const [k, kinds, kind, w, d, h] of NEEDS) {
-    const f = it.furniture.find((o) => kinds.includes(o.kind));
+    // I2 layouts can put the wardrobe right by the bed: each spot needs its own place to stand
+    const taken = (o: Furniture) => Object.values(out).some((s) => Math.hypot(frontOf(o).x - s.at.x, frontOf(o).z - s.at.z) <= 0.3);
+    const f = it.furniture.find((o) => kinds.includes(o.kind) && !taken(o));
     if (f) { out[k] = { f, at: frontOf(f), added: false }; continue; }
     const b = it.bounds;
     let best: Spot | null = null, bd = Infinity;
@@ -192,7 +194,7 @@ export function homeSpots(it: Interior): Record<SpotKind, Spot> {
       if (near >= bd) continue;
       const q = near === db ? 0 : near === dl ? 1 : near === df ? 2 : 3, odd = q % 2 === 1;
       const p: Furniture = { kind, x, z, ry: RYQ[q], w: odd ? d : w, d: odd ? w : d, h }, at = frontOf(p);
-      if (!fits(it, p, others) || others.some((o) => o.kind !== "rug" && within(foot(o), at)) || it.walls.some((r) => within(r, at))) continue;
+      if (!fits(it, p, others) || others.some((o) => o.kind !== "rug" && within(foot(o), at)) || it.walls.some((r) => within(r, at)) || taken(p)) continue;
       best = { f: p, at, added: true };
       bd = near;
     }
