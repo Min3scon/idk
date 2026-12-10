@@ -1,12 +1,15 @@
-// GPS: shortest route along the road network. Every road is an axis-aligned centreline (shared/town.ts ROADS), so
-// the graph is road ends + crossings (a side street that stops at a kerb counts as joining), and A* runs on it.
+// GPS: shortest route along the road network: the city's axis-aligned streets (shared/town.ts ROADS) plus the
+// highways out of town (shared/terrain.ts HIGHWAYS, short pieces at any angle). The graph is road ends + crossings
+// (a side street that stops at a kerb counts as joining; a highway joins a street where its end lies on it), and A*
+// runs on it.
 
+import { HIGHWAYS } from "../../shared/terrain";
 import { ROADS, type RoadSeg } from "../../shared/town";
 
 export interface RoadGraph { x: number[]; z: number[]; adj: number[][]; edges: [number, number][] }
 export interface Route { points: [number, number][]; length: number }
 
-export function roadGraph(roads: RoadSeg[] = ROADS): RoadGraph {
+export function roadGraph(roads: RoadSeg[] = [...ROADS, ...HIGHWAYS]): RoadGraph {
   const g: RoadGraph = { x: [], z: [], adj: [], edges: [] };
   const ids = new Map<string, number>();
   const node = (x: number, z: number) => {
@@ -19,10 +22,23 @@ export function roadGraph(roads: RoadSeg[] = ROADS): RoadGraph {
     return i;
   };
   const horiz = (r: RoadSeg) => r.az === r.bz;
+  const axis = (r: RoadSeg) => r.az === r.bz || r.ax === r.bx;
   for (const r of roads) {
+    if (!axis(r)) { // a highway piece: its two ends
+      const a = node(r.ax, r.az), b = node(r.bx, r.bz);
+      if (a !== b && !g.adj[a].includes(b)) { g.adj[a].push(b); g.adj[b].push(a); g.edges.push([a, b]); }
+      continue;
+    }
     const h = horiz(r), lo = h ? Math.min(r.ax, r.bx) : Math.min(r.az, r.bz), hi = h ? Math.max(r.ax, r.bx) : Math.max(r.az, r.bz);
     const along = [lo, hi]; // positions along r (x for horizontal roads, z for vertical)
     for (const q of roads) {
+      if (!axis(q)) { // a highway joins r where one of its ends lies on r
+        for (const [px, pz] of [[q.ax, q.az], [q.bx, q.bz]]) {
+          const at = h ? px : pz, off = h ? pz - r.az : px - r.ax;
+          if (Math.abs(off) <= r.width / 2 && at >= lo - 1 && at <= hi + 1) along.push(at);
+        }
+        continue;
+      }
       if (horiz(q) === h) continue;
       const tol = (r.width + q.width) / 2;
       const at = h ? q.ax : q.az; // where q's line crosses r
@@ -43,13 +59,13 @@ export function roadGraph(roads: RoadSeg[] = ROADS): RoadGraph {
   return g;
 }
 
-/** Nearest point on any road edge. Edges are axis-aligned, so clamping each axis gives the closest point. */
+/** Nearest point on any road edge. */
 function snap(g: RoadGraph, x: number, z: number) {
   let best = { x: 0, z: 0, a: -1, b: -1, d: Infinity };
   for (const [a, b] of g.edges) {
-    const px = Math.min(Math.max(x, Math.min(g.x[a], g.x[b])), Math.max(g.x[a], g.x[b]));
-    const pz = Math.min(Math.max(z, Math.min(g.z[a], g.z[b])), Math.max(g.z[a], g.z[b]));
-    const d = Math.hypot(px - x, pz - z);
+    const ax = g.x[a], az = g.z[a], dx = g.x[b] - ax, dz = g.z[b] - az, l2 = dx * dx + dz * dz;
+    const t = l2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)) : 0;
+    const px = ax + dx * t, pz = az + dz * t, d = Math.hypot(px - x, pz - z);
     if (d < best.d) best = { x: px, z: pz, a, b, d };
   }
   return best.a < 0 ? null : best;
