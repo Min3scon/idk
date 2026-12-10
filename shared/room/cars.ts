@@ -27,7 +27,7 @@ export type CarsClientMsg =
   | { t: "car_enter"; car: string }
   | { t: "car_exit" }
   /** Driver only: the car's new position (instead of "move" while driving). speed in m/s. */
-  | { t: "car_move"; x: number; z: number; ry: number; speed: number }
+  | { t: "car_move"; x: number; z: number; ry: number; speed: number; /** driver's performance.now() when the car was there */ at?: number }
   /** Driver only: impact energy (kJ) my car took since the last report. */
   | { t: "car_crash"; kj: number }
   /** Driver only: my car hit this player / networked NPC (the host checks speed and reach, then hurts and flings them). */
@@ -69,7 +69,9 @@ const MSGS = new Set<string>(["buy_car", "sell_car", "car_enter", "car_exit", "c
 export const MECHANIC_FEE = 50;
 
 /** bought: from the dealership (saved with the run; garage cars go home with the house instead). */
-type Car = CarState & { speed: number; lastMoveAt: number; seenAt: number; burnAt: number; wreckAt: number; crashAt: number; bought?: boolean };
+type Car = CarState & { speed: number; lastMoveAt: number; seenAt: number; burnAt: number; wreckAt: number; crashAt: number; bought?: boolean;
+  /** Room time the car was at x/z (VEH3: snapshots carry it so watchers space samples right); off/offBy/offAt map the driver's clock to it. */
+  at?: number; off?: number; offBy?: string; offAt?: number };
 
 export function carPub(c: CarState): CarState {
   const o: CarState = { id: c.id, model: c.model, color: c.color, x: c.x, z: c.z, ry: c.ry, driver: c.driver, passengers: [...c.passengers] };
@@ -208,7 +210,7 @@ export class CarsModule implements RoomModule {
   snapshot(me: Player, out: SnapshotBuilder) {
     out.cars = [...this.cars.values()]
       .filter((c) => Math.hypot(c.x - me.x, c.z - me.z) <= CAR_VIEW)
-      .map((c) => ({ id: c.id, x: quant(c.x), z: quant(c.z), ry: quant(c.ry), speed: c.speed }));
+      .map((c) => ({ id: c.id, x: quant(c.x), z: quant(c.z), ry: quant(c.ry), speed: c.speed, at: Math.round(c.at ?? c.lastMoveAt) }));
   }
 
   /** New run: everyone out, every car gone. */
@@ -245,7 +247,7 @@ export class CarsModule implements RoomModule {
   /** Host-driven cars move here (snapshots carry it). */
   place(id: string, x: number, z: number, ry: number, speed: number) {
     const c = this.cars.get(id);
-    if (c) { c.x = x; c.z = z; c.ry = ry; c.speed = speed; }
+    if (c) { c.x = x; c.z = z; c.ry = ry; c.speed = speed; c.at = this.api.now(); }
   }
   /** Tell everyone about a car whose driver / paint the host changed. */
   changed(id: string) { const c = this.cars.get(id); if (c) this.api.send(null, { t: "car", car: carPub(c) }); }
@@ -479,6 +481,14 @@ export class CarsModule implements RoomModule {
         car.ry = msg.ry % (Math.PI * 2);
         car.speed = num(msg.speed) ? clamp(msg.speed, -MAX_CAR_SPEED, MAX_CAR_SPEED) : 0;
         car.lastMoveAt = now;
+        // When the driver's car was there, in room time: their clock plus the smallest lag seen so far (may creep up
+        // 2 ms/s for clock drift), so a late packet reads as late, not as a car that slowed down and caught up.
+        if (num(msg.at)) {
+          const lag = now - msg.at;
+          car.off = car.offBy === p.id && car.off !== undefined ? Math.min(car.off + (now - car.offAt!) * 0.002, lag) : lag;
+          car.offBy = p.id; car.offAt = now;
+          car.at = Math.min(now, msg.at + car.off);
+        } else car.at = now;
         for (const id of [car.driver, ...car.passengers]) {
           const q = id ? this.api.player(id) : undefined;
           if (q) { q.x = nx; q.z = nz; q.lastMoveAt = now; }

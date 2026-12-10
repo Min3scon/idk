@@ -12,6 +12,7 @@ import { toon } from "../world/materials";
 import { createCarMesh, type CarLightState, type CarMesh, type Quality } from "./models";
 import { createCarSim, type Bounds, type CarBody, type CarSim, type CollideFn } from "./physics";
 import type { DriveInput } from "./drive-input";
+import { smoothClock } from "../npc/net/interp";
 import { playSample } from "../audio/samples";
 import { playBonk, playHonk, startEngine, startSiren, type Engine } from "./sound";
 
@@ -29,8 +30,10 @@ const AVATAR_TOP = 1.6, ROOF_LINING = 0.08, HIPS = 0.25;
 /** A cap or hat sticks up this far over AVATAR_TOP: riders sit that much lower (not smaller) so it clears the roof. */
 const HAT = 0.14;
 
-const INTERP_DELAY = 130; // ms behind the server clock, like players
-const SEND_EVERY = 1 / 12;
+// Other drivers' cars are drawn this far behind the room clock (VEH3, like V2 traffic): samples come stamped with when the
+// car was there and arrive up to ~100 ms apart (snapshot rate), so 230 ms keeps two around the render time.
+const INTERP_DELAY = 230;
+const SEND_EVERY = 1 / 20;
 const BUF = 16;
 
 export type AddBody = (tag: number, x: number, z: number, ry: number, vx: number, vz: number, mass: number, length: number, width: number) => void;
@@ -56,7 +59,7 @@ export interface Vehicles {
   apply(car: CarState, gone?: boolean): void;
   /** The host's full car list: apply each, remove any car not in it. */
   sync(list: CarState[]): void;
-  snap(serverTime: number, cars: { id: string; x: number; z: number; ry: number; speed: number }[]): void;
+  snap(serverTime: number, cars: { id: string; x: number; z: number; ry: number; speed: number; at?: number }[]): void;
   honk(carId: string): void;
   update(dt: number, input?: DriveInput): void;
   myCar(): CarPose | null;
@@ -100,7 +103,7 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
   const collide: CollideFn = opts.collide ?? townCollidersNear;
   const bounds = opts.bounds ?? TOWN_BOUNDS;
   let sim: CarSim | null = null, simId: string | null = null;
-  let sendT = 0, lastSent = { x: Infinity, z: 0, ry: 0, speed: 0 };
+  let sendT = 0, lastSent = { x: Infinity, z: 0, ry: 0, speed: 0 }, rclock = 0;
   let engine: Engine | null = null, engineTried = false;
   let siren: ReturnType<typeof startSiren> = null;
   let impactAcc = 0, bonkCooldown = 0, lastLocalHonk = 0, lights = false, crashKj = 0;
@@ -188,7 +191,7 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
     if (!force && !(ch > 0.005)) return;
     const r = (v: number) => Math.round(v * 1000) / 1000;
     lastSent = { x: sim.x, z: sim.z, ry: sim.ry, speed: sim.speed };
-    opts.send({ t: "car_move", x: r(sim.x), z: r(sim.z), ry: r(sim.ry), speed: r(Math.abs(sim.speed)) });
+    opts.send({ t: "car_move", x: r(sim.x), z: r(sim.z), ry: r(sim.ry), speed: r(Math.abs(sim.speed)), at: Math.round(performance.now()) });
   }
 
   function sample(c: Car, t: number) {
@@ -320,8 +323,11 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
       } else {
         if (simId === st.id) dropSim();
         if (!st.driver) {
-          // parked: sit where the server says (the last driver's final car_move)
-          c.x = st.x; c.z = st.z; c.ry = st.ry; c.speed = 0; c.bn = 0;
+          // parked: end where the server says (the last driver's final car_move), gliding there if we were drawing it behind
+          const l = (c.bi - 1 + BUF) % BUF;
+          if (c.bn > 0 && Math.abs(c.bx[l] - st.x) + Math.abs(c.bz[l] - st.z) < 0.05) c.bs[l] = 0; // already gliding there: stop, don't roll on
+          else if (c.bn > 0 && wasDriver) push(c, c.bt[l] + 1, st.x, st.z, st.ry, 0);
+          else { c.x = st.x; c.z = st.z; c.ry = st.ry; c.speed = 0; c.bn = 0; }
         } else if (wasDriver !== st.driver) c.bn = 0;
       }
     },
@@ -334,7 +340,7 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
           if (sim && Math.hypot(sim.x - s.x, sim.z - s.z) > 15) sim.reset(s.x, s.z, s.ry, 0);
           continue;
         }
-        push(c, serverTime, s.x, s.z, s.ry, s.speed);
+        push(c, s.at ?? serverTime, s.x, s.z, s.ry, s.speed);
       }
     },
     honk(carId) {
@@ -347,7 +353,8 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
     },
     update(dt, input) {
       dt = Math.min(dt, 0.1);
-      const now = opts.serverNow() - INTERP_DELAY;
+      // a render clock that runs at frame speed (the server clock estimate wobbles with every snapshot)
+      const now = (rclock = smoothClock(rclock, opts.serverNow() - INTERP_DELAY, dt * 1000));
       bonkCooldown -= dt;
       for (const [id, c] of cars) {
         if (id === simId && sim) {
@@ -381,7 +388,7 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
           engine?.set(sim.speed, sim.spec.topSpeed, Math.abs(inp.throttle));
           visuals(c, dt, true);
         } else {
-          if (c.state.driver && c.bn > 0) sample(c, now);
+          if (c.bn > 0) sample(c, now); // parked too: glide to where the last driver stopped
           else c.speed *= Math.exp(-6 * dt);
           visuals(c, dt, false);
         }
