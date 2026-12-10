@@ -246,7 +246,7 @@ const SHOPS: Record<string, Recipe[]> = {
   ],
   gun: [
     { wall: [TILL, ["rack", 2.4, 0.4, 2], ["rack", 2.4, 0.4, 2], DISPLAY, PLANT], grid: ["display", 1.6, 0.7, 1, 1.2, 4] },
-    { wall: [TILL, ["rack", 2.4, 0.4, 2], ["rack", 2.4, 0.4, 2], ["rack", 2.4, 0.4, 2], LOCKER, CRATE, CRATE], grid: ["rack", 2.4, 0.6, 1.8, 1.6, 4] },
+    { wall: [TILL, ["rack", 2.4, 0.4, 2], LOCKER, LOCKER, ["safe", 0.8, 0.8, 1], CRATE, CRATE], grid: ["display", 1.6, 0.7, 1, 1.5, 4] },
   ],
   clothes: [
     { wall: [TILL, ["shelf", 2.4, 0.5, 1.9], ["shelf", 2.4, 0.5, 1.9], ["wardrobe", 1.4, 0.65, 2.1], ["wardrobe", 1.4, 0.65, 2.1], LAMP, PLANT], grid: ["rack", 1.8, 0.6, 1.5, 1.2, 8], rug: true },
