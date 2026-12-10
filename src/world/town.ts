@@ -12,6 +12,7 @@ import {
 import {
   ROADS, SEA_Z, SIDEWALK_W, TOWN_AREAS, TOWN_BUILDINGS, TOWN_PROPS, CASINO_DOOR, type TownBuilding, type AreaKind,
 } from "../../shared/town";
+import { MODELS, flat, type ModelName } from "../assets/models";
 import { gradientMap } from "./materials";
 import { P, VB } from "./town-geo";
 import { CHUNK, CHUNK_MARGIN, chunkDist, chunkKey, chunkOf, chunkX, chunkZ, wantedChunks } from "./chunks";
@@ -99,9 +100,20 @@ function signAtlas(texts: { text: string; color: string; neon: boolean }[]) {
 
 
 // ---------------------------------------------------------------- props
-function addProp(d: Sink, glow: Sink, pools: Sink, heads: Sink, k: (typeof TOWN_PROPS)[number], high: boolean) {
+/** A Blender street prop (models.ts prop/<kind>, origin at its foot) as instances of its flattened geometry, turned
+ *  by ry and scaled by s; false when there is no model or it has not loaded (draw the primitives). */
+function glbProp(t: Sink, g: Sink, k: (typeof TOWN_PROPS)[number], ry = k.ry): boolean {
+  const name = `prop/${k.kind}`, geo = (MODELS as readonly string[]).includes(name) ? flat(name as ModelName) : undefined;
+  if (!geo) return false;
+  if (geo.toon) t.add(geo.toon, 0xffffff, k.x, 0, k.z, 0, ry, 0, k.s);
+  if (geo.glow) g.add(geo.glow, 0xffffff, k.x, 0, k.z, 0, ry, 0, k.s);
+  return true;
+}
+
+function addProp(d: Sink, glow: Sink, pools: Sink, heads: Sink, k: (typeof TOWN_PROPS)[number], high: boolean, gT: Sink, gG: Sink) {
   const { x, z, ry, s } = k;
   const leaf = high ? P.ico1 : P.ico;
+  if (k.kind !== "lamp" && k.kind !== "container" && glbProp(gT, gG, k)) return; // container: s is its stack level
   switch (k.kind) {
     case "tree":
       d.add(P.cyl6, 0x5a3a22, x, 1.2 * s, z, 0, 0, 0, 0.22 * s, 2.4 * s, 0.22 * s);
@@ -123,7 +135,6 @@ function addProp(d: Sink, glow: Sink, pools: Sink, heads: Sink, k: (typeof TOWN_
     case "bush": d.add(leaf, 0x2f7a3a, x, 0.4 * s, z, 0, ry, 0, 0.9 * s, 0.7 * s, 0.9 * s); break;
     case "lamp": {
       const ax = Math.sin(ry + Math.PI / 2), az = Math.cos(ry + Math.PI / 2);
-      d.add(P.cyl6, 0x2a2a38, x, 2.6, z, 0, 0, 0, 0.09, 5.2, 0.09);
       // the arm reaches out over the road: which side depends on where the road is (nearest centre line)
       let sx = 0, sz = 0, best = Infinity;
       for (const r of ROADS) {
@@ -132,7 +143,10 @@ function addProp(d: Sink, glow: Sink, pools: Sink, heads: Sink, k: (typeof TOWN_
         if (dd < best) { best = dd; sx = px / dd; sz = pz / dd; }
       }
       void ax; void az;
-      d.add(P.box, 0x2a2a38, x + sx * 0.8, 5.15, z + sz * 0.8, 0, Math.atan2(sx, sz), 0, 0.08, 0.08, 1.6);
+      if (!glbProp(gT, gG, k, Math.atan2(sx, sz))) { // the model's arm reaches along +Z to the head at (0, 5, 1.5)
+        d.add(P.cyl6, 0x2a2a38, x, 2.6, z, 0, 0, 0, 0.09, 5.2, 0.09);
+        d.add(P.box, 0x2a2a38, x + sx * 0.8, 5.15, z + sz * 0.8, 0, Math.atan2(sx, sz), 0, 0.08, 0.08, 1.6);
+      }
       heads.add(P.sph, 0xffe2a0, x + sx * 1.5, 5.0, z + sz * 1.5, 0, 0, 0, 0.32, 0.18, 0.32);
       pools.add(P.disc, 0xffb860, x + sx * 1.5, Y_MARK + 0.012, z + sz * 1.5, -Math.PI / 2, 0, 0, 4.2, 4.2, 1);
       break;
@@ -540,7 +554,10 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
   for (const p of TOWN_PROPS) if (p.kind === "billboard") { const t = BILLBOARDS[bi++ % BILLBOARDS.length]; signQuad(t, p.x + Math.sin(p.ry) * 0.17, 7.2, p.z + Math.cos(p.ry) * 0.17, p.ry, 10, 4); signQuad(t, p.x - Math.sin(p.ry) * 0.17, 7.2, p.z - Math.cos(p.ry) * 0.17, p.ry + Math.PI, 10, 4); }
   const sink = (m: Material) => new PropSink(m, pools, src);
   const pDet = sink(propToon), pGlow = sink(propGlow), pPools = sink(poolMat), pHeads = sink(headMat);
-  for (const p of TOWN_PROPS) addProp(pDet, pGlow, pPools, pHeads, p, high);
+  // Blender props: one pool per model and material (their colour is in the vertices)
+  const gT = sink(new MeshToonMaterial({ color: 0xffffff, gradientMap: gradientMap(), vertexColors: true }));
+  const gG = sink(new MeshBasicMaterial({ toneMapped: false, vertexColors: true }));
+  for (const p of TOWN_PROPS) addProp(pDet, pGlow, pPools, pHeads, p, high, gT, gG);
   // boardwalk railing and a pier out to sea (beyond the walkable edge)
   {
     const z = SEA_Z, sand = TOWN_AREAS.find((a) => a.kind === "sand" && a.maxZ === SEA_Z);
