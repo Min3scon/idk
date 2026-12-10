@@ -54,6 +54,8 @@ export interface VehiclesOpts {
 
 export interface Vehicles {
   apply(car: CarState, gone?: boolean): void;
+  /** The host's full car list: apply each, remove any car not in it. */
+  sync(list: CarState[]): void;
   snap(serverTime: number, cars: { id: string; x: number; z: number; ry: number; speed: number }[]): void;
   honk(carId: string): void;
   update(dt: number, input?: DriveInput): void;
@@ -292,6 +294,10 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
   }
 
   const api: Vehicles = {
+    sync(list) {
+      for (const id of [...cars.keys()]) if (!list.some((c) => c.id === id)) api.apply(cars.get(id)!.state, true);
+      for (const st of list) api.apply(st);
+    },
     apply(st, gone) {
       if (gone) {
         if (simId === st.id) dropSim();

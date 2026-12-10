@@ -131,6 +131,8 @@ export const playersSystem: System = {
       r.lastZ = z;
       const rp = playerById.get(rid);
       const rs = rp?.inCar ? vehicles.seatPosition(rp.inCar, rp.id) : null;
+      // In a car this client can't draw (yet): hide them rather than sit them in mid-air with no car (VEH3).
+      r.avatar.root.visible = !rp?.inCar || !!rs;
       if (rs) {
         x = rs.x; z = rs.z; ry = rs.ry;
         const a = chooseAnim({ speed: 0, seat: vehicles.state(rp!.inCar!)?.driver === rid ? "driver" : "passenger" });
@@ -204,7 +206,7 @@ export const playersSystem: System = {
           if (!r) continue;
           r.buf.push([m.serverTime, p.x, p.z, p.ry]);
           if (r.buf.length > 12) r.buf.shift();
-          if (p.anim !== r.anim) {
+          if (p.anim !== r.anim && !playerById.get(p.id)?.inCar) { // in a car the seat picks the pose (no flip-flop)
             r.anim = p.anim;
             r.avatar.setAnim(p.anim);
           }
