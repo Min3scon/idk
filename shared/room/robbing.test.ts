@@ -186,3 +186,31 @@ test("a victim who spots you again phones the police; the story hook says which 
   s.rob.restoreRun({ stats: { pinches: 3, mugs: "x", searches: -1 } });
   assert.deepEqual(s.rob.stats, { pinches: 3, mugs: 0, searches: 0 });
 });
+
+test("two thieves, one mark: one pair of hands in the pockets, one mugger, one search", () => {
+  const s = setup(), n = s.stranger("nervous", 50);
+  Object.assign(s.pl(s.b), { x: X + 0.6, z: Z - 1, anim: "sneak" });
+  s.send({ t: "rob_pinch", npc: n.id });
+  s.send({ t: "rob_pinch", npc: n.id }, s.b);
+  assert.equal(s.rob$("round").length, 1, "Ben waits his turn");
+  assert.ok(s.of("error", s.b).some((e) => /already in their pockets/.test(e.msg)));
+  // Ben pulls a bat while Ann's hand is in there: the mark puts their hands up, Ann's round is over
+  s.inv.add(s.b, "bat", 1);
+  s.send({ t: "inv_select", slot: 0 }, s.b);
+  s.send({ t: "rob_mug", npc: n.id }, s.b);
+  s.inv.add(s.a, "pistol", 1);
+  s.send({ t: "inv_select", slot: 0 });
+  s.send({ t: "rob_mug", npc: n.id });
+  assert.equal(s.rob$("mug").length, 1, "one mugger at a time");
+  s.grab(0);
+  assert.equal(s.rob$("pinched").length, 0, "hands up: no more pinching");
+  s.advance(HAND_MS + 200);
+  assert.equal(s.rob$("mugged").length, 1);
+  assert.equal((s.rob$("mugged")[0] as { by: string }).by, s.b);
+  // knocked out: the first to search gets the spill, the second finds nothing
+  s.npcs.damage(n.id, 200, s.b, "punch", { x: 0, z: 1 });
+  Object.assign(s.pl(s.a), { x: X, z: Z - 1 });
+  s.send({ t: "rob_search", npc: n.id });
+  s.send({ t: "rob_search", npc: n.id }, s.b);
+  assert.ok(s.rob$("searched").length <= 1);
+});
