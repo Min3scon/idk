@@ -19,7 +19,7 @@ const BUDGET: Record<string, number> = {
   "prop/crane": 2400, "prop/watertower": 1900, "prop/bandstand": 1700, "prop/billboard": 1100, "prop/container": 900,
   "prop/valet": 760, "prop/phonebox": 1400, "prop/trafficlight": 1150, "prop/hotdog": 1500, "prop/payphone": 900,
   "prop/busstop": 1200, "prop/fortune": 1600, "prop/wishfountain": 1800, "prop/gagatm": 900, "prop/busker": 2600,
-  "prop/soapbox": 1300, "prop/watchtable": 1600,
+  "prop/soapbox": 1300, "prop/watchtable": 1600, "prop/heli": 1600,
 };
 
 interface Gltf {

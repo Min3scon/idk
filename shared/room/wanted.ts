@@ -21,6 +21,9 @@ import { chaseStep, copLook, driveStep, onto, roadAhead, roadNet, type Drive, ty
 import { npcName, steer, type Npc, type NpcWorld } from "../npc/sim";
 import { COMBAT_DEBUG, type CombatModule } from "./combat";
 import type { CarsModule } from "./cars";
+import type { CarState } from "../protocol";
+/** Host cars carry their speed (CarState, the public shape, leaves it out). */
+const speedOf = (c: CarState) => (c as { speed?: number }).speed ?? 0;
 import type { EconomyModule } from "./economy";
 import type { InventoryModule } from "./inventory";
 import type { Crime, CrimeKind, NpcsModule } from "./npcs";
@@ -421,9 +424,9 @@ export class WantedModule implements RoomModule {
   /** Cruisers parked across the road ahead of p's car, a cop behind each. */
   private roadblock(p: Player, now: number) {
     const cars = this.api.mod<CarsModule>("cars"), npcs = this.api.mod<NpcsModule>("npcs"), car = p.inCar ? cars?.get(p.inCar) : undefined;
-    if (!cars || !npcs || !car || Math.abs(car.speed) < 8) return;
+    if (!cars || !npcs || !car || Math.abs(speedOf(car)) < 8) return;
     this.lastBlock = now - BLOCK_EVERY + 2000; // no road ahead: look again in 2 s
-    const fx = Math.sin(car.ry) * Math.sign(car.speed), fz = Math.cos(car.ry) * Math.sign(car.speed);
+    const fx = Math.sin(car.ry) * Math.sign(speedOf(car)), fz = Math.cos(car.ry) * Math.sign(speedOf(car));
     const at = roadAhead(this.roads(), car.x, car.z, fx, fz, BLOCK_AHEAD);
     if (!at) return;
     for (const q of this.api.players()) if (q.connected && Math.hypot(q.x - at.x, q.z - at.z) < 45) return;
@@ -484,7 +487,7 @@ export class WantedModule implements RoomModule {
       const pc = chasing && h!.stars >= RAM_STARS && u.model !== "tank" && p!.inCar && Math.hypot(p!.x - car.x, p!.z - car.z) < RAM_R ? cars.get(p!.inCar) : undefined;
       if (pc) {
         u.off = true;
-        const fx = Math.sin(pc.ry), fz = Math.cos(pc.ry), lead = Math.max(0, pc.speed) * 0.3, role = this.units.indexOf(u) % 3;
+        const fx = Math.sin(pc.ry), fz = Math.cos(pc.ry), lead = Math.max(0, speedOf(pc)) * 0.3, role = this.units.indexOf(u) % 3;
         // 0: PIT the rear quarter, 1: cut across the nose, 2: lean on the other side
         const side = role === 2 ? -1 : 1, fwd = role === 1 ? 6 + lead : role === 0 ? lead - 1.5 : lead;
         chaseStep(u.drive, pc.x + fx * fwd + fz * side * 0.9, pc.z + fz * fwd - fx * side * 0.9, top + 4, dt, solid);
