@@ -22,6 +22,7 @@ import { wantedSystem } from "./systems/wanted";
 import { worldSystem } from "./systems/world";
 import { hudSystem } from "./systems/hud";
 import { roverSystem } from "./systems/rover";
+import { pickupsSystem } from "./systems/pickups";
 
 /** Run order each frame. Movement owners (challenges, vehicles, players) before the camera; world modules after it. */
 export const SYSTEMS: System[] = [
@@ -34,6 +35,7 @@ export const SYSTEMS: System[] = [
   npcsSystem,
   wantedSystem,
   carjackSystem,
+  pickupsSystem,
   interactSystem,
   interiorsSystem,
   tablesSystem,

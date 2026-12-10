@@ -19,6 +19,11 @@ import type { System } from "../system";
 import { nearDealer, talkTo } from "./npc";
 import { ambientCarLabel, stealAmbientCar } from "./carjack";
 import type { World } from "./world";
+import { nearPickup } from "./pickups";
+import { crewDown } from "./combat";
+import { inv } from "../../hud/inventory";
+import { ITEMS } from "../../../shared/items";
+import { GIVE_RANGE } from "../../../shared/room/economy";
 
 let ctx: GameCtx;
 let nearBoard = false;
@@ -28,6 +33,9 @@ let nearCar: { id: string; d: number } | null = null;
 let nearExtra: World["extras"]["interactables"][number] | null = null;
 let nearTownGag: World["townLife"]["interactables"][number] | null = null;
 let dealershipUi: ReturnType<typeof openDealership> | null = null;
+let pick: ReturnType<typeof nearPickup> = null;
+/** A crewmate in reach to hand the item in my hand to. */
+let giveTo: { id: string; name: string } | null = null;
 let bankPanel: ReturnType<typeof openBankPanel> | null = null;
 
 const TABLE_NAMES: Record<string, string> = {
@@ -82,6 +90,8 @@ function findNear() {
   if (nearCar && nearCar.d > CAR_ENTER_RANGE) nearCar = null;
   const rv = roverAction();
   if (!label && rv && rv !== "drive" && !closeBoard) label = rv === "enter" ? "Go inside" : "Step outside";
+  pick = !challenge && !panelTable && !closeBoard ? nearPickup() : null;
+  if (!label && pick) label = pick.label;
   let fKey = false;
   if (!label && nearCar && !closeBoard) {
     fKey = nearCar.id === RV_ID && rv !== "drive"; // E at the Rover's doors, F boards from anywhere beside it
@@ -94,6 +104,17 @@ function findNear() {
   if (!label && !panelTable && !challenge && nearExtra && !talking) label = nearExtra.label;
   nearTownGag = isIndoors(me.x, me.z) ? null : townLife.interactables.find((it) => Math.hypot(it.x - me.x, it.z - me.z) <= it.r) ?? null;
   if (!label && !panelTable && !challenge && nearTownGag && !talking) label = nearTownGag.label;
+  giveTo = null;
+  const hands = inv.state.slots[inv.state.selected];
+  if (!label && hands && !panelTable && !challenge && !talking) {
+    let bd = GIVE_RANGE - 0.3;
+    for (const p of net.state.players) {
+      const at = p.id !== net.myId && p.connected && !crewDown(p.id) ? ctx.avatarOf(p.id)?.root.position : undefined;
+      const d = at ? Math.hypot(at.x - me.x, at.z - me.z) : Infinity;
+      if (d < bd) { bd = d; giveTo = p; }
+    }
+    if (giveTo) label = `Give ${ITEMS[hands.id].name} to ${giveTo.name}`;
+  }
   const inCar = !!ctx.myCarId();
   if (inCar) label = "Get out"; // any seat, driver or passenger: F (or E) always gets you out
   if (talking || ctx.modalOpen || closeBoard) label = "";
@@ -113,6 +134,7 @@ function interact() {
   if (ctx.talking || ctx.closeBoard) return;
   if (!panelTable && !challenge && useRoverDoor()) return;
   if (!nearTable && !nearBoard && !nearBank && inShowroom && !panelTable && !modalOpen && !challenge) return openShowroom();
+  if (!nearTable && !nearBoard && !nearBank && !inShowroom && pick && !panelTable && !modalOpen && !challenge) return net.send({ t: "pickup", id: pick.id });
   if (!nearTable && !nearBoard && !nearBank && !nearExtra && nearTownGag && !nearCar && !panelTable && !modalOpen && !challenge) {
     playSound("click");
     return ctx.toast(nearTownGag.onUse());
@@ -123,6 +145,7 @@ function interact() {
   if (!nearTable && nearBank && !panelTable && !modalOpen && !challenge) return openBank();
   if (!nearTable && ctx.nearTalker && !panelTable && !modalOpen && !challenge) return talkTo(ctx.nearTalker);
   if (!nearTable && !nearBoard && !nearBank && nearExtra && !panelTable && !modalOpen && !challenge) return net.send({ t: "interact", id: nearExtra.id });
+  if (!nearTable && !nearBoard && !nearBank && !nearExtra && !nearTownGag && !nearCar && !ctx.nearTalker && giveTo && !panelTable && !modalOpen && !challenge) return net.send({ t: "inv_give", to: giveTo.id, slot: inv.state.selected });
   if (panelTable || modalOpen || challenge || !nearTable || net.state.phase === "gameover") return;
   const id = nearTable.id;
   net.send({ t: "sit", table: id }); // server says "Table full: you can watch" if there's no seat
