@@ -117,8 +117,8 @@ export const shopsSystem: System = {
   init(c) {
     ctx = c;
     bar = document.createElement("div");
-    bar.style.cssText = "position:fixed;left:50%;bottom:120px;width:260px;margin-left:-130px;z-index:26;display:none;font:900 13px Nunito,system-ui;color:#fff1d6;text-align:center;text-shadow:0 2px 0 #1b0f2e";
-    bar.innerHTML = `<div>Clerk filling the bag: aim to hurry them</div><div style="height:14px;margin-top:4px;border-radius:7px;background:#1b0f2ecc;border:2px solid #fff1d6;overflow:hidden"><div style="height:100%;width:0;background:#7ef0c8"></div></div>`;
+    bar.style.cssText = "position:fixed;left:50%;bottom:120px;width:260px;margin-left:-130px;z-index:26;display:none;font:900 16px Nunito,system-ui;color:#fff1d6;text-align:center;text-shadow:0 2px 0 #1b0f2e";
+    bar.innerHTML = `<div>Clerk filling the bag: stay at the till. Hold RMB (aim) to hurry them</div><div style="height:14px;margin-top:4px;border-radius:7px;background:#1b0f2ecc;border:2px solid #fff1d6;overflow:hidden"><div style="height:100%;width:0;background:#7ef0c8"></div></div>`;
     document.body.append(bar);
     ctx.promptBtn.addEventListener("click", () => mine?.());
     addEventListener("keydown", (e) => { if (panel && e.code === "Escape") { e.stopPropagation(); panel.close(); } }, true);

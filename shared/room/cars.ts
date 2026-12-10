@@ -9,7 +9,7 @@ import { AMBIENT_MODELS, CAR_CAP, CAR_ENTER_RANGE, CAR_RESALE, MAX_CAR_SPEED, MA
 import { CAR_HP } from "../combat/weapons";
 import { clamp, num, pub, quant, validLook, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
 import type { EconomyModule } from "./economy";
-import { RV_COLOR, RV_ID, RV_LOST_RANGE, RV_RESPAWN_MS, RV_STANDING, canBoard, inRvRoom } from "../rv";
+import { RV_COLOR, RV_ID, RV_RESPAWN_MS, RV_STANDING, canBoard } from "../rv";
 import { RV_SPOT } from "../town";
 import type { NpcsModule } from "./npcs";
 import type { CombatModule } from "./combat";
@@ -33,7 +33,7 @@ export type CarsClientMsg =
   /** Driver only: my car hit this player / networked NPC (the host checks speed and reach, then hurts and flings them). */
   | { t: "car_hit"; kind: "player" | "npc"; id: string }
   /** Take ambient car `local` (my traffic / parked car): it becomes a world car and I get in. occupied = someone was driving it
-   *  (carjack); locked = I smashed a window first (may set the alarm off). */
+   *  (carjack); locked = I smashed a window first (sets the alarm off). */
   | { t: "car_promote"; local: number; model: CarModel; color: string; x: number; z: number; ry: number; speed: number; occupied: boolean; driverLook?: Look; locked: boolean; /** A host traffic car (its model, spot and driver are the host's, not the sender's). */ tid?: number }
   | { t: "honk" }
   /** Phone: pay the mechanic MECHANIC_FEE cash to bring the nearest parked crew car to the road next to you. */
@@ -61,7 +61,7 @@ export const WRECK_MS = 60_000;
 export const BOOM_R = 7;
 export const BOOM_DAMAGE = 90;
 export const ALARM_MS = 20_000;
-export const ALARM_ODDS = 0.6;
+export const ALARM_ODDS = 1; // C3: a smashed window always sets the alarm off (playtest: stealing felt silent)
 /** Slack for a moving car (it rolls on a little after you grabbed it on your screen). */
 const PROMOTE_SLACK = 3;
 const MSGS = new Set<string>(["buy_car", "sell_car", "car_enter", "car_exit", "car_move", "car_crash", "car_hit", "car_promote", "honk", "car_deliver"]);
@@ -88,9 +88,6 @@ export class CarsModule implements RoomModule {
   private nextCarId = 1;
   private promotedAt = new Map<string, number>();
 
-  /** When the empty Rover was first seen with no crew member near it (0 = not lost). */
-  private rvLostAt = 0;
-
   init(api: RoomApi) {
     this.api = api;
     this.parkRv();
@@ -106,25 +103,14 @@ export class CarsModule implements RoomModule {
     const rv: Car = this.cars.get(RV_ID) ?? { id: RV_ID, model: "rv" as CarModel, color: RV_COLOR, x: 0, z: 0, ry: 0, driver: null, passengers: [], owner: "crew", speed: 0, lastMoveAt: now, seenAt: now, burnAt: 0, wreckAt: 0, crashAt: 0 };
     Object.assign(rv, { x: RV_SPOT.x, z: RV_SPOT.z, ry: RV_SPOT.ry, speed: 0, lastMoveAt: now, wreck: false, hp: carSpec("rv")!.hp });
     this.cars.set(RV_ID, rv);
-    this.rvLostAt = 0;
     return rv;
   }
 
-  /** Lost (abandoned far from the whole crew) or wrecked: back to the trailer park after RV_RESPAWN_MS. */
+  /** Wrecked: back to the trailer park after RV_RESPAWN_MS. Otherwise it stays where the crew parked it, however far
+   *  away they are (wasted at the hospital, across town): the map and the phone's mechanic find it. */
   private tickRv(now: number) {
     const rv = this.rv();
-    if (rv.wreck) {
-      if (now - rv.wreckAt >= RV_RESPAWN_MS) this.api.send(null, { t: "car", car: carPub(this.parkRv()) });
-      return;
-    }
-    let near = false;
-    for (const p of this.api.players()) if (p.connected && (Math.hypot(p.x - rv.x, p.z - rv.z) <= RV_LOST_RANGE || inRvRoom(p.x, p.z))) near = true;
-    if (rv.driver || rv.passengers.length || near) return void (this.rvLostAt = 0);
-    if (!this.rvLostAt) this.rvLostAt = now;
-    else if (now - this.rvLostAt >= RV_RESPAWN_MS && (rv.x !== RV_SPOT.x || rv.z !== RV_SPOT.z)) {
-      this.api.send(null, { t: "car", car: carPub(this.parkRv()) });
-      this.api.send(null, { t: "feed", text: "Someone towed the Lucky Rover back to the trailer park.", kind: "info" });
-    }
+    if (rv.wreck && now - rv.wreckAt >= RV_RESPAWN_MS) this.api.send(null, { t: "car", car: carPub(this.parkRv()) });
   }
 
   onJoin(p: Player) {

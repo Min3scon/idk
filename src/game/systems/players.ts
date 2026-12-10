@@ -10,6 +10,7 @@ import type { Solid } from "../../player";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
 import { npcHeld } from "./combat";
+import { peopleNear } from "./npcs";
 import { chooseAnim } from "../anim";
 import { roverSolids } from "./rover";
 import { doAct } from "./acts";
@@ -72,6 +73,7 @@ export const playersSystem: System = {
       else me.speed = 0;
       solids.length = 0;
       for (const n of ctx.world.props.npcs) if (!npcHeld(n.id)) addSolid(n.x, n.z, 0.45);
+      peopleNear(me.x, me.z, 2.5, addSolid); // walkers and networked NPCs who walk into you shove you aside
       if (!isIndoors(me.x, me.z)) for (const c of ctx.world.townLife.solids(me.x, me.z, 4)) addSolid(c.x, c.z, c.r);
       roverSolids(me.x, me.z, addSolid);
       vehicles.solids(me.x, me.z, 3, addSolid);

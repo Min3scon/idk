@@ -126,6 +126,8 @@ export class Input extends ActionMap {
   private lookX = 0;
   private lookY = 0;
   private lookPointer = -1;
+  /** The browser refused pointer lock, so mouse buttons on the game count without it. */
+  private noLock = false;
   private lx = 0;
   private ly = 0;
   /** Seconds since the player last moved the camera. */
@@ -145,9 +147,12 @@ export class Input extends ActionMap {
     });
     addEventListener("keyup", (e) => this.keyUp(e.code));
     addEventListener("blur", () => this.reset());
-    // Mouse buttons are actions only while the pointer is captured (the first click just captures it).
+    // Mouse buttons are actions while the pointer is captured (the first click just captures it). Where the
+    // browser refuses capture (embedded panes, some laptops), clicks on the game itself still count.
+    addEventListener("pointerlockerror", () => { this.noLock = true; });
+    addEventListener("pointerlockchange", () => { if (document.pointerLockElement === area) this.noLock = false; });
     addEventListener("mousedown", (e) => {
-      if (document.pointerLockElement === area) this.keyDown(`Mouse${e.button}`);
+      if (document.pointerLockElement === area || (this.noLock && e.target === area)) this.keyDown(`Mouse${e.button}`);
     });
     addEventListener("mouseup", (e) => this.keyUp(`Mouse${e.button}`));
     phoneGuards();
@@ -167,9 +172,9 @@ export class Input extends ActionMap {
       if (e.pointerType === "mouse" && e.button === 0 && document.pointerLockElement !== area) {
         try {
           const r = area.requestPointerLock() as unknown as Promise<void> | undefined;
-          r?.catch?.(() => {});
+          r?.catch?.(() => { this.noLock = true; });
         } catch {
-          /* not supported: drag-to-look still works */
+          this.noLock = true; // not supported: drag-to-look still works
         }
       }
       if (lookSide) {

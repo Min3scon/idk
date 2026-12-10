@@ -142,7 +142,7 @@ export async function connectLocal(room: string, profile: { name: string; look: 
   // ?debug=1: browser checks reach the solo Room too (window.__llRoom), like a P2P host.
   if (new URLSearchParams(location.search).has("debug")) (window as unknown as { __llRoom: unknown }).__llRoom = r;
   const saves = localSaves();
-  const saved = readSave(saves, r.code);
+  const saved = readSave(saves, r.code, playerKey(saves));
   if (saved) r.restoreRun(saved);
   autosave(saves, r);
   const id = r.join("local", { t: "join", room: soloCode(room), key: "local", pkey: playerKey(saves), ...profile }); // same money key as P2P: a reload re-opens this save as a P2P host

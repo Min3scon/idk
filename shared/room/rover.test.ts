@@ -154,6 +154,20 @@ test("crew inside the Rover's room keep it from being towed home", () => {
   assert.equal(s.rv().x, RV_SPOT.x + 600, "still where we parked it");
 });
 
+test("the Rover stays where it was parked while the crew is far away (wasted, at the hospital)", () => {
+  const s = setup();
+  const a = s.room.join("s", join("Al"))!;
+  s.room.handle(a, { t: "start" });
+  s.room.handle(a, { t: "car_enter", car: RV_ID });
+  s.advance(20_000);
+  s.room.handle(a, { t: "car_move", x: RV_SPOT.x + 600, z: RV_SPOT.z, ry: 0, speed: 0 });
+  s.room.handle(a, { t: "car_exit" });
+  s.place(a, RV_SPOT.x + 2600, RV_SPOT.z);
+  s.advance(0);
+  s.advance(5 * 60_000);
+  assert.equal(s.rv().x, RV_SPOT.x + 600, "still where we parked it");
+});
+
 test("ready/start: the host starts only when everyone else is ready", () => {
   const s = setup();
   const a = s.room.join("s", join("Al"))!;
@@ -228,22 +242,6 @@ test("boarding: not while it moves faster than 2 m/s", () => {
   s.room.handle(a, { t: "car_move", x: RV_SPOT.x + 3, z: RV_SPOT.z, ry: RV_SPOT.ry, speed: 0 });
   s.room.handle(b, { t: "car_enter", car: RV_ID });
   assert.equal(s.me(b).inCar, RV_ID);
-});
-
-test("a Rover abandoned far from the whole crew goes home after 60 s", () => {
-  const s = setup();
-  const a = s.room.join("s", join("Al"))!;
-  s.room.handle(a, { t: "start" });
-  s.room.handle(a, { t: "car_enter", car: RV_ID });
-  s.advance(20_000);
-  s.room.handle(a, { t: "car_move", x: RV_SPOT.x + 600, z: RV_SPOT.z, ry: 0, speed: 0 });
-  s.room.handle(a, { t: "car_exit" });
-  s.place(a, RV_SPOT.x + 600, RV_SPOT.z - 450); // walked 450 m away
-  s.advance(0);
-  s.advance(59_000);
-  assert.equal(s.rv().x, RV_SPOT.x + 600);
-  s.advance(2_000);
-  assert.deepEqual([s.rv().x, s.rv().z], [RV_SPOT.x, RV_SPOT.z]);
 });
 
 test("door rules: in at the side door, drive at the driver's door, nothing while it moves", () => {
