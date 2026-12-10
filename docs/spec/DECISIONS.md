@@ -3,6 +3,15 @@
 Newest first. Each: what, why, what else was considered. Made overnight on 2026-12-09 while Jack
 slept; he was asked these in chat with these defaults.
 
+## 0017 Police that are fun to run from (ticket POL4, Jack's class playtest + Q3 #3, #9, #16)
+- 2026-12-10: cops never stand in a player: every police NPC on foot is pushed out to 1.1 m of any player each tick, chasing cops take fanned-out slots in front of you and walk round you, cop cars brake for anyone on foot within 7 m ahead, cops get out of cars on a clear side. Measured: 3-minute 3-star two-player chase, closest cop 0.73 m (was 0.37 m).
+- 2026-12-10: arrests are telegraphed: cuffing needs a cop standing within 1.6 m for 2.5 s, after a shout and a "BEING CUFFED! RUN!" HUD line; from 2 stars a cop within 5 m shouts "Taser!" and aims 1.2 s before the zap (2.2 s stun, then a 0.9 s cuff if a cop reaches you). Never shooting downed players and arrest-not-kill (C3) stay.
+- 2026-12-10: standing next to a wanted crewmate gives no stars; riding in their car does, and you're told. Police go after the most-wanted player within 60 m (a friend can play decoy).
+- 2026-12-10: GTA IV search circle (20 + 15 x stars m) round where they last saw you, on the minimap with each cop's view cone; outside it the search runs twice as fast. Searching cops see in a 120 degree cone (or 8 m all round) and need 0.7 s to react; chasing cops see all round.
+- 2026-12-10: fewer, smarter cops: 1 cruiser at 1 star, 2 at 2-3, then SWAT; one new unit per 4 s, spawned 100+ m away out of every player's sight; every other unit cuts you off where you're heading. Cruisers chase at 80% of their VEH3 top speed at 1-2 stars and flat out (34 m/s) from 3. So 1-2 stars are escapable on foot, 3+ want a car or a hiding spot.
+- 2026-12-10: busted = a fine of 30% of the cash on you (banks are safe), the police keep potions and valuables you carry (weapons, food and the rest stay); you're let out side by side on the station steps facing the street. The card says the fine and what they kept.
+- 2026-12-10: police wear navy caps (LookColors.hat paints a hat). The radio names the street and your clothes or car, and says when a cruiser is stolen. Curfew stops walk up in front of you; potions clinking near a cop mean a stop and pat-down, never an instant star.
+
 ## 0016 Cars: smooth, faster, stealable police cars (ticket VEH3, Jack's class playtest)
 - 2026-12-10: other players' cars are drawn 230 ms behind (was 130) from samples stamped with when the driver's car was there (driver clock + the smallest lag the host has seen); drivers send 20 Hz (was 12). Measured jitter seen by the other player fell about 10x (mean 37-40 mm -> 3.5 mm per frame). Considered: keep stamping with the snapshot time (that was the jerk), extrapolate more (overshoots on turns).
 - 2026-12-10: every car ~30% more top speed and accel (#27: Zoomer GT 39 m/s), brakes at least 14 m/s2, reverse at full accel to 45% of top; the Rover only +15% and 6000 kg. Police AI keeps its own 24 m/s cap (POL4 decides chase speed).
