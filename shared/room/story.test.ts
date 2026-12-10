@@ -11,6 +11,7 @@ import type { InventoryModule } from "./inventory";
 import type { NpcsModule } from "./npcs";
 import type { WantedModule } from "./wanted";
 import type { PotionsModule } from "./potions";
+import { timeOfDay, type ClockModule } from "./clock";
 
 const look: Look = { color: "#5ad1ff", hat: "cap", outfit: "tee", accessory: "none" };
 
@@ -200,4 +201,28 @@ test("EMP1 hooks: potion sales count for sell missions, Nana vouches for the dea
   assert.ok(pm.rep >= 60, "rank Corner Brewer: one dealer slot");
   pm.emit({ ev: "dealer", by: a, name: "Dee" });
   assert.deepEqual(s.at(), [4, 0]);
+});
+
+test("reaching Fortune Bay after 16:00 skips to 08:00 the next morning, so the city starts in daylight", () => {
+  const s = setup();
+  const a = s.join("a");
+  s.start(a);
+  const clock = s.mod<ClockModule>("clock");
+  const hourIs = (h: number) => { clock.clock = { epoch: 1_000_000 - (h / 24) * clock.clock.dayMs, dayMs: clock.clock.dayMs }; };
+  s.room.handle(a, { t: "story_jump", ch: 1, m: CHAPTERS[0].missions.length - 1 });
+  hourIs(20);
+  s.story().hit("rover_city");
+  assert.deepEqual(s.at(), [2, 0]);
+  const t = timeOfDay(clock.clock, s.api().now());
+  assert.deepEqual([t.day, t.hour], [2, 8]);
+  // By day the clock is left alone.
+  const s2 = setup();
+  const b = s2.join("b");
+  s2.start(b);
+  const c2 = s2.mod<ClockModule>("clock");
+  s2.room.handle(b, { t: "story_jump", ch: 1, m: CHAPTERS[0].missions.length - 1 });
+  c2.clock = { epoch: 1_000_000 - (11 / 24) * c2.clock.dayMs, dayMs: c2.clock.dayMs };
+  const before = c2.clock.epoch;
+  s2.story().hit("rover_city");
+  assert.equal(c2.clock.epoch, before);
 });

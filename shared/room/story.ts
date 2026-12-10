@@ -22,6 +22,7 @@ import type { PotionEvent, PotionsModule } from "./potions";
 import type { InteriorsModule } from "./interiors";
 import type { NpcsModule } from "./npcs";
 import type { WantedModule } from "./wanted";
+import { timeOfDay, type ClockModule } from "./clock";
 import { TALK_RANGE } from "./life";
 
 export type StoryClientMsg =
@@ -104,9 +105,22 @@ export class StoryModule implements RoomModule {
       this.m = 0;
       const scene = this.ch <= CHAPTERS.length ? CHAPTERS[this.ch - 1].scene : "end";
       if (scene) this.cut = { id: scene, at: this.api.now(), votes: new Set() };
+      if (this.ch === 2) this.daylight();
       this.api.send(null, { t: "feed", text: this.ch <= CHAPTERS.length ? `Chapter ${this.ch}: ${CHAPTERS[this.ch - 1].title}` : "The story is done. The city is yours.", kind: "big" });
     }
     this.begin();
+  }
+
+  /** Rolling into Fortune Bay late would start the city at curfew (Q3 playtest): the crew sleeps in the Rover and
+   *  the arrival scene ends at 08:00. Sal's 06:00 collection still happens on the way, as it would have. */
+  private daylight() {
+    const clock = this.api.mod<ClockModule>("clock"), now = this.api.now();
+    if (!clock) return;
+    const { day, hour } = timeOfDay(clock.clock, now);
+    if (hour >= 6 && hour < 16) return;
+    const days = (hour < 6 ? day - 1 : day) + 8 / 24;
+    clock.clock = { epoch: Math.round(now - days * clock.clock.dayMs), dayMs: clock.clock.dayMs };
+    this.api.send(null, { t: "feed", text: "The crew parked up and slept in the Rover. Fortune Bay, 08:00.", kind: "info" });
   }
 
   /** Start the current mission: fresh count, its quota for this crew, its characters. */
