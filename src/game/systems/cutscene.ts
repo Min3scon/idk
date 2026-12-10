@@ -2,7 +2,7 @@
 // after the camera and the Rover, so it can read where gameplay put the camera (the last shot lands there) and then
 // replace it, and before the world, which streams and lights the shot. cutsceneSplitSystem runs after the world and
 // draws Big Sal's half of the split-screen phone call into the right of the frame.
-import { Object3D, Vector3 } from "three";
+import { type Mesh, type MeshToonMaterial, Object3D, Vector3 } from "three";
 import { setVolumes } from "../../audio/music";
 import { createFilm, type Film } from "../../cutscene/film";
 import { closeScore, openScore } from "../../cutscene/score";
@@ -17,6 +17,16 @@ let film: Film | null = null;
 let onDone: (() => void) | null = null;
 let space = false, paused = false, split = false;
 let rovers: { o: Object3D; was: boolean }[] = [];
+let warmed = false;
+/** Compile the casino-lit shaders and upload the set's textures under the opening card, not at the first cut into the
+ *  casino (C2 measured a 167 ms hitch there at ?q=low). Runs a few frames in, once the card has painted. */
+function warm(f: Film) {
+  const r = ctx.renderer;
+  ctx.world.town.setOutside(false);
+  r.compile(ctx.scene, f.salCam);
+  ctx.world.town.setOutside(true);
+  ctx.scene.traverse((o) => { const map = ((o as Mesh).material as MeshToonMaterial | undefined)?.map; if (map) r.initTexture(map); });
+}
 const dir = new Vector3();
 const game = { pos: [0, 0, 0] as V3, look: [0, 0, 0] as V3 };
 
@@ -39,12 +49,13 @@ export function playFilm(done: () => void): void {
   const s = loadSettings();
   setVolumes(s.masterVolume, 0, s.sfxVolume); // the film brings its own music
   film = createFilm({ scene: ctx.scene, quality: ctx.quality, uiRoot: ctx.uiRoot, crew, debt: net.state.debt });
+  warmed = false;
   onDone = done;
   view.on = true;
   space = paused = false;
   addEventListener("keydown", onKey, true);
   addEventListener("keyup", onKey, true);
-  if (ctx.params.has("debug")) Object.assign(window, { __film: { seek: (t: number) => film?.seek(t), pause: (p: boolean) => (paused = p), t: () => film?.player.t, shots: () => film?.shots.map((x) => [x.at, x.name]), who: () => film?.who() } });
+  if (ctx.params.has("debug")) Object.assign(window, { __film: { seek: (t: number) => film?.seek(t), pause: (p: boolean) => (paused = p), t: () => film?.player.t, shots: () => film?.shots.map((x) => [x.at, x.name]), who: () => film?.who(), again: () => { if (!film) playFilm(done); } } });
 }
 
 function end() {
@@ -86,6 +97,7 @@ export const cutsceneSystem: System = {
     cam.getWorldDirection(dir);
     game.pos = [p.x, p.y, p.z];
     game.look = [p.x + dir.x * 6, p.y + dir.y * 6, p.z + dir.z * 6];
+    if (!warmed && film.player.t > 0.05) { warmed = true; warm(film); }
     const state = film.update(paused ? 0 : dt, space, cam, game);
     const f = film.frame;
     view.x = f.focus.x;

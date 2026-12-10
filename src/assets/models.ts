@@ -44,6 +44,7 @@ export const MODELS = [
   "prop/column", "prop/canopyPost", "prop/rock", "prop/valet", "prop/lifeguard", "prop/cone", "prop/meter", "prop/fence",
   "prop/sign", "prop/phonebox", "prop/trafficlight", "prop/trafficlight_lod",
   "prop/hotdog", "prop/payphone", "prop/busstop", "prop/news", "prop/fortune", "prop/wishfountain",
+  "prop/gagatm", "prop/busker", "prop/soapbox", "prop/watchtable",
   "prop/lamp_lod", "prop/hydrant_lod", "prop/bench_lod", "prop/tree_lod", "prop/pine_lod", "prop/palm_lod", "prop/bush_lod",
   "prop/dumpster_lod", "prop/pump_lod", "prop/atm_lod", "prop/fountain_lod", "prop/umbrella_lod", "prop/container_lod",
   "prop/billboard_lod", "prop/bandstand_lod", "prop/crane_lod", "prop/watertower_lod", "prop/pylon_lod", "prop/column_lod",

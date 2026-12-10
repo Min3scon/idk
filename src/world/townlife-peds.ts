@@ -5,6 +5,7 @@
 // Only people near the viewer are animated; far wanderers are hidden and recycled into the fog ring.
 import { BoxGeometry, Color, ConeGeometry, CylinderGeometry, DynamicDrawUsage, Euler, Group, InstancedMesh, Matrix4, Quaternion, SphereGeometry, Vector3 } from "three";
 import { PALETTE as P, toon } from "./materials";
+import { flat, type ModelName } from "../assets/models";
 import { add, edgeLookup, merged, roadClearance, type Parts, type Road, type RoadGraph } from "./townlife-geo";
 
 const B = new BoxGeometry(1, 1, 1), S = new SphereGeometry(1, 10, 8), C = new CylinderGeometry(1, 1, 1, 10), CO = new ConeGeometry(1, 1, 8);
@@ -286,8 +287,15 @@ export function createPeds(opts: {
   // ---- static props for the specials (merged by the caller)
   const st = opts.stat;
   const prop = (k: SpecialKind, f: (x: number, z: number, ry: number) => void) => { const p = specialOf.get(k); if (p) f(p.homeX, p.homeZ, p.homeYaw); };
-  prop("preacher", (x, z) => { add(st, B, 0x9a6a3a, x, 0.2, z, 0, 0, 0, 0.9, 0.4, 0.7); add(st, B, 0x6a4020, x, 0.41, z, 0, 0, 0, 0.92, 0.02, 0.72); });
+  /** A special's Blender kit (assets-src/prop/<name>.py, ticket A7) merged into the statics at its home; false until it loads. */
+  const glb = (name: ModelName, x: number, z: number, ry: number) => {
+    const g = flat(name)?.toon;
+    if (g) st.push(g.clone().applyMatrix4(new Matrix4().compose(new Vector3(x, 0, z), new Quaternion().setFromEuler(new Euler(0, ry, 0)), new Vector3(1, 1, 1))));
+    return !!g;
+  };
+  prop("preacher", (x, z, ry) => { if (!glb("prop/soapbox", x, z, ry)) { add(st, B, 0x9a6a3a, x, 0.2, z, 0, 0, 0, 0.9, 0.4, 0.7); add(st, B, 0x6a4020, x, 0.41, z, 0, 0, 0, 0.92, 0.02, 0.72); } });
   prop("watches", (x, z, ry) => {
+    if (glb("prop/watchtable", x, z, ry)) return;
     const fx = Math.sin(ry), fz = Math.cos(ry);
     add(st, B, 0x4a3a2a, x + fx * 0.75, 0.42, z + fz * 0.75, 0, ry, 0, 0.9, 0.04, 0.5);            // folding table
     for (const s of [-1, 1]) add(st, C, 0x333333, x + fx * 0.75 + Math.cos(ry) * s * 0.4, 0.2, z + fz * 0.75 - Math.sin(ry) * s * 0.4, 0, 0, 0, 0.02, 0.4, 0.02);
@@ -358,7 +366,7 @@ export function createPeds(opts: {
           case "preacher": yOff = 0.42; bobAmp = 0.08; p.yaw = p.homeYaw + Math.sin(ph * 0.7) * 0.8; pitch = Math.sin(ph * 2.3) > 0.6 ? -0.25 : 0; headNod = Math.sin(ph * 5) * 0.15; break;
           case "watches": p.yaw = p.homeYaw + (Math.sin(ph * 1.3) > 0.3 ? 0.9 : Math.sin(ph * 1.3) < -0.3 ? -0.9 : 0); bobAmp = 0.02; break;
           case "mime": { const w = Math.sin(ph * 1.6); p.x = p.homeX + Math.cos(p.homeYaw) * Math.max(-0.45, Math.min(0.45, w * 0.7)); p.z = p.homeZ - Math.sin(p.homeYaw) * Math.max(-0.45, Math.min(0.45, w * 0.7)); roll = Math.abs(w) > 0.64 ? Math.sign(w) * -0.25 : 0; break; }
-          case "busker": roll = Math.sin(ph * 3.4) * 0.12; headNod = Math.sin(ph * 6.8) * 0.2; break;
+          case "busker": bobAmp = 0; headNod = Math.sin(ph * 6.8) * 0.2; break; // body still: his guitar and strap (prop/busker) are static
           case "vendor": headNod = Math.sin(ph * 0.9) * 0.1; p.yaw = p.homeYaw + Math.sin(ph * 0.4) * 0.3; break;
           default: p.yaw = p.homeYaw + Math.sin(ph * 0.5) * 0.25; headNod = Math.sin(ph * 2.2) > 0.7 ? 0.25 : 0; bobAmp = 0.03; // chatting
         }

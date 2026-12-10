@@ -325,6 +325,7 @@ export class EconomyModule implements RoomModule {
 
   private start() {
     this.phase = "playing";
+    this.api.mod<ClockModule>("clock").startRun(); // dawn, like the film's last shot
     this.debt = Math.round(START_DEBT * SHARK_SCALE[this.api.mod<SettingsModule>("settings").settings.shark]);
     this.collectedDay = this.collectDay(this.api.now());
     this.nextEventAt = this.api.now() + nextEventDelayMs(() => this.api.rng(), 1);

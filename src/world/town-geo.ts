@@ -26,6 +26,8 @@ export class VB {
   pos: number[] = []; nor: number[] = []; col: number[] = []; uv: number[] = []; litA: number[] = [];
   /** Value written to the per-vertex `aLit` attribute (only when withLit): the town uses it for per-building lit windows. */
   lit = 0;
+  /** UV written for geometry that brings none (town kit texture: 0.01 is its grey floor band, 0.98 up is pure white). */
+  defU = 0.01; defV = 0.01;
   constructor(readonly withUv = false, readonly withLit = false) {}
 
   /** Append a transformed, coloured copy of a non-indexed primitive. A Blender model's own vertex colours are kept and
@@ -40,7 +42,7 @@ export class VB {
       _v.fromBufferAttribute(na, i).applyMatrix3(_n).normalize(); this.nor.push(_v.x, _v.y, _v.z);
       if (!ca) this.col.push(_c.r, _c.g, _c.b);
       else { const k = ta ? ta.getX(i) : 1; this.col.push(ca.getX(i) * (1 - k + k * _c.r), ca.getY(i) * (1 - k + k * _c.g), ca.getZ(i) * (1 - k + k * _c.b)); }
-      if (this.withUv) this.uv.push(0.01, 0.01);
+      if (this.withUv) this.uv.push(this.defU, this.defV);
       if (this.withLit) this.litA.push(this.lit);
     }
   }
@@ -56,7 +58,7 @@ export class VB {
     _c.setHex(color).convertSRGBToLinear();
     for (const k of [0, 1, 2, 0, 2, 3]) {
       this.pos.push(c[k][0], c[k][1], c[k][2]); this.nor.push(_v.x, _v.y, _v.z); this.col.push(_c.r, _c.g, _c.b);
-      if (this.withUv) this.uv.push(uv ? uv[k][0] : 0.01, uv ? uv[k][1] : 0.01);
+      if (this.withUv) this.uv.push(uv ? uv[k][0] : this.defU, uv ? uv[k][1] : this.defV);
       if (this.withLit) this.litA.push(this.lit);
     }
     void cc;
