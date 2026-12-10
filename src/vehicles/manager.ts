@@ -15,13 +15,17 @@ import type { DriveInput } from "./drive-input";
 import { playSample } from "../audio/samples";
 import { playBonk, playHonk, startEngine, startSiren, type Engine } from "./sound";
 
-/** Outer roof height (m) over the seats, measured from the car GLBs (B1). Not listed: open top or roof well clear. */
-const ROOF: Partial<Record<CarModel, number>> = {
-  sedan: 1.49, taxi: 1.5, police: 1.48, limo: 1.5, hatchback: 1.58, muscle: 1.4, sports: 1.11, lowrider: 1.27,
-  armoredVan: 1.51, putt: 1.33, pickup: 1.94, ambulance: 2.02, van: 2.23, swat: 2.38, monster: 2.95,
+/** [outer roof height (m) over the seats, measured from the car GLBs (B1); how far (m) the rider's root may sink below
+ *  the car's ground line so the head clears the roof at full size; the legs hide inside the body and under the road].
+ *  Not listed: open top or roof well clear. Jack: "don't shrink the characters", so riders only shrink if a roof is too low
+ *  even for that sink. */
+const ROOF: Partial<Record<CarModel, [number, number]>> = {
+  sedan: [1.49, 0.3], taxi: [1.5, 0.3], police: [1.48, 0.3], limo: [1.5, 0.3], hatchback: [1.58, 0.3], muscle: [1.4, 0.3],
+  sports: [1.11, 0.6], lowrider: [1.27, 0.45], armoredVan: [1.51, 0.3], putt: [1.33, 0.4], pickup: [1.94, 0.3],
+  ambulance: [2.02, 0.3], van: [2.23, 0.3], swat: [2.38, 0.3], monster: [2.95, 0.3],
 };
-/** Under a roof the rider is drawn at this scale; its seated head top is AVATAR_TOP * scale above the root. */
-const ROOF_SCALE = 0.8, AVATAR_TOP = 1.6, ROOF_LINING = 0.08, HIPS = 0.25, SEAT_FLOOR = 0.12;
+/** A seated rider's head top is AVATAR_TOP * scale above its root. */
+const AVATAR_TOP = 1.6, ROOF_LINING = 0.08, HIPS = 0.25;
 
 const INTERP_DELAY = 130; // ms behind the server clock, like players
 const SEND_EVERY = 1 / 12;
@@ -404,10 +408,9 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
       if (st.driver !== playerId) idx += 1;
       const seats = c.mesh.seats, seat = seats[Math.min(idx, seats.length - 1)];
       c.mesh.root.updateMatrixWorld();
-      // The chunky avatars stand 1.6 m: seated on the cushion their heads came out through the roof.
-      // very low cars (sports, lowrider) shrink the rider further rather than sink their legs through the road
-      const roof = ROOF[c.model], scale = roof === undefined ? 1 : Math.min(ROOF_SCALE, (roof - ROOF_LINING - SEAT_FLOOR) / AVATAR_TOP);
-      const y = roof === undefined ? seat.y : Math.min(seat.y - HIPS * scale, roof - ROOF_LINING - AVATAR_TOP * scale);
+      // The chunky avatars' seated heads stand 1.6 m over the root: under a roof sink the rider until the head clears it
+      const r = ROOF[c.model], scale = r ? Math.min(1, (r[0] - ROOF_LINING + r[1]) / AVATAR_TOP) : 1;
+      const y = r ? Math.min(seat.y - HIPS, r[0] - ROOF_LINING - AVATAR_TOP * scale) : seat.y;
       _v.set(seat.x, y, seat.z);
       c.mesh.bodyRoll.localToWorld(_v);
       return { x: _v.x, y: _v.y, z: _v.z, ry: c.ry, scale };

@@ -1,6 +1,7 @@
 // World: builds the casino, the town and everything in them at boot; ticks every world module after the camera moves.
 
 import type { Scene } from "three";
+import { carSpec } from "../../../shared/cars";
 import { DAY_MINUTES, START_HOUR } from "../../../shared/room/clock";
 import { isIndoors } from "../../../shared/town";
 import { createVehicles, type VehiclesOpts } from "../../vehicles/manager";
@@ -42,7 +43,15 @@ export function buildWorld(scene: Scene, quality: "low" | "high", vehicleOpts: V
   const vehicles = createVehicles(scene, quality, {
     ...vehicleOpts,
     bodies: (x, z, r, add) => townLife.traffic.bodies(x, z, r, add),
-    knock: (i, jx, jz, px, pz) => townLife.traffic.knock(i, jx, jz, px, pz),
+    knock: (i, jx, jz, px, pz) => {
+      // host traffic: the host knocks its own car (one message per car per 0.3 s of contact); local cars knock here
+      const c = townLife.traffic.car(i), m = c && carSpec(c.model)?.mass;
+      if (!c || c.tid < 0 || !m) return townLife.traffic.knock(i, jx, jz, px, pz);
+      const t = performance.now();
+      if (!ctx?.net || t < (knockAt.get(c.tid) ?? 0)) return;
+      knockAt.set(c.tid, t + 300);
+      ctx.net.send({ t: "traffic_knock", id: c.tid, vx: jx / m, vz: jz / m });
+    },
   });
   const interior = createInteriorView(scene);
   return { casino, effects, machines3d, horseTrack, poker3d, props, bank, extras, dealership, town, sky, casinoExt, townLife, vehicles, interior };
@@ -50,6 +59,7 @@ export function buildWorld(scene: Scene, quality: "low" | "high", vehicleOpts: V
 export type World = ReturnType<typeof buildWorld>;
 
 let ctx: GameCtx;
+const knockAt = new Map<number, number>();
 let wasOutside = false;
 let compiled = false;
 let forced: number | null = null, scale = 1, lampsOn: boolean | null = null;

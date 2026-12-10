@@ -293,7 +293,10 @@ export function generateInterior(i: number): Interior {
       return false;
     };
     const later: WallItem[] = [];
+    // the till goes in before the booths and shelves can crowd its wall (Dinah's Diner had none)
+    for (const it of items) if (it[0] === "counter" && it[4] !== undefined && !furniture.some((f) => f.kind === "counter")) place2(it, it[4]);
     for (const it of items) {
+      if (it[0] === "counter" && furniture.some((f) => f.kind === "counter")) continue;
       const only = it[4];
       if (only === 1 || only === 3) later.push(it);
       else if (!(only === undefined ? place2(it, 0) || place2(it, 2) : place2(it, only))) if (only === undefined) later.push(it);

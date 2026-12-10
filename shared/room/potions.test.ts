@@ -246,3 +246,9 @@ test("wanted.searchable counts contraband bottles; save/restore keeps customers,
   const junk = setup({ potions: { customers: [{ id: 1 }, null], recipes: [{ name: "x", base: "lava", mix: [] }], cauldron: 9 } });
   assert.deepEqual([junk.pots.customers.length, junk.pots.recipes.length, junk.pots.cauldron], [0, 0, 1]);
 });
+
+test("potion names are school-safe; innocent words that contain rude ones are fine", async () => {
+  const { cleanPotionName } = await import("../potions");
+  for (const bad of ["Fuuuck Fizz", "sh1t juice", "Weed Pop", "big ASS soda", "C0caine"]) assert.equal(cleanPotionName(bad), undefined, bad);
+  for (const ok of ["Grape Fizz", "Nightcap", "Class Act", "Crackle Pop", "Heroine Brew", "As Good As Gold"]) assert.equal(cleanPotionName(ok), ok, ok);
+});

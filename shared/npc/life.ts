@@ -229,6 +229,8 @@ export function interiorCrowd(it: Interior, night: boolean, rng: () => number): 
   const at = (job: Job, x: number, z: number, ry: number, anim: Anim, y = 0) => out.push({ job, x, z, ry, y, anim });
   const front = (f: Interior["furniture"][number], d: number) => ({ x: f.x + Math.sin(f.ry) * (f.d / 2 + d), z: f.z + Math.cos(f.ry) * (f.d / 2 + d) });
   const lively = rng() * 0.3 + (night ? 0.3 : 0.6);
+  // booth benches and dinette chairs sit 0.7 m either side of the table along its depth; face the table
+  const seat = (job: Job, f: Interior["furniture"][number]) => { const k = rng() < 0.5 ? 1 : -1; at(job, f.x + Math.sin(f.ry) * 0.7 * k, f.z + Math.cos(f.ry) * 0.7 * k, k > 0 ? f.ry + Math.PI : f.ry, "sit", 0.45); };
   for (const f of it.furniture) {
     switch (it.kind) {
       case "hospital":
@@ -246,10 +248,10 @@ export function interiorCrowd(it: Interior, night: boolean, rng: () => number): 
         break;
       case "bar":
         if (f.kind === "counter") for (let k = -1; k <= 1; k++) if (rng() < lively) { const p = front(f, 0.6); at("local", p.x + Math.cos(f.ry) * k * 1.1, p.z - Math.sin(f.ry) * k * 1.1, f.ry + Math.PI, rng() < 0.5 ? "chat" : "cheer"); }
-        if (f.kind === "booth" && rng() < lively) at(rng() < 0.5 ? "local" : "dock", f.x, f.z, f.ry, "sit", 0.45);
+        if (f.kind === "booth" && rng() < lively) seat(rng() < 0.5 ? "local" : "dock", f);
         break;
       case "diner":
-        if ((f.kind === "booth" || f.kind === "dinette") && !night && rng() < 0.6) at(rng() < 0.4 ? "tourist" : "local", f.x, f.z, f.ry, "sit", 0.45);
+        if ((f.kind === "booth" || f.kind === "dinette") && !night && rng() < 0.6) seat(rng() < 0.4 ? "tourist" : "local", f);
         break;
     }
   }

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Room } from "../room";
 import type { ClientMsg, Look, ServerMsg } from "../protocol";
-import { AGENCY_BUILDING, LISTINGS, type Listing } from "../homes";
+import { AGENCY_BUILDING, LISTINGS, homeSpots, type Listing } from "../homes";
 import { DOORS, interiorFor } from "../interiors";
 import { canPlace } from "../homes";
 import type { RoomModule } from "./module";
@@ -272,4 +272,15 @@ test("furniture: the owner buys pieces from the catalogue and places them where 
   const t = setup();
   t.homes.restoreRun(saved);
   assert.equal(t.homes.home(s.l.id)!.furn.length, 1);
+});
+
+test("the brewing corner of an owned home brews like the Rover; every home spot is the nearest one to where you stand", async () => {
+  const s = owner(), it = interiorFor(s.l.building), sp = homeSpots(it);
+  s.at(s.ann, sp.brew.at.x, sp.brew.at.z);
+  s.ann.send({ t: "potion_brew", base: "fizz", mix: [], name: "Test", q: 0 } as ClientMsg);
+  assert.ok(!s.errors(s.ann.id).some((e) => /brew station/.test(e)), s.errors(s.ann.id).join());
+  for (const l of LISTINGS) {
+    const h = homeSpots(interiorFor(l.building));
+    for (const [k, v] of Object.entries(h)) for (const [k2, v2] of Object.entries(h)) if (k !== k2) assert.ok(Math.hypot(v.at.x - v2.at.x, v.at.z - v2.at.z) > 0.3, `${l.id} ${k}/${k2} stand on the same spot`);
+  }
 });

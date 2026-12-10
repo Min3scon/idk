@@ -121,3 +121,16 @@ export function respond(c: Customer, offer: number, qty: number, value: number, 
 }
 
 export const hourText = (h: number) => `${h % 12 || 12}${h % 24 < 12 ? "am" : "pm"}`;
+
+// School-safe potion names: leetspeak folded, then swear roots anywhere and short words as whole words.
+const ROOTS = ["fuck", "shit", "cunt", "bitch", "niger", "niga", "slut", "whore", "pusy", "penis", "vagina", "nazi", "hitler", "porn", "cocaine", "bastard", "wank", "twat", "molest", "dildo", "jiz", "fagot"];
+const WORDS = new Set(["ass", "arse", "asshole", "tit", "tits", "titty", "sex", "sexy", "meth", "weed", "dick", "cum", "crack", "fag", "hoe", "coke", "kys", "piss", "rape", "heroin", "drug", "drugs", "stoned", "boob", "boobs"]);
+const LEET: Record<string, string> = { "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", $: "s", "!": "i" };
+/** The name if it's clean, otherwise undefined (the caller falls back to "<Base> Potion"). */
+export function cleanPotionName(name: string | null | undefined): string | undefined {
+  if (!name) return undefined;
+  const low = name.toLowerCase().replace(/[013457@$!]/g, (c) => LEET[c]);
+  const squashed = low.replace(/[^a-z]/g, "").replace(/(.)\1+/g, "$1");
+  if (ROOTS.some((r) => squashed.includes(r)) || low.split(/[^a-z]+/).some((w) => WORDS.has(w))) return undefined;
+  return name;
+}

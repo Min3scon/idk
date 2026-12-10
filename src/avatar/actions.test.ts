@@ -59,3 +59,10 @@ test("looping events repeat every cycle: the safe dial keeps clicking, the intro
   assert.ok(perCycle >= 3);
   assert.equal(play(tr, tr.from + 3 * cyc - 0.01).filter((e) => e === "click").length, 3 * perCycle);
 });
+
+test("far-side car doors play the driver-side act mirrored", async () => {
+  const { mirrorPose, MIRROR_TRACKS } = await import("./actions");
+  assert.deepEqual(mirrorPose({ BodyX: 0.8, BodyZ: 0.2, BodyRY: 1.3, ArmLX: -2.4, ArmLZ: 0.3, LegL: -0.7, HeadRX: 0.3 }),
+    { BodyX: -0.8, BodyZ: 0.2, BodyRY: -1.3, ArmRX: -2.4, ArmRZ: -0.3, LegR: -0.7, HeadRX: 0.3 });
+  assert.ok(MIRROR_TRACKS.enterCar && MIRROR_TRACKS.exitCar);
+});
