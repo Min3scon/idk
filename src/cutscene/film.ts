@@ -258,9 +258,10 @@ export function createFilm(d: FilmDeps) {
   const towCam = (() => { const p = HWY.pose(TOW_S0 + TOW_V * 2.2); return [p.x + Math.cos(p.ry) * 13, groundY(p.x, p.z) + 3.2, p.z - Math.sin(p.ry) * 13] as V3; })();
 
   // ---------------------------------------------------------- the shots
+  // The first two start at x -10: from x -16 a street prop at h3(-16, _, 43.7) filled the foreground.
   const shots: Shot[] = [
-    { at: T.card, len: T.ext, name: "card", pos: [h3(-16, 1.0, 46)], look: [h3(0, 9, 0)], fov: [50, 50] },
-    { at: T.ext, len: T.wide - T.ext, name: "01-establishing", pos: [h3(-16, 1.0, 46), h3(-9, 2.6, 33)], look: [h3(0, 9.5, 0), h3(0, 8, 0)], fov: [52, 46], sway: 0.05 },
+    { at: T.card, len: T.ext, name: "card", pos: [h3(-10, 1.0, 46)], look: [h3(0, 9, 0)], fov: [50, 50] },
+    { at: T.ext, len: T.wide - T.ext, name: "01-establishing", pos: [h3(-10, 1.0, 46), h3(-6, 2.6, 33)], look: [h3(0, 9.5, 0), h3(0, 8, 0)], fov: [52, 46], sway: 0.05 },
     { at: T.wide, len: T.bet - T.wide, name: "02-the-table", pos: [s3(5.6, 3.9, 5.3), s3(4.3, 3.3, 4.7)], look: [s3(-1.6, 1.4, -2.4), s3(-1.8, 1.3, -2.2)], fov: [50, 46], sway: 0.04 },
     { at: T.bet, len: T.ooh - T.bet, name: "03-all-in", pos: [s3(-0.25, 1.5, -1.95), s3(-0.35, 1.45, -1.7)], look: [s3(-0.55, 1.25, 1.3)], fov: [34, 31], sway: 0.03 },
     { at: T.ooh, len: T.flick - T.ooh, name: "04-ooh", pos: [s3(1.9, 1.5, -0.9), s3(1.3, 1.45, -0.9)], look: [s3(1.2, 1.45, 2.3), s3(0.6, 1.4, 2.3)], fov: [44, 44], sway: 0.03 },
