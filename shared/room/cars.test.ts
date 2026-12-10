@@ -155,7 +155,7 @@ test("a carjacked driver shouts about their car (not a random line like 'Ow! My 
   s.promote({ occupied: true });
   const said = s.of("npc").filter((m) => m.ev === "say").map((m) => (m as { text: string }).text);
   assert.ok(said.length > 0);
-  assert.match(said.at(-1)!, /car|ride|wheels/i);
+  assert.match(said.at(-1)!, /car|ride|wheels|mine/i); // "Oi! That's MINE!" is a chase line too
 });
 
 test("run-overs: the host checks the driver, speed and reach, then hurts and flings the person a beat later", () => {

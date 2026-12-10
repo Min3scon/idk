@@ -11,7 +11,11 @@ export interface TableSpot {
   id: string;
   kind: "blackjack" | "roulette" | "machine" | "horses" | "poker";
   /** For kind "machine": which game. */
-  game?: "slots" | "coinflip" | "wheel" | "highlow" | "dice" | "plinko" | "crash" | "cups";
+  game?: "slots" | "coinflip" | "wheel" | "highlow" | "dice" | "plinko" | "crash" | "cups" | "pusher" | "scratch";
+  /** Zone minimum bet (high-limit tables); the game's own minimum applies otherwise. */
+  min?: number;
+  /** "high": behind the velvet rope, needs HIGH_LIMIT_CASH on you to sit. */
+  zone?: "high";
   x: number;
   z: number;
   /** Collision radius of the table. */
@@ -59,7 +63,29 @@ export const TABLES: TableSpot[] = [
   machine("crash-2", "crash", -11, 13, 1.1),
   machine("cups-1", "cups", -28, 4, 1.1),
   machine("cups-2", "cups", 28, 10, 1.1),
+  // The House (ticket 19): the high-limit room behind the velvet rope, coin pushers, scratch cards at the bar.
+  { id: "hl-bj", kind: "blackjack", x: 1, z: -23.4, r: 2, reach: 3.6, seats: arcSeats(1, -23.4, 2.6, 5), min: 1_000, zone: "high" },
+  { id: "hl-bj-2", kind: "blackjack", x: 7.3, z: -23.4, r: 2, reach: 3.6, seats: arcSeats(7.3, -23.4, 2.6, 5), min: 1_000, zone: "high" },
+  machine("pusher-1", "pusher", 20.5, -7, 1),
+  machine("pusher-2", "pusher", 23.6, -7, 1),
+  { id: "scratch-1", kind: "machine", game: "scratch", x: 20.4, z: 18.6, r: 0.5, reach: 2.4, seats: [{ x: 20.4, z: 17.3 }] },
 ];
+
+// ---- The House (ticket 19) zones; rules in shared/house.ts
+/** High-limit room (north centre): rope along maxZ with a gate gap, gold rails down minX / maxX. */
+export const HIGH_LIMIT = { minX: -2.6, maxX: 11, minZ: -26, maxZ: -20 };
+export const ROPE_GATE = { minX: 3.3, maxX: 5.3 };
+/** The bar (south-east): counter along z between minX..maxX; the lounge singer's round stage by the east wall. */
+export const BAR = { minX: 18, maxX: 28, z: 18.6 };
+export const STAGE = { x: 29.6, z: 14.2, r: 1.8 };
+/** Cashier cage (south-west): bars along z from the west wall to maxX; the vault door is in the south wall behind it. */
+export const CAGE = { minX: FLOOR.minX, maxX: -23.5, z: 17.4 };
+/** Locked until the heist ticket opens it. */
+export const VAULT = { x: -28, z: FLOOR.maxZ, r: 1.3 };
+/** Big shared screens: Rocket Rover hangs over the lobby, the jackpot sign over the slots hall, the big wheel on the east wall. */
+export const RR_SCREEN = { x: 0, y: 4.3, z: 3, w: 5.6, h: 3 };
+export const JACKPOT_SIGN = { x: 20, y: 3.75, z: FLOOR.minZ + 0.08, w: 7, h: 1.6 };
+export const WOFB_WHEEL = { x: FLOOR.maxX - 0.2, y: 2.85, z: -3, r: 2.1 };
 
 /** A single-seat machine; the player stands at +Z (towards the camera). */
 function machine(id: string, game: NonNullable<TableSpot["game"]>, x: number, z: number, r = 0.8): TableSpot {

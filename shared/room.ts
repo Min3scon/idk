@@ -25,6 +25,7 @@ import { InventoryModule } from "./room/inventory";
 import { ShopsModule } from "./room/shops";
 import { WantedModule } from "./room/wanted";
 import { LifeModule } from "./room/life";
+import { HouseModule } from "./room/house";
 import { TrafficModule } from "./room/traffic";
 
 export { START_CASH, START_DEBT } from "./room/economy";
@@ -81,6 +82,7 @@ export class Room {
       new InventoryModule(), // before economy: it takes the "pickup" messages for dropped items
       new ShopsModule(),
       new LifeModule(),
+      new HouseModule(),
       new TrafficModule(),
       this.economy,
     ];
