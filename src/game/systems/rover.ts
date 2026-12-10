@@ -388,7 +388,9 @@ export const roverSystem: System = {
         const { me, cam } = ctx;
         me.realm = m.in ? { bounds: RV_ROOM, solids: RV_ROOM_SOLIDS } : null;
         me.x = m.x; me.z = m.z; me.vx = me.vz = 0; me.ry = m.ry;
-        cam.yaw = m.in ? 0 : m.ry + Math.PI; // inside: boom out towards the cab, looking down the aisle
+        // inside: boom out towards the cab, looking down the aisle. Outside you face away from the van, so a camera behind
+        // you would sit in its body (Q1 bug 2): it stands out in front, a little to the side, looking back at you and the door.
+        cam.yaw = m.in ? 0 : m.ry + 0.6;
         cam.pitch = m.in ? 0.35 : Math.max(cam.pitch, 0.2);
         ctx.myAvatar.root.visible = true;
         cam.snap = true;

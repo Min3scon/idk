@@ -127,7 +127,7 @@ function brewPanel(el: HTMLElement) {
     input.value = name;
     input.style.cssText = "font:700 14px Nunito;border:3px solid #1b0f2e;border-radius:6px;padding:3px 6px;width:220px";
     input.oninput = () => { name = input.value; };
-    input.onkeydown = (e) => e.stopPropagation();
+    input.onkeydown = (e) => { if (e.key === "Escape") input.blur(); else e.stopPropagation(); }; // typing never moves you; Escape still closes the panel
     n.append(input);
     button(n, "Stir & heat!", () => stir(el, (q) => {
       ctx.net.send({ t: "potion_brew", base, mix, name: name.trim() || `${BASES[base].name} Potion`, q });

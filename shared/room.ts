@@ -9,7 +9,7 @@ import { ARENA } from "./layout";
 import { randomLook } from "./look";
 import type { CreateTable } from "./tables/types";
 import { clamp, num, pub, quant, strip, validLook, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./room/module";
-import { EconomyModule } from "./room/economy";
+import { EconomyModule, keyHash } from "./room/economy";
 import { ClockModule } from "./room/clock";
 import { SettingsModule } from "./room/settings";
 import { TablesModule } from "./room/tables";
@@ -149,7 +149,10 @@ export class Room {
   join(socketId: string, msg: Extract<ClientMsg, { t: "join" }>): string | null {
     void socketId;
     const key = typeof msg.key === "string" ? msg.key.slice(0, 64) : "";
-    const pkey = typeof msg.pkey === "string" && msg.pkey ? msg.pkey.slice(0, 64) : key;
+    let pkey = typeof msg.pkey === "string" && msg.pkey ? msg.pkey.slice(0, 64) : key;
+    // Two tabs of one browser send the same pkey: the second tab keeps its own money etc. under its tab key
+    // (sessionStorage, so it survives reloads), else saves would store one wallet for both.
+    if (key && pkey !== key && (this.economy.hasSaved(keyHash(key)) || [...this.players.values()].some((q) => q.connected && q.pkey === pkey && q.key !== key))) pkey = key;
     const name = strip(msg.name, 16) ?? "Player";
     const look = validLook(msg.look) ?? randomLook();
     const level = num(msg.level) ? clamp(Math.floor(msg.level), 1, 99) : 1;

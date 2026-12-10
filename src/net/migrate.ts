@@ -92,9 +92,9 @@ interface Saveable {
   save(): Record<string, unknown>;
 }
 
-export function writeSave(storage: SaveStorage | null, room: Saveable): void {
+export function writeSave(storage: SaveStorage | null, room: Saveable, now = Date.now()): void {
   try {
-    storage?.setItem(SAVE_PREFIX + room.code, JSON.stringify({ v: 1, code: room.code, modules: room.save() }));
+    storage?.setItem(SAVE_PREFIX + room.code, JSON.stringify({ v: 1, code: room.code, at: now, modules: room.save() }));
   } catch {
     /* storage full / blocked */
   }
@@ -108,6 +108,35 @@ export function readSave(storage: SaveStorage | null, code: string): Record<stri
   } catch {
     return null;
   }
+}
+
+/** A client's copy of the crew's save game (so a friend's progress as host is not lost when this browser hosts or
+ *  Continues later). Never replaces a save that is further along by game clock: another run under the same code
+ *  (a fresh room) can't wipe it. */
+export function keepSave(storage: SaveStorage | null, code: string, modules: Record<string, unknown>, now = Date.now()): void {
+  const elapsed = (m: Record<string, unknown> | null) => Number((m?.clock as { elapsed?: unknown } | undefined)?.elapsed) || 0;
+  const old = readSave(storage, code);
+  if (old && elapsed(old) > elapsed(modules)) return;
+  writeSave(storage, { code, save: () => modules }, now);
+}
+
+/** Room code of the most recently written save game (the title's Continue), or null. */
+export function latestSave(storage: (SaveStorage & { readonly length: number; key(i: number): string | null }) | null): string | null {
+  let best: string | null = null;
+  let bestAt = -1;
+  try {
+    for (let i = 0; storage && i < storage.length; i++) {
+      const k = storage.key(i);
+      if (!k?.startsWith(SAVE_PREFIX)) continue;
+      const code = k.slice(SAVE_PREFIX.length);
+      if (!readSave(storage, code)) continue;
+      const at = Number((JSON.parse(storage.getItem(k)!) as { at?: unknown }).at) || 0; // saves before "at" count as oldest
+      if (at > bestAt) [best, bestAt] = [code, at];
+    }
+  } catch {
+    /* storage blocked */
+  }
+  return best;
 }
 
 /** Host: save every 30 s and when the page is hidden or closed. Returns stop(). */

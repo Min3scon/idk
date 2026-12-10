@@ -19,7 +19,7 @@ export const RV_FLOOR = 0.62;
 export const RV_DOOR = { x: -1.3, z: 1.35 };
 const OUTSIDE = { x: -2.2, z: 1.35 }; // under the awning
 const DRIVER_DOOR = { x: 2.0, z: 2.75 }; // seat_driver is on the van's left
-const INSIDE = { x: -0.75, z: 1.35 };
+const INSIDE = { x: -0.3, z: 1.35 }; // in the aisle, clear of the counter end: W walks straight down it (QA Q1 bug 1)
 
 export interface RvPose { x: number; z: number; ry: number }
 
