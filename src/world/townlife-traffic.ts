@@ -1,4 +1,7 @@
-// Ambient traffic and parked cars: client-side decoration (ADR 0001) until a player takes one (car_promote).
+// Traffic and parked cars. Moving traffic is simulated on the host (ADR 0011, shared/room/traffic.ts): sync() feeds
+// each snapshot's cars into the slots here and they are drawn ~130 ms behind with interpolation, so every friend
+// sees the same cars, indicators and honks. Until the first host snapshot (and offline) the old local drive() runs.
+// Parked cars stay local (hashed from the road graph, the same on every screen) until a player takes one (car_promote).
 // Far away (> NEAR) every car is one of two goofy instanced archetypes (4 draw calls for all of them); close up
 // it borrows a pooled real car mesh (createCarMesh) of its model with brake/head lights. Parked cars sit at the
 // kerb of the wide roads in spots hashed from the road graph, so friends see the same parked cars.
@@ -14,6 +17,8 @@ import { createCarMesh, type CarLightState, type CarMesh, type Quality } from ".
 import { playHonk } from "../vehicles/sound";
 import { glow, toon } from "./materials";
 import { add, edgeLookup, merged, type Parts, type RoadGraph } from "./townlife-geo";
+import { createTrack, pushSample, sampleAt } from "../npc/net/interp";
+import type { TrafficInfo } from "../../shared/room/traffic";
 
 const B = new BoxGeometry(1, 1, 1), S = new SphereGeometry(1, 12, 8), C = new CylinderGeometry(1, 1, 1, 14), CO = new ConeGeometry(1, 1, 10);
 
@@ -82,6 +87,8 @@ function poleGeo() {
 export interface AmbientCar {
   readonly x: number; readonly z: number; readonly fx: number; readonly fz: number; readonly v: number;
   readonly model: CarModel; readonly color: string; readonly parked: boolean; readonly locked: boolean; readonly len: number; readonly wid: number;
+  /** Host traffic id (car_promote tid), or -1 for a local car. */
+  readonly tid: number;
 }
 
 export interface Traffic {
@@ -104,6 +111,12 @@ export interface Traffic {
   /** Gunfire / explosion at (x, z): cars within r floor it for a few seconds and ignore red lights. */
   panic(x: number, z: number, r: number): void;
   setNight(on: boolean): void;
+  /** A host snapshot's traffic: flat [id, x, z, ry, v, flags] per car; info = model + colour for new ids. */
+  sync(serverTime: number, flat: readonly number[], info?: readonly TrafficInfo[]): void;
+  /** Draw host cars at this server time (~130 ms behind). */
+  renderAt: number;
+  /** Host car id honked. */
+  honk(id: number): void;
   /** Seconds on the room clock (traffic lights). Set by the game; defaults to the local clock. */
   clock: () => number;
 }
@@ -116,6 +129,7 @@ interface Car extends AmbientCar {
   p0x: number; p0z: number; c1x: number; c1z: number; c2x: number; c2z: number; p1x: number; p1z: number;
   pitch: number; spin: number; stuck: number; ghostUntil: number; hidden: boolean; phase: number;
   held: boolean; gone: boolean; spot: number; mesh: CarMesh | null; panicUntil: number; honkT: number; braking: boolean;
+  tid: number; track: Float64Array; flags: number; seen: number;
   /** Crash state: > 0 sliding/dazed seconds, < 0 easing back to the lane, 0 driving. k0* = where the ease starts. */
   knockT: number; kvx: number; kvz: number; kw: number; k0x: number; k0z: number; k0fx: number; k0fz: number;
 }
@@ -172,6 +186,7 @@ export function createTraffic(graph: RoadGraph, count: number, rand: () => numbe
       turning: false, tu: 0, tLen: 1, nEdge: 0, nDir: 0, p0x: 0, p0z: 0, c1x: 0, c1z: 0, c2x: 0, c2z: 0, p1x: 0, p1z: 0,
       x: parked ? 1e6 : 0, z: parked ? 1e6 : 0, fx: 0, fz: 1, pitch: 0, spin: 0, stuck: 0, ghostUntil: 0, hidden: false, phase: rand() * 10, knockT: 0, kvx: 0, kvz: 0, kw: 0, k0x: 0, k0z: 0, k0fx: 0, k0fz: 1,
       model, color, parked, locked: false, held: false, gone: false, spot: -1, mesh: null, panicUntil: 0, honkT: 0, braking: false,
+      tid: -1, track: createTrack(), flags: 0, seen: 0,
     });
   }
   for (const b of bodies) if (b.instanceColor) b.instanceColor.needsUpdate = true;
@@ -193,6 +208,13 @@ export function createTraffic(graph: RoadGraph, count: number, rand: () => numbe
     });
   }
   for (const m of [poles, lamps]) { m.castShadow = castShadow && m === poles; group.add(m); }
+  // indicators: two blinking amber lamps per car (front + back corner on the turning side), one draw call
+  const blinkers = new InstancedMesh(B, glow(0xffa020), Math.max(1, N * 2));
+  blinkers.instanceMatrix.setUsage(DynamicDrawUsage); blinkers.frustumCulled = false; group.add(blinkers);
+  // host traffic: id -> slot, model/colour by id, the latest ids seen
+  const slotOf = new Map<number, number>(), infoOf = new Map<number, TrafficInfo>();
+  let remote = false, syncs = 0;
+  const sp = { x: 0, z: 0, ry: 0 };
   let stage = -1;
   /** 0 = east-west green, 1 = east-west amber, 2 = north-south green, 3 = north-south amber. */
   const stageAt = (T: number) => { const u = ((T % LIGHT_CYCLE) + LIGHT_CYCLE) % LIGHT_CYCLE; return u < 8 ? 0 : u < 10 ? 1 : u < 18 ? 2 : 3; };
@@ -342,19 +364,53 @@ export function createTraffic(graph: RoadGraph, count: number, rand: () => numbe
         }
         lamps.instanceColor!.needsUpdate = true;
       }
+      if (remote) follow(t);
       // recycle one far car per frame (they are all far beyond the fog wall at 95 m)
-      if (n) {
+      else if (n) {
         const c = cars[rr = (rr + 1) % n];
         if (Math.hypot(c.x - vx, c.z - vz) > RECYCLE || c.gone) { dropMesh(c); spawn(c, vx, vz, HIDE + 4, RECYCLE - 6, 6); }
       }
       for (let i = 0; i < N; i++) {
         const c = cars[i];
-        if (c.knockT !== 0 && !c.gone) knocked(c, dt);
-        else if (!c.parked && !c.gone) drive(c, i, t, dt, vx, vz, blk, nBlk);
+        if (c.knockT !== 0 && !c.gone && !remote) knocked(c, dt);
+        else if (!c.parked && !c.gone && !remote) drive(c, i, t, dt, vx, vz, blk, nBlk);
         draw(c, i, t, dt, vx, vz);
       }
       bodies[0].instanceMatrix.needsUpdate = true; bodies[1].instanceMatrix.needsUpdate = true;
-      wheels.instanceMatrix.needsUpdate = true; lights.instanceMatrix.needsUpdate = true;
+      wheels.instanceMatrix.needsUpdate = true; lights.instanceMatrix.needsUpdate = true; blinkers.instanceMatrix.needsUpdate = true;
+    },
+    renderAt: 0,
+    sync(serverTime, flat, info) {
+      if (info) for (const f of info) infoOf.set(f.id, f);
+      if (!remote) { remote = true; for (let i = 0; i < n; i++) { cars[i].gone = true; dropMesh(cars[i]); } } // the host drives now
+      syncs++;
+      for (let k = 0; k + 5 < flat.length; k += 6) {
+        const id = flat[k];
+        let i = slotOf.get(id) ?? -1;
+        if (i < 0) {
+          const f = infoOf.get(id);
+          if (!f) continue;
+          const model = f.model as CarModel, arch: 0 | 1 = MODELS[1].includes(model) ? 1 : 0;
+          for (let j = 0; j < n; j++) if (cars[j].tid < 0 && (i < 0 || cars[j].arch === arch)) { i = j; if (cars[j].arch === arch) break; }
+          if (i < 0) continue; // more host cars than slots: the furthest ones wait
+          const c = cars[i];
+          dropMesh(c);
+          c.tid = id; c.model = model; c.color = f.color; c.gone = false; c.held = false; c.track.fill(0);
+          bodies[c.arch].setColorAt(c.slot, col.set(f.color)); bodies[c.arch].instanceColor!.needsUpdate = true;
+          slotOf.set(id, i);
+        }
+        const c = cars[i];
+        pushSample(c.track, serverTime, flat[k + 1], flat[k + 2], flat[k + 3]);
+        c.v = flat[k + 4]; c.flags = flat[k + 5]; c.seen = syncs;
+      }
+      // cars the host no longer sends me (out of view, stolen, gone) free their slot after a few snapshots
+      for (const [id, i] of slotOf) if (syncs - cars[i].seen > 6) { const c = cars[i]; c.tid = -1; c.gone = true; dropMesh(c); slotOf.delete(id); }
+    },
+    honk(id) {
+      const i = slotOf.get(id);
+      if (i === undefined) return;
+      const c = cars[i], d = Math.hypot(c.x - lastVX, c.z - lastVZ);
+      if (d < 60) playHonk(c.model, 0.7 * (1 - d / 60));
     },
     solids(x, z, r, out) { used = 0; solids(x, z, r, out); },
     nearest(x, z, reach) {
@@ -399,6 +455,7 @@ export function createTraffic(graph: RoadGraph, count: number, rand: () => numbe
       const c = cars[i];
       if (c.parked && c.spot >= 0) { spotGone[c.spot] = 1; spotOwner[c.spot] = -1; c.spot = -1; }
       c.gone = true; c.held = false; c.x = c.z = 1e6;
+      if (c.tid >= 0) { slotOf.delete(c.tid); c.tid = -1; }
       dropMesh(c);
     },
     panic(x, z, r) {
@@ -406,6 +463,21 @@ export function createTraffic(graph: RoadGraph, count: number, rand: () => numbe
     },
     setNight(on) { night = on; },
   };
+
+  let lastVX = 0, lastVZ = 0;
+  /** Host cars: position from the snapshot track; brake lights and indicators from the flags. */
+  function follow(t: number) {
+    for (let i = 0; i < n; i++) {
+      const c = cars[i];
+      if (c.tid < 0 || c.held) continue;
+      const px = c.x, pz = c.z;
+      sampleAt(c.track, api.renderAt, sp);
+      c.x = sp.x; c.z = sp.z; c.fx = Math.sin(sp.ry); c.fz = Math.cos(sp.ry);
+      c.braking = (c.flags & 1) !== 0;
+      c.spin += Math.hypot(c.x - px, c.z - pz) / 0.4;
+      c.phase = c.flags & 6 ? (Math.floor(t * 2.5) & 1) : 0; // reused as the blink state for host cars
+    }
+  }
 
   function drive(c: Car, i: number, t: number, dt: number, vx: number, vz: number, blk: Float32Array, nBlk: number) {
     // --- look ahead for cars, pedestrians and the player
@@ -509,11 +581,25 @@ export function createTraffic(graph: RoadGraph, count: number, rand: () => numbe
   }
 
   function hideInstances(c: Car, i: number) {
+    blinkers.setMatrixAt(i * 2, _zero); blinkers.setMatrixAt(i * 2 + 1, _zero);
     bodies[c.arch].setMatrixAt(c.slot, _zero); lights.setMatrixAt(i, _zero);
     for (let k = 0; k < 4; k++) wheels.setMatrixAt(i * 4 + k, _zero);
   }
 
+  const _b = new Matrix4(), _bs = new Vector3(0.22, 0.16, 0.22);
+  /** The amber corner lamps of a host car that's indicating (blinking), else hidden. */
+  function blink(c: Car, i: number, ry: number) {
+    const on = c.tid >= 0 && (c.flags & 6) !== 0 && (c.flags & 6) !== 6 && c.phase === 1;
+    if (!on) { blinkers.setMatrixAt(i * 2, _zero); blinkers.setMatrixAt(i * 2 + 1, _zero); return; }
+    const side = c.flags & 4 ? -1 : 1, cs = Math.cos(ry), sn = Math.sin(ry), lx = side * c.wid * 0.5;
+    for (let k = 0; k < 2; k++) {
+      const lz = (k === 0 ? 0.5 : -0.5) * c.len;
+      blinkers.setMatrixAt(i * 2 + k, _b.compose(_p.set(c.x + lx * cs + lz * sn, 0.75, c.z - lx * sn + lz * cs), _q.identity(), _bs));
+    }
+  }
+
   function draw(c: Car, i: number, t: number, dt: number, vx: number, vz: number) {
+    lastVX = vx; lastVZ = vz;
     const d = Math.hypot(c.x - vx, c.z - vz);
     if (c.gone || d > HIDE || (c.parked && c.spot < 0)) {
       if (!c.hidden) { hideInstances(c, i); dropMesh(c); c.hidden = true; }
@@ -524,6 +610,7 @@ export function createTraffic(graph: RoadGraph, count: number, rand: () => numbe
     else if (!c.mesh && d < NEAR) takeMesh(c);
     const bounce = c.parked ? 0 : Math.abs(Math.sin(t * 7 + c.phase)) * 0.05 * Math.min(1, c.v / 4) + 0.02;
     const ry = Math.atan2(c.fx, c.fz);
+    blink(c, i, ry);
     if (c.mesh) {
       // close up: the real car, instanced stand-in hidden
       hideInstances(c, i);
