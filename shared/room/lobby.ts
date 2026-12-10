@@ -33,7 +33,7 @@ export class LobbyModule implements RoomModule {
     const rv = this.rv;
     let n = 0;
     for (const q of this.api.players()) void q, n++;
-    const spot = this.phase === "lobby" ? lobbySpot(rv, n) : besideDoor(rv);
+    const spot = lobbySpot(rv, n); // the line-up beside the door, mid-run too: joiners never land on one spot
     p.x = spot.x;
     p.z = spot.z;
     p.ry = rv.ry - Math.PI / 2; // facing out, away from the door side

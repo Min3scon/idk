@@ -24,6 +24,7 @@ import type { ShopsClientMsg, ShopsServerMsg } from "./room/shops";
 import type { InventoryClientMsg, InventoryServerMsg, ItemId } from "./items";
 import type { WantedClientMsg, WantedServerMsg } from "./room/wanted";
 import type { PotionsClientMsg, PotionsPublic, PotionsServerMsg } from "./room/potions";
+import type { ObjectivesServerMsg } from "./room/objectives";
 import type { HouseClientMsg, HouseServerMsg, HouseState } from "./room/house";
 import type { HomesClientMsg, HomesServerMsg, HomesState } from "./room/homes";
 
@@ -382,6 +383,7 @@ export type ServerMsg =
   | WantedServerMsg
   | HomesServerMsg
   | PotionsServerMsg
+  | ObjectivesServerMsg
   | LobbyServerMsg;
 
 // ---- punching ----

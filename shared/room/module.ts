@@ -82,6 +82,8 @@ export interface RoomModule {
   /** Extra top-level fields of p's welcome message. */
   welcome?(p: Player): Record<string, unknown>;
   snapshot?(forPlayer: Player, out: SnapshotBuilder): void;
+  /** Sees every message a module sends (to = player id or null for everyone), after it went out. */
+  observe?(to: string | null, msg: ServerMsg): void;
   /** Persistent state for P2P host migration: sent as RoomState.saved[name], restored by the next host. */
   saveRun?(): unknown;
   /** Untrusted (it went through a browser's storage): validate before use. */
