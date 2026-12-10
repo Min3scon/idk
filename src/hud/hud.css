@@ -212,7 +212,7 @@ body { --prompt-y: calc(clamp(46px, 3.4vw, 66px) + 54px); }
   transition: opacity 0.2s ease-in, transform 0.2s ease-in, visibility 0s linear 0.2s;
 }
 .hm-hotbar.on { opacity: 1; visibility: visible; transform: translateX(-50%); transition: opacity 0.2s ease-out, transform 0.2s ease-out; }
-.hm.phone-open .hm-hotbar, .hm.phone-open .hm-weapon, .hm.phone-open .hm-health, .hm.driving .hm-hotbar { opacity: 0; visibility: hidden; }
+.hm.phone-open .hm-hotbar, .hm.phone-open .hm-weapon, .hm.phone-open .hm-health, .hm.driving .hm-hotbar, .hm.panel-open .hm-hotbar, .hm.panel-open .hm-health { opacity: 0; visibility: hidden; }
 /* the phone takes the right side (its home screen shows the cash): money steps aside instead of sitting under it */
 .hm-tr { transition: opacity 0.2s ease-out, transform 0.2s ease-out; }
 .hm.phone-open .hm-tr { opacity: 0; visibility: hidden; transform: translateX(12px); }

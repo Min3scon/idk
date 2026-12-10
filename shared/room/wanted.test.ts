@@ -244,3 +244,169 @@ test("a crime inside an interior puts the police at that building's front door",
   assert.deepEqual(street(it.exit.x, it.exit.z), { x: DOORS[b]!.x, z: DOORS[b]!.z });
   assert.deepEqual(street(12, -40), { x: 12, z: -40 });
 });
+
+test("4 stars: the police helicopter joins the chase", () => {
+  const s = setup();
+  s.wanted.dispatch = true;
+  s.wanted.set(s.a, 3);
+  s.advance(2000);
+  assert.ok(!s.of("snap").some((m) => m.heli?.length), "no helicopter at 3 stars");
+  s.wanted.set(s.a, 4);
+  s.advance(2000);
+  assert.ok(s.of("snap").some((m) => m.heli?.length), "the helicopter shows up at 4 stars");
+});
+
+test("lose the cops: stars flash with a countdown, then ESCAPED! with a getaway bonus from 2 stars", () => {
+  const s = setup();
+  const ann = s.players.get(s.a)!, cash = ann.cash;
+  s.wanted.set(s.a, 2);
+  s.advance(1500);
+  const flash = s.of("wanted").filter((m) => m.id === s.a && m.searching).at(-1);
+  assert.ok(flash && flash.ms! > 20_000 && flash.ms! <= 23_000, `searching with ~23 s to go (${flash?.ms})`);
+  s.advance(23_000);
+  assert.equal(s.wanted.stars(s.a), 0);
+  assert.deepEqual(s.of("escaped").map((m) => [m.id, m.stars, m.bonus]), [[s.a, 2, 100]]);
+  assert.equal(ann.cash, cash + 100);
+
+  s.wanted.set(s.b, 1);
+  s.advance(16_000);
+  assert.deepEqual(s.of("escaped").map((m) => [m.id, m.bonus]), [[s.a, 100], [s.b, 0]], "1 star: the moment, no money");
+});
+
+test("hiding spots: in an alley the police only spot you up close, and the search runs twice as fast", async () => {
+  const { hideSpot } = await import("./wanted");
+  const { ROADS } = await import("../town");
+  const { RV_ROOM } = await import("../rv");
+  const s = setup();
+  const alleys = ROADS.filter((r) => /Alley$/.test(r.name));
+  assert.ok(alleys.length >= 3, `alleys to hide in (${alleys.length})`);
+  const r = alleys.find((q) => Math.hypot(q.bx - q.ax, q.bz - q.az) > 60)!, len = Math.hypot(r.bx - r.ax, r.bz - r.az);
+  const mx = (r.ax + r.bx) / 2, mz = (r.az + r.bz) / 2;
+  assert.equal(hideSpot(mx, mz, null), "an alley");
+  assert.equal(hideSpot(400, -512, null), "", "Big Wheel Hwy is no hiding spot");
+  assert.equal(hideSpot((RV_ROOM.minX + RV_ROOM.maxX) / 2, (RV_ROOM.minZ + RV_ROOM.maxZ) / 2, RV_ROOM), "the Rover");
+  const gas = PLACES.find((p) => p.kind === "gas")!;
+  assert.equal(hideSpot(gas.lot.x, gas.lot.z, null), "the car wash");
+
+  s.put(s.a, mx, mz);
+  s.npc("cop", mx + ((r.bx - r.ax) / len) * 20, mz + ((r.bz - r.az) / len) * 20);
+  s.wanted.set(s.a, 2);
+  s.advance(1500);
+  const m = s.of("wanted").filter((w) => w.id === s.a).at(-1)!;
+  assert.ok(m.searching && m.hide === "an alley", "a cop 20 m up the alley can't make her out");
+  assert.ok(m.ms! > 10_000 && m.ms! < 12_000, `half the search time (${m.ms})`);
+  s.advance(11_000);
+  assert.equal(s.wanted.stars(s.a), 0, "lost them");
+
+  s.npc("cop", 420, -512);
+  s.wanted.set(s.b, 2);
+  s.advance(3000);
+  assert.deepEqual([s.wanted.stars(s.b), s.wanted.searching(s.b)], [2, false], "out in the open the same cop keeps Ben in sight");
+});
+
+/** Ann drives east along Big Wheel Hwy at 20 m/s; step(fn) runs fn after each 100 ms. */
+function drive(s: ReturnType<typeof setup>, x0: number, ms: number, step: (x: number) => boolean | void, z = -512, v = 20) {
+  const cars = s.mod<CarsModule>("cars"), ann = s.players.get(s.a)!;
+  const car = cars.get(ann.inCar ?? "") ?? cars.spawn("sedan", "#e8dcc0", x0, z, Math.PI / 2, "world", s.a)!;
+  ann.inCar = car.id;
+  let x = x0;
+  for (let t = 0; t < ms; t += 100) {
+    x += v / 10;
+    cars.place(car.id, x, z, Math.PI / 2, v);
+    Object.assign(ann, { x, z });
+    s.advance(100);
+    if (step(x)) break;
+  }
+  return car;
+}
+
+test("3 stars at the wheel: a roadblock of cruisers parked across the road ahead, which clears once you're past", () => {
+  const s = setup();
+  s.wanted.dispatch = true;
+  const cars = s.mod<CarsModule>("cars");
+  const ahead = (x: number) => [...cars.list()].filter((c) => c.owner === "police" && !c.driver && c.x > x + 30 && Math.abs(c.z + 512) < 12);
+  s.wanted.set(s.a, 2);
+  drive(s, -300, 6000, () => assert.equal(ahead(-1e9).length, 0, "no roadblocks at 2 stars"));
+  s.wanted.set(s.a, 3);
+  let block: ReturnType<typeof ahead> = [];
+  const car = drive(s, -180, 6000, (x) => (block = ahead(x)).length >= 2);
+  assert.equal(block.length, 2, "two parked cruisers ahead");
+  for (const c of block) assert.ok(Math.abs(Math.sin(c.ry)) < 0.2, "parked across the road");
+  const cops = [...s.npcs.all()].filter((n) => n.kind === "cop" && n.anim !== "drive" && Math.hypot(n.x - block[0].x, n.z - block[0].z) < 10);
+  assert.ok(cops.length >= 2, "cops standing at the roadblock");
+  const bx = block[0].x;
+  drive(s, cars.get(car.id)!.x, 30_000, (x) => x > bx + 200 && ![...cars.list()].some((c) => c.id === block[0].id));
+  assert.ok(![...cars.list()].some((c) => c.id === block[0].id), "the roadblock packs up once she's well past");
+});
+
+test("2 stars at the wheel: cruisers leave the centre line to box you in and ram (PIT)", () => {
+  const s = setup();
+  s.wanted.dispatch = true;
+  const cars = s.mod<CarsModule>("cars");
+  s.put(s.a, -200, -506);
+  drive(s, -201, 100, () => {}, -506, 10); // at the wheel before the police clock her car
+  s.wanted.set(s.a, 2);
+  let closest = Infinity, offLine = false;
+  drive(s, -200, 30_000, (x) => {
+    for (const c of cars.list()) {
+      if (c.owner !== "police" || !c.driver) continue;
+      if (Math.abs(c.z + 512) > 1.5) offLine = true;
+      closest = Math.min(closest, Math.hypot(c.x - x, c.z + 506));
+    }
+    return closest < 3;
+  }, -506, 10);
+  assert.ok(offLine, "a cruiser left the centre line");
+  assert.ok(closest < 3, `a cruiser rammed Ann's car in the right lane (${closest.toFixed(1)} m)`);
+});
+
+test("stealing a parked car with people about: a witness calls it in (1 star)", async () => {
+  const s = setup();
+  s.room.handle(s.b, { t: "ready", on: true });
+  s.room.handle(s.a, { t: "start" });
+  const life = s.mod<import("./life").LifeModule>("life");
+  s.put(s.a, 0, 68); // Lucky Lane
+  const w = life.person(9, 68, 0)!;
+  w.until = Infinity;
+  s.room.handle(s.a, { t: "car_promote", local: 7, model: "sedan", color: "#e8dcc0", x: 2, z: 68, ry: 0, speed: 0, occupied: false, locked: true });
+  const ann = s.players.get(s.a)!;
+  assert.ok(ann.inCar, "she's in the car");
+  s.advance(300);
+  s.put(s.a, 0, 160); // and away
+  s.advance(7000);
+  assert.equal(s.wanted.stars(s.a), 1, `the witness (${w.mood}) called it in`);
+  assert.ok(s.of("npc").some((m) => m.ev === "say" && /not your car|thief|nicking|yoinked/i.test(m.text)), "a witness shouts \"Hey, that's not your car!\"");
+  assert.ok(s.mod<CarsModule>("cars").get(ann.inCar!)!.alarm, "the alarm wails");
+});
+
+test("police radio barks: dispatch when the stars go up, lost visual, and giving up", () => {
+  const s = setup();
+  s.wanted.set(s.a, 2);
+  s.advance(25_000);
+  const lines = s.of("radio").filter((m) => m.id === s.a).map((m) => m.ev);
+  assert.deepEqual(lines, ["dispatch", "lost", "escaped"]);
+  assert.ok(s.of("radio").every((m) => m.text.length > 8));
+});
+
+test("police arrest rather than kill: a 4-star robber is tased and cuffed (BUSTED), with no shots", () => {
+  const s = setup();
+  s.npc("cop", 3, -512);
+  for (let i = 0; i < 2; i++) s.wanted.alarm({ kind: "rob", x: 0, z: -512, by: s.a });
+  assert.equal(s.wanted.stars(s.a), 4);
+  s.advance(2500);
+  assert.ok(s.of("busted").some((m) => m.id === s.a), "busted");
+  assert.equal(s.of("shot").length, 0, "nobody fired");
+});
+
+test("serious crime: the police shoot, but never at a downed player: they walk up and cuff them", () => {
+  const s = setup();
+  s.wanted.dispatch = true;
+  s.wanted.set(s.a, 4); // 4+ stars from violence: lethal
+  const combat = s.mod<CombatModule>("combat"), ann = s.players.get(s.a)!;
+  combat.damage(ann, 150, null, "pistol"); // down, not out
+  assert.ok(combat.isDowned(s.a));
+  const shots = s.of("shot").length;
+  for (let i = 0; i < 250 && !s.of("busted").length; i++) s.advance(100);
+  assert.equal(s.of("shot").length, shots, "no shots at a downed player");
+  assert.ok(s.of("busted").some((m) => m.id === s.a), "cuffed where she lay: BUSTED, not wasted");
+  assert.ok(!combat.isDowned(s.a) && !s.of("wasted").length);
+});
