@@ -266,7 +266,7 @@ export function createFilm(d: FilmDeps) {
     { at: T.ooh, len: T.flick - T.ooh, name: "04-ooh", pos: [s3(1.9, 1.5, -0.9), s3(1.3, 1.45, -0.9)], look: [s3(1.2, 1.45, 2.3), s3(0.6, 1.4, 2.3)], fov: [44, 44], sway: 0.03 },
     { at: T.flick, len: T.slow - T.flick, name: "05-no-more-bets", pos: [s3(-2.7, 1.45, 0.95), s3(-2.5, 1.4, 0.8)], look: [s3(-1.5, 1.15, -1.0), s3(-1.45, 1.05, -0.6)], fov: [42, 40], sway: 0.03 },
     { at: T.slow, len: T.faces - T.slow, name: "06-slow-ball", in: "whip", pos: [s3(WHEEL.x + 0.85, TABLE_Y + 0.5, 0.45), s3(WHEEL.x + 0.62, TABLE_Y + 0.4, 0.7)], look: [s3(WHEEL.x, TABLE_Y + 0.08, 0), s3(WHEEL.x - 0.05, TABLE_Y + 0.08, 0)], fov: [40, 34] },
-    { at: T.faces, len: T.sal1 - T.faces, name: "07-sweat", pos: [s3(0.05, 1.85, -1.5), s3(0.0, 1.8, -1.3)], look: [s3(-0.1, 1.45, 1.32)], fov: [36, 33] },
+    { at: T.faces, len: T.sal1 - T.faces, name: "07-sweat", pos: [s3(-1.95, 1.5, 0.15), s3(-1.85, 1.45, 0.25)], look: [s3(0.3, 1.3, 1.3)], fov: [40, 36] },
     { at: T.sal1, len: T.drop - T.sal1, name: "08-sal-watches", pos: [s3(-3.0, 1.2, -3.0), s3(-3.15, 1.15, -3.2)], look: [s3(-4.45, 0.95, -5.05)], fov: [40, 36] },
     { at: T.drop, len: T.zero - T.drop, name: "09-the-drop", pos: [s3(WHEEL.x + 0.1, TABLE_Y + 1.25, 0.32), s3(WHEEL.x + 0.02, TABLE_Y + 0.95, 0.14)], look: [s3(WHEEL.x, TABLE_Y, 0), s3(WHEEL.x, TABLE_Y, 0)], fov: [40, 40] },
     { at: T.zero, len: T.house - T.zero, name: "10-zero", pos: [[zeroBall[0] + 0.42, zeroBall[1] + 0.3, zeroBall[2] + 0.16], [zeroBall[0] + 0.36, zeroBall[1] + 0.26, zeroBall[2] + 0.14]], look: [zeroBall], fov: [28, 24] },
@@ -277,7 +277,7 @@ export function createFilm(d: FilmDeps) {
     { at: T.slam, len: T.tow - T.slam, name: "15-sal-loves-you", pos: [h3(-1.5, 1.35, 6.5), h3(-1.2, 1.3, 7.0)], look: [h3(DOOR_AT_HOUSE.x - 0.8, 1.4, DOOR_AT_HOUSE.z - CASINO_DOOR.z - 1.0)], fov: [42, 40] },
     { at: T.tow, len: T.dump - T.tow, name: "16-towed", ease: "linear", pos: [towCam], look: [0, 1, 2, 3].map((k) => towSample(T.tow + ((T.dump - 0.01 - T.tow) * k) / 3)), fov: [44, 44] },
     { at: T.dump, len: T.dawn - T.dump, name: "17-dumped", pos: [c3(-26, 2.8, -20), c3(-28, 3.4, -22)], look: [c3(0, 8, 8), c3(0, 10, 12)], fov: [54, 56] },
-    { at: T.dawn, len: T.groggy - T.dawn, name: "18-dawn", pos: [c3(-7.5, 1.1, -7.5), c3(-7.0, 1.3, -6.0)], look: [c3(-1.6, 1.0, 1.5), c3(-1.8, 1.0, 1.7)], fov: [46, 44], sway: 0.04 },
+    { at: T.dawn, len: T.groggy - T.dawn, name: "18-dawn", pos: [c3(-7.2, 1.2, -5.2), c3(-6.6, 1.3, -4.4)], look: [c3(-2.2, 0.9, 0.2), c3(-2.4, 0.8, -0.2)], fov: [48, 46], sway: 0.04 },
     { at: T.groggy, len: T.call - T.groggy, name: "19-groggy", pos: [c3(-4.5, 2.5, -1.7), c3(-4.4, 2.2, -1.5)], look: [c3(-3.3, 0.4, -0.8), c3(-3.3, 0.8, -0.8)], fov: [50, 48] },
     { at: T.call, len: T.way - T.call, name: "20-the-call", pos: [CALL_CAM, c3(-6.0, 1.45, 0.6)], look: [c3(-3.3, 1.3, -0.8), c3(-3.3, 1.3, -0.9)], fov: [44, 42], sway: 0.03 },
     { at: T.way, len: T.crane - T.way, name: "21-thats-the-way", pos: [c3(-6.4, 1.1, -7.6), c3(-6.0, 1.1, -7.0)], look: [c3(-3.2, 1.5, 6), c3(-2.8, 1.6, 8)], fov: [50, 48] },
@@ -415,8 +415,8 @@ export function createFilm(d: FilmDeps) {
   }
 
   const salCam = new PerspectiveCamera(40, 1, 0.1, 60);
-  salCam.position.set(...s3(-2.55, 1.45, -2.75));
-  salCam.lookAt(...s3(-4.2, 1.0, -4.75));
+  salCam.position.set(...s3(-2.6, 1.25, -2.8));
+  salCam.lookAt(...s3(-4.2, 1.1, -4.75));
   const frame: FilmFrame = { focus: { x: 0, z: 0, indoors: false, warm: false }, hour: 23, split: 0, realVisible: false };
   let lastShot = -1;
 

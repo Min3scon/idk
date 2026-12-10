@@ -224,7 +224,7 @@ export function createCasinoSet(): CasinoSet {
   part(new CylinderGeometry(0.03, 0.03, 0.4, 8), gold, 0.28, 0.8, 0.9);
   part(new SphereGeometry(0.11, 12, 8), basic(0xffd890), 0.28, 1.02, 0.9);
   const salPile = pile([[0, 0, 22], [0.12, 0, 18], [0.06, 0.1, 25], [-0.1, 0.08, 14]], [0xe6c26a, 0xc8202e, 0x15121a]);
-  salPile.position.set(-0.15, 0.6, 0.8);
+  salPile.position.set(0.72, 0.42, -0.1); // the crew's chips, piled on the sofa beside him
   salPile.visible = false;
   sofa.add(salPile);
 
