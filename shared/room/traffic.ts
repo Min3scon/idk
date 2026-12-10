@@ -1,11 +1,12 @@
 // Host traffic (ADR 0011): ~10 cars per player within 120 m, shared between players standing near each other, driven
-// by shared/npc/traffic.ts at 10 Hz (far cars at 5 / 2.5 Hz). Lights run on the room clock. Every car has a driver
+// by shared/npc/traffic.ts at 10 Hz (every car every tick: a car stepped every 2nd / 4th tick stop-starts on screen). Lights run on the room clock. Every car has a driver
 // with a life (citizen), so a carjack pulls out a real person who reacts by temperament. Gunfire makes drivers floor
 // it; a timid driver stopped next to it abandons the car (it stays as a stealable world car) and runs.
-// Snapshots carry cars as a flat number list [id, x, z, ry, v, flags, ...] (~30 bytes a car); model and colour go
-// once per player in tinfo. Honks are events to players within 80 m.
+// Snapshots carry cars as a flat number list [id, x, z, ry, v, flags, ...] (~30 bytes a car) and ttime, the room time
+// of the step they come from (clients interpolate on that, not on the snapshot's time); model and colour go once per
+// player in tinfo. Honks are events to players within 80 m.
 
-import { AMBIENT_MODELS, carExitSpot, carSpec, type CarModel } from "../cars";
+import { AMBIENT_MODELS, carExitSpot, carSpec, runOverDamage, type CarModel } from "../cars";
 import { buildRoadGraph, edgeLookup } from "../roadgraph";
 import { ROADS, districtOf } from "../town";
 import { SHOUT } from "../npc/life";
@@ -29,6 +30,10 @@ export const TRAFFIC_R = 120;
 export const TRAFFIC_SPAWN_MIN = 75;
 export const TRAFFIC_VIEW = 125;
 export const TRAFFIC_TICK_MS = 100;
+/** Clients draw traffic this many ms behind the host (a sample can be one tick + one snapshot + network jitter old),
+ *  and carry a car on at its last speed for up to TRAFFIC_AHEAD ms when a snapshot is later than that. */
+export const TRAFFIC_DELAY = 230, TRAFFIC_AHEAD = 150;
+/** Least damage of a run-over (a shove-through at walking pace); faster cars hurt more (runOverDamage). */
 export const RUN_OVER_DAMAGE = 30;
 const LOUD = new Set(["shoot", "bullet", "explosion"]);
 
@@ -105,11 +110,7 @@ export class TrafficModule implements RoomModule {
     this.obs.length = this.nObs;
     const stage = lightStage(now / 1000), rng = () => this.api.rng();
     for (const c of [...this.cars.values()]) {
-      let d = Infinity;
-      for (const p of players) d = Math.min(d, Math.abs(p.x - c.x) + Math.abs(p.z - c.z));
-      const every = d < 80 ? 1 : d < 150 ? 2 : 4; // importance: near cars every tick, far ones less often
-      if (this.n % every !== c.id % every) continue;
-      const ev = stepCar(c, this.g, this.lights, stage, this.cars.values(), this.obs, dt * every, now, rng);
+      const ev = stepCar(c, this.g, this.lights, stage, this.cars.values(), this.obs, dt, now, rng);
       if (ev) this.event(c, ev, players);
     }
   }
@@ -127,7 +128,7 @@ export class TrafficModule implements RoomModule {
       return;
     }
     const v = this.api.player(ev.hit);
-    if (v && !v.inCar) this.api.mod<CombatModule>("combat")?.damage(v, RUN_OVER_DAMAGE, null, "fists", "body", c.fx, c.fz, true);
+    if (v && !v.inCar) this.api.mod<CombatModule>("combat")?.damage(v, Math.max(RUN_OVER_DAMAGE, runOverDamage(c.v, carSpec(c.model)?.mass ?? 1200)), null, "fists", "body", c.fx, c.fz, true);
   }
 
   /** Cars nobody is near go; each player gets up to TRAFFIC_PER_PLAYER around them (2 new ones a second). */
@@ -155,7 +156,7 @@ export class TrafficModule implements RoomModule {
       for (const o of this.cars.values()) if (Math.abs(o.x - x) < 10 && Math.abs(o.z - z) < 10) { clear = false; break; }
       if (!clear) continue;
       const model = AMBIENT_MODELS[Math.floor(rng() * AMBIENT_MODELS.length)], cols = carSpec(model)!.colors;
-      const c = makeCar(this.nextId++, model, cols[Math.floor(rng() * cols.length)], citizen(Math.floor(rng() * 2 ** 31), districtOf(x, z)), 6.5 + rng() * 4.5);
+      const c = makeCar(this.nextId++, model, cols[Math.floor(rng() * cols.length)], citizen(Math.floor(rng() * 2 ** 31), districtOf(x, z)), 8 + rng() * 5);
       placeCar(c, this.g, e, d, s);
       c.v = c.vmax * 0.6;
       this.cars.set(c.id, c);
@@ -174,7 +175,7 @@ export class TrafficModule implements RoomModule {
       flat.push(c.id, quant(c.x), quant(c.z), quant(Math.atan2(c.fx, c.fz)), quant(c.v), carFlags(c, now));
       if (!k.has(c.id)) { k.add(c.id); info.push({ id: c.id, model: c.model, color: c.color }); }
     }
-    if (flat.length) out.traffic = flat;
+    if (flat.length) { out.traffic = flat; out.ttime = this.lastTick; }
     if (info.length) out.tinfo = info;
   }
 
@@ -205,7 +206,7 @@ export class TrafficModule implements RoomModule {
       if (!num(e) || !this.g.edges[e] || (d !== 0 && d !== 1) || !num(s) || !model || typeof col !== "string" || col.length > 9 || !num(vmax)) continue;
       const lo = sMin(this.g, e, d), hi = sMax(this.g, e, d), seed = Math.floor(this.api.rng() * 2 ** 31);
       const at = lane(this.g, e, d, Math.max(lo, Math.min(hi, s)));
-      const c = makeCar(this.nextId++, model, col, citizen(seed, districtOf(at.x, at.z)), Math.max(4, Math.min(12, vmax)));
+      const c = makeCar(this.nextId++, model, col, citizen(seed, districtOf(at.x, at.z)), Math.max(4, Math.min(13, vmax)));
       placeCar(c, this.g, e, d, Math.max(lo, Math.min(hi, s)));
       this.cars.set(c.id, c);
     }
