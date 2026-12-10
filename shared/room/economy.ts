@@ -99,6 +99,9 @@ export class EconomyModule implements RoomModule {
     this.api = api;
   }
 
+  /** A saved wallet exists for this keyHash (Room.join: a second tab's own key). */
+  hasSaved(k: string) { return this.ledger.has(k); }
+
   onJoin(p: Player) {
     const k = p.pkey ? keyHash(p.pkey) : "";
     const saved = this.ledger.get(k);

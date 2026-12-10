@@ -64,6 +64,9 @@ export interface TitleOpts {
   onHost(): void;
   onJoin(code: string): void;
   onSolo(): void;
+  /** Room code of the newest save game: shows Continue. */
+  continueCode?: string | null;
+  onContinue?(): void;
   onCustomize(): void;
   onSettings(): void;
   onCredits(): void;
@@ -121,6 +124,8 @@ export function openTitleScreen(root: HTMLElement, opts: TitleOpts): Close {
     join.classList.toggle("on");
     if (join.classList.contains("on")) input.focus();
   }, opts.onHover);
+  const cont = opts.continueCode ? item("Continue", `Back to room ${opts.continueCode}: your cash, home and cars.`, () => opts.onContinue?.(), opts.onHover) : null;
+  if (cont) menu.append(cont);
   menu.append(
     play, joinBtn, join,
     item("Solo", "Just you, the Rover and a lot of debt.", () => opts.onSolo(), opts.onHover),
@@ -132,7 +137,7 @@ export function openTitleScreen(root: HTMLElement, opts: TitleOpts): Close {
   foot.append(h("span", "", `v${opts.version}`), h("span", "", "Play money only. No real gambling."));
   el.append(logo(), menu, foot);
   const close = mount(root, el);
-  play.focus();
+  (cont ?? play).focus();
   const onKey = (e: KeyboardEvent) => {
     if (!isTop(el)) return;
     if (e.key === "Escape" && join.classList.contains("on")) {

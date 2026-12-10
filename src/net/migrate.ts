@@ -92,9 +92,9 @@ interface Saveable {
   save(): Record<string, unknown>;
 }
 
-export function writeSave(storage: SaveStorage | null, room: Saveable): void {
+export function writeSave(storage: SaveStorage | null, room: Saveable, now = Date.now()): void {
   try {
-    storage?.setItem(SAVE_PREFIX + room.code, JSON.stringify({ v: 1, code: room.code, modules: room.save() }));
+    storage?.setItem(SAVE_PREFIX + room.code, JSON.stringify({ v: 1, code: room.code, at: now, modules: room.save() }));
   } catch {
     /* storage full / blocked */
   }
@@ -108,6 +108,25 @@ export function readSave(storage: SaveStorage | null, code: string): Record<stri
   } catch {
     return null;
   }
+}
+
+/** Room code of the most recently written save game (the title's Continue), or null. */
+export function latestSave(storage: (SaveStorage & { readonly length: number; key(i: number): string | null }) | null): string | null {
+  let best: string | null = null;
+  let bestAt = -1;
+  try {
+    for (let i = 0; storage && i < storage.length; i++) {
+      const k = storage.key(i);
+      if (!k?.startsWith(SAVE_PREFIX)) continue;
+      const code = k.slice(SAVE_PREFIX.length);
+      if (!readSave(storage, code)) continue;
+      const at = Number((JSON.parse(storage.getItem(k)!) as { at?: unknown }).at) || 0; // saves before "at" count as oldest
+      if (at > bestAt) [best, bestAt] = [code, at];
+    }
+  } catch {
+    /* storage blocked */
+  }
+  return best;
 }
 
 /** Host: save every 30 s and when the page is hidden or closed. Returns stop(). */

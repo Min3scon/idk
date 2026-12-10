@@ -566,3 +566,35 @@ test("the welcome carries my own cash as money, and broadcasts never zero it", (
   assert.ok(states.length > 0);
   for (const st of states) assert.ok(!("money" in st), "a broadcast state must not reset everyone's wallet to 0");
 });
+
+test("two tabs of one browser (same pkey) keep their own money through a save, whoever rejoins first", async () => {
+  const { readSave, writeSave } = await import("../src/net/migrate");
+  for (const order of [["ka", "kb"], ["kb", "ka"]]) {
+    const s = setup();
+    const a = s.room.join("s1", join("Host", "ka", "same-browser"))!;
+    const b = s.room.join("s2", join("Tab2", "kb", "same-browser"))!;
+    s.start(a);
+    s.api().give(a, 587, "test"); // host has $887, the second tab keeps $300
+    const kv = new Map<string, string>();
+    const storage = { getItem: (k: string) => kv.get(k) ?? null, setItem: (k: string, v: string) => void kv.set(k, v) };
+    writeSave(storage, s.room);
+    const s2 = setup({ at: 9_000_000 });
+    s2.room.restoreRun(readSave(storage, "ABCD")!);
+    const ids: Record<string, string> = {};
+    for (const k of order) ids[k] = s2.room.join("x" + k, join(k, k, "same-browser"))!;
+    assert.deepEqual(s2.money(ids.ka), [887, 0], `host money, ${order} rejoined`);
+    assert.deepEqual(s2.money(ids.kb), [300, 0], `tab 2 money, ${order} rejoined`);
+  }
+});
+
+test("Continue: the most recently written save game's room code", async () => {
+  const { latestSave, writeSave } = await import("../src/net/migrate");
+  const kv = new Map<string, string>();
+  const storage = { getItem: (k: string) => kv.get(k) ?? null, setItem: (k: string, v: string) => void kv.set(k, v), get length() { return kv.size; }, key: (i: number) => [...kv.keys()][i] ?? null };
+  assert.equal(latestSave(storage), null);
+  kv.set("luckylobby.save.JUNK", "{nope");
+  writeSave(storage, { code: "NEWER", save: () => ({}) }, 2000);
+  writeSave(storage, { code: "OLDER", save: () => ({}) }, 1000);
+  kv.set("luckylobby.player", "x");
+  assert.equal(latestSave(storage), "NEWER");
+});

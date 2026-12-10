@@ -340,3 +340,37 @@ test("a host alone reloads: its own saved run comes back; a client reload rejoin
   await oneRoom([a2, b2], 2);
   assert.equal(b2.state.phase, "playing");
 });
+
+test("money survives: both tabs reload at once, and an old host who left comes back to the friend's room", async () => {
+  const world = fakeNetwork();
+  const A = tab(world, "BTH1", "Alice");
+  const B = tab(world, "BTH1", "Bob");
+  const a = await A.open();
+  const b = await B.open();
+  await oneRoom([a, b], 2);
+  await startRunWithMoney(A, a, [b], 887);
+  const economy = Reflect.get(A.room()!, "economy") as { give(pid: string, n: number, why: string): void };
+  economy.give(b.myId, 100, "test"); // different wallets, so a swap would show
+  await until(() => myCash(b) === 987);
+  await wait(60);
+
+  // Both reload together: whoever claims the id restores, and each wallet goes back to its owner.
+  A.t.kill(150);
+  B.t.kill();
+  const A2 = tab(world, "BTH1", "Alice", A.storage);
+  const B2 = tab(world, "BTH1", "Bob", B.storage);
+  const [a2, b2] = await Promise.all([A2.open(), B2.open()]);
+  await oneRoom([a2, b2], 2);
+  assert.deepEqual([myCash(a2), myCash(b2)], [887, 987]);
+
+  // The host leaves; Bob hosts on; Alice reloads back in and finds her money in Bob's room.
+  const host = A2.modes.includes("p2p-host") ? A2 : B2;
+  const other = host === A2 ? B2 : A2;
+  const otherNet = host === A2 ? b2 : a2;
+  await wait(60);
+  host.t.kill(100);
+  await until(() => other.modes.at(-1) === "p2p-host" && otherNet.status === "online");
+  const back = await tab(world, "BTH1", host === A2 ? "Alice" : "Bob", host.storage).open();
+  await oneRoom([otherNet, back], 2);
+  assert.deepEqual([myCash(back), myCash(otherNet)], host === A2 ? [887, 987] : [987, 887]);
+});
