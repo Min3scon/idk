@@ -14,6 +14,8 @@ import type { NpcsModule } from "./npcs";
 import type { CombatModule } from "./combat";
 import type { CrimeKind } from "./npcs";
 import type { WantedModule } from "./wanted";
+import type { LifeModule } from "./life";
+import type { TrafficModule } from "./traffic";
 
 export type CarsClientMsg =
   /** Dealership: buy a car with the shared wallet (stand in the showroom). */
@@ -29,7 +31,7 @@ export type CarsClientMsg =
   | { t: "car_crash"; kj: number }
   /** Take ambient car `local` (my traffic / parked car): it becomes a world car and I get in. occupied = someone was driving it
    *  (carjack); locked = I smashed a window first (may set the alarm off). */
-  | { t: "car_promote"; local: number; model: CarModel; color: string; x: number; z: number; ry: number; speed: number; occupied: boolean; driverLook?: Look; locked: boolean }
+  | { t: "car_promote"; local: number; model: CarModel; color: string; x: number; z: number; ry: number; speed: number; occupied: boolean; driverLook?: Look; locked: boolean; /** A host traffic car (its model, spot and driver are the host's, not the sender's). */ tid?: number }
   | { t: "honk" }
   /** Phone: pay the mechanic MECHANIC_FEE cash to bring the nearest parked crew car to the road next to you. */
   | { t: "car_deliver" };
@@ -269,6 +271,12 @@ export class CarsModule implements RoomModule {
     const now = this.api.now();
     const err = (s: string) => this.api.error(p.id, s);
     if (!num(m.x) || !num(m.z) || !num(m.ry) || !Number.isInteger(m.local) || m.local < 0 || m.local > 1e6) return;
+    if (m.tid !== undefined && !Number.isInteger(m.tid)) return;
+    const traffic = this.api.mod<TrafficModule>("traffic"), tc = m.tid !== undefined ? traffic?.get(m.tid) : undefined;
+    if (m.tid !== undefined) {
+      if (!tc) return err("It drove off");
+      m = { ...m, model: tc.model, color: tc.color, x: tc.x, z: tc.z, ry: Math.atan2(tc.fx, tc.fz), speed: tc.v, occupied: true, locked: false };
+    }
     if (!AMBIENT_MODELS.includes(m.model)) return;
     if (p.inCar || p.seat || p.challenge || p.carrying || p.carriedBy || p.koUntil > now) return;
     const spec = carSpec(m.model)!;
@@ -286,6 +294,7 @@ export class CarsModule implements RoomModule {
       this.remove(old);
     }
     this.promotedAt.set(p.id, now);
+    if (tc) traffic!.take(tc.id);
     const x = clamp(m.x, TOWN_BOUNDS.minX, TOWN_BOUNDS.maxX), z = clamp(m.z, TOWN_BOUNDS.minZ, TOWN_BOUNDS.maxZ);
     const color = spec.colors.includes(m.color) ? m.color : spec.colors[0];
     const car = this.add({ model: spec.model, color, x, z, ry: m.ry % (Math.PI * 2), driver: null, passengers: [], owner: "world" as CarOwner, hp: CAR_HP, speed: 0, lastMoveAt: now });
@@ -304,11 +313,14 @@ export class CarsModule implements RoomModule {
       this.api.send(null, { t: "car_fx", car: car.id, fx: "jack" });
       const npcs = this.api.mod<NpcsModule>("npcs");
       const spot = carExitSpot(car, spec, 0);
-      const n = npcs?.spawn("ped", spot.x, spot.z, { ry: car.ry + Math.PI / 2, look: validLook(m.driverLook) ?? undefined });
+      // A traffic car's driver is a person with a life (job, temperament, maybe armed); they react to you by it.
+      const life = this.api.mod<LifeModule>("life");
+      const n = tc && life ? life.person(spot.x, spot.z, car.ry + Math.PI / 2) : npcs?.spawn("ped", spot.x, spot.z, { ry: car.ry + Math.PI / 2, look: validLook(m.driverLook) ?? undefined });
+      if (n && tc) { n.person = tc.driver.person; n.look = tc.driver.look; n.name = tc.driver.name; n.brave = tc.driver.person.temper === "brave"; }
       const dx = spot.x - x, dz = spot.z - z, d = Math.hypot(dx, dz) || 1;
       if (n) {
-        npcs!.damage(n.id, 5, p.id, "punch", { x: dx / d, z: dz / d });
-        this.api.send(null, { t: "npc", ev: "say", id: n.id, text: JACKED[Math.floor(this.api.rng() * JACKED.length)] });
+        const line = npcs!.jackedOut(n.id, p, dx / d, dz / d);
+        this.api.send(null, { t: "npc", ev: "say", id: n.id, text: line ?? JACKED[Math.floor(this.api.rng() * JACKED.length)] });
       }
     }
     this.crime(m.occupied ? "carjack" : "car_theft", x, z, p.id);

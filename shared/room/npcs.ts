@@ -5,7 +5,12 @@
 
 import type { Anim, ClientMsg, Look } from "../protocol";
 import { onRoad, townBlocked } from "../town";
-import { hurt, makeNpc, npcName, scare, stepNpc, type DamageKind, type Npc, type NpcKind, type NpcState, type NpcWorld } from "../npc/sim";
+import { carjacked, hurt, makeNpc, npcName, provoke, react, scare, stepNpc, type DamageKind, type Npc, type NpcKind, type NpcState, type NpcWorld } from "../npc/sim";
+import { SHOUT } from "../npc/life";
+import { randomLook } from "../look";
+import { districtOf } from "../town";
+import { timeOfDay, type ClockModule } from "./clock";
+import type { TrafficModule } from "./traffic";
 import type { CombatModule } from "./combat";
 import { WEAPON } from "../combat/weapons";
 import { num, quant, validLook, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
@@ -33,12 +38,14 @@ export type NpcsServerMsg =
   | { t: "panic"; x: number; z: number; r: number };
 
 /** One NPC in a snapshot (quantised); `full` the first time this player sees it. */
-export interface NpcSnap { id: string; x: number; z: number; ry: number; anim: Anim; full?: NpcState }
+export interface NpcSnap { id: string; x: number; z: number; ry: number; anim: Anim; full?: NpcState; /** Seat / bed height when not 0. */ y?: number }
 export type CrimeKind = DamageKind | "rob" | "shoot" | "car_theft" | "carjack" | "car_alarm" | "burglary" | "trespass";
 /** A crime by player `by` at (x, z). victim = the kind of NPC hurt (dead: killed). */
-export interface Crime { kind: CrimeKind; x: number; z: number; by: string; victim?: NpcKind; dead?: boolean }
+export interface Crime { kind: CrimeKind; x: number; z: number; by: string; victim?: NpcKind; dead?: boolean; /** The NPC it was done to (provoked, not a witness). */ vid?: string }
 
-export const NPC_CAP = 64;
+export const NPC_CAP = 120;
+/** Further than this from you, an NPC is sent in every other snapshot (clients draw them at 15 Hz anyway). */
+export const NPC_FAR = 70;
 export const NPC_TICK_MS = 100;
 export const NPC_VIEW = 160;
 /** Despawn when no player has been within NPC_KEEP for NPC_KEEP_MS. */
@@ -56,18 +63,14 @@ export const OUCH: Record<DamageKind, readonly string[]> = {
   car: ["Watch where you're driving!", "My legs!", "Learn to drive!"],
   explosion: ["My ears!", "What just blew up?!", "My eyebrows!"],
 };
-const COLORS = ["#9ad8ff", "#ffb3e0", "#b6f59a", "#ffd28a", "#d0b0ff", "#ff9a8a", "#7ef0c8", "#fff35c"];
-const HATS = ["none", "none", "cap", "beanie", "cowboy", "tophat"] as const;
-const OUTFITS = ["tee", "tee", "hoodie", "vest", "jacket", "suit"] as const;
 const pick = <T>(a: readonly T[], rng: () => number) => a[Math.floor(rng() * a.length)];
-const randomLook = (rng: () => number): Look => ({ color: pick(COLORS, rng), hat: pick(HATS, rng), outfit: pick(OUTFITS, rng), accessory: "none" });
 
-type HostNpc = Npc & { seenAt: number };
+type HostNpc = Npc & { seenAt: number; k: number };
 
 export class NpcsModule implements RoomModule {
   name = "npcs";
   /** Later brains (police calls, goons...) replace these. Default: the witness runs, cowers or fights. */
-  hooks = { onWitness: (n: Npc, c: Crime) => scare(n, c.x, c.z, this.api.now(), c.by), onCrime: (_c: Crime) => {} };
+  hooks = { onWitness: (n: Npc, c: Crime) => this.witness(n, c), onCrime: (_c: Crime) => {} };
   private api!: RoomApi;
   private world!: NpcWorld;
   private npcs = new Map<string, HostNpc>();
@@ -76,10 +79,14 @@ export class NpcsModule implements RoomModule {
   private nextId = 1;
   private lastTick = 0;
   private lastPanic = -Infinity;
+  private n = 0;
 
   init(api: RoomApi) {
     this.api = api;
-    this.world = { blocked: townBlocked, road: onRoad, pos: (id) => api.player(id) ?? this.npcs.get(id), rng: () => api.rng() };
+    this.world = {
+      blocked: townBlocked, road: onRoad, pos: (id) => api.player(id) ?? this.npcs.get(id), rng: () => api.rng(), district: districtOf,
+      hour: () => { const c = api.mod<ClockModule>("clock"); return c ? timeOfDay(c.clock, api.now()).hour : 12; },
+    };
   }
 
   get(id: string): Npc | undefined { return this.npcs.get(id); }
@@ -90,8 +97,9 @@ export class NpcsModule implements RoomModule {
   spawn(kind: NpcKind, x: number, z: number, o: { ry?: number; look?: Look; name?: string } = {}): Npc | null {
     if (this.npcs.size >= NPC_CAP) return null;
     const rng = () => this.api.rng(), now = this.api.now();
-    const n = makeNpc(`n:${this.nextId++}`, kind, x, z, o.ry ?? 0, o.look ?? randomLook(rng), o.name ?? npcName(rng), rng) as HostNpc;
-    n.seenAt = now;
+    const k = this.nextId++;
+    const n = makeNpc(`n:${k}`, kind, x, z, o.ry ?? 0, o.look ?? randomLook(rng), o.name ?? npcName(rng), rng) as HostNpc;
+    n.seenAt = now; n.k = k;
     n.until = now + 500 + rng() * 2000;
     this.npcs.set(n.id, n);
     return n;
@@ -108,20 +116,45 @@ export class NpcsModule implements RoomModule {
     this.api.send(null, { t: "npc", ev: "hit", id, hp: n.hp, by: byPlayerId, kind, dx, dz });
     if (r === "ko") this.api.send(null, { t: "npc", ev: "ko", id, until: n.until });
     if (r === "dead") { n.until = now + DEAD_MS; this.api.send(null, { t: "npc", ev: "die", id, dx, dz }); }
-    if (r === "hit" && this.api.rng() < 0.5) this.api.send(null, { t: "npc", ev: "say", id, text: pick(OUCH[kind], () => this.api.rng()) });
-    const p = this.api.player(byPlayerId);
-    this.crime({ kind, x: p?.x ?? n.x - dx * 2, z: p?.z ?? n.z - dz * 2, by: byPlayerId, victim: n.kind, dead: r === "dead" });
+    const p = this.api.player(byPlayerId), rng = () => this.api.rng(), fx = p?.x ?? n.x - dx * 2, fz = p?.z ?? n.z - dz * 2;
+    if (r === "hit") { // the victim reacts by temperament: armed people draw only when properly provoked
+      const pr = provoke(n, byPlayerId, kind, fx, fz, now, rng);
+      if (pr === "draw") this.say(id, pick(SHOUT.draw, rng));
+      else if (rng() < 0.5) this.say(id, pick(OUCH[kind], rng));
+    }
+    this.crime({ kind, x: fx, z: fz, by: byPlayerId, victim: n.kind, dead: r === "dead", vid: id });
     return r;
   }
 
   /** A crime at (x, z): NPCs near it witness it (the victim too), and every client's crowd panics. */
   crime(c: Crime) {
     this.hooks.onCrime(c);
+    this.api.mod<TrafficModule>("traffic")?.crime(c);
     for (const n of this.npcs.values()) if (Math.hypot(n.x - c.x, n.z - c.z) < PANIC_R) this.hooks.onWitness(n, c);
     const now = this.api.now();
     if (now - this.lastPanic < 500) return;
     this.lastPanic = now;
     this.api.send(null, { t: "panic", x: quant(c.x), z: quant(c.z), r: PANIC_R });
+  }
+
+  say(id: string, text: string) { this.api.send(null, { t: "npc", ev: "say", id, text }); }
+
+  /** Bystanders: flee, cower, film it on their phone or come and gawp (life.witness); never join in. */
+  private witness(n: Npc, c: Crime) {
+    if (n.id === c.vid) return; // the victim was provoked in damage()
+    const rng = () => this.api.rng(), r = react(n, c.kind, c.x, c.z, this.api.now(), rng, c.by);
+    if ((r === "film" || r === "gawk") && rng() < 0.3) this.say(n.id, pick(SHOUT[r], rng));
+  }
+
+  /** Driver `id` was yanked out of their car by p: a stumble, then they chase, draw, cower or phone the police.
+   *  Returns what they shout, if anything. */
+  jackedOut(id: string, p: Player, dx: number, dz: number): string | null {
+    const n = this.npcs.get(id);
+    if (!n) return null;
+    this.api.send(null, { t: "npc", ev: "hit", id, hp: n.hp, by: p.id, kind: "punch", dx: quant(dx), dz: quant(dz) });
+    const rng = () => this.api.rng(), r = carjacked(n, p.id, p.x, p.z, this.api.now(), rng);
+    const lines = r === "fight" ? SHOUT.draw : r === "chase" ? SHOUT.chase : r === "call" ? SHOUT.call : null;
+    return lines ? pick(lines, rng) : null;
   }
 
   handle(p: Player, m: ClientMsg): boolean {
@@ -143,11 +176,17 @@ export class NpcsModule implements RoomModule {
     if (now - this.lastTick < NPC_TICK_MS) return;
     const dt = Math.min(0.25, (now - this.lastTick) / 1000);
     this.lastTick = now;
+    this.n++;
     for (const n of this.npcs.values()) {
       if (n.mood === "dead") { if (now >= n.until) this.remove(n.id); continue; }
-      if (this.anyoneWithin(n, NPC_KEEP)) n.seenAt = now;
+      const d = this.nearest(n);
+      if (d <= NPC_KEEP) n.seenAt = now;
       else if (now - n.seenAt > NPC_KEEP_MS) { this.remove(n.id); continue; }
-      const e = stepNpc(n, this.world, dt, now);
+      // Importance: brains near a player run every tick, further ones every 2nd / 4th tick (busy people cost nothing).
+      const every = d < 70 ? 1 : d < 140 ? 2 : 4;
+      if (this.n % every !== n.k % every) continue;
+      const e = stepNpc(n, this.world, dt * every, now);
+      if (e === "shoot" && n.target) { this.shoot(n, n.target); continue; }
       if (e === "wake") this.api.send(null, { t: "npc", ev: "wake", id: n.id });
       else if (e === "swing" && n.target && !this.api.player(n.target)?.inCar) { // nobody punches through a car door
         this.api.send(null, { t: "npc", ev: "swing", id: n.id, target: n.target });
@@ -158,9 +197,20 @@ export class NpcsModule implements RoomModule {
     }
   }
 
-  private anyoneWithin(n: Npc, r: number) {
-    for (const p of this.api.players()) if (p.connected && Math.hypot(p.x - n.x, p.z - n.z) <= r) return true;
-    return false;
+  private nearest(n: Npc) {
+    let d = Infinity;
+    for (const p of this.api.players()) if (p.connected) d = Math.min(d, Math.hypot(p.x - n.x, p.z - n.z));
+    return d;
+  }
+
+  /** A provoked armed NPC fires at player `pid` through the combat module (like a cop's pistol). */
+  private shoot(n: Npc, pid: string) {
+    const v = this.api.player(pid);
+    if (!v || v.inCar) return;
+    const dx = v.x - n.x, dz = v.z - n.z, d = Math.hypot(dx, dz) || 1, hit = this.api.rng() < (d < 6 ? 0.55 : 0.3);
+    const ex = hit ? v.x : v.x + (this.api.rng() - 0.5) * 3, ez = hit ? v.z : v.z + (this.api.rng() - 0.5) * 3;
+    this.api.send(null, { t: "shot", by: n.id, weapon: "pistol", ox: quant(n.x), oy: 1.4, oz: quant(n.z), ex: quant(ex), ey: 1, ez: quant(ez), hit });
+    if (hit) this.api.mod<CombatModule>("combat")?.damage(v, WEAPON.pistol.damage, null, "pistol", "body", dx / d, dz / d);
   }
 
   remove(id: string) {
@@ -176,11 +226,14 @@ export class NpcsModule implements RoomModule {
   snapshot(p: Player, out: SnapshotBuilder) {
     let k = this.known.get(p.id);
     if (!k) this.known.set(p.id, (k = new Set()));
-    const list: NpcSnap[] = [];
+    const list: NpcSnap[] = [], half = (Math.floor(this.api.now() / 80) & 1) === 1;
     for (const n of this.npcs.values()) {
-      if (Math.abs(n.x - p.x) > NPC_VIEW || Math.abs(n.z - p.z) > NPC_VIEW || Math.hypot(n.x - p.x, n.z - p.z) > NPC_VIEW) continue;
+      if (Math.abs(n.x - p.x) > NPC_VIEW || Math.abs(n.z - p.z) > NPC_VIEW) continue;
+      const d = Math.hypot(n.x - p.x, n.z - p.z);
+      if (d > NPC_VIEW || (half && d > NPC_FAR && k.has(n.id))) continue;
       const e: NpcSnap = { id: n.id, x: quant(n.x), z: quant(n.z), ry: quant(n.ry), anim: n.anim };
-      if (!k.has(n.id)) { k.add(n.id); e.full = { id: n.id, kind: n.kind, x: e.x, z: e.z, ry: e.ry, anim: n.anim, hp: n.hp, look: { ...n.look }, mood: n.mood, name: n.name, ...(n.target ? { target: n.target } : {}) }; }
+      if (n.y) e.y = n.y;
+      if (!k.has(n.id)) { k.add(n.id); e.full = { id: n.id, kind: n.kind, x: e.x, z: e.z, ry: e.ry, anim: n.anim, hp: n.hp, look: { ...n.look }, mood: n.mood, name: n.name, ...(n.target ? { target: n.target } : {}), ...(n.y ? { y: n.y } : {}) }; }
       list.push(e);
     }
     if (list.length) out.npcs = list;

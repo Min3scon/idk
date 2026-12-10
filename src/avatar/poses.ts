@@ -277,6 +277,42 @@ export function poseFor(anim: Anim, t: number, ph: number, spd: number, ta: numb
       out[P.Mouth] = -0.3;
       break;
     }
+    case "phone": {
+      // both hands hold the phone up in front of the face (filming, texting), weight shifting
+      out[P.ArmLX] = -1.35; out[P.ArmRX] = -1.4 + Math.sin(t * 1.7) * 0.05;
+      out[P.ArmLZ] = -0.3; out[P.ArmRZ] = 0.3;
+      out[P.HeadRX] = 0.18; out[P.HeadRZ] = Math.sin(t * 0.8) * 0.05;
+      out[P.BodyRZ] = Math.sin(t * 0.6) * 0.04;
+      out[P.Squash] = 1 + Math.sin(t * 2.2) * 0.02;
+      break;
+    }
+    case "pray": {
+      // kneeling, hands together, head bowed, eyes shut
+      out[P.BodyY] = -0.32; out[P.BodyRX] = 0.12;
+      out[P.LegL] = 1.35; out[P.LegR] = 1.35;
+      out[P.ArmLX] = -1.05; out[P.ArmRX] = -1.05; out[P.ArmLZ] = -0.38; out[P.ArmRZ] = 0.38;
+      out[P.HeadRX] = 0.4 + Math.sin(t * 0.9) * 0.03;
+      out[P.Lid] = -0.85;
+      break;
+    }
+    case "chat": {
+      // talking with the hands: one arm waves about, head nods, mouth flaps
+      out[P.ArmLZ] = 0.3; out[P.ArmRZ] = -0.45;
+      out[P.ArmRX] = -0.7 + Math.sin(t * 3.1) * 0.35;
+      out[P.ArmLX] = Math.sin(t * 1.3) * 0.15;
+      out[P.HeadRX] = Math.sin(t * 2.6) * 0.08; out[P.HeadRY] = Math.sin(t * 0.7) * 0.2;
+      out[P.Mouth] = Math.max(0, Math.sin(t * 9)) * 0.3;
+      out[P.Brow] = Math.max(0, Math.sin(t * 1.9)) * 0.04;
+      break;
+    }
+    case "sleep": {
+      // flat on the back, arms by the sides, slow breathing
+      out[P.BodyRX] = -Math.PI / 2; out[P.BodyY] = 0.4; out[P.BodyZ] = 0.7;
+      out[P.ArmLZ] = 0.25; out[P.ArmRZ] = -0.25;
+      out[P.Squash] = 1 + Math.sin(t * 1.2) * 0.03;
+      out[P.Lid] = -1; out[P.Mouth] = -0.2;
+      break;
+    }
     case "dead": {
       // timber onto the back with a bouncy landing, starfish, one leg twitching
       const f = bounceOut(Math.min(1, ta / 0.75));

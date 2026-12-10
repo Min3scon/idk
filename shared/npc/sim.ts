@@ -3,14 +3,19 @@
 // out from the one it wants and takes the first whose next stretch is clear (colliders; road for walkers).
 
 import type { Anim, Look } from "../protocol";
+import type { District } from "../town";
+import { jacked, nextAct, planAt, provoked, witness, type Memory, type Person } from "./life";
+import type { CrimeKind } from "../room/npcs";
 
 export const NPC_KINDS = ["ped", "cop", "goon", "clerk", "customer", "army"] as const;
 export type NpcKind = (typeof NPC_KINDS)[number];
-export type NpcMood = "idle" | "walk" | "flee" | "cower" | "fight" | "ko" | "dead";
+/** busy = doing something in place (phone, sitting, praying, chatting, asleep...); film = watching something happen
+ *  (phone up, or gawping when gawk is set). */
+export type NpcMood = "idle" | "walk" | "flee" | "cower" | "fight" | "ko" | "dead" | "busy" | "film";
 export type DamageKind = "punch" | "bullet" | "car" | "explosion";
 
 /** What clients know about an NPC (sent once per player in a snapshot, then kept up to date by "npc" events). */
-export interface NpcState { id: string; kind: NpcKind; x: number; z: number; ry: number; anim: Anim; hp: number; look: Look; mood: NpcMood; name: string; target?: string }
+export interface NpcState { id: string; kind: NpcKind; x: number; z: number; ry: number; anim: Anim; hp: number; look: Look; mood: NpcMood; name: string; target?: string; /** Seat / bed height. */ y?: number }
 
 /** Host-side NPC: the state plus its brain's memory. */
 export interface Npc extends NpcState {
@@ -25,6 +30,15 @@ export interface Npc extends NpcState {
   /** Fights back when hurt instead of running. */
   brave: boolean;
   lastSwing: number;
+  /** Who they are (ambient people and drivers; older spawns have none and use the plain brave/timid brain). */
+  person?: Person;
+  /** Pulled their weapon (armed and provoked): fights at gun range. */
+  drawn?: boolean;
+  /** Walks over to look (film mood without the phone). */
+  gawk?: boolean;
+  /** Per player: times they hurt / robbed me, and what I remember of them. */
+  prov?: Record<string, number>;
+  mem?: Record<string, Exclude<Memory, null>>;
 }
 
 /** What the brains need from the world (the host wires the city; tests pass fakes). */
@@ -36,6 +50,9 @@ export interface NpcWorld {
   /** Where a fight target (player or NPC) is now, or undefined when gone. */
   pos(id: string): { x: number; z: number } | undefined;
   rng(): number;
+  /** Room clock hour (routines) and the district at a spot; missing = no routines. */
+  hour?(): number;
+  district?(x: number, z: number): District;
 }
 
 export const NPC_HP = 100;
@@ -47,6 +64,10 @@ export const FIGHT_MS = 12000;
 export const COWER_DIST = 5;
 export const SWING_RANGE = 1.6;
 export const SWING_MS = 1100;
+/** Armed and provoked: they shoot from this far, this often. */
+export const GUN_RANGE = 14;
+export const SHOT_MS = 1300;
+export const FILM_MS = 9000;
 const WALK = 1.4, RUN = 4.6, CHASE = 3.4, BODY = 0.35;
 
 const FIRST = ["Gary", "Doris", "Big Mike", "Linda", "Kevin", "Brenda", "Tiny Tim", "Marge", "Steve", "Pam", "Duncan", "Shirley", "Chad", "Bev", "Norm", "Trish"];
@@ -69,6 +90,48 @@ export function scare(n: Npc, x: number, z: number, now: number, by?: string) {
   // Cowering people hit again keep cowering (a mugging or a beating can finish); runners keep running.
   if (n.mood !== "flee" && Math.hypot(n.x - x, n.z - z) < COWER_DIST) set(n, "cower", "handsUp", now + COWER_MS);
   else set(n, "flee", "run", now + FLEE_MS);
+}
+
+export type Reaction = "flee" | "cower" | "film" | "gawk" | "ignore" | "fight" | "draw" | "chase" | "call";
+
+/** Someone saw crime `kind` at (x, z) by player `by` (the victim gets provoke() instead). */
+export function react(n: Npc, kind: CrimeKind, x: number, z: number, now: number, rng: () => number, by?: string): Reaction | null {
+  if (down(n) || n.mood === "fight") return null;
+  if (!n.person) { scare(n, x, z, now, by); return (n.mood as NpcMood) === "fight" ? "fight" : "flee"; }
+  if (n.mood === "flee" || n.mood === "cower") return null; // already running: let them
+  const r = witness(n.person, kind, Math.hypot(n.x - x, n.z - z), rng);
+  n.fromX = x; n.fromZ = z;
+  if (r === "cower") set(n, "cower", "handsUp", now + COWER_MS);
+  else if (r === "flee") set(n, "flee", "run", now + FLEE_MS);
+  else if (r === "film" || r === "gawk") { n.gawk = r === "gawk"; set(n, "film", r === "film" ? "phone" : "idle", now + FILM_MS + rng() * 6000); }
+  return r;
+}
+
+/** Player `by` hurt or robbed me (kind) from (x, z). Armed people draw only when properly provoked (life.provoked). */
+export function provoke(n: Npc, by: string, kind: CrimeKind, x: number, z: number, now: number, rng: () => number): Reaction | null {
+  if (down(n)) return null;
+  const prov = (n.prov ??= {}), mem = (n.mem ??= {});
+  const count = (prov[by] = (prov[by] ?? 0) + 1);
+  mem[by] = kind === "rob" ? "robbed" : mem[by] === "jacked" ? "jacked" : "hurt";
+  if (!n.person) { scare(n, x, z, now, by); return n.mood === "fight" ? "fight" : "flee"; }
+  const r = provoked(n.person, kind, count, rng);
+  n.fromX = x; n.fromZ = z;
+  if (r === "fight" || r === "draw") { n.target = by; n.drawn = r === "draw" || n.drawn; set(n, "fight", n.drawn ? "aimPistol" : "aimMelee", now + FIGHT_MS); }
+  else if (r === "cower" || Math.hypot(n.x - x, n.z - z) < COWER_DIST) set(n, "cower", "handsUp", now + COWER_MS);
+  else set(n, "flee", "run", now + FLEE_MS);
+  return r;
+}
+
+/** Pulled out of their own car by player `by` standing at (x, z). */
+export function carjacked(n: Npc, by: string, x: number, z: number, now: number, rng: () => number): Reaction {
+  (n.mem ??= {})[by] = "jacked";
+  (n.prov ??= {})[by] = (n.prov[by] ?? 0) + 1;
+  const r = n.person ? jacked(n.person, rng) : n.brave ? "chase" : "cower";
+  n.fromX = x; n.fromZ = z;
+  if (r === "chase" || r === "fight") { n.target = by; n.drawn = r === "fight"; set(n, "fight", n.drawn ? "aimPistol" : "run", now + FIGHT_MS); }
+  else if (r === "cower") set(n, "cower", "handsUp", now + COWER_MS * 2);
+  else set(n, "film", "phone", now + FILM_MS); // on the phone to the police, glaring at you
+  return r;
 }
 
 /** Take a hit. Punches knock out (no knock-out loops: a knocked-out person can't be punched); anything else at 0 hp kills. */
@@ -103,7 +166,7 @@ export function steer(n: Npc, w: NpcWorld, dx: number, dz: number, speed: number
 }
 
 /** One brain step. Returns a one-off event for the host to broadcast. */
-export function stepNpc(n: Npc, w: NpcWorld, dt: number, now: number): "wake" | "swing" | null {
+export function stepNpc(n: Npc, w: NpcWorld, dt: number, now: number): "wake" | "swing" | "shoot" | null {
   switch (n.mood) {
     case "dead": return null;
     case "ko":
@@ -127,21 +190,32 @@ export function stepNpc(n: Npc, w: NpcWorld, dt: number, now: number): "wake" | 
       const t = n.target ? w.pos(n.target) : undefined;
       if (!t || now >= n.until) { n.target = undefined; set(n, "walk", "walk", now + 8000); return null; }
       const dx = t.x - n.x, dz = t.z - n.z, d = Math.hypot(dx, dz);
-      if (d > SWING_RANGE) { n.anim = "run"; steer(n, w, dx / d, dz / d, CHASE, dt, false); return null; }
-      n.anim = "aimMelee";
+      if (d > (n.drawn ? GUN_RANGE : SWING_RANGE)) { n.anim = "run"; steer(n, w, dx / d, dz / d, CHASE, dt, false); return null; }
+      n.anim = n.drawn ? "aimPistol" : "aimMelee";
       n.ry = Math.atan2(dx, dz);
-      if (now - n.lastSwing < SWING_MS) return null;
+      if (now - n.lastSwing < (n.drawn ? SHOT_MS : SWING_MS)) return null;
       n.lastSwing = now;
-      return "swing";
+      return n.drawn ? "shoot" : "swing";
     }
-    case "idle":
+    case "idle": case "busy":
       if (now >= n.until) set(n, "walk", "walk", now + 8000 + w.rng() * 12000);
       return null;
+    case "film": {
+      if (now >= n.until) { n.gawk = false; set(n, "walk", "walk", now + 6000 + w.rng() * 8000); return null; }
+      const dx = n.fromX - n.x, dz = n.fromZ - n.z, d = Math.hypot(dx, dz) || 1;
+      if (n.gawk && d > 5) { n.anim = "walk"; steer(n, w, dx / d, dz / d, WALK, dt, false); return null; }
+      n.anim = n.gawk ? "idle" : "phone";
+      n.ry = Math.atan2(dx, dz);
+      return null;
+    }
     case "walk":
       if (now >= n.until) {
         // Pause a moment, then carry on, sometimes round a corner (roads are axis-aligned).
         if (w.rng() < 0.5) { const s = w.rng() < 0.5 ? 1 : -1, hx = n.hx; n.hx = -n.hz * s; n.hz = hx * s; }
-        set(n, "idle", "idle", now + 1500 + w.rng() * 3000);
+        // People with a life stop to do something that fits the hour and the place (life.nextAct).
+        const act = n.person && w.hour && w.district ? nextAct(n.person, planAt(n.person.job, w.hour()), w.district(n.x, n.z), w.rng) : null;
+        if (act) set(n, "busy", act.anim, now + act.ms);
+        else set(n, "idle", "idle", now + 1500 + w.rng() * 3000);
         return null;
       }
       if (!steer(n, w, n.hx, n.hz, WALK, dt, true)) set(n, "idle", "idle", now + 1000);

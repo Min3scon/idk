@@ -29,10 +29,15 @@ const STREET_JOBS: Partial<Record<District, Job[]>> = {
 };
 const ROUGH = new Set<District>(["industrial", "outskirts"]);
 
-/** Park-Miller from a seed: the same person on every host. */
+/** mulberry32 from a seed: the same person on every host (neighbouring seeds give unrelated people). */
 export function seeded(seed: number) {
-  let s = (Math.abs(Math.floor(seed)) % 2147483646) + 1;
-  return () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  let a = Math.floor(seed) >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), a | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 const pick = <T>(a: readonly T[], r: number) => a[Math.min(a.length - 1, Math.floor(r * a.length))];
 
