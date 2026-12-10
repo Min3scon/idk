@@ -133,7 +133,7 @@ function buckets() {
   return BUCKETS;
 }
 
-const ROADC = { shoulder: col(0x9d927e), line: col(0xf2efe6), asphalt: col(0x4c4a56), dash: col(0xf2c230) };
+const ROADC = { shoulder: col(0xa89c86), line: col(0xf2efe6), asphalt: col(0x625f6e), dash: col(0xf2c230) };
 function roadPiece(b: Buf, li: number, i: number) {
   const l = HIGHWAY_LINES[li], hw = l.width / 2;
   // across: shoulder, white edge, asphalt ... (6 points), each end of the piece normal to the road there

@@ -107,10 +107,10 @@ export function rawHeight(x: number, z: number): number {
 // ---------------------------------------------------------------- highways
 /** Roads out of town: control points, the first one a junction on a city road (shared/town.ts ROADS). */
 const HWY_DEFS: { name: string; width: number; pts: [number, number][] }[] = [
-  { name: "Dustbowl Hwy", width: 14, pts: [[-1000, 60], [-1110, 60], [-1240, 30], [-1380, -60], [-1530, -70], [-1680, -150], [-1820, -280], [-1980, -290], [-2110, -360], [-2200, -380]] },
-  { name: "Coast Rd", width: 12, pts: [[-1000, 880], [-1160, 880], [-1340, 840], [-1520, 760], [-1700, 640], [-1880, 480], [-2040, 300], [-2180, 100], [-2290, -90], [-2330, -215]] },
-  { name: "Summit Rd", width: 10, pts: [[0, -1000], [0, -1090], [180, -1170], [-160, -1250], [180, -1340], [-160, -1430], [-210, -1450]] },
-  { name: "Lakeview Dr", width: 10, pts: [[1000, -768], [1090, -770], [1170, -860], [1195, -960], [1215, -1010]] },
+  { name: "Dustbowl Hwy", width: 12, pts: [[-1000, 60], [-1110, 60], [-1240, 30], [-1380, -60], [-1530, -70], [-1680, -150], [-1820, -280], [-1980, -290], [-2110, -360], [-2200, -380]] },
+  { name: "Coast Rd", width: 11, pts: [[-1000, 880], [-1160, 880], [-1340, 840], [-1520, 760], [-1700, 640], [-1880, 480], [-2040, 300], [-2180, 100], [-2290, -90], [-2330, -215]] },
+  { name: "Summit Rd", width: 9, pts: [[0, -1000], [0, -1090], [180, -1170], [-160, -1250], [180, -1340], [-160, -1430], [-210, -1450]] },
+  { name: "Lakeview Dr", width: 9, pts: [[1000, -768], [1090, -770], [1170, -860], [1195, -960], [1215, -1010]] },
 ];
 export interface Highway { name: string; width: number; x: number[]; z: number[]; y: number[] }
 /** Catmull-Rom through the control points, a sample about every 12 m; the first and last points are kept exactly. */
