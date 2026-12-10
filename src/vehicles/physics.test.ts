@@ -212,3 +212,59 @@ test("brake and reverse flags drive the brake and reverse lights", () => {
   sim.step(DT, { throttle: 0, steer: 0, brake: true }, open);
   assert.ok(sim.braking, "handbrake lights the brakes too");
 });
+
+// ---- car vs car (PH1)
+import type { CarBody } from "./physics";
+const body = (model: string, x: number, z: number, ry = 0, vx = 0, vz = 0): CarBody => {
+  const s = carSpec(model as never)!;
+  return { x, z, ry, vx, vz, mass: s.mass, length: s.length, width: s.width, tag: 1 };
+};
+/** Drive `model` at `v` m/s down +Z into `other` and report what happened. */
+function ram(model: string, v: number, other: CarBody, secs = 1) {
+  const sim = createCarSim(carSpec(model as never)!);
+  sim.reset(0, 0, 0, v);
+  let jx = 0, jz = 0, hits = 0, kj = 0;
+  for (let t = 0; t < secs; t += DT) {
+    kj += sim.step(DT, { throttle: 0, steer: 0, brake: false }, open, [other], 1);
+    // the caller's side of the contract: the other car takes the impulse and rolls on
+    for (let i = 0; i < sim.nHits; i++) { jx += sim.hits[i].jx; jz += sim.hits[i].jz; hits++; other.vx += sim.hits[i].jx / other.mass; other.vz += sim.hits[i].jz / other.mass; }
+    other.x += other.vx * DT; other.z += other.vz * DT;
+  }
+  return { sim, jx, jz, hits, kj };
+}
+
+test("ramming a parked car stops you short, pushes it forward and costs damage", () => {
+  const r = ram("sedan", 15, body("sedan", 0, 6));
+  assert.ok(r.hits > 0, "it registered a hit");
+  assert.ok(r.sim.speed < 8, `bounced off, speed ${r.sim.speed.toFixed(2)}`);
+  assert.ok(r.jz > 0 && Math.abs(r.jx) < r.jz * 0.2, `the other car is shoved forward (${r.jx.toFixed(0)}, ${r.jz.toFixed(0)})`);
+  assert.ok(r.kj > 0 && r.sim.damage > 0, "the crash hurts");
+  // never ends up inside it: centres at least the two half-lengths apart minus the round ends
+
+  assert.ok(r.sim.z < 6, "did not pass through it");
+});
+
+test("a heavy truck barely slows hitting a putt; the putt hitting a truck stops dead", () => {
+  const big = ram("pickup", 12, body("putt", 0, 6));
+  const small = ram("putt", 9, body("pickup", 0, 6));
+  const bigLoss = 12 - big.sim.speed, smallLoss = 9 - small.sim.speed;
+  assert.ok(bigLoss < smallLoss, `truck lost ${bigLoss.toFixed(2)} m/s, putt lost ${smallLoss.toFixed(2)}`);
+  assert.ok(big.sim.damage < small.sim.damage, "the light car takes the worse damage");
+});
+
+test("an off-centre hit spins you; a dead-centre one does not", () => {
+  const centre = ram("sedan", 14, body("sedan", 0, 6), 0.6);
+  const corner = ram("sedan", 14, body("sedan", 1.5, 6), 0.6);
+  assert.ok(Math.abs(centre.sim.ry) < 0.02, `centre hit turned ${centre.sim.ry.toFixed(3)}`);
+  assert.ok(Math.abs(corner.sim.ry) > 0.08, `corner hit turned only ${corner.sim.ry.toFixed(3)}`);
+  assert.ok(corner.sim.ry < 0, "my right front hits its left rear: the nose kicks left");
+});
+
+test("a car T-boning me from the side shoves me sideways", () => {
+  const sim = createCarSim(carSpec("sedan")!);
+  sim.reset(0, 0, 0, 0);
+  const other = body("pickup", -2.2, 0, Math.PI / 2, 14, 0); // coming at my left side along +X
+  for (let t = 0; t < 0.3; t += DT) sim.step(DT, { throttle: 0, steer: 0, brake: false }, open, [other], 1);
+  assert.ok(sim.x > 0.3, `pushed along +X (x ${sim.x.toFixed(2)})`);
+  assert.ok(sim.damage > 0, "and hurt");
+});

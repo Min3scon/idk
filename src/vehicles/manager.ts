@@ -9,7 +9,7 @@ import type { ClientMsg, CarState } from "../../shared/protocol";
 import { TOWN_BOUNDS, townCollidersNear } from "../../shared/town";
 import { toon } from "../world/materials";
 import { createCarMesh, type CarLightState, type CarMesh, type Quality } from "./models";
-import { createCarSim, type Bounds, type CarSim, type CollideFn } from "./physics";
+import { createCarSim, type Bounds, type CarBody, type CarSim, type CollideFn } from "./physics";
 import type { DriveInput } from "./drive-input";
 import { playBonk, playHonk, startEngine, startSiren, type Engine } from "./sound";
 
@@ -19,11 +19,13 @@ const ROOF: Partial<Record<CarModel, number>> = {
   armoredVan: 1.51, putt: 1.33, pickup: 1.94, ambulance: 2.02, van: 2.23, swat: 2.38, monster: 2.95,
 };
 /** Under a roof the rider is drawn at this scale; its seated head top is AVATAR_TOP * scale above the root. */
-const ROOF_SCALE = 0.8, AVATAR_TOP = 1.6, ROOF_LINING = 0.08, HIPS = 0.25;
+const ROOF_SCALE = 0.8, AVATAR_TOP = 1.6, ROOF_LINING = 0.08, HIPS = 0.25, SEAT_FLOOR = 0.12;
 
 const INTERP_DELAY = 130; // ms behind the server clock, like players
 const SEND_EVERY = 1 / 12;
 const BUF = 16;
+
+export type AddBody = (tag: number, x: number, z: number, ry: number, vx: number, vz: number, mass: number, length: number, width: number) => void;
 
 export interface CarPose { id: string; x: number; z: number; ry: number; speed: number }
 
@@ -34,6 +36,10 @@ export interface VehiclesOpts {
   /** Override the world (dev page / tests). Defaults to the town. */
   collide?: CollideFn;
   bounds?: Bounds;
+  /** Solid cars this manager doesn't own (ambient traffic, parked): add() each one within r of (x, z), tag >= 0. */
+  bodies?(x: number, z: number, r: number, add: AddBody): void;
+  /** My car hit body `tag` from bodies(): it takes impulse (jx, jz) kg·m/s at (px, pz). */
+  knock?(tag: number, jx: number, jz: number, px: number, pz: number): void;
   /** Where the listener is, for honk volume falloff. Defaults to my car (or full volume). */
   listener?(): { x: number; z: number } | null;
 }
@@ -48,6 +54,8 @@ export interface Vehicles {
   carObject(id: string): Object3D | undefined;
   /** Where to draw a seated player: root position, facing, and avatar scale (small cars fit a smaller, lower rider). */
   seatPosition(carId: string, playerId: string): { x: number; y: number; z: number; ry: number; scale: number } | null;
+  /** Collision circles of every networked car within r of (x, z) (people on foot can't walk through cars). No allocation. */
+  solids(x: number, z: number, r: number, add: (x: number, z: number, r: number) => void, skip?: string | null): void;
   /** Strongest wall hit of my car since the last call (m/s), for screen shake. */
   takeImpact(): number;
   /** Car state as last received (driver, passengers...). */
@@ -87,6 +95,14 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
   let siren: ReturnType<typeof startSiren> = null;
   let impactAcc = 0, bonkCooldown = 0, lastLocalHonk = 0, lights = false, crashKj = 0;
   const idle: DriveInput = { throttle: 0, steer: 0, brake: false, honk: false };
+  // other cars my car can hit this frame (pooled)
+  const bodyPool: CarBody[] = [];
+  let nBodies = 0;
+  const addBody: AddBody = (tag, x, z, ry, vx, vz, mass, length, width) => {
+    const b = bodyPool[nBodies] ?? (bodyPool[nBodies] = { tag: 0, x: 0, z: 0, ry: 0, vx: 0, vz: 0, mass: 1, length: 1, width: 1 });
+    b.tag = tag; b.x = x; b.z = z; b.ry = ry; b.vx = vx; b.vz = vz; b.mass = mass; b.length = length; b.width = width;
+    nBodies++;
+  };
 
   // ---- dust / skid puffs: one instanced mesh for every car ----
   const puffMesh = new InstancedMesh(new SphereGeometry(1, 6, 4), toon(0xffffff, { opacity: 0.75 }), PUFFS);
@@ -319,7 +335,16 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
       for (const [id, c] of cars) {
         if (id === simId && sim) {
           const inp = input ?? idle;
-          crashKj += sim.step(dt, inp, collide);
+          // networked cars (tag -1: their own driver resolves their side; empty ones sit on the handbrake, twice as heavy)
+          nBodies = 0;
+          for (const [oid, o] of cars) {
+            if (oid === id || Math.abs(o.x - sim.x) > 14 || Math.abs(o.z - sim.z) > 14) continue;
+            const os = carSpec(o.model);
+            if (os) addBody(-1, o.x, o.z, o.ry, Math.sin(o.ry) * o.speed, Math.cos(o.ry) * o.speed, os.mass * (o.state.driver ? 1 : 2), os.length, os.width);
+          }
+          opts.bodies?.(sim.x, sim.z, 14, addBody);
+          crashKj += sim.step(dt, inp, collide, bodyPool, nBodies);
+          for (let k = 0; k < sim.nHits; k++) { const h = sim.hits[k]; if (h.tag >= 0) opts.knock?.(h.tag, h.jx, h.jz, h.px, h.pz); }
           c.x = sim.x; c.z = sim.z; c.ry = sim.ry; c.speed = sim.speed;
           if (sim.impact > 0) {
             impactAcc = Math.max(impactAcc, sim.impact);
@@ -375,11 +400,21 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
       const seats = c.mesh.seats, seat = seats[Math.min(idx, seats.length - 1)];
       c.mesh.root.updateMatrixWorld();
       // The chunky avatars stand 1.6 m: seated on the cushion their heads came out through the roof.
-      const roof = ROOF[c.model], scale = roof === undefined ? 1 : ROOF_SCALE;
+      // very low cars (sports, lowrider) shrink the rider further rather than sink their legs through the road
+      const roof = ROOF[c.model], scale = roof === undefined ? 1 : Math.min(ROOF_SCALE, (roof - ROOF_LINING - SEAT_FLOOR) / AVATAR_TOP);
       const y = roof === undefined ? seat.y : Math.min(seat.y - HIPS * scale, roof - ROOF_LINING - AVATAR_TOP * scale);
       _v.set(seat.x, y, seat.z);
       c.mesh.bodyRoll.localToWorld(_v);
       return { x: _v.x, y: _v.y, z: _v.z, ry: c.ry, scale };
+    },
+    solids(x, z, r, add, skip) {
+      for (const [id, c] of cars) {
+        if (id === skip || Math.abs(c.x - x) > r + 4 || Math.abs(c.z - z) > r + 4) continue;
+        const s = carSpec(c.model);
+        if (!s) continue;
+        const cr = s.width / 2, span = Math.max(0, s.length / 2 - cr), n = s.length < 3 ? 2 : s.length < 6 ? 3 : 4, fx = Math.sin(c.ry), fz = Math.cos(c.ry);
+        for (let i = 0; i < n; i++) { const o = -span + (2 * span * i) / (n - 1); add(c.x + fx * o, c.z + fz * o, cr); }
+      }
     },
     takeImpact() { const v = impactAcc; impactAcc = 0; return v; },
     state(id) { return cars.get(id)?.state; },

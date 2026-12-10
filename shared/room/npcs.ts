@@ -11,6 +11,7 @@ import { randomLook } from "../look";
 import { districtOf } from "../town";
 import { timeOfDay, type ClockModule } from "./clock";
 import type { TrafficModule } from "./traffic";
+import type { CarsModule } from "./cars";
 import type { CombatModule } from "./combat";
 import { WEAPON } from "../combat/weapons";
 import { num, quant, validLook, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
@@ -84,7 +85,8 @@ export class NpcsModule implements RoomModule {
   init(api: RoomApi) {
     this.api = api;
     this.world = {
-      blocked: townBlocked, road: onRoad, pos: (id) => api.player(id) ?? this.npcs.get(id), rng: () => api.rng(), district: districtOf,
+      // walkers go round cars too (the cars module is looked up lazily: it may be registered after this one)
+      blocked: (x, z, r) => townBlocked(x, z, r) || !!api.mod<CarsModule>("cars")?.blocks(x, z, r), road: onRoad, pos: (id) => api.player(id) ?? this.npcs.get(id), rng: () => api.rng(), district: districtOf,
       hour: () => { const c = api.mod<ClockModule>("clock"); return c ? timeOfDay(c.clock, api.now()).hour : 12; },
     };
   }
@@ -168,6 +170,7 @@ export class NpcsModule implements RoomModule {
     this.api.send(p.id, { t: "npc", ev: "promoted", id: n.id, local: m.local });
     // A punch goes through the scuffle module's rules (range, cooldown...), then lands via damage().
     if (m.reason === "punch") this.api.mod<ScuffleModule>("scuffle").handle(p, { t: "punch", target: n.id });
+    else if (m.reason === "car") { if (!this.api.mod<CarsModule>("cars")?.runOver(p, "npc", n.id)) scare(n, p.x, p.z, this.api.now()); }
     else if (m.reason !== "talk") scare(n, p.x, p.z, this.api.now());
     return true;
   }

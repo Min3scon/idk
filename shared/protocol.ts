@@ -20,6 +20,7 @@ import type { LifeClientMsg } from "./room/life";
 import type { TrafficInfo, TrafficServerMsg } from "./room/traffic";
 import type { LobbyClientMsg, LobbyServerMsg } from "./room/lobby";
 import type { InteriorsClientMsg, InteriorsServerMsg } from "./room/interiors";
+import type { InventoryClientMsg, InventoryServerMsg } from "./items";
 import type { WantedClientMsg, WantedServerMsg } from "./room/wanted";
 
 export interface Look {
@@ -331,6 +332,7 @@ export type ClientMsg =
   | LifeClientMsg
   | LobbyClientMsg
   | InteriorsClientMsg
+  | InventoryClientMsg
   | WantedClientMsg;
 
 // ---- server -> client ----
@@ -355,6 +357,7 @@ export type ServerMsg =
   | NpcsServerMsg
   | TrafficServerMsg
   | InteriorsServerMsg
+  | InventoryServerMsg
   | WantedServerMsg
   | LobbyServerMsg;
 

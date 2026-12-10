@@ -6,7 +6,6 @@ import { openNet } from "../../net";
 import { addXp, saveProfile } from "../../progress";
 import { openAchievements } from "../../ui/achievements";
 import { openCustomizer } from "../../ui/customize";
-import { createHud } from "../../ui/hud";
 import { closeOverlays } from "./hud";
 import { openCredits, openLobby, openPauseMenu, openSettings, openTitleScreen, type LobbyView } from "../../ui/menu";
 import { connectLocal } from "../../net/local";
@@ -68,11 +67,6 @@ async function join() {
   loading.classList.remove("on");
   const net = ctx.net;
   ctx.bus.emit("net", net);
-  ctx.hud = createHud(ctx.uiRoot, net, {
-    onEmote: (emoji) => net.send({ t: "emote", emoji }),
-    onCustomize: () => customize(false),
-    onInvite: invite,
-  });
   enterPhase();
 }
 
@@ -142,8 +136,11 @@ function togglePause() {
     pauseClose = null;
     ctx.modalOpen = false;
   };
+  const s = ctx.net.state, myId = ctx.net.myId;
   pauseClose = openPauseMenu(ctx.uiRoot, {
-    roomCode: ctx.net.state.code,
+    roomCode: s.code,
+    solo,
+    crew: s.players.map((p) => ({ name: p.name, color: p.look.color, host: p.id === s.hostId, you: p.id === myId, online: p.connected })),
     onResume: resume,
     onSettings: showSettings,
     onAchievements: () => {
@@ -302,7 +299,7 @@ export const menusSystem: System = {
     ctx = c;
   },
   update() {
-    if (ctx.net) ctx.hud?.update();
+
     if (ctx.input.pressed("pause") && !closeOverlays()) togglePause();
   },
   onMessage(m) {

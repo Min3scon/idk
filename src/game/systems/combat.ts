@@ -20,6 +20,7 @@ import { boomSound, emptySound, gunSound, hitSound, reloadSound } from "../../co
 import { npcOnRay, npcTarget, punchNpc } from "./npcs";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
+import { inv } from "../../hud/inventory";
 
 let ctx: GameCtx;
 let lastPunch = 0;
@@ -318,8 +319,8 @@ function updateWeapons(dt: number) {
   const down = myDownedUntil > 0;
   const onFoot = ctx.mode === "onFoot";
   const free = onFoot && !down && !ctx.knockedOut() && !ctx.carriedBy() && !ctx.panelTable && !ctx.modalOpen && !ctx.talking && !ctx.closeBoard && !ctx.challenge;
-  // Weapon wheel: hold Tab, move the mouse towards a weapon, let go.
-  const wantWheel = free && input.down("weaponWheel");
+  // Weapon wheel: hold Tab, move the mouse towards a weapon, let go. Once the hotbar is live, Tab is the backpack.
+  const wantWheel = free && input.down("weaponWheel") && !inv.live && !inv.fake;
   if (wantWheel !== wheelOpen) {
     if (!wantWheel && wheelSel >= 0) equip(WEAPON_IDS[wheelSel]);
     wheelOpen = wantWheel;
@@ -359,8 +360,8 @@ function updateWeapons(dt: number) {
   settle(g, w, net.serverNow());
   hud.status(held, g.mag, g.ammo, !!g.reloadUntil, Math.ceil(hp), Math.ceil(armour));
   const left = down ? Math.max(0, Math.ceil((myDownedUntil - net.serverNow()) / 1000)) : 0;
-  const text = down ? `YOU'RE FLAT!<small>Crawl to your crew: they hold E to pick you up. Wasted in ${left}…</small>` : "";
-  if (text !== lastDownText) { lastDownText = text; hud.downed(text || null); }
+  const text = down ? String(left) : "";
+  if (text !== lastDownText) { lastDownText = text; hud.downed(down ? left : null); }
 }
 
 // ---------------------------------------------------------------- fists, grabbing, KO (unchanged)
@@ -610,7 +611,7 @@ export const combatSystem: System = {
     else if (m.t === "arsenal") onArsenal(m);
     else if (m.t === "held") { if (m.id !== ctx.net.myId) ctx.avatarOf(m.id)?.setHeld(heldItem(m.weapon)); }
     else if (m.t === "revived") { upAgain(m.id); if (m.id === ctx.net.myId) { hp = m.hp; ctx.toast("Back on your feet!"); } }
-    else if (m.t === "wasted") { upAgain(m.id, m.x, m.z); if (m.id === ctx.net.myId) { hp = MAX_HP; armour = 0; ctx.toast("WASTED! You wake up at the hospital, a bit lighter in the pocket."); } }
+    else if (m.t === "wasted") { upAgain(m.id, m.x, m.z); if (m.id === ctx.net.myId) { hp = MAX_HP; armour = 0; hud.wasted(); } }
     else if (m.t === "welcome") onWelcome(m);
   },
 };
