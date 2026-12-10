@@ -182,7 +182,7 @@ export class Room {
       if (!this.hostId || !this.players.get(this.hostId)?.connected) this.hostId = id;
       this.o.send(null, { t: "join", player: pub(p) });
     }
-    const welcome = { t: "welcome", you: p.id, state: this.fullState(), serverTime: this.o.now() };
+    const welcome = { t: "welcome", you: p.id, state: { ...this.fullState(), money: p.cash }, serverTime: this.o.now() };
     for (const m of this.modules) Object.assign(welcome, m.welcome?.(p));
     this.o.send(p.id, welcome as Extract<ServerMsg, { t: "welcome" }>);
     this.sendState(); // hostId may have changed

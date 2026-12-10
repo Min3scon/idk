@@ -6,7 +6,7 @@
 import "../../ui/waypoint.css";
 import { BackSide, BufferAttribute, Color, ConeGeometry, CylinderGeometry, Group, Mesh, MeshBasicMaterial, PointLight, Quaternion, SphereGeometry, BoxGeometry, Vector3, type Material, type Object3D } from "three";
 import { RV_ID, RV_REALM, RV_ROOM, RV_ROOM_SOLIDS, RV_SCALE, RV_FLOOR, besideDoor, doorAction, realmDoor, toLocal, toWorld } from "../../../shared/rv";
-import { RV_SPOT } from "../../../shared/town";
+import { CITY_BOUNDS, RV_SPOT } from "../../../shared/town";
 import { load } from "../../assets/models";
 import { sfxBus } from "../../ui/sounds";
 import { createRvMesh, type RvMesh } from "../../vehicles/rv-mesh";
@@ -357,7 +357,8 @@ export const roverSystem: System = {
 
     if (waypoint) {
       const d = Math.hypot(CITY.x - me.x, CITY.z - me.z);
-      if (d < 150) { waypoint.remove(); waypoint = null; return; }
+      const inCity = me.x > CITY_BOUNDS.minX + 250 && me.x < CITY_BOUNDS.maxX && me.z > CITY_BOUNDS.minZ && me.z < CITY_BOUNDS.maxZ; // past the outskirts: you are there
+      if (d < 150 || inCity) { waypoint.remove(); waypoint = null; return; }
       waypoint.style.display = inside ? "none" : "";
       camera.getWorldDirection(_v);
       const rel = Math.atan2(CITY.x - me.x, CITY.z - me.z) - Math.atan2(_v.x, _v.z);

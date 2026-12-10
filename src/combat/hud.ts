@@ -62,7 +62,7 @@ export function createCombatHud() {
 </style>
 <div class="ouch"></div><div class="xh"><i class="d"></i><i></i><i></i><i></i><i></i></div><div class="hm"><i></i><i></i><i></i><i></i></div><div class="kill">FLATTENED!</div>
 <div class="down"><div class="c"><div class="ring"><svg viewBox="0 0 88 88"><circle cx="44" cy="44" r="36"/><circle cx="44" cy="44" r="36"/></svg><b></b></div><h2>YOU'RE DOWN</h2><p>Hang on. A crewmate can pick you up: they hold <kbd>E</kbd> next to you.</p></div></div>
-<div class="cash"><div class="chip"></div><h1>${[..."CASHED OUT"].map((ch, i) => `<span style="--i:${i}">${ch === " " ? "&nbsp;" : ch}</span>`).join("")}</h1><p>You wake up at the hospital. The bill came out of your pocket.</p></div>`;
+<div class="cash"><div class="chip"></div><h1></h1><p></p></div>`;
   document.body.append(root);
   const $ = <T extends HTMLElement>(s: string) => root.querySelector(s) as T;
   const xh = $(".xh"), hm = $(".hm"), kill = $(".kill"), ouch = $(".ouch"), down = $(".down");
@@ -81,6 +81,15 @@ export function createCombatHud() {
     const ticks = xh.querySelectorAll<HTMLElement>("i:not(.d)");
     const pos = [[-1.5, -g - L, 3, L], [-1.5, g, 3, L], [-g - L, -1.5, L, 3], [g, -1.5, L, 3]];
     ticks.forEach((t, i) => { const [x, y, w, h] = pos[i]; t.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px`; });
+  }
+
+  function card(title: string, line: string) {
+    down.classList.remove("on");
+    cash.querySelector("h1")!.innerHTML = [...title].map((ch, i) => `<span style="--i:${i}">${ch === " " ? "&nbsp;" : ch}</span>`).join("");
+    cash.querySelector("p")!.textContent = line;
+    restart(cash);
+    clearTimeout(cashT);
+    cashT = setTimeout(() => cash.classList.remove("on"), 4000);
   }
 
   return {
@@ -109,12 +118,9 @@ export function createCombatHud() {
       ringArc.style.strokeDashoffset = String(226 * (1 - left / downMax));
     },
     /** Wasted: our own "CASHED OUT" card (chip drop, letters slam, fade), about 4 s. */
-    wasted() {
-      down.classList.remove("on");
-      restart(cash);
-      clearTimeout(cashT);
-      cashT = setTimeout(() => cash.classList.remove("on"), 4000);
-    },
+    wasted() { card("CASHED OUT", "You wake up at the hospital. The bill came out of your pocket."); },
+    /** Busted: the same card, police edition. */
+    busted() { card("BUSTED!", "They took a cut of your cash and let you go on the station steps."); },
     /** The revive prompt, in the HUD's one prompt style (key E). */
     prompt(text: string | null, progress = 0) {
       setPrompt(text, "E", text ? progress : -1);

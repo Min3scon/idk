@@ -169,11 +169,12 @@ export class EconomyModule implements RoomModule {
     this.give(p.id, m.amount, "picked up cash");
   }
 
-  state(): Partial<RoomState> {
+  state(full = false): Partial<RoomState> {
     return {
       phase: this.phase, debt: this.debt, sharkHeat: this.sharkHeat, event: this.event,
       // Legacy fields the HUD reads until it is rewired: harmless values.
-      money: 0, target: 0, round: this.phase === "playing" ? 1 : 0, roundEndsAt: 0, savings: 0, brokeMode: false,
+      // money = MY cash: the welcome fills it in, wallet messages keep it; a broadcast must not reset it to 0
+      ...(full ? { money: 0 } : {}), target: 0, round: this.phase === "playing" ? 1 : 0, roundEndsAt: 0, savings: 0, brokeMode: false,
       stats: { won: 0, lost: 0, peak: 0, challenges: 0 }, bestRound: 0, endReason: "",
     };
   }

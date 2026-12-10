@@ -3,7 +3,7 @@
 // Draw calls at low quality: traffic 4 + townsfolk 5 + statics 2 + signs 1 + fountain drops 1 + speech bubble 1 = 14.
 // update() allocates nothing; everything is culled / recycled by distance from the viewer.
 import { CanvasTexture, Group, Mesh, Scene, Sprite, SpriteMaterial } from "three";
-import { overlaps } from "../../shared/colliders";
+import { overlaps, type Collider } from "../../shared/colliders";
 import { CASINO_EXIT, ROADS, isIndoors, townCollidersNear } from "../../shared/town";
 import { glow, toon } from "./materials";
 import { buildRoadGraph, merged, rng, roadClearance, type Parts } from "./townlife-geo";
@@ -23,6 +23,8 @@ export interface TownLife {
   traffic: Traffic;
   /** Solid circles (traffic cars, street gags) near (x, z). The returned array and its objects are reused: don't keep them. */
   solids(x: number, z: number, r: number): { x: number; z: number; r: number }[];
+  /** The solid street gags as colliders, so a driven car hits the fountain too (walkers use solids()). */
+  gagColliders: Collider[];
 }
 
 const SPECIAL_LINES: Record<SpecialKind, string[]> = {
@@ -154,8 +156,10 @@ export function createTownLife(scene: Scene, quality: "low" | "high", seed = 7, 
   // the street gags (hot dog cart, bus shelter, fountain...) are solid; the busker spot is a person, not a prop
   const GAG_R: Partial<Record<GagKind, number>> = { hotdog: 1.0, fortune: 0.7, payphone: 0.5, atm: 0.6, fountain: 2.6, busstop: 1.2, news: 0.6 };
   const gagSolids = (Object.keys(gagSpots) as GagKind[]).filter((k) => GAG_R[k]).map((k) => ({ x: gagSpots[k]!.x, z: gagSpots[k]!.z, r: GAG_R[k]! }));
+  const gagColliders: Collider[] = gagSolids.map((g) => ({ kind: "circle", x: g.x, z: g.z, r: g.r }));
   return {
     root,
+    gagColliders,
     peds,
     traffic,
     interactables: gags.interactables,

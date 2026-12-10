@@ -88,7 +88,7 @@ function renderCard(now: number) {
   card.innerHTML = `<div class="hs-h">🚀 ROCKET ROVER</div>${rr}${wheel}` +
     `<div class="hs-row hs-stakes">${STAKES.map((s) => `<button class="mp-btn${s === stake ? " hs-on" : ""}" data-act="stake" data-s="${s}">${short(s)}</button>`).join("")}</div>` +
     `<div class="hs-jp">JACKPOT ${$(h.pot)}</div>${heat >= HEATER ? `<div class="hs-heat">🔥 ON A HEATER ×${heat}</div>` : ""}` +
-    (inHighLimit(ctx.me.x, ctx.me.z) ? `<div class="hs-sub">High-limit room · min bet $1,000</div>` : "");
+    (inHighLimit(ctx.me.x, ctx.me.z) ? `<div class="hs-sub">High-limit room · $50k+ wallets only</div>` : "");
 }
 
 export const houseSystem: System = {
@@ -101,6 +101,7 @@ export const houseSystem: System = {
     ctx.scene.add(flames);
     card = document.createElement("div");
     card.className = "hs-card";
+    card.dataset.zone = "house"; // __ll.uiOverlaps() checks it against the money stack
     card.hidden = true;
     ctx.uiRoot.appendChild(card);
     card.addEventListener("pointerdown", (e) => {

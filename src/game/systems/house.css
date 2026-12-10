@@ -1,5 +1,5 @@
 /* The House (ticket 19): the shared-games card (top right inside the casino). Buttons reuse the machine panel's .mp-btn. */
-.hs-card { position: absolute; top: 76px; right: 12px; width: 268px; padding: 10px 12px; border-radius: 14px; background: rgba(18, 8, 24, .88); border: 2px solid #f2c230; color: #fff; font: 600 13px/1.35 system-ui, sans-serif; box-shadow: 0 6px 24px #0008; pointer-events: auto; z-index: 5; }
+.hs-card { position: absolute; top: 100px; /* under the money stack (cash, bank, crew debt) */ right: 12px; width: 268px; padding: 10px 12px; border-radius: 14px; background: rgba(18, 8, 24, .88); border: 2px solid #f2c230; color: #fff; font: 600 13px/1.35 system-ui, sans-serif; box-shadow: 0 6px 24px #0008; pointer-events: auto; z-index: 5; }
 .hs-card[hidden] { display: none; }
 .hs-h { font-weight: 900; letter-spacing: .04em; color: #3ff6ff; margin-top: 4px; display: flex; justify-content: space-between; }
 .hs-t { color: #ffd23f; }

@@ -66,7 +66,7 @@ export const wantedSystem: System = {
     if (m.t === "busted" && m.id === ctx.net.myId) {
       Object.assign(ctx.me, { x: m.x, z: m.z, vx: 0, vz: 0 });
       ctx.cam.snap = true;
-      ctx.toast("BUSTED! They took a cut of your cash and let you go on the station steps.");
+      // the BUSTED! card is the combat HUD's (combat.ts), like CASHED OUT
     }
   },
 };
