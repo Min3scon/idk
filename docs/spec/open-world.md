@@ -1,4 +1,4 @@
-# Spec: Lucky Lobby goes open world
+# Spec: House Money (Lucky Lobby goes open world)
 
 Status: building (integration branch `jack/open-world`). Owner: Jack. Written 2026-12-09.
 Glossary: `docs/spec/GLOSSARY.md`. Decisions with reasons: `docs/spec/DECISIONS.md`.

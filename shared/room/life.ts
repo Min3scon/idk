@@ -1,0 +1,132 @@
+// Ambient people on the host (ADR 0011 supersedes 0001's "ambient is local"): the street crowd near every player is
+// made of real networked NPCs, so friends see the same people doing the same things. Each person comes from a seed:
+// job by district, uniform, temperament, armed or not (shared/npc/life.ts). People walk, stop to do something that
+// fits the hour (phone, sitting, window shopping), stand chatting in little groups, and react to what they see
+// (shared/npc/sim.ts react / provoke). Far from everyone they are removed; new ones appear out of sight.
+// Talk: npc_talk {id} within 3.5 m -> they stop, face you and say something that fits them and what you did to them.
+
+import type { ClientMsg, Look } from "../protocol";
+import { randomLook } from "../look";
+import { buildRoadGraph, edgeLookup } from "../roadgraph";
+import { ROADS, districtOf, onRoad, townBlocked, type District } from "../town";
+import { crowdAt, dress, personFor, seeded, talkLine, type Job, type Person } from "../npc/life";
+import { npcName, type Npc } from "../npc/sim";
+import { timeOfDay, type ClockModule } from "./clock";
+import { NPC_CAP, type NpcsModule } from "./npcs";
+import type { Player, RoomApi, RoomModule } from "./module";
+
+export type LifeClientMsg = { t: "npc_talk"; id: string };
+
+/** Street people per player at the busiest hour (shared by players standing near each other). */
+export const PEDS_PER_PLAYER = 22;
+export const LIFE_R = 110;
+/** New people appear at least this far from every player (behind the fog, round corners). */
+export const SPAWN_MIN = 45;
+export const DESPAWN_R = 135;
+export const TALK_RANGE = 3.5;
+/** NPC slots kept free for cops, carjacked drivers and the people inside buildings. */
+export const RESERVED = 24;
+
+/** Who a seed is: their life, their clothes for the job and their name. */
+export function citizen(seed: number, district: District, job?: Job): { person: Person; look: Look; name: string } {
+  const p = personFor(seed, district), r = seeded(seed);
+  if (job) p.job = job;
+  return { person: p, look: dress(randomLook(r), p.job), name: npcName(r) };
+}
+
+const CALM = new Set(["walk", "idle", "busy"]);
+
+export class LifeModule implements RoomModule {
+  name = "life";
+  private api!: RoomApi;
+  private g = buildRoadGraph(ROADS);
+  private near = edgeLookup(this.g);
+  private lastPop = 0;
+  private talkAt = new Map<string, number>();
+  /** Ids of the street people this module looks after. */
+  readonly ambient = new Set<string>();
+
+  init(api: RoomApi) { this.api = api; }
+
+  hour(): number {
+    const c = this.api.mod<ClockModule>("clock");
+    return c ? timeOfDay(c.clock, this.api.now()).hour : 12;
+  }
+
+  /** A new person at (x, z) with a life (job from the district unless given). ambient = the street crowd (despawns). */
+  person(x: number, z: number, ry: number, o: { job?: Job; ambient?: boolean; seed?: number } = {}): Npc | null {
+    const npcs = this.api.mod<NpcsModule>("npcs");
+    const c = citizen(o.seed ?? Math.floor(this.api.rng() * 2 ** 31), districtOf(x, z), o.job);
+    const n = npcs?.spawn("ped", x, z, { ry, look: c.look, name: c.name });
+    if (!n) return null;
+    n.person = c.person;
+    n.brave = c.person.temper === "brave";
+    if (o.ambient !== false) this.ambient.add(n.id);
+    return n;
+  }
+
+  tick(now: number) {
+    if (now - this.lastPop < 1000) return;
+    this.lastPop = now;
+    const npcs = this.api.mod<NpcsModule>("npcs");
+    if (!npcs) return;
+    const players: Player[] = [];
+    for (const p of this.api.players()) if (p.connected && !p.realm) players.push(p);
+    for (const id of this.ambient) {
+      const n = npcs.get(id);
+      if (!n) { this.ambient.delete(id); continue; }
+      if (CALM.has(n.mood) && !players.some((p) => Math.hypot(p.x - n.x, p.z - n.z) < DESPAWN_R)) { npcs.remove(id); this.ambient.delete(id); }
+    }
+    const want = Math.round(PEDS_PER_PLAYER * crowdAt(this.hour()));
+    for (const p of players) {
+      let have = 0;
+      for (const id of this.ambient) { const n = npcs.get(id)!; if (Math.hypot(n.x - p.x, n.z - p.z) < DESPAWN_R) have++; } // everyone still kept counts
+      for (let k = 0; k < 3 && have < want && npcs.count() < NPC_CAP - RESERVED; k++) have += this.spawnNear(p, players, now) || want; // no spot: try next second
+    }
+  }
+
+  /** Someone (or a little group chatting) on a sidewalk 45-110 m from p and out of everyone's face. */
+  private spawnNear(p: Player, players: Player[], now: number): number {
+    const rng = () => this.api.rng();
+    for (let tries = 0; tries < 6; tries++) {
+      const cand = this.near(p.x, p.z, LIFE_R);
+      if (!cand.length) return 0;
+      const E = this.g.edges[cand[Math.floor(rng() * cand.length)]], A = this.g.nodes[E.a];
+      const s = rng() * E.len, side = rng() < 0.5 ? 1 : -1, off = E.width / 2 + 1.6;
+      const x = A.x + E.dx * s - E.dz * off * side, z = A.z + E.dz * s + E.dx * off * side;
+      const d = Math.hypot(x - p.x, z - p.z);
+      if (d < SPAWN_MIN || d > LIFE_R || players.some((o) => Math.hypot(o.x - x, o.z - z) < SPAWN_MIN) || townBlocked(x, z, 0.6) || onRoad(x, z)) continue;
+      const group = rng() < 0.22 ? (rng() < 0.3 ? 3 : 2) : 1, sg = rng() < 0.5 ? 1 : -1, hx = E.dx * sg, hz = E.dz * sg;
+      let made = 0;
+      for (let i = 0; i < group; i++) {
+        const a = (i / group) * Math.PI * 2, gx = group > 1 ? x + Math.sin(a) * 0.85 : x, gz = group > 1 ? z + Math.cos(a) * 0.85 : z;
+        const n = this.person(gx, gz, Math.atan2(hx, hz));
+        if (!n) break;
+        made++;
+        if (group > 1) { n.mood = "busy"; n.anim = i === 0 || rng() < 0.5 ? "chat" : "idle"; n.until = now + 20_000 + rng() * 40_000; n.ry = Math.atan2(x - gx, z - gz); }
+        else { n.mood = "walk"; n.anim = "walk"; n.hx = hx; n.hz = hz; n.until = now + 6000 + rng() * 10_000; }
+      }
+      return made;
+    }
+    return 0;
+  }
+
+  handle(p: Player, m: ClientMsg): boolean {
+    if (m.t !== "npc_talk") return false;
+    const npcs = this.api.mod<NpcsModule>("npcs"), n = typeof m.id === "string" ? npcs?.get(m.id) : undefined, now = this.api.now();
+    if (!n || n.mood === "dead" || n.mood === "ko" || Math.hypot(n.x - p.x, n.z - p.z) > TALK_RANGE) return true;
+    if (now - (this.talkAt.get(p.id) ?? -Infinity) < 1200) return true;
+    this.talkAt.set(p.id, now);
+    const mem = n.mem?.[p.id] ?? null, rng = () => this.api.rng();
+    const text = talkLine(n.person ?? { job: n.kind === "cop" ? "police" : "local", temper: "chill", armed: false, cash: 0 }, mem, this.hour(), rng);
+    if (CALM.has(n.mood)) { // stop, face you and talk (or back off if you've been trouble)
+      n.mood = "busy"; n.anim = mem && mem !== "talked" ? "handsUp" : "chat"; n.until = Math.max(n.until === Infinity ? Infinity : 0, now + 5000);
+      if (!n.y) n.ry = Math.atan2(p.x - n.x, p.z - n.z);
+    }
+    if (!mem) (n.mem ??= {})[p.id] = "talked";
+    npcs!.say(n.id, text);
+    return true;
+  }
+
+  onLeave(p: Player) { this.talkAt.delete(p.id); }
+}

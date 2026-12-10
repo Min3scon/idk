@@ -21,7 +21,7 @@ export interface TownLife {
   peds: Peds;
   /** Ambient traffic and parked cars: find / hold / release one to steal it (car_promote), panic, lights. */
   traffic: Traffic;
-  /** Solid circles (traffic cars) near (x, z). The returned array and its objects are reused: don't keep them. */
+  /** Solid circles (traffic cars, street gags) near (x, z). The returned array and its objects are reused: don't keep them. */
   solids(x: number, z: number, r: number): { x: number; z: number; r: number }[];
 }
 
@@ -133,7 +133,9 @@ export function createTownLife(scene: Scene, quality: "low" | "high", seed = 7, 
   const r = rng(seed);
   const traffic = createTraffic(graph, Math.round((hi ? 20 : 12) * density), rng(seed * 31 + 1), hi, home, quality);
   const peds = createPeds({
-    graph, roads: ROADS, count: Math.round((hi ? 40 : 26) * density), rand: rng(seed * 17 + 3), castShadow: hi, home,
+    // No local walkers any more: the street crowd is real networked people from the host (ADR 0011); the gag
+    // characters (preacher, vendor, busker...) stay here.
+    graph, roads: ROADS, count: 0, rand: rng(seed * 17 + 3), castShadow: hi, home,
     blocked: (x, z) => blocked(x, z, 0.4), specials, groups, stat,
   });
   const gags = createGags(gagSpots, stat, glowP);
@@ -149,6 +151,9 @@ export function createTownLife(scene: Scene, quality: "low" | "high", seed = 7, 
   const lineIdx: Record<string, number> = {};
 
   const out: { x: number; z: number; r: number }[] = [];
+  // the street gags (hot dog cart, bus shelter, fountain...) are solid; the busker spot is a person, not a prop
+  const GAG_R: Partial<Record<GagKind, number>> = { hotdog: 1.0, fortune: 0.7, payphone: 0.5, atm: 0.6, fountain: 2.6, busstop: 1.2, news: 0.6 };
+  const gagSolids = (Object.keys(gagSpots) as GagKind[]).filter((k) => GAG_R[k]).map((k) => ({ x: gagSpots[k]!.x, z: gagSpots[k]!.z, r: GAG_R[k]! }));
   return {
     root,
     peds,
@@ -169,6 +174,10 @@ export function createTownLife(scene: Scene, quality: "low" | "high", seed = 7, 
       bubble.sprite.visible = !!k;
       if (k) bubble.sprite.position.set(at.x, at.y + Math.sin(t * 6) * 0.04, at.z);
     },
-    solids(x, z, rr) { out.length = 0; traffic.solids(x, z, rr, out); return out; },
+    solids(x, z, rr) {
+      out.length = 0; traffic.solids(x, z, rr, out);
+      for (const g of gagSolids) if (Math.abs(g.x - x) < rr + g.r && Math.abs(g.z - z) < rr + g.r) out.push(g);
+      return out;
+    },
   };
 }

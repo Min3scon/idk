@@ -1,4 +1,4 @@
-# Asset pipeline: Blender models for Lucky Lobby
+# Asset pipeline: Blender models for House Money
 
 Jack asked for models made in Blender (through the Blender MCP) that "look insane". This is how.
 

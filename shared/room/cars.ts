@@ -4,6 +4,7 @@
 
 import type { CarOwner, CarState, ClientMsg, Look, RoomState } from "../protocol";
 import { TOWN_BOUNDS, DEALERSHIP, nearestRoad } from "../town";
+import { RUN_OVER_MIN, carHits, runOverDamage } from "../cars";
 import { AMBIENT_MODELS, CAR_CAP, CAR_ENTER_RANGE, CAR_RESALE, MAX_CAR_SPEED, MAX_CARS, carExitSpot, carSpec, type CarModel } from "../cars";
 import { CAR_HP } from "../combat/weapons";
 import { clamp, num, pub, quant, validLook, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
@@ -14,6 +15,8 @@ import type { NpcsModule } from "./npcs";
 import type { CombatModule } from "./combat";
 import type { CrimeKind } from "./npcs";
 import type { WantedModule } from "./wanted";
+import type { LifeModule } from "./life";
+import type { TrafficModule } from "./traffic";
 
 export type CarsClientMsg =
   /** Dealership: buy a car with the shared wallet (stand in the showroom). */
@@ -27,9 +30,11 @@ export type CarsClientMsg =
   | { t: "car_move"; x: number; z: number; ry: number; speed: number }
   /** Driver only: impact energy (kJ) my car took since the last report. */
   | { t: "car_crash"; kj: number }
+  /** Driver only: my car hit this player / networked NPC (the host checks speed and reach, then hurts and flings them). */
+  | { t: "car_hit"; kind: "player" | "npc"; id: string }
   /** Take ambient car `local` (my traffic / parked car): it becomes a world car and I get in. occupied = someone was driving it
    *  (carjack); locked = I smashed a window first (may set the alarm off). */
-  | { t: "car_promote"; local: number; model: CarModel; color: string; x: number; z: number; ry: number; speed: number; occupied: boolean; driverLook?: Look; locked: boolean }
+  | { t: "car_promote"; local: number; model: CarModel; color: string; x: number; z: number; ry: number; speed: number; occupied: boolean; driverLook?: Look; locked: boolean; /** A host traffic car (its model, spot and driver are the host's, not the sender's). */ tid?: number }
   | { t: "honk" }
   /** Phone: pay the mechanic MECHANIC_FEE cash to bring the nearest parked crew car to the road next to you. */
   | { t: "car_deliver" };
@@ -59,7 +64,7 @@ export const ALARM_MS = 20_000;
 export const ALARM_ODDS = 0.6;
 /** Slack for a moving car (it rolls on a little after you grabbed it on your screen). */
 const PROMOTE_SLACK = 3;
-const MSGS = new Set<string>(["buy_car", "sell_car", "car_enter", "car_exit", "car_move", "car_crash", "car_promote", "honk", "car_deliver"]);
+const MSGS = new Set<string>(["buy_car", "sell_car", "car_enter", "car_exit", "car_move", "car_crash", "car_hit", "car_promote", "honk", "car_deliver"]);
 /** Phone: what the mechanic charges (cash) to bring a parked crew car to the road next to you. */
 export const MECHANIC_FEE = 50;
 
@@ -142,6 +147,49 @@ export class CarsModule implements RoomModule {
     return this.cars.values();
   }
 
+  /** True if a body of radius r at (x, z) would stand inside a car (NPC walkers go round parked and moving cars). */
+  blocks(x: number, z: number, r: number): boolean {
+    for (const c of this.cars.values()) {
+      if (Math.abs(c.x - x) > 6 || Math.abs(c.z - z) > 6) continue;
+      const s = carSpec(c.model);
+      if (s && carHits(c.x, c.z, c.ry, s.length, s.width, x, z, r)) return true;
+    }
+    return false;
+  }
+
+  private hitAt = new Map<string, number>();
+  private flings: { kind: "player" | "npc"; id: string; by: string; dmg: number; dx: number; dz: number; at: number }[] = [];
+  /** Driver p says their car hit someone. Checks: p drives a working car, it is going at least RUN_OVER_MIN, the target is
+   *  at the car (slack for lag grows with speed), once per target per 0.8 s. The hit lands a beat later (a just-promoted
+   *  pedestrian's body exists on every screen by then) as damage plus a fling along the car's motion. */
+  runOver(p: Player, kind: "player" | "npc", id: string): boolean {
+    const car = p.inCar ? this.cars.get(p.inCar) : undefined;
+    if (!car || car.driver !== p.id || car.wreck || typeof id !== "string") return false;
+    const speed = Math.abs(car.speed), spec = carSpec(car.model);
+    if (!spec || speed < RUN_OVER_MIN) return false;
+    const t = kind === "player" ? this.api.player(id) : kind === "npc" ? this.api.mod<NpcsModule>("npcs")?.get(id) : undefined;
+    if (!t || (kind === "player" && (id === p.id || (t as Player).inCar))) return false;
+    if (!carHits(car.x, car.z, car.ry, spec.length, spec.width, t.x, t.z, 0.45 + 2 + speed * 0.25)) return false;
+    const now = this.api.now();
+    if (now - (this.hitAt.get(id) ?? 0) < 800) return false;
+    if (this.hitAt.size > 200) this.hitAt.clear();
+    this.hitAt.set(id, now);
+    const sg = car.speed < 0 ? -1 : 1, fling = Math.min(2.5, speed / 8);
+    this.flings.push({ kind, id, by: p.id, dmg: runOverDamage(speed, spec.mass), dx: Math.sin(car.ry) * sg * fling, dz: Math.cos(car.ry) * sg * fling, at: now + 150 });
+    return true;
+  }
+
+  private landFlings(now: number) {
+    for (let i = this.flings.length - 1; i >= 0; i--) {
+      const f = this.flings[i];
+      if (now < f.at) continue;
+      this.flings.splice(i, 1);
+      if (f.kind === "npc") { this.api.mod<NpcsModule>("npcs")?.damage(f.id, f.dmg, f.by, "car", { x: f.dx, z: f.dz }); continue; }
+      const v = this.api.player(f.id);
+      if (v) this.api.mod<CombatModule>("combat")?.damage(v, f.dmg, this.api.player(f.by) ?? null, "fists", "body", f.dx, f.dz, true);
+    }
+  }
+
   snapshot(me: Player, out: SnapshotBuilder) {
     out.cars = [...this.cars.values()]
       .filter((c) => Math.hypot(c.x - me.x, c.z - me.z) <= CAR_VIEW)
@@ -190,6 +238,7 @@ export class CarsModule implements RoomModule {
   despawn(id: string) { const c = this.cars.get(id); if (c) this.remove(c); }
 
   tick(now: number) {
+    if (this.flings.length) this.landFlings(now);
     for (const c of [...this.cars.values()]) {
       if (c.hp === 0 && !c.wreck && now >= c.burnAt) this.explode(c, now);
       else if (c.wreck && c.id !== RV_ID && now - c.wreckAt >= WRECK_MS) this.remove(c);
@@ -269,6 +318,12 @@ export class CarsModule implements RoomModule {
     const now = this.api.now();
     const err = (s: string) => this.api.error(p.id, s);
     if (!num(m.x) || !num(m.z) || !num(m.ry) || !Number.isInteger(m.local) || m.local < 0 || m.local > 1e6) return;
+    if (m.tid !== undefined && !Number.isInteger(m.tid)) return;
+    const traffic = this.api.mod<TrafficModule>("traffic"), tc = m.tid !== undefined ? traffic?.get(m.tid) : undefined;
+    if (m.tid !== undefined) {
+      if (!tc) return err("It drove off");
+      m = { ...m, model: tc.model, color: tc.color, x: tc.x, z: tc.z, ry: Math.atan2(tc.fx, tc.fz), speed: tc.v, occupied: true, locked: false };
+    }
     if (!AMBIENT_MODELS.includes(m.model)) return;
     if (p.inCar || p.seat || p.challenge || p.carrying || p.carriedBy || p.koUntil > now) return;
     const spec = carSpec(m.model)!;
@@ -286,6 +341,7 @@ export class CarsModule implements RoomModule {
       this.remove(old);
     }
     this.promotedAt.set(p.id, now);
+    if (tc) traffic!.take(tc.id);
     const x = clamp(m.x, TOWN_BOUNDS.minX, TOWN_BOUNDS.maxX), z = clamp(m.z, TOWN_BOUNDS.minZ, TOWN_BOUNDS.maxZ);
     const color = spec.colors.includes(m.color) ? m.color : spec.colors[0];
     const car = this.add({ model: spec.model, color, x, z, ry: m.ry % (Math.PI * 2), driver: null, passengers: [], owner: "world" as CarOwner, hp: CAR_HP, speed: 0, lastMoveAt: now });
@@ -304,11 +360,14 @@ export class CarsModule implements RoomModule {
       this.api.send(null, { t: "car_fx", car: car.id, fx: "jack" });
       const npcs = this.api.mod<NpcsModule>("npcs");
       const spot = carExitSpot(car, spec, 0);
-      const n = npcs?.spawn("ped", spot.x, spot.z, { ry: car.ry + Math.PI / 2, look: validLook(m.driverLook) ?? undefined });
+      // A traffic car's driver is a person with a life (job, temperament, maybe armed); they react to you by it.
+      const life = this.api.mod<LifeModule>("life");
+      const n = tc && life ? life.person(spot.x, spot.z, car.ry + Math.PI / 2) : npcs?.spawn("ped", spot.x, spot.z, { ry: car.ry + Math.PI / 2, look: validLook(m.driverLook) ?? undefined });
+      if (n && tc) { n.person = tc.driver.person; n.look = tc.driver.look; n.name = tc.driver.name; n.brave = tc.driver.person.temper === "brave"; }
       const dx = spot.x - x, dz = spot.z - z, d = Math.hypot(dx, dz) || 1;
       if (n) {
-        npcs!.damage(n.id, 5, p.id, "punch", { x: dx / d, z: dz / d });
-        this.api.send(null, { t: "npc", ev: "say", id: n.id, text: JACKED[Math.floor(this.api.rng() * JACKED.length)] });
+        const line = npcs!.jackedOut(n.id, p, dx / d, dz / d);
+        this.api.send(null, { t: "npc", ev: "say", id: n.id, text: line ?? JACKED[Math.floor(this.api.rng() * JACKED.length)] });
       }
     }
     this.crime(m.occupied ? "carjack" : "car_theft", x, z, p.id);
@@ -375,6 +434,9 @@ export class CarsModule implements RoomModule {
       }
       case "car_exit":
         if (p.inCar) this.leaveCar(p);
+        return;
+      case "car_hit":
+        if (msg.kind === "player" || msg.kind === "npc") this.runOver(p, msg.kind, msg.id);
         return;
       case "car_crash": {
         const car = p.inCar ? this.cars.get(p.inCar) : undefined;
