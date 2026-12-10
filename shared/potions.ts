@@ -2,7 +2,7 @@
 // Pure data + rules; the host module (shared/room/potions.ts) enforces them. Every name here is made up and
 // harmless (fizzy pop with silly side effects, no real substances). Play money only.
 
-import type { ItemId } from "./items";
+import { ITEMS, type ItemId } from "./items";
 import type { Look } from "./protocol";
 
 /** Silly side effects; pct is the value multiplier in percent (Schedule 1: +10..+60, a few duds at 0). */
@@ -58,8 +58,38 @@ export const CAULDRON_COST = 750;
 export const DELIVERY = 1.5;
 export const supplyPrice = (value: number) => Math.ceil(value * DELIVERY);
 
-/** What a bottle carries in its item data (bottles with different data never stack). */
-export interface PotionData { name: string; base: BaseId; effects: EffectId[]; value: number; [k: string]: unknown }
+/** What a bottle carries in its item data (bottles with different data never stack). q = quality tier (QUALITY index),
+ *  color = bottle colour (BOTTLES), fancy = fancy bottle (EMP1). */
+export interface PotionData { name: string; base: BaseId; effects: EffectId[]; value: number; q?: number; color?: string; fancy?: boolean; [k: string]: unknown }
+
+// ---------------------------------------------------------------- quality, names, bottles (EMP1)
+/** Quality tiers (Schedule 1: quality decides who buys, not the fair price). Beating a regular's standard pays more. */
+export const QUALITY = ["Flat", "Fine", "Good", "Great", "Legendary"] as const;
+export const stars = (q: number) => "★".repeat(q + 1);
+/** Premium mix-ins (worth $18+ at the shop) lift a batch a tier. */
+export const isPremium = (id: ItemId) => (ITEMS[id]?.value ?? 0) >= 18;
+/** stir 0..1 gives up to 2 tiers, lab gear 2+ pieces 1 more (4+: 2), a premium mix-in 1 more. */
+export function brewQuality(stir: number, gear: number, mix: readonly ItemId[]): number {
+  return Math.max(0, Math.min(QUALITY.length - 1, Math.round(Math.max(0, Math.min(1, stir)) * 2) + (gear >= 4 ? 2 : gear >= 2 ? 1 : 0) + (mix.some(isPremium) ? 1 : 0)));
+}
+/** Bottle colours (cosmetic) and the fancy bottle: costs FANCY_COST each, +FANCY_PCT% value (customers like a nice bottle). */
+export const BOTTLES = ["#8a5cf0", "#ff4f8b", "#2bb3a3", "#ffb830", "#5ad1ff", "#7ed957"] as const;
+export const FANCY_COST = 3, FANCY_PCT = 15;
+
+/** One crew recipe (order matters: mix-ins transform what's already in). */
+export const recipeKey = (base: BaseId, mix: readonly ItemId[]) => base + ":" + mix.join(",");
+const ADJ: Record<EffectId, string> = {
+  bouncy: "Boingy", glowing: "Glowy", giggly: "Giggly", squeaky: "Squeaky", hiccups: "Hiccupy", burps: "Burpy", moonwalk: "Groovy", zoomies: "Zoomy",
+  cold_feet: "Frosty", toast: "Toasty", rainbow: "Rainbow", floaty: "Floaty", dragon: "Dragon", grumpy: "Grumpy", sneezy: "Sneezy",
+};
+const NOUN: Partial<Record<ItemId, string>> = {
+  glowberry: "Berry", thunder_tabs: "Thunder", moon_salt: "Moon", pickle_brine: "Pickle", bubblegum: "Bubble", cosmic_dust: "Comet", honey: "Honey", ghost_pepper: "Pepper", herb: "Mint", shroom: "Toadstool",
+};
+/** The same funny name on every screen for the same recipe (Schedule 1 names mixes from their ingredients). */
+export function autoName(base: BaseId, mix: readonly ItemId[], effects: readonly EffectId[]): string {
+  const adj = ADJ[effects[effects.length - 1]] ?? "Fizzy", noun = mix.length ? NOUN[mix[mix.length - 1]] ?? "Mystery" : "";
+  return [adj, noun, BASES[base].name].filter(Boolean).join(" ");
+}
 
 /** One mix-in: its transforms first (only onto effects not already there), then its own effect if new. */
 export function mixIn(effects: EffectId[], ing: ItemId): EffectId[] {
@@ -93,6 +123,8 @@ export interface Customer {
   next: number;
   /** Player id they text (the last one who dealt with them). */
   contact: string;
+  /** EMP1: quality standard (QUALITY index they need); beating it pays more, below it they pay much less. */
+  std?: number;
   /** EMP1: met on the street: they keep that look (and name) when they come to meet you. */
   look?: Look;
   /** The street NPC they were (not saved). */
@@ -112,14 +144,16 @@ export const matches = (c: Pick<Customer, "likes">, effects: readonly EffectId[]
 /** A first-timer keeps buying if the sample has a favourite effect or is a proper 3+ effect brew. */
 export const likesSample = (c: Pick<Customer, "likes">, effects: readonly EffectId[]) => matches(c, effects) > 0 || effects.length >= 3;
 
-/** Most they pay per bottle: fair price (capped by their budget) + 10% markup, up to +60% more at full loyalty, +10% per favourite effect. */
-export const limitPer = (c: Pick<Customer, "likes" | "budget" | "loyalty">, value: number, effects: readonly EffectId[]) =>
-  (Math.min(value, c.budget) * (110 + 50 * c.loyalty + 10 * matches(c, effects))) / 100;
+/** Most they pay per bottle: fair price (capped by their budget) + 10% markup, up to +60% more at full loyalty, +10% per favourite effect;
+ *  with a quality q (EMP1): below their standard 60% of that, above it +15% per tier. */
+export const limitPer = (c: Pick<Customer, "likes" | "budget" | "loyalty" | "std">, value: number, effects: readonly EffectId[], q?: number) =>
+  (Math.min(value, c.budget) * (110 + 50 * c.loyalty + 10 * matches(c, effects))) / 100 * qualityK(c.std ?? 0, q);
+export const qualityK = (std: number, q?: number) => q === undefined ? 1 : q < std ? 0.6 : 1 + 0.15 * (q - std);
 
 export type Reply = { kind: "accept" } | { kind: "counter"; price: number } | { kind: "refuse" };
 /** An offer for qty bottles: within the limit = yes; up to 35% over = a counteroffer (once); more = no. */
-export function respond(c: Customer, offer: number, qty: number, value: number, effects: readonly EffectId[], countered: boolean): Reply {
-  const max = limitPer(c, value, effects) * qty;
+export function respond(c: Customer, offer: number, qty: number, value: number, effects: readonly EffectId[], countered: boolean, q?: number): Reply {
+  const max = limitPer(c, value, effects, q) * qty;
   if (offer <= max) return { kind: "accept" };
   if (!countered && offer <= max * 1.35) return { kind: "counter", price: Math.max(5, Math.floor(max / 5) * 5) };
   return { kind: "refuse" };

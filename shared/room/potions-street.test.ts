@@ -9,8 +9,9 @@ import type { InventoryModule } from "./inventory";
 import type { NpcsModule } from "./npcs";
 import type { LifeModule } from "./life";
 import type { WantedModule } from "./wanted";
-import { SIP_MS, type PotionEvent, type PotionsModule } from "./potions";
-import { RANKS, streetReply, type PotionData } from "../potions";
+import { NEW_RECIPE_REP, SIP_MS, type PotionEvent, type PotionsModule } from "./potions";
+import { FANCY_COST, RANKS, streetReply, type PotionData } from "../potions";
+import { RV_BREW } from "../rv";
 import type { Temper } from "../npc/life";
 
 const look: Look = { color: "#5ad1ff", hat: "cap", outfit: "tee", accessory: "none" };
@@ -135,4 +136,24 @@ test("rank: rep opens ranks with a crew-wide feed line and a story event", () =>
   s.pots.addRep(RANKS[1].rep);
   assert.ok(s.of("feed", null).some((m) => m.text.includes(RANKS[1].name)));
   assert.ok(s.events.some((e) => e.ev === "rank" && e.rank === 1));
+});
+
+test("mixing: a new recipe is a crew discovery with an auto name; fancy bottles cost a little and sell for more", () => {
+  const s = setup();
+  Object.assign(s.pl(s.a), { x: RV_BREW.x, z: RV_BREW.z });
+  s.inv.add(s.a, "glowberry", 2);
+  s.inv.add(s.a, "thunder_tabs", 2);
+  s.room.handle(s.a, { t: "potion_brew", base: "fizz", mix: ["glowberry", "thunder_tabs"], name: "", q: 1, color: "#ff4f8b" });
+  assert.ok(s.of("feed", null).some((m) => m.text.includes("discovered a new recipe: Zoomy Thunder Fizz")), "everyone hears about it");
+  assert.equal(s.pots.rep, NEW_RECIPE_REP);
+  assert.ok(s.events.some((e) => e.ev === "recipe") && s.events.some((e) => e.ev === "brew" && e.first && e.firstMix));
+  const plain = (s.inv as unknown as { bags: Map<string, { slots: ({ data?: Record<string, unknown> } | null)[] }> }).bags.get(s.a)!.slots.find((x) => x?.data?.name === "Zoomy Thunder Fizz")!.data as PotionData;
+  assert.equal(plain.color, "#ff4f8b");
+  const cash = s.pl(s.a).cash;
+  s.room.handle(s.a, { t: "potion_brew", base: "fizz", mix: ["glowberry", "thunder_tabs"], name: "", q: 1, fancy: true });
+  assert.equal(s.pots.rep, NEW_RECIPE_REP, "the same recipe again: no new discovery");
+  assert.equal(s.pots.recipes.filter((r) => r.name === "Zoomy Thunder Fizz").length, 1, "one page per recipe");
+  const fancy = (s.inv as unknown as { bags: Map<string, { slots: ({ data?: Record<string, unknown> } | null)[] }> }).bags.get(s.a)!.slots.filter((x) => x?.data?.name === "Zoomy Thunder Fizz").map((x) => x!.data as PotionData).find((d) => d.fancy)!;
+  assert.equal(s.pl(s.a).cash, cash - 10 - FANCY_COST * 7, "the base plus $3 a bottle");
+  assert.equal(fancy.value, Math.round(plain.value * 1.15));
 });

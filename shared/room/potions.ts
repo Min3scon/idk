@@ -10,7 +10,7 @@ import { BREW_R, RV_BREW } from "../rv";
 import {
   BASES, BATCH, CAULDRON_COST, EFFECTS, LOYALTY, MAX_MIX, ORDER_MS, ORDER_TTL, REFER_AT, REFER_CHANCE, brewEffects, effectNames,
   cleanPotionName, fairPrice, hourText, isBase, isEffect, isMixin, likesSample, matches, orderGap, respond, supplyPrice,
-  COP_NEAR, DRANK_LINES, RANKS, STREET_LINES, rankOf, repFor, streetReply,
+  COP_NEAR, DRANK_LINES, RANKS, STREET_LINES, rankOf, repFor, streetReply, BOTTLES, FANCY_COST, FANCY_PCT, QUALITY, autoName, brewQuality, recipeKey, stars,
   type BaseId, type Customer, type EffectId, type PotionData, type StreetOutcome,
 } from "../potions";
 import { clamp, num, strip, validLook, type Player, type RoomApi, type RoomModule } from "./module";
@@ -29,7 +29,7 @@ import { districtOf } from "../town";
 import { TALK_RANGE } from "./life";
 
 export type PotionsClientMsg =
-  | { t: "potion_brew"; base: BaseId; mix: ItemId[]; name: string; /** Stir minigame score 0..1. */ q: number }
+  | { t: "potion_brew"; base: BaseId; mix: ItemId[]; name: string; /** Stir minigame score 0..1. */ q: number; /** EMP1: bottle colour (BOTTLES), fancy bottles. */ color?: string; fancy?: boolean }
   | { t: "potion_buy"; item: ItemId; n: number }
   | { t: "potion_upgrade" }
   | { t: "potion_deal"; order: string; price: number }
@@ -43,7 +43,12 @@ export type PotionsServerMsg =
   /** EMP1: a stranger's answer to potion_offer (to the seller; the line is also said out loud for everyone). */
   | { t: "potion_street"; npc: string; outcome: StreetOutcome; price: number; text: string };
 
-export interface Recipe { name: string; base: BaseId; mix: ItemId[] }
+/** A crew recipe: effects and who found it first (EMP1: the shared recipe book). */
+export interface Recipe { name: string; base: BaseId; mix: ItemId[]; effects?: EffectId[]; by?: string }
+/** The crew's recipe book holds this many. */
+export const BOOK_MAX = 30;
+/** Rep for discovering a new recipe. */
+export const NEW_RECIPE_REP = 10;
 export interface Order { id: string; cid: string; name: string; place: string; x: number; z: number; qty: number; want: EffectId; sample: boolean; until: number; npc?: string; counter?: number }
 export interface PotionsPublic { orders: Order[]; recipes: Recipe[]; cauldron: number; customers: number; /** EMP1: crew reputation (rank = rankOf(rep)). */ rep: number }
 
@@ -139,13 +144,25 @@ export class PotionsModule implements RoomModule {
     const B = BASES[base];
     if (!this.api.take(p.id, B.cost, "potion base")) return this.api.error(p.id, `The ${B.name} base costs $${B.cost}`);
     for (const [id, n] of need) inv.remove(p.id, id, n);
-    const name = cleanPotionName(strip(m.name, 24)) ?? `${B.name} Potion`, effects = brewEffects(base, mix), value = Math.round(fairPrice(base, effects) * (1 + lab.value));
-    const bottles = BATCH[this.cauldron] + lab.bottles + Math.round(2 * Math.max(lab.minQ, clamp(num(m.q) ? m.q : 0, 0, 1)));
-    const data: PotionData = { name, base, effects, value };
+    const key = recipeKey(base, mix), known = this.recipes.find((r) => recipeKey(r.base, r.mix) === key), effects = brewEffects(base, mix);
+    const name = cleanPotionName(strip(m.name, 24)) ?? known?.name ?? autoName(base, mix, effects);
+    const stir = Math.max(lab.minQ, clamp(num(m.q) ? m.q : 0, 0, 1)), q = brewQuality(stir, at === "rover" ? 0 : new Set(at.filter(isLab)).size, mix);
+    const bottles = BATCH[this.cauldron] + lab.bottles + Math.round(2 * stir);
+    const fancy = m.fancy === true && this.api.take(p.id, FANCY_COST * bottles, "fancy bottles");
+    const value = Math.round(fairPrice(base, effects) * (1 + lab.value + (fancy ? FANCY_PCT / 100 : 0)));
+    const data: PotionData = { name, base, effects, value, q, ...(BOTTLES.includes(m.color as never) ? { color: m.color } : {}), ...(fancy ? { fancy: true } : {}) };
     const left = inv.add(p.id, "potion", bottles, data);
     if (left) inv.dropAt(p.x, p.z, { id: "potion", n: left, data: data as unknown as Record<string, unknown> }); // a full bag: the rest land at your feet
-    this.recipes = [{ name, base, mix: [...mix] }, ...this.recipes.filter((r) => r.name !== name)].slice(0, 12);
-    this.api.send(p.id, { t: "feed", text: `Brewed ${bottles - left} ${name}: ${effectNames(effects)}. Worth about $${value} a bottle${left ? ` (${left} didn't fit: they're on the floor)` : ""}`, kind: "win" });
+    this.recipes = [{ name, base, mix: [...mix], effects, by: known?.by ?? p.name }, ...this.recipes.filter((r) => r.name !== name && recipeKey(r.base, r.mix) !== key)].slice(0, BOOK_MAX);
+    this.api.send(p.id, { t: "feed", text: `Brewed ${bottles - left} ${name} (${QUALITY[q]} ${stars(q)}): ${effectNames(effects)}. Worth about $${value} a bottle${left ? ` (${left} didn't fit: they're on the floor)` : ""}`, kind: "win" });
+    this.stats.brews++;
+    if (mix.length) this.stats.mixes++;
+    if (!known && mix.length) { // a discovery: the crew's book gets a page
+      this.api.send(null, { t: "feed", text: `${p.name} discovered a new recipe: ${name} (${effectNames(effects)})! +${NEW_RECIPE_REP} rep`, kind: "big" });
+      this.addRep(NEW_RECIPE_REP);
+      this.emit({ ev: "recipe", by: p.id, name });
+    }
+    this.emit({ ev: "brew", by: p.id, mixins: mix.length, first: this.stats.brews === 1, firstMix: mix.length > 0 && this.stats.mixes === 1 });
     // H2: home is the safe base; the Rover's fizz can be smelled from the street (light heat)
     if (at === "rover" && this.api.rng() < ROVER_HEAT) {
       this.api.mod<WantedModule>("wanted")?.alarm({ kind: "fizz", x: p.x, z: p.z, by: p.id });
@@ -187,6 +204,7 @@ export class PotionsModule implements RoomModule {
     const others = GOOD.filter((e) => e !== a), b = others[Math.floor(rng() * others.length)];
     const rich = 1 + 0.25 * Math.max(0, DISTRICTS.indexOf(district));
     const c: Customer = { id: "c" + this.nextId++, seed, name: met?.name ?? citizen(seed, district as District).name, district, likes: [a, b], budget: Math.round(((40 + rng() * 60) * rich) / 5) * 5, loyalty: 0, sampled: false, deals: 0, next, contact };
+    c.std = Math.min(2, Math.floor(Math.max(0, DISTRICTS.indexOf(district)) / 2) + (seed % 4 === 0 ? 1 : 0)); // pickier uptown
     if (met) { c.look = { ...met.look }; c.npc = met.id; }
     this.customers.push(c);
     return c;
@@ -295,7 +313,7 @@ export class PotionsModule implements RoomModule {
     }
     if (s.n < o.qty) return this.api.error(p.id, `${c.name} wants ${o.qty}: hold a stack that big`);
     if (!num(price) || price < 0) return;
-    const r = respond(c, Math.round(price), o.qty, value, effects, o.counter !== undefined);
+    const r = respond(c, Math.round(price), o.qty, value, effects, o.counter !== undefined, Number.isInteger(s.data.q) ? (s.data.q as number) : undefined);
     if (r.kind === "counter") {
       o.counter = r.price;
       this.reply(p, o, "counter", r.price, `too rich for me. $${r.price}?`);
@@ -347,7 +365,8 @@ export class PotionsModule implements RoomModule {
     if (met && !met.countered) return this.street(p, n.id, "refuse", 0, "I already said. Leave me be!");
     let cops = false;
     for (const c of npcs!.all()) if ((c.kind === "cop" || c.kind === "army") && c.mood !== "dead" && c.mood !== "ko" && Math.hypot(c.x - n.x, c.z - n.z) < COP_NEAR) cops = true;
-    const who = n.person ?? { temper: n.brave ? "brave" : "chill", cash: 40 }, rich = 1 + 0.1 * Math.max(0, DISTRICTS.indexOf(districtOf(n.x, n.z)));
+    const q = Number.isInteger(s.data.q) ? (s.data.q as number) : 1; // a better batch fetches more on the street too
+    const who = n.person ?? { temper: n.brave ? "brave" : "chill", cash: 40 }, rich = (1 + 0.1 * Math.max(0, DISTRICTS.indexOf(districtOf(n.x, n.z)))) * (1 + 0.08 * (q - 1));
     const r = streetReply(who, { price, value, sample, effects: effects.length, rich }, cops, !!met?.countered, () => this.api.rng());
     if (!n.y) n.ry = Math.atan2(p.x - n.x, p.z - n.z); // they turn to you
     if (r.kind === "haggle") {
@@ -458,7 +477,8 @@ export class PotionsModule implements RoomModule {
     if (num(d.rep)) this.rep = clamp(Math.round(d.rep), 0, 1e7);
     const st = d.stats && typeof d.stats === "object" ? (d.stats as Record<string, unknown>) : {};
     for (const k of Object.keys(this.stats) as (keyof typeof this.stats)[]) if (Number.isInteger(st[k])) this.stats[k] = clamp(st[k] as number, 0, 1e9);
-    if (Array.isArray(d.recipes)) this.recipes = d.recipes.filter((r): r is Recipe => !!r && isBase(r.base) && typeof r.name === "string" && strip(r.name, 24) === r.name && Array.isArray(r.mix) && r.mix.length <= MAX_MIX && r.mix.every(isMixin)).slice(0, 12);
+    if (Array.isArray(d.recipes)) this.recipes = d.recipes.filter((r): r is Recipe => !!r && isBase(r.base) && typeof r.name === "string" && strip(r.name, 24) === r.name && Array.isArray(r.mix) && r.mix.length <= MAX_MIX && r.mix.every(isMixin))
+      .slice(0, BOOK_MAX).map((r) => ({ name: r.name, base: r.base, mix: [...r.mix], effects: brewEffects(r.base, r.mix), ...(strip(r.by, 24) ? { by: strip(r.by, 24)! } : {}) }));
     if (!Array.isArray(d.customers)) return;
     this.customers.length = 0;
     for (const c of d.customers.slice(0, MAX_CUSTOMERS)) {
@@ -466,7 +486,7 @@ export class PotionsModule implements RoomModule {
       this.customers.push({
         id: c.id, seed: c.seed, name: (validLook(c.look) && strip(c.name, 24)) || citizen(c.seed, c.district as District).name, district: c.district,
         ...(validLook(c.look) ? { look: validLook(c.look)! } : {}), likes: c.likes.slice(0, 2), budget: num(c.budget) ? clamp(c.budget, 5, 1000) : 50,
-        loyalty: num(c.loyalty) ? clamp(c.loyalty, 0, 1) : 0, sampled: c.sampled === true, deals: Number.isInteger(c.deals) ? c.deals : 0, next: 0, contact: "",
+        loyalty: num(c.loyalty) ? clamp(c.loyalty, 0, 1) : 0, ...(Number.isInteger(c.std) ? { std: clamp(c.std, 0, 2) } : {}), sampled: c.sampled === true, deals: Number.isInteger(c.deals) ? c.deals : 0, next: 0, contact: "",
       });
     }
   }
