@@ -12,4 +12,15 @@ trimmed and peak-normalised. Which source file feeds which sound is in `src/audi
 | RPG Audio | https://kenney.nl/assets/rpg-audio | CC0 |
 | Sci-fi Sounds | https://kenney.nl/assets/sci-fi-sounds | CC0 |
 
-Guns, horns, sirens, skids, alarms, NPC voices and ambience are synthesised in WebAudio (no files).
+S2 additions, all CC0 1.0 from OpenGameArt.org (public domain, no attribution needed), mono Ogg, peak -3 dBFS:
+
+| Sound | Page |
+|-------|------|
+| gun_pop | https://opengameart.org/content/gunshot-sound-effect, https://opengameart.org/content/gunshots |
+| gun_big | https://opengameart.org/content/gunshots |
+| horn_car, engine_civ, engine_emg | https://opengameart.org/content/car-sound-effects-pack-low-quality |
+| horn_goofy | https://opengameart.org/content/bicycle-horn |
+| siren_wail, siren_yelp | https://opengameart.org/content/sirens-and-alarm-noise |
+| engine_mil | https://opengameart.org/content/racing-car-engine-sound-loops |
+
+Still synthesised: tyre skids, the launcher, alarms, music, NPC voices, ambience and a few horn jingles (sports, limo, lowrider).

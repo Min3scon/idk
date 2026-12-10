@@ -15,7 +15,7 @@ test("distGain falls with distance", () => {
 test("engine pitch rises within a gear, dips at a shift, stays bounded", () => {
   assert.ok(engineRate(5, 40, "civ") < engineRate(9, 40, "civ"));
   assert.ok(engineRate(9.9, 40, "civ") > engineRate(10.5, 40, "civ")); // shift dip
-  assert.ok(engineRate(1000, 40, "mil") <= 2.2 && engineRate(0, 40, "emg") >= 0.5);
+  assert.ok(engineRate(1000, 40, "mil") <= 2 && engineRate(0, 40, "emg") >= 0.7);
   assert.ok(engineRate(-20, 40, "civ") === engineRate(20, 40, "civ")); // reverse sounds the same
 });
 test("ambience follows district and time of day", () => {
