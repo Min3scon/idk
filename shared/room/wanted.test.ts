@@ -244,3 +244,62 @@ test("a crime inside an interior puts the police at that building's front door",
   assert.deepEqual(street(it.exit.x, it.exit.z), { x: DOORS[b]!.x, z: DOORS[b]!.z });
   assert.deepEqual(street(12, -40), { x: 12, z: -40 });
 });
+
+test("4 stars: the police helicopter joins the chase", () => {
+  const s = setup();
+  s.wanted.dispatch = true;
+  s.wanted.set(s.a, 3);
+  s.advance(2000);
+  assert.ok(!s.of("snap").some((m) => m.heli?.length), "no helicopter at 3 stars");
+  s.wanted.set(s.a, 4);
+  s.advance(2000);
+  assert.ok(s.of("snap").some((m) => m.heli?.length), "the helicopter shows up at 4 stars");
+});
+
+test("lose the cops: stars flash with a countdown, then ESCAPED! with a getaway bonus from 2 stars", () => {
+  const s = setup();
+  const ann = s.players.get(s.a)!, cash = ann.cash;
+  s.wanted.set(s.a, 2);
+  s.advance(1500);
+  const flash = s.of("wanted").filter((m) => m.id === s.a && m.searching).at(-1);
+  assert.ok(flash && flash.ms! > 20_000 && flash.ms! <= 23_000, `searching with ~23 s to go (${flash?.ms})`);
+  s.advance(23_000);
+  assert.equal(s.wanted.stars(s.a), 0);
+  assert.deepEqual(s.of("escaped").map((m) => [m.id, m.stars, m.bonus]), [[s.a, 2, 100]]);
+  assert.equal(ann.cash, cash + 100);
+
+  s.wanted.set(s.b, 1);
+  s.advance(16_000);
+  assert.deepEqual(s.of("escaped").map((m) => [m.id, m.bonus]), [[s.a, 100], [s.b, 0]], "1 star: the moment, no money");
+});
+
+test("hiding spots: in an alley the police only spot you up close, and the search runs twice as fast", async () => {
+  const { hideSpot } = await import("./wanted");
+  const { ROADS } = await import("../town");
+  const { RV_ROOM } = await import("../rv");
+  const s = setup();
+  const alleys = ROADS.filter((r) => /Alley$/.test(r.name));
+  assert.ok(alleys.length >= 3, `alleys to hide in (${alleys.length})`);
+  const r = alleys.find((q) => Math.hypot(q.bx - q.ax, q.bz - q.az) > 60)!, len = Math.hypot(r.bx - r.ax, r.bz - r.az);
+  const mx = (r.ax + r.bx) / 2, mz = (r.az + r.bz) / 2;
+  assert.equal(hideSpot(mx, mz, null), "an alley");
+  assert.equal(hideSpot(400, -512, null), "", "Big Wheel Hwy is no hiding spot");
+  assert.equal(hideSpot((RV_ROOM.minX + RV_ROOM.maxX) / 2, (RV_ROOM.minZ + RV_ROOM.maxZ) / 2, RV_ROOM), "the Rover");
+  const gas = PLACES.find((p) => p.kind === "gas")!;
+  assert.equal(hideSpot(gas.lot.x, gas.lot.z, null), "the car wash");
+
+  s.put(s.a, mx, mz);
+  s.npc("cop", mx + ((r.bx - r.ax) / len) * 20, mz + ((r.bz - r.az) / len) * 20);
+  s.wanted.set(s.a, 2);
+  s.advance(1500);
+  const m = s.of("wanted").filter((w) => w.id === s.a).at(-1)!;
+  assert.ok(m.searching && m.hide === "an alley", "a cop 20 m up the alley can't make her out");
+  assert.ok(m.ms! > 10_000 && m.ms! < 12_000, `half the search time (${m.ms})`);
+  s.advance(11_000);
+  assert.equal(s.wanted.stars(s.a), 0, "lost them");
+
+  s.npc("cop", 420, -512);
+  s.wanted.set(s.b, 2);
+  s.advance(3000);
+  assert.deepEqual([s.wanted.stars(s.b), s.wanted.searching(s.b)], [2, false], "out in the open the same cop keeps Ben in sight");
+});

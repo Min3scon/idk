@@ -7,6 +7,7 @@
 
 import { CLOTH_COLORS, outfitSignature } from "../look";
 import { DOORS, SLOT_X0, slotOf } from "../interiors";
+import { RV_ROOM } from "../rv";
 
 /** A spot inside an interior (its building's slot far off the map) is that building's front door to the police. */
 export function street(x: number, z: number): { x: number; z: number } {
@@ -31,7 +32,9 @@ export type WantedClientMsg =
 
 export type WantedServerMsg =
   /** A player's stars changed, or they started / stopped being searched for (stars flash). */
-  | { t: "wanted"; id: string; stars: number; searching: boolean }
+  | { t: "wanted"; id: string; stars: number; searching: boolean; /** While searching: ms until they give up, at the current pace. */ ms?: number; /** Hiding spot they're in ("an alley", ...). */ hide?: string }
+  /** They lost the police: the big moment, and a getaway bonus from 2 stars (already paid). */
+  | { t: "escaped"; id: string; stars: number; bonus: number }
   /** Arrested: they lost some cash and wake at the police station door (x, z). */
   | { t: "busted"; id: string; x: number; z: number };
 
@@ -55,13 +58,27 @@ export const searchMs = (stars: number) => 15_000 + (stars - 1) * 9_000;
 /** A cop this close for ARREST_MS at 1-2 stars cuffs you (2 stars: tasers reach further). */
 export const ARREST_R = 1.6, TASER_R = 4, ARREST_MS = 1500;
 export const SPRAY_COST = 200;
-/** Units by star level: police cruisers, SWAT, an army truck and the cartoon tank. A helicopter joins from 5. */
+/** Getaway bonus for losing the police (1 star: just the moment). */
+export const escapeBonus = (stars: number) => (stars < 2 ? 0 : 25 * stars * stars);
+/** Units by star level: police cruisers, SWAT, an army truck and the cartoon tank. The helicopter joins from HELI_STARS. */
+export const HELI_STARS = 4;
 export const FORCE: CarModel[][] = [[], ["police"], ["police", "police"], ["police", "police", "police"], ["police", "police", "swat"], ["police", "police", "swat", "swat"], ["police", "swat", "truck", "tank"]];
 const TICK_MS = 100;
 const SPRAYS = PLACES.filter((p) => p.kind === "spray");
+const ALLEYS = ROADS.filter((r) => /Alley$/.test(r.name));
+const WASHES = PLACES.filter((p) => p.kind === "gas");
+const inLot = (p: (typeof PLACES)[number], x: number, z: number) => Math.abs(p.lot.x - x) < p.lot.w / 2 && Math.abs(p.lot.z - z) < p.lot.d / 2;
+/** A hiding spot at (x, z) ("" = none): an alley, a gas station's car wash, or inside the Rover. Police there only make
+ *  you out up close (SIGHT_CHANGED), the helicopter not at all, and the search runs twice as fast. */
+export function hideSpot(x: number, z: number, realm: unknown): string {
+  if (realm === RV_ROOM) return "the Rover";
+  if (realm) return "";
+  for (const r of ALLEYS) if (x >= Math.min(r.ax, r.bx) - r.width / 2 && x <= Math.max(r.ax, r.bx) + r.width / 2 && z >= Math.min(r.az, r.bz) - r.width / 2 && z <= Math.max(r.az, r.bz) + r.width / 2) return "an alley";
+  return WASHES.some((p) => inLot(p, x, z)) ? "the car wash" : "";
+}
 const STATIONS = PLACES.filter((p) => p.kind === "police").map((p) => p.door);
 
-interface Heat { stars: number; heat: number; x: number; z: number; seenAt: number; outfit: string; car: string; seen: boolean; searching: boolean; arrest: number }
+interface Heat { stars: number; heat: number; x: number; z: number; seenAt: number; outfit: string; car: string; seen: boolean; searching: boolean; arrest: number; /** search progress (ms, faster when changed or hiding) and its pace */ prog: number; sent: string; hide: string }
 interface Call { n: Npc; c: Crime; at: number; outfit: string; car: string }
 interface Unit { model: CarModel; car: string | null; cops: string[]; foot: boolean; drive: Drive; stuck: number; wx: number; wz: number; leaving: number; fireAt: number }
 
@@ -182,7 +199,7 @@ export class WantedModule implements RoomModule {
 
   private of(pid: string): Heat {
     let h = this.heat.get(pid);
-    if (!h) this.heat.set(pid, (h = { stars: 0, heat: 0, x: 0, z: 0, seenAt: 0, outfit: "", car: "", seen: false, searching: false, arrest: 0 }));
+    if (!h) this.heat.set(pid, (h = { stars: 0, heat: 0, x: 0, z: 0, seenAt: 0, outfit: "", car: "", seen: false, searching: false, arrest: 0, prog: 0, sent: "", hide: "" }));
     return h;
   }
 
@@ -197,6 +214,7 @@ export class WantedModule implements RoomModule {
   private spot(p: Player, h: Heat, desc?: { outfit: string; car: string }) {
     ({ x: h.x, z: h.z } = street(p.x, p.z)); // inside a building: the police go to its front door
     h.seenAt = this.api.now();
+    h.prog = 0;
     h.outfit = desc?.outfit ?? outfitSignature(p.look);
     h.car = desc?.car ?? this.carSig(p);
   }
@@ -211,11 +229,11 @@ export class WantedModule implements RoomModule {
 
   /** Can any cop (or the helicopter) see p right now? */
   private sees(p: Player, h: Heat): boolean {
-    const r = this.changed(p, h) ? SIGHT_CHANGED : SIGHT;
+    const r = this.changed(p, h) || h.hide ? SIGHT_CHANGED : SIGHT;
     for (const n of this.api.mod<NpcsModule>("npcs")?.all() ?? []) {
       if (police(n) && up(n) && Math.abs(n.x - p.x) <= r && Math.abs(n.z - p.z) <= r && Math.hypot(n.x - p.x, n.z - p.z) <= r && clearLine(n.x, n.z, p.x, p.z)) return true;
     }
-    return !!this.heli && !p.realm && Math.hypot(this.heli.x - p.x, this.heli.z - p.z) <= Math.min(r, HELI_SIGHT);
+    return !!this.heli && !p.realm && !h.hide && Math.hypot(this.heli.x - p.x, this.heli.z - p.z) <= Math.min(r, HELI_SIGHT);
   }
 
   tick(now: number) {
@@ -227,7 +245,8 @@ export class WantedModule implements RoomModule {
     for (const [pid, h] of this.heat) {
       const p = this.api.player(pid);
       if (!p || !h.stars) continue;
-      h.seen = p.connected && this.sees(p, h);
+      h.hide = hideSpot(p.x, p.z, p.realm);
+      h.seen =p.connected && this.sees(p, h);
       if (h.seen) this.spot(p, h);
       wanted.push([p, h]);
     }
@@ -246,14 +265,27 @@ export class WantedModule implements RoomModule {
     }
     for (const [p, h] of wanted) {
       if (!h.stars) continue;
-      const lost = now - h.seenAt;
-      if (lost >= searchMs(h.stars) * (this.changed(p, h) ? 0.5 : 1)) { this.setStars(p, h, 0); continue; }
-      const searching = lost > 1000;
-      if (searching !== h.searching) { h.searching = searching; this.api.send(null, { t: "wanted", id: p.id, stars: h.stars, searching }); }
+      const rate = (this.changed(p, h) ? 2 : 1) * (h.hide ? 2 : 1), total = searchMs(h.stars);
+      if (!h.seen) h.prog += dt * 1000 * rate;
+      if (h.prog >= total) { this.escape(p, h); continue; }
+      const searching = now - h.seenAt > 1000, key = `${searching}|${rate}|${h.hide}`;
+      if (searching !== h.searching || key !== h.sent) {
+        h.searching = searching; h.sent = key;
+        this.api.send(null, { t: "wanted", id: p.id, stars: h.stars, searching, ...(h.hide ? { hide: h.hide } : {}), ...(searching ? { ms: Math.round((total - h.prog) / rate) } : {}) });
+      }
       this.arrest(p, h, dt, now);
       this.respray(p, h);
     }
     this.police(now, dt);
+  }
+
+  /** Out of sight long enough: they give up. */
+  private escape(p: Player, h: Heat) {
+    const stars = h.stars, bonus = escapeBonus(stars);
+    this.setStars(p, h, 0);
+    if (bonus) this.api.give(p.id, bonus, "getaway");
+    this.api.send(null, { t: "escaped", id: p.id, stars, bonus });
+    this.api.send(null, { t: "feed", text: `${p.name} lost the cops!`, kind: "info" });
   }
 
   // ---- busted / wasted / respray ----
@@ -303,8 +335,8 @@ export class WantedModule implements RoomModule {
     for (const u of this.units) { const i = need.indexOf(u.model); if (i >= 0 && !u.leaving) need.splice(i, 1); else if (!u.leaving) u.leaving = now + 15_000; }
     if (top && need.length && now - this.lastSpawn > 1500) { this.lastSpawn = now; this.spawnUnit(need[0], top[1]); }
     this.units = this.units.filter((u) => this.stepUnit(u, now, dt));
-    // The helicopter (5+ stars): a flying cop with a spotlight that follows you, or circles where you were.
-    if (!top || top[1].stars < 5 || !this.dispatch) this.heli = null;
+    // The helicopter (4+ stars): a flying cop with a spotlight that follows you, or circles where you were.
+    if (!top || top[1].stars < HELI_STARS || !this.dispatch) this.heli = null;
     else {
       const [p, h] = top, tx = h.seen ? p.x : h.x + Math.sin(now / 3000) * 25, tz = h.seen ? p.z : h.z + Math.cos(now / 3000) * 25;
       this.heli ??= { x: h.x + 120, z: h.z + 120 };
