@@ -254,6 +254,7 @@ function onState(s: HomesState | undefined) {
   const was = st.sleep.length;
   st = s;
   homeBlips.length = 0;
+  ctx.world.town.setSold(Object.keys(st.owned)); // the FOR SALE signs of owned homes come down
   for (const id of Object.keys(st.owned)) { const l = LISTING_BY.get(id); if (l) homeBlips.push(l.door); }
   if (was && !st.sleep.length) banner.classList.remove("on");
   redress();

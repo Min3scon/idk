@@ -18,6 +18,7 @@ import { MODELS, flat, type ModelName } from "../assets/models";
 import { gradientMap } from "./materials";
 import { P, VB } from "./town-geo";
 import { KIT, kitBuilding, storeys, type KitPiece, type KitPut } from "./town-kit";
+import { LISTINGS } from "../../shared/homes";
 import { CHUNK, CHUNK_MARGIN, chunkDist, chunkKey, chunkOf, chunkX, chunkZ, wantedChunks } from "./chunks";
 import { createTerrain } from "./terrain";
 
@@ -31,6 +32,8 @@ export interface Town {
   setDrawDistance(m: number): void;
   /** 0 = day (windows and lamps off), 1 = night (today's look). */
   setNight(v: number): void;
+  /** Hide the FOR SALE signs of these listings (shared/homes.ts ids: the owned homes). */
+  setSold(owned: Iterable<string>): void;
   /** Outdoor hemi light, key light (sun/moon, the one outdoor shadow caster), fog and background: sky.ts drives them. */
   atmos: { hemi: HemisphereLight; sun: DirectionalLight; fog: Fog; bg: Color };
   /** Live streaming numbers for dev pages. */
@@ -41,8 +44,9 @@ export interface Town {
 type Sink = Pick<VB, "add" | "boxMM" | "quad">;
 const NOOP: Sink = { add() {}, boxMM() {}, quad() {} };
 
-// layer heights (flat town; small steps + polygon offset keep the layers from fighting)
-const Y_BASE = -0.14, Y_AREA = -0.1, Y_WALK = -0.06, Y_ROAD = -0.035, Y_MARK = -0.02;
+// layer heights (flat town): >= 2 cm apart, which the depth buffer still separates at the fog line (near plane 0.3 m);
+// roads and markings also get polygon offset. Terrain under the city is at -0.14 (terrain.ts Y_BASE).
+const Y_BASE = -0.14, Y_AREA = -0.115, Y_WALK = -0.065, Y_ROAD = -0.035, Y_MARK = -0.02;
 const AREA_COL: Record<AreaKind, number> = {
   lawn: 0x4f9a48, park: 0x3f8a44, path: 0xd8c49a, sand: 0xe8d29a, lot: 0x7a7480, parking: 0x6a6672, plaza: 0xa88a9a,
   yard: 0x7a766e, pond: 0x1f4f8a, carpet: 0xc0202a, dirt: 0xb39a72, boardwalk: 0x9a6a3a, // dirt light enough to read at night
@@ -513,11 +517,11 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
   // ---- ground: areas and sidewalks in one layer; roads and markings on top with polygon offset (base rect added per chunk)
   const ground = rec(L_GROUND), roads = rec(L_ROADS), marks = rec(L_MARKS);
   for (const a of TOWN_AREAS) {
-    if (a.kind === "pond") { ground.add(P.disc, AREA_COL.pond, (a.minX + a.maxX) / 2, Y_AREA + 0.01, (a.minZ + a.maxZ) / 2, -Math.PI / 2, 0, 0, (a.maxX - a.minX) / 2, (a.maxZ - a.minZ) / 2, 1); continue; }
-    const y = a.kind === "carpet" ? Y_WALK + 0.012 : a.kind === "plaza" || a.kind === "boardwalk" ? Y_WALK + 0.005 : a.kind === "path" ? Y_AREA + 0.01 : Y_AREA;
+    if (a.kind === "pond") { ground.add(P.disc, AREA_COL.pond, (a.minX + a.maxX) / 2, Y_AREA + 0.02, (a.minZ + a.maxZ) / 2, -Math.PI / 2, 0, 0, (a.maxX - a.minX) / 2, (a.maxZ - a.minZ) / 2, 1); continue; }
+    const y = a.kind === "carpet" ? Y_WALK + 0.03 : a.kind === "plaza" || a.kind === "boardwalk" ? Y_WALK + 0.02 : a.kind === "path" ? Y_AREA + 0.025 : Y_AREA;
     ground.rect(AREA_COL[a.kind], a.minX, a.minZ, a.maxX, a.maxZ, y);
-    if (a.kind === "parking") for (let x = a.minX + 3; x < a.maxX - 1; x += 3) marks.strip(0xe8e8e8, x, a.minZ + 1, x, a.minZ + 6, 0.15, Y_AREA + 0.01), marks.strip(0xe8e8e8, x, a.maxZ - 6, x, a.maxZ - 1, 0.15, Y_AREA + 0.01);
-    if (a.kind === "boardwalk") for (let x = a.minX; x < a.maxX; x += 1.2) marks.strip(0x6a4422, x, a.minZ, x, a.maxZ, 0.08, Y_WALK + 0.01);
+    if (a.kind === "parking") for (let x = a.minX + 3; x < a.maxX - 1; x += 3) marks.strip(0xe8e8e8, x, a.minZ + 1, x, a.minZ + 6, 0.15, Y_AREA + 0.02), marks.strip(0xe8e8e8, x, a.maxZ - 6, x, a.maxZ - 1, 0.15, Y_AREA + 0.02);
+    if (a.kind === "boardwalk") for (let x = a.minX; x < a.maxX; x += 1.2) marks.strip(0x6a4422, x, a.minZ, x, a.maxZ, 0.08, Y_WALK + 0.03);
   }
   for (const r of ROADS) ground.strip(0x9a94a4, r.ax, r.az, r.bx, r.bz, r.width + SIDEWALK_W * 2, Y_WALK, SIDEWALK_W);
   for (const r of ROADS) {
@@ -650,6 +654,16 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
   }
   let pi = 0;
   for (const p of pools.values()) { p.init(root, `town-props-${pi++}`); if (p.mat === kitMat) p.mesh.receiveShadow = high; } // kit walls receive; hidden inset walls cast
+  // FOR SALE signs beside every listed home (shared/homes.ts, ticket H1), one draw call; setSold hides the owned ones
+  const sale = kitGeo?.forsale.opaque ? new InstancedMesh(kitGeo.forsale.opaque, kitMat, LISTINGS.length) : null;
+  const saleAt = LISTINGS.map((l) => { const c = Math.cos(l.door.ry), s = Math.sin(l.door.ry); return new Matrix4().compose(_p.set(l.door.x + c * 2.6, 0, l.door.z - s * 2.6), _q.setFromEuler(_e.set(0, l.door.ry, 0)), _s.set(1, 1, 1)); });
+  const setSold = (owned: Iterable<string>) => {
+    if (!sale) return;
+    const o = new Set(owned);
+    LISTINGS.forEach((l, i) => sale.setMatrixAt(i, o.has(l.id) ? _m.makeScale(0, 0, 0) : saleAt[i]));
+    sale.instanceMatrix.needsUpdate = true;
+  };
+  if (sale) { sale.name = "town-forsale"; sale.frustumCulled = false; root.add(sale); setSold([]); }
 
   // ---- materials per chunk layer (shared by every chunk). Windows: lit share per building, all scaled by uNight.
   const bMat = vcToon({ map, emissiveMap: lit });
@@ -842,6 +856,7 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
     setOutside,
     setDrawDistance,
     atmos: { hemi, sun: moon, fog: fogOut, bg: sky },
+    setSold,
     setNight(v) { night.value = v; headMat.color.setScalar(0.3 + 0.7 * v); kitGlow.color.setScalar(0.55 + 0.45 * v); poolMat.opacity = 0.18 * v; },
     stats,
     update(t, dt, viewer, camera) {

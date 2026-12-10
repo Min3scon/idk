@@ -160,7 +160,7 @@ def p_corner():
     return [tint((0.5, 0.5, 3.3), (0, 0, 1.65), CORNER), tint((0.6, 0.6, 0.16), (0, 0, 3.22), BAND)]
 
 
-def p_cap():
+def p_parapet_cap():
     """Corner block over the parapet."""
     return [tint((0.56, 0.56, 1.0), (0, 0, 0.5), CORNER), box((0.68, 0.68, 0.14), (0, 0, 1.07), WHITE, bevel=0.0)]
 
@@ -339,15 +339,25 @@ def p_lightbar():
             box((1.0, 0.44, 0.3), (0.65, 0, 0.74), 0x2060FF, "glow", bevel=0.06)]
 
 
+def p_forsale():
+    """FOR SALE yard sign by a listed home (H1): the game hides it once the home is owned. Post at the origin."""
+    return [box((0.1, 0.1, 1.7), (0, 0, 0.85), WHITE, bevel=0.0),
+            box((0.95, 0.08, 0.08), (0.42, 0, 1.6), WHITE, bevel=0.0),
+            *[rod((x, 0, 1.56), (x, 0, 1.4), r=0.012, color="steel", seg=4, over=0.01) for x in (0.2, 0.7)],
+            box((0.8, 0.04, 0.56), (0.45, 0, 1.12), WHITE, bevel=0.0),
+            box((0.8, 0.045, 0.12), (0.45, 0, 1.34), "red", bevel=0.0),
+            text("FOR SALE", 0.15, (0.45, -0.025, 1.12), "red", depth=0.012)]
+
+
 PIECES = {  # name: (builder, triangle budget)
     "win": (p_win, 160), "win_house": (p_win_house, 200), "door": (p_door, 320), "door_house": (p_door_house, 240),
     "shop": (p_shop, 160), "shopdoor": (p_shopdoor, 260), "blank": (p_blank, 60), "garage": (p_garage, 200),
-    "corner": (p_corner, 40), "cap": (p_cap, 40), "parapet": (p_parapet, 60),
+    "corner": (p_corner, 40), "parapet_cap": (p_parapet_cap, 40), "parapet": (p_parapet, 60),
     "awning": (p_awning, 160), "porch": (p_porch, 400), "gable": (p_gable, 100), "hip": (p_hip, 40),
     "chimney": (p_chimney, 110), "ac": (p_ac, 220), "tank": (p_tank, 400), "fire_escape": (p_fire_escape, 700),
     "balcony": (p_balcony, 220), "column": (p_column, 200), "portico": (p_portico, 60),
     "rollup": (p_rollup, 400), "steeple": (p_steeple, 300), "canopy": (p_canopy, 400), "trailer": (p_trailer, 1000),
-    "cross": (p_cross, 160), "lightbar": (p_lightbar, 160),
+    "cross": (p_cross, 160), "lightbar": (p_lightbar, 160), "forsale": (p_forsale, 700),
 }
 
 

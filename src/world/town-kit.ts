@@ -10,9 +10,9 @@ import { TOWN_PROPS, type TownBuilding } from "../../shared/town";
 import { P, type VB } from "./town-geo";
 
 export const KIT = [
-  "win", "win_house", "door", "door_house", "shop", "shopdoor", "blank", "garage", "corner", "cap", "parapet", "awning",
+  "win", "win_house", "door", "door_house", "shop", "shopdoor", "blank", "garage", "corner", "parapet_cap", "parapet", "awning",
   "porch", "gable", "hip", "chimney", "ac", "tank", "fire_escape", "balcony", "column", "portico", "rollup", "steeple",
-  "canopy", "trailer", "cross", "lightbar",
+  "canopy", "trailer", "cross", "lightbar", "forsale",
 ] as const;
 export type KitPiece = (typeof KIT)[number];
 
@@ -130,7 +130,7 @@ export function kitBuilding(K: KitPut, B: Sink, D: Sink, G: Sink, b: TownBuildin
   for (const cx of [x0, x1]) for (const cz of [z0, z1]) {
     for (let s = 0; s < S.n; s++) K("corner", cTint, cx, s * S.sh, cz, 0, 1, syS, 1);
     for (let y = S.top; y < h - 0.05;) { const step = Math.min(ST, h - y); K("corner", cTint, cx, y, cz, 0, 1, step / ST, 1); y += step; }
-    if (!pitched) K("cap", cTint, cx, h, cz, 0, 1, 1, 1);
+    if (!pitched) K("parapet_cap", cTint, cx, h, cz, 0, 1, 1, 1);
   }
 
   // ---- roof

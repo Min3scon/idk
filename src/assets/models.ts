@@ -32,10 +32,10 @@ export const MODELS = [
   "furniture/longtable", "furniture/barberchair", "furniture/mailbox", "furniture/cell", "furniture/pallet", "furniture/stairs",
   // building kit (ticket A5, assets-src/building/kit.py; src/world/town-kit.ts assembles every town building from it)
   "building/win", "building/win_house", "building/door", "building/door_house", "building/shop", "building/shopdoor",
-  "building/blank", "building/garage", "building/corner", "building/cap", "building/parapet", "building/awning", "building/porch",
+  "building/blank", "building/garage", "building/corner", "building/parapet_cap", "building/parapet", "building/awning", "building/porch",
   "building/gable", "building/hip", "building/chimney", "building/ac", "building/tank", "building/fire_escape",
   "building/balcony", "building/column", "building/portico", "building/rollup", "building/steeple", "building/canopy",
-  "building/trailer", "building/cross", "building/lightbar",
+  "building/trailer", "building/cross", "building/lightbar", "building/forsale",
   "prop/lamp", "prop/hydrant", "prop/bench", "prop/tree", "prop/pine", "prop/palm", "prop/bush", "prop/dumpster", "prop/pump",
   "prop/atm", "prop/fountain",
 ] as const;
