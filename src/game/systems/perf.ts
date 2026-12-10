@@ -7,7 +7,7 @@ import type { GameCtx } from "../context";
 import type { System } from "../system";
 import { setTime, setTimeScale } from "./world";
 import { findOverlaps } from "../../hud/layout";
-import { getHud } from "../../hud/hud";
+import { getHud, hudDemo } from "../../hud/hud";
 
 /** Every HUD widget carries data-zone; menus, shop and table panels are listed by class. */
 const ZONES = "[data-zone], .hm-panel, .lm-card, .tp-panel, .mp-panel, .hp-panel, .pk-panel, .hm-phone.on, .ll-screen > *";
@@ -126,6 +126,7 @@ function installTestHook() {
     uiOverlaps,
     /** Dev: drive the hotbar / backpack with a fake inventory until the host inventory (I1) exists. */
     fakeInventory: () => getHud()?.inv.fake(),
+    hudDemo,
     setTime,
     timeScale: setTimeScale,
     // Names older browser checks used.

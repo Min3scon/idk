@@ -57,6 +57,18 @@ export const closeBackpack = () => (inv.open ? (api?.inv.close(), true) : false)
 export const hudFlags = { off: false, selfie: false, overlay: false };
 
 export const getHud = () => api;
+/** Dev (__ll.hudDemo): every on-foot widget at once, for screenshots and the overlap check. */
+export function hudDemo() {
+  setStars(3);
+  setVitals(62, 40);
+  setWeapon("pistol", 9, 48, false);
+  setObjective("Get the vault code from the manager's office");
+  feed("Charlie handed you $120", "money");
+  feed("A cop saw that. Lie low.", "crime");
+  api?.chat("Lucas", "meet at the Rover, bring the crowbar");
+  subtitle("Sal", "Tick tock. Collection's at five.", 8000);
+  setPrompt("Rob the till", "E", 0.4);
+}
 export function createGameHud(ctx: GameCtx) {
   api = build(ctx);
   return api;
@@ -355,6 +367,7 @@ function build(ctx: GameCtx) {
   return {
     root,
     inv: invUi,
+    chat: chatPush,
     objective(text: string | null) {
       objText = text ?? "";
       if (text) setText(objective, text);
@@ -420,6 +433,7 @@ function build(ctx: GameCtx) {
       root.classList.toggle("off", hidden);
       root.classList.toggle("selfie", hudFlags.selfie);
       root.classList.toggle("phone-open", phoneLike());
+      root.classList.toggle("driving", ctx.mode === "driving" || ctx.mode === "seated");
       left.classList.toggle("off", hudFlags.off || hudFlags.selfie || hudFlags.overlay || hidden);
       if (sub.classList.contains("on") && now > subUntil) sub.classList.remove("on");
       if (!net) return;
