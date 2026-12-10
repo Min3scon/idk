@@ -200,7 +200,10 @@ export function stepNpc(n: Npc, w: NpcWorld, dt: number, now: number): "wake" | 
       let dx = n.x - n.fromX, dz = n.z - n.fromZ;
       const d = Math.hypot(dx, dz) || 1;
       if (d < 0.01) { dx = n.hx; dz = n.hz; } else { dx /= d; dz /= d; }
-      n.anim = steer(n, w, dx, dz, RUN, dt, false) ? "run" : "handsUp"; // boxed in: hands up, not running on the spot
+      if (!steer(n, w, dx, dz, RUN, dt, false)) { n.anim = "handsUp"; return null; } // boxed in: hands up, not running on the spot
+      n.anim = "run";
+      // Cornered (had to turn back): run that way for real, or the next step goes straight back into the dead end.
+      if (n.hx * dx + n.hz * dz < -0.1) { n.fromX = n.x - n.hx * 20; n.fromZ = n.z - n.hz * 20; }
       return null;
     }
     case "fight": {
