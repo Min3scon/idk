@@ -30,16 +30,23 @@ export const MODELS = [
   "furniture/stove", "furniture/booth", "furniture/jukebox", "furniture/pool", "furniture/toilet", "furniture/sink", "furniture/tub",
   "furniture/gondola", "furniture/rack", "furniture/crate", "furniture/water", "furniture/piano", "furniture/altar",
   "furniture/longtable", "furniture/barberchair", "furniture/mailbox", "furniture/cell", "furniture/pallet", "furniture/stairs",
+  // building kit (ticket A5, assets-src/building/kit.py; src/world/town-kit.ts assembles every town building from it)
+  "building/win", "building/win_house", "building/door", "building/door_house", "building/shop", "building/shopdoor",
+  "building/blank", "building/garage", "building/corner", "building/cap", "building/parapet", "building/awning", "building/porch",
+  "building/gable", "building/hip", "building/chimney", "building/ac", "building/tank", "building/fire_escape",
+  "building/balcony", "building/column", "building/portico", "building/rollup", "building/steeple", "building/canopy",
+  "building/trailer", "building/cross", "building/lightbar",
   "prop/lamp", "prop/hydrant", "prop/bench", "prop/tree", "prop/pine", "prop/palm", "prop/bush", "prop/dumpster", "prop/pump",
   "prop/atm", "prop/fountain",
 ] as const;
 export type ModelName = (typeof MODELS)[number];
-export type MaterialKind = "toon" | "glow" | "glass";
+/** tint: toon parts the town's building kit multiplies by a per-building colour (the vertex colour is the shade). */
+export type MaterialKind = "toon" | "glow" | "glass" | "tint";
 
 /** GLB material name -> shared material kind (Blender may suffix ".001"); anything else is toon. */
 export function materialKind(name: string): MaterialKind {
   const base = name.toLowerCase().split(".")[0];
-  return base === "glow" || base === "glass" ? base : "toon";
+  return base === "glow" || base === "glass" || base === "tint" ? base : "toon";
 }
 
 function shared(kind: MaterialKind): Material {

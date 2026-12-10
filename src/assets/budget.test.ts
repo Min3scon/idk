@@ -13,7 +13,7 @@ const MAX_BYTES = 200 * 1024;
 const MAX_BYTES_FOR: Record<string, number> = { "rv/rv_interior": 256 * 1024 };
 /** Triangles per model, by "<category>" or an exact "<category>/<name>" (which wins). */
 const BUDGET: Record<string, number> = {
-  handheld: 800, car: 4500, character: 3000, clothing: 900, hat: 600, hair: 600, prop: 600, furniture: 1000,
+  handheld: 800, car: 4500, character: 3000, clothing: 900, hat: 600, hair: 600, prop: 600, furniture: 1000, building: 1000,
   "rv/rv": 8000, "rv/rv_interior": 10000,
 };
 
