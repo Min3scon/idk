@@ -423,11 +423,14 @@ const I = 19; // floats per recorded instance: matrix (16) + linear rgb (3)
 class Pool {
   mesh!: InstancedMesh;
   total = 0; // instances on the whole map
+  /** false while only the kit LOD uses it: only near chunks take slots, so a share of the map total is enough. */
+  full = false;
   private top = 0; private free: number[] = []; // [start, len] pairs below top
   constructor(readonly geo: BufferGeometry, readonly mat: Material) {}
   init(root: Group, name: string) {
     // shortcut: fixed capacity with 50% slack for fragmentation; alloc refuses (props missing) if it ever runs out
-    const cap = Math.ceil(this.total * 1.5) + 16;
+    // shortcut: kit-only pools get 35% of the map total (peak seen ~19% in old town at 90 m); alloc warns if it ever runs out
+    const cap = Math.ceil(this.total * (this.full ? 1.5 : 0.35)) + 64;
     const m = this.mesh = new InstancedMesh(this.geo, this.mat, cap);
     m.instanceMatrix.setUsage(DynamicDrawUsage); (m.instanceMatrix.array as Float32Array).fill(0);
     m.instanceColor = new InstancedBufferAttribute(new Float32Array(cap * 3), 3).setUsage(DynamicDrawUsage);
@@ -473,6 +476,7 @@ class PropSink {
     let pool = this.pools.get(id);
     if (!pool) this.pools.set(id, pool = new Pool(g, this.mat));
     pool.total++;
+    if (this.which === "props") pool.full = true;
     const props = this.src(chunkKey(chunkOf(x), chunkOf(z)))[this.which];
     let arr = props.get(pool);
     if (!arr) props.set(pool, arr = []);
