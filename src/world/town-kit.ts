@@ -166,8 +166,8 @@ export function kitBuilding(K: KitPut, B: Sink, D: Sink, G: Sink, b: TownBuildin
   if (style === "police") K("lightbar", 0xffffff, b.x, h + 0.05, b.z, ry0, 1, 1, 1);
   if (style === "gas") {
     let cx = 0, cz = 0, n = 0;
-    for (const p of TOWN_PROPS) if (p.kind === "canopyPost" && Math.abs(p.x - b.x) < 32 && Math.abs(p.z - b.z) < 32) { cx += p.x; cz += p.z; n++; }
-    if (n >= 4) K("canopy", 0xffffff, cx / n, 0, cz / n, 0, 1, 1, 1);
+    for (const p of TOWN_PROPS) if (p.kind === "canopyPost" && Math.abs(p.x - b.x) < 45 && Math.abs(p.z - b.z) < 45) { cx += p.x; cz += p.z; n++; }
+    if (n === 4) K("canopy", 0xffffff, cx / n, 0, cz / n, 0, 1, 1, 1);
   }
   // neon outline on strip buildings: tubes on the corner pilasters' outer edges and along the parapet coping
   if (b.neon && (b.district === "strip" || style === "hotel" || b.district === "plaza")) {

@@ -604,12 +604,13 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
     if (g.glass) (A ? aG : kG).add(g.glass, glass, x, y, z, 0, ry, 0, sx, sy, sz);
     if (g.glow) (A ? aL : kL).add(g.glow, 0xffffff, x, y, z, 0, ry, 0, sx, sy, sz);
   };
-  for (const b of TOWN_BUILDINGS) {
+  const listed = new Set(LISTINGS.map((l) => l.building));
+  for (const [bi, b] of TOWN_BUILDINGS.entries()) {
     bld.lit = ((b.seed * 2654435761) >>> 0) / 4294967296; // per-building random share of windows lit at night
     const kit = !!kitGeo && kitBuilding(kitPut, nearB, det, glw, b, bld.lit);
     if (!kit) addBuilding(bld, det, glw, b, high);
     else addBuilding(farB, farB, NOOP, b, high, true);
-    if (!b.sign) continue;
+    if (!b.sign || (kit && listed.has(bi) && b.sign === "FOR SALE")) continue; // listed homes: the yard sign (setSold) instead
     const ry = [0, Math.PI / 2, Math.PI, -Math.PI / 2][b.front], fx = [0, 1, 0, -1][b.front], fz = [1, 0, -1, 0][b.front];
     const half = b.front % 2 === 0 ? b.d / 2 : b.w / 2, width = b.front % 2 === 0 ? b.w : b.d;
     const big = b.style === "tower" || b.style === "hotel" || b.style === "office" || b.style === "stadium";
