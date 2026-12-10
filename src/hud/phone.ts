@@ -13,6 +13,9 @@ import { feed, hudFlags, hudHooks, setWaypoint, subtitle } from "./hud";
 import { AGENCY_BUILDING, AGENCY_NAME, GARAGE_MAX, LISTING_BY } from "../../shared/homes";
 import { DOORS } from "../../shared/interiors";
 import { icon, type IconName } from "./icons";
+import { DEALER, EFFECTS, HELPER, RANKS, effectNames, rankOf } from "../../shared/potions";
+import { districtName } from "./maplayer";
+import type { District } from "../../shared/town";
 
 export type ThreadKind = "customer" | "shark" | "crew" | "other";
 export interface PhoneMessage { from: string; text: string; kind?: ThreadKind; mine?: boolean }
@@ -54,7 +57,7 @@ let openFn = (_app?: string) => {};
 let closeFn = () => {};
 
 type Screen = { app: "home" } | { app: "messages" } | { app: "thread"; from: string } | { app: "contacts" } | { app: "call"; who: string; col: string; ico: IconName }
-  | { app: "bank" } | { app: "camera" } | { app: "settings" } | { app: "jobs" } | { app: "homes" };
+  | { app: "bank" } | { app: "camera" } | { app: "settings" } | { app: "jobs" } | { app: "homes" } | { app: "fizz" };
 
 export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings(): void }) {
   const body = document.createElement("div");
@@ -146,6 +149,7 @@ export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings
           ["Camera", "camera", "#4b3a8a", () => { hudFlags.selfie = true; go({ app: "camera" }); }],
           ["Jobs", "bag", "#7a1730", () => go({ app: "jobs" })],
           ["Homes", "house", "#c48bff", () => go({ app: "homes" })],
+          ["Fizz Biz", "glass", "#ff4f8b", () => go({ app: "fizz" })],
           ["Settings", "sliders", "#6c6488", () => go({ app: "settings" })],
         ];
         for (const [name, ico, col, fn] of apps) {
@@ -304,6 +308,52 @@ export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings
         h("div", "hm-empty", list, net().challenges.length ? "Start one at the job board by the casino door." : "No jobs on offer right now.");
         break;
       }
+      case "fizz": {
+        // EMP1: the potion business. Rank, deliveries (GPS), regulars and who serves them, dealers, the lab helper, the book.
+        const list = bar("Fizz Biz", "#ff4f8b"), P = net()?.state.potions;
+        if (!P) { h("div", "hm-empty", list, "Brew a potion in the Rover to start the business."); break; }
+        const rank = rankOf(P.rep), R = RANKS[rank], N = RANKS[rank + 1];
+        const info = (r: Element, title: string, sub: string) => { const d = h("div", "", r); h("b", "", d, title); h("small", "", d, sub); };
+        const row = (title: string, sub: string, ico: IconName, col: string, fn: () => void) => { const r = button("hm-row", "", list, fn); avatar(r, ico, col); info(r, title, sub); return r; };
+        const gps = (p: { x: number; z: number }) => () => { setWaypoint(p); close(); };
+        row(R.name, `${P.rep} rep${N ? `. ${N.name} at ${N.rep}: ${N.districts} districts, ${N.dealers} dealer${N.dealers === 1 ? "" : "s"}${N.helper && !R.helper ? ", a lab helper" : ""}` : ". Top rank!"}`, "star", "#f2b632", () => {});
+        h("div", "hm-sec", list, `Deliveries (${P.orders.length})`);
+        if (!P.orders.length) h("div", "hm-empty", list, "No orders right now. Regulars text when they want more.");
+        for (const o of P.orders) row(o.name, `${o.sample ? "Free sample" : `${o.qty} x ${EFFECTS[o.want].name}`} at ${o.place}. Tap for GPS`, "bag", "#2bb3a3", gps(o));
+        const dealerName = (id?: string) => P.dealers.find((d) => d.id === id)?.name;
+        h("div", "hm-sec", list, `Dealers (${P.dealers.length}/${R.dealers})`);
+        for (const d of P.dealers) {
+          const jail = d.jail > net().serverNow();
+          const r = row(d.name, `${jail ? "IN JAIL. " : ""}${d.place}: ${d.stock} bottles, ${formatMoney(d.cash)} to collect, ${d.customers} regulars, ${d.sold} sold. Tap for GPS`, "person", jail ? "#7a1730" : "#c48bff", gps(d));
+          const f = button("hm-btn", "Fire", r, () => net().send({ t: "potion_dealer", action: "fire", dealer: d.id }));
+          f.style.marginLeft = "auto";
+        }
+        if (P.dealers.length < R.dealers) row(`Hire a dealer (${formatMoney(DEALER.hire[P.dealers.length] ?? DEALER.hire[DEALER.hire.length - 1])})`, `They take a district's regulars and keep ${DEALER.cut * 100}%. Hand them potions in person`, "person", "#f2b632", () => net().send({ t: "potion_dealer", action: "hire" }));
+        else if (!R.dealers) h("div", "hm-empty", list, `Dealers work for a ${RANKS.find((x) => x.dealers)!.name} or better.`);
+        h("div", "hm-sec", list, "Lab helper");
+        const hp = P.helper;
+        if (!hp) {
+          if (R.helper) row(`Hire a lab helper (${formatMoney(HELPER.hire)})`, "Brews a book recipe every few minutes from supply money you give them", "glass", "#f2b632", () => net().send({ t: "potion_helper", action: "hire" }));
+          else h("div", "hm-empty", list, `A lab helper works for a ${RANKS.find((x) => x.helper)!.name} or better.`);
+        } else {
+          const i = P.recipes.findIndex((r) => r.name === hp.recipe);
+          row(`Brewing: ${hp.recipe ?? "nothing"}`, `${hp.cost ? `${formatMoney(hp.cost)} a batch. ` : ""}Tap to switch recipe`, "glass", "#2bb3a3", () => {
+            const nx = P.recipes[(i + 1) % Math.max(1, P.recipes.length)];
+            if (nx) net().send({ t: "potion_helper", action: "recipe", name: nx.name });
+          });
+          row(`Supply money ${formatMoney(hp.float)}`, "Tap to give them $100", "cash", "#3f8f5a", () => net().send({ t: "potion_helper", action: "fund", amount: 100 }));
+          row(`${hp.shelf} bottles on the shelf`, "Pick them up at any brew station", "bag", "#c48bff", () => {});
+        }
+        h("div", "hm-sec", list, `Regulars (${P.regulars.length})`);
+        for (const c of P.regulars) row(c.name, `${districtName(c.district as District)}. Likes ${c.likes.map((e) => EFFECTS[e].name).join(", ")}. ${"★".repeat(c.std + 1)} standards. ${c.dealer ? `Served by ${dealerName(c.dealer)}` : "You serve them"}${P.dealers.length ? " (tap to switch)" : ""}`, "person", "#ff3d7f", () => {
+          if (!P.dealers.length) return;
+          const k = P.dealers.findIndex((d) => d.id === c.dealer), nx = P.dealers[k + 1]; // you -> dealer 1 -> dealer 2 -> ... -> you
+          net().send({ t: "potion_dealer", action: "assign", customer: c.id, ...(nx ? { dealer: nx.id } : {}) });
+        });
+        h("div", "hm-sec", list, `Recipe book (${P.recipes.length})`);
+        for (const r of P.recipes) row(r.name, `${r.effects ? effectNames(r.effects) : ""}${r.by ? `. Found by ${r.by}` : ""}`, "glass", "#e0a21f", () => {});
+        break;
+      }
       case "settings": {
         const list = bar("Settings", "#6c6488");
         const toggle = (name: string, on: boolean, fn: () => void) => {
@@ -391,7 +441,7 @@ export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings
   closeFn = close;
   refresh = () => { if (open && (at.app === "messages" || at.app === "thread" || at.app === "home")) render(); };
   /** The crew bank moved (state): redraw its app, unless you're typing an amount. */
-  const bankChanged = () => { if (open && at.app === "bank" && !typing()) render(); };
+  const bankChanged = () => { if (open && (at.app === "bank" || at.app === "fizz") && !typing()) render(); };
 
   const typing = () => { const a = document.activeElement; return !!a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA"); };
   window.addEventListener("keydown", (e) => {

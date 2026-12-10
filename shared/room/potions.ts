@@ -384,6 +384,7 @@ export class PotionsModule implements RoomModule {
     if (!n || (n.kind !== "ped" && n.kind !== "customer") || !["walk", "idle", "busy", "film"].includes(n.mood) || n.y) return this.api.error(p.id, "They're not up for a chat");
     if (Math.hypot(n.x - p.x, n.z - p.z) > TALK_RANGE + 0.5) return this.api.error(p.id, `Get closer to ${n.name}`);
     if ([...this.orders.values()].some((o) => o.npc === n.id)) return this.api.error(p.id, `${n.name} has an order: deal with them`);
+    if (this.dealers.some((d) => d.npc === n.id)) return this.api.error(p.id, `${n.name} works for you`);
     const s = this.inv().inHand(p.id);
     if (s?.id !== "potion" || !s.data) return this.api.error(p.id, "Hold the potion you're offering");
     const effects = Array.isArray(s.data.effects) ? (s.data.effects as unknown[]).filter(isEffect) : [], value = num(s.data.value) ? s.data.value : 0;

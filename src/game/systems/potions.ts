@@ -39,6 +39,14 @@ const atStation = () => Math.hypot(ctx.me.x - RV_BREW.x, ctx.me.z - RV_BREW.z) <
 const orderHere = () => orders().find((o) => Math.hypot(o.x - ctx.me.x, o.z - ctx.me.z) <= DEAL_R - 0.5) ?? null;
 const potionsInHotbar = () => inv.state.slots.map((s, i) => ({ s, i })).filter(({ s, i }) => i < 8 && s?.id === "potion" && s.data);
 
+/** EMP1: one of the crew's dealers at their corner (not in jail). */
+const dealerHere = () => ctx.net.state.potions?.dealers?.find((d) => d.jail <= ctx.net.serverNow() && Math.hypot(d.x - ctx.me.x, d.z - ctx.me.z) <= DEAL_R - 0.5) ?? null;
+function dealerLabel(): string {
+  const d = dealerHere(), p = held();
+  if (!d) return "";
+  if (p) return `Hand your ${p.name} to ${d.name}${d.cash ? ` and collect ${money(d.cash)}` : ""}`;
+  return d.cash ? `Collect ${money(d.cash)} from ${d.name}` : "";
+}
 const held = () => { const s = inv.state.slots[inv.state.selected]; return s?.id === "potion" && s.data ? (s.data as PotionData) : null; };
 /** EMP1: the stranger in front of me I could offer the potion in my hand to. */
 function streetTarget() {
@@ -52,6 +60,8 @@ export function potionLabel(): string {
   if (atStation()) return "Brew potions";
   const o = orderHere();
   if (o) return o.sample ? `Give ${o.name} a free sample` : `Sell to ${o.name}`;
+  const dl = dealerLabel();
+  if (dl) return dl;
   const t = streetTarget();
   return t ? `Offer ${held()!.name} to ${t.name}` : "";
 }
@@ -59,6 +69,13 @@ export function potionLabel(): string {
 /** E: open the brew station, the deal or a street offer. true = handled. */
 export function usePotions(): boolean {
   if (!potionLabel()) return false;
+  const d = atStation() || orderHere() || !dealerLabel() ? null : dealerHere();
+  if (d) { // hand-overs need no panel
+    if (d.cash) ctx.net.send({ t: "potion_dealer", action: "collect", dealer: d.id });
+    if (held()) ctx.net.send({ t: "potion_dealer", action: "stock", dealer: d.id });
+    playSound("click");
+    return true;
+  }
   const o = atStation() ? null : orderHere(), t = o || atStation() ? null : streetTarget();
   lab = labPower([]);
   gear = 0;
@@ -149,6 +166,8 @@ function brewPanel(el: HTMLElement) {
       const rb = row(el, "CREW RECIPE BOOK");
       for (const rc of recipes) button(rb, `${esc(rc.name)} <small>${rc.effects ? effectNames(rc.effects) : ""}${rc.by ? ` · ${esc(rc.by)}` : ""}</small>`, () => { base = rc.base; mix = [...rc.mix]; name = rc.name; draw(); }, "#fff");
     }
+    const shelf = ctx.net.state.potions?.helper?.shelf ?? 0;
+    if (shelf) button(row(el, ""), `Take ${shelf} bottles off the lab helper's shelf`, () => { ctx.net.send({ t: "potion_helper", action: "take" }); setTimeout(draw, 400); }, "#c48bff");
     const bt = row(el, "3. BOTTLES");
     for (const c of BOTTLES) {
       const sw = button(bt, "&nbsp;", () => { color = c; draw(); }, c);
