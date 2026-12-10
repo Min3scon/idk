@@ -26,8 +26,8 @@ import { onSettingsChange, type Settings } from "../../ui/settings";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
 import { soft } from "../../world/soft";
-/** Software tier draw distance (m): fog closes in at ~90 m, about the three or four chunks around you. */
-const SOFT_DRAW = 110;
+/** Software tier draw distance (m): fog from ~18 m to 60 m, far plane 90 m: SwiftShader cost follows triangles in view (~0.19 ms per 1k). */
+const SOFT_DRAW = 70;
 /** Software tier: the casino interior shows through the door only from this close (m); further out the doorway is dark. */
 const SOFT_DOOR = 20;
 
