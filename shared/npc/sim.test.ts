@@ -100,3 +100,23 @@ test("bullets kill; a knocked-out person dies to anything but a punch; dead stay
   hurt(b, NPC_HP, "punch", 0);
   assert.equal(hurt(b, 5, "car", 10), "dead");
 });
+
+// N4: "they were running, but on the spot". Someone standing inside a solid (a hedge, a bench, a parked car) found
+// every nearby heading blocked, so steer() never moved them while the flee brain kept the run anim.
+test("a runner who starts inside a solid gets out instead of running on the spot", () => {
+  const box = (x: number, z: number, r: number) => Math.abs(x) - r < 1.2 && Math.abs(z) - r < 1.2; // a 2.4 m bush at the origin
+  const n = ped(0.3, 0), w = world({ blocked: box });
+  scare(n, -10, 0, 0);
+  run(n, w, 0, 3);
+  assert.ok(!box(n.x, n.z, 0.35), `out of the bush at (${n.x.toFixed(2)}, ${n.z.toFixed(2)})`);
+  assert.ok(Math.hypot(n.x - 0.3, n.z) > 4, "and well away");
+});
+
+test("someone truly boxed in cowers instead of running on the spot", () => {
+  const n = ped(0, 0), w = world({ blocked: () => true });
+  scare(n, -10, 0, 0);
+  run(n, w, 0, 2);
+  assert.equal(n.mood, "flee");
+  assert.notEqual(n.anim, "run");
+  assert.deepEqual([n.x, n.z], [0, 0]);
+});

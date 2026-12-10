@@ -155,17 +155,22 @@ const FC = FAN.map(Math.cos), FS = FAN.map(Math.sin);
 /** Move toward (dx, dz) (unit) at speed; false when boxed in. Walkers that are on the sidewalk stay off the road. */
 export function steer(n: Npc, w: NpcWorld, dx: number, dz: number, speed: number, dt: number, sidewalk: boolean): boolean {
   const step = speed * dt, look = Math.max(step, 0.6);
-  const offRoad = sidewalk && !w.road(n.x, n.z);
-  for (let i = 0; i < FAN.length; i++) {
+  // Already inside a solid (promoted in a hedge, sat on a bench, out of a car door): every probe close by is solid
+  // too, so look further out for the way out instead of standing still (N4: "running on the spot").
+  const stuck = w.blocked(n.x, n.z, BODY);
+  const offRoad = sidewalk && !stuck && !w.road(n.x, n.z);
+  for (const reach of stuck ? ESCAPE : [look]) for (let i = 0; i < FAN.length; i++) {
     const cx = dx * FC[i] - dz * FS[i], cz = dx * FS[i] + dz * FC[i];
-    const ax = n.x + cx * look, az = n.z + cz * look;
+    const ax = n.x + cx * reach, az = n.z + cz * reach;
     if (w.blocked(ax, az, BODY) || (offRoad && w.road(ax, az))) continue;
     n.x += cx * step; n.z += cz * step; n.ry = Math.atan2(cx, cz);
-    n.hx = cx; n.hz = cz;
+    n.hx = cx; n.hz = cz; n.y = 0; // up off a seat or bed
     return true;
   }
   return false;
 }
+/** How far a stuck body looks for open ground. */
+const ESCAPE = [0.6, 1.5, 3, 5];
 
 /** One brain step. Returns a one-off event for the host to broadcast. */
 export function stepNpc(n: Npc, w: NpcWorld, dt: number, now: number): "wake" | "swing" | "shoot" | null {
@@ -185,14 +190,14 @@ export function stepNpc(n: Npc, w: NpcWorld, dt: number, now: number): "wake" | 
       let dx = n.x - n.fromX, dz = n.z - n.fromZ;
       const d = Math.hypot(dx, dz) || 1;
       if (d < 0.01) { dx = n.hx; dz = n.hz; } else { dx /= d; dz /= d; }
-      steer(n, w, dx, dz, RUN, dt, false);
+      n.anim = steer(n, w, dx, dz, RUN, dt, false) ? "run" : "handsUp"; // boxed in: hands up, not running on the spot
       return null;
     }
     case "fight": {
       const t = n.target ? w.pos(n.target) : undefined;
       if (!t || now >= n.until) { n.target = undefined; set(n, "walk", "walk", now + 8000); return null; }
       const dx = t.x - n.x, dz = t.z - n.z, d = Math.hypot(dx, dz);
-      if (d > (n.drawn ? GUN_RANGE : SWING_RANGE)) { n.anim = "run"; steer(n, w, dx / d, dz / d, CHASE, dt, false); return null; }
+      if (d > (n.drawn ? GUN_RANGE : SWING_RANGE)) { n.anim = steer(n, w, dx / d, dz / d, CHASE, dt, false) ? "run" : n.drawn ? "aimPistol" : "aimMelee"; return null; }
       n.anim = n.drawn ? "aimPistol" : "aimMelee";
       n.ry = Math.atan2(dx, dz);
       if (now - n.lastSwing < (n.drawn ? SHOT_MS : SWING_MS)) return null;
@@ -205,7 +210,7 @@ export function stepNpc(n: Npc, w: NpcWorld, dt: number, now: number): "wake" | 
     case "film": {
       if (now >= n.until) { n.gawk = false; set(n, "walk", "walk", now + 6000 + w.rng() * 8000); return null; }
       const dx = n.fromX - n.x, dz = n.fromZ - n.z, d = Math.hypot(dx, dz) || 1;
-      if (n.gawk && d > 5) { n.anim = "walk"; steer(n, w, dx / d, dz / d, WALK, dt, false); return null; }
+      if (n.gawk && d > 5 && steer(n, w, dx / d, dz / d, WALK, dt, false)) { n.anim = "walk"; return null; }
       n.anim = n.gawk ? "idle" : "phone";
       n.ry = Math.atan2(dx, dz);
       return null;
