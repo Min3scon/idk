@@ -3,7 +3,7 @@
 // along Dustbowl Hwy and dumps it in the desert. Dawn: the phone buzzes, Sal explains the debt (split screen), "the
 // city's that way", the camera cranes up and over Fortune Bay, HOUSE MONEY, and it settles behind you: control.
 // Everything visual is a function of the playhead (timeline.ts); the crew are the real players' looks (you star).
-import { BoxGeometry, Mesh, PerspectiveCamera, type MeshBasicMaterial, type Scene, type Sprite } from "three";
+import { BoxGeometry, Mesh, PerspectiveCamera, type Material, type MeshBasicMaterial, type Scene, type Sprite } from "three";
 import type { Anim, EmoteId, Look } from "../../shared/protocol";
 import { toWorld } from "../../shared/rv";
 import { HIGHWAY_LINES, groundY } from "../../shared/terrain";
@@ -135,10 +135,10 @@ export function createFilm(d: FilmDeps) {
   const driver = createAvatar(GOON(2), quality);
   driver.setAnim("drive");
   driver.root.position.set(limo.seats[0].x, -0.18, limo.seats[0].z);
-  limo.bodyRoll.add(driver.root);
   // dust where the crew land at dawn: the NPC puffs, tinted sand (createPuffs adds its mesh to the scene last)
   const dust = createPuffs(scene), dustMesh = scene.children[scene.children.length - 1] as Mesh;
   (dustMesh.material as MeshBasicMaterial).color.set(0xf0d2a8);
+  let seeThrough: Material | undefined; // the film limo's own glass (the shared one stays as it is)
   const roll = { rover: { x: HOUSE_RV.x, z: HOUSE_RV.z }, limo: { x: 0, z: 0 } };
 
   // ---- who stands where. Crew i at the table (set), carried out by goon i (house), thrown out at dawn (camp).
@@ -275,7 +275,8 @@ export function createFilm(d: FilmDeps) {
     const k = Math.min(1, (t - T.dump - 3.2) / 2.2) ** 2;
     return { x: limoEnd.x + (limoGone.x - limoEnd.x) * k, z: limoEnd.z + (limoGone.z - limoEnd.z) * k, ry: RV_SPOT.ry + Math.PI };
   };
-  const towSample = (t: number): V3 => { const r = roverAt(t); return [r.x, groundY(r.x, r.z) + 1.4, r.z]; };
+  /** Along the tow: the Rover at film time t, or a point ahead of it (the limo is TOW_GAP ahead). */
+  const towSample = (t: number, ahead = 0): V3 => { const p = HWY.pose(TOW_S0 + TOW_V * (t - T.tow) + ahead); return [p.x, groundY(p.x, p.z) + 1.4, p.z]; };
   const towCam = (() => { const p = HWY.pose(TOW_S0 + TOW_V * 2.2); return [p.x + Math.cos(p.ry) * 13, groundY(p.x, p.z) + 3.2, p.z - Math.sin(p.ry) * 13] as V3; })();
 
   // ---------------------------------------------------------- the shots
@@ -297,7 +298,7 @@ export function createFilm(d: FilmDeps) {
     { at: T.salIn, len: T.out - T.salIn, name: "13-big-sal", pos: [s3(-1.7, 0.5, -1.0), s3(-1.85, 0.6, -1.25)], look: [s3(-3.9, 1.3, -4.4), s3(-2.6, 1.55, -2.3)], fov: [50, 46] },
     { at: T.out, len: T.slam - T.out, name: "14-thrown-out", pos: [h3(-4.6, 1.8, 7.7), h3(-4.1, 1.9, 8.4)], look: [h3(0.2, 1.7, 6.8), h3(2.0, 1.5, 10.6)], fov: [50, 46], sway: 0.04 }, // out past the neon arch
     { at: T.slam, len: T.tow - T.slam, name: "15-sal-loves-you", pos: [h3(-1.5, 1.35, 6.5), h3(-1.2, 1.3, 7.0)], look: [h3(DOOR_AT_HOUSE.x - 0.8, 1.4, DOOR_AT_HOUSE.z - CASINO_DOOR.z - 1.0)], fov: [42, 40] },
-    { at: T.tow, len: T.dump - T.tow, name: "16-towed", ease: "linear", pos: [towCam], look: [0, 1, 2, 3].map((k) => towSample(T.tow + ((T.dump - 0.01 - T.tow) * k) / 3)), fov: [44, 44] },
+    { at: T.tow, len: T.dump - T.tow, name: "16-towed", ease: "linear", pos: [towCam], look: [towSample(T.tow, 6), towSample(T.tow + 1.4, 6), towSample(T.tow + 2.8), towSample(T.dump - 0.01)], fov: [44, 44] },
     { at: T.dump, len: T.dawn - T.dump, name: "17-dumped", pos: [c3(-26, 2.8, -20), c3(-28, 3.4, -22)], look: [c3(0, 8, 8), c3(0, 10, 12)], fov: [54, 56] },
     { at: T.dawn, len: T.groggy - T.dawn, name: "18-dawn", pos: [c3(-7.6, 2.6, -5.6), c3(-7.0, 2.5, -4.8)], look: [c3(-2.6, 0.6, -0.4), c3(-2.8, 0.5, -0.6)], fov: [48, 46], sway: 0.04 }, // over the camp chairs, onto the sand
     { at: T.groggy, len: T.call - T.groggy, name: "19-groggy", pos: [c3(-4.5, 2.5, -1.7), c3(-4.4, 2.2, -1.5)], look: [c3(-3.3, 0.4, -0.8), c3(-3.3, 0.8, -0.8)], fov: [50, 48] },
@@ -466,6 +467,13 @@ export function createFilm(d: FilmDeps) {
 
       const slow = track(SPEED, t), adt = dt * slow;
       for (const a of actors) act(a, t, adt);
+      if (driver.root.parent !== limo.bodyRoll) { // (re)seat him, glass see-through so he shows: the Blender limo swaps in late
+        limo.bodyRoll.add(driver.root);
+        // the Blender glass is the body's lighter twin: the smaller of the two toon meshes (shortcut: breaks if cars grow more toon parts)
+        const toons = limo.bodyRoll.children.filter((o): o is Mesh => o instanceof Mesh && (o.material as Material).type === "MeshToonMaterial");
+        const glass = toons.length > 1 ? toons.reduce((a, b) => (a.geometry.getAttribute("position").count < b.geometry.getAttribute("position").count ? a : b)) : null;
+        if (glass) glass.material = seeThrough ??= Object.assign((glass.material as Material).clone(), { transparent: true, opacity: 0.12 });
+      }
       driver.update(adt, 0);
       dust.update(adt);
       // the wheel and the ball, the chips
@@ -513,7 +521,7 @@ export function createFilm(d: FilmDeps) {
     },
     frame,
     /** Debug: where every actor is. */
-    who: () => actors.map((a) => [a.av.root.position.toArray().map((v) => +v.toFixed(1)), a.av.root.visible, !!a.av.root.parent]),
+    who: () => [...actors.map((a) => [a.av.root.position.toArray().map((v) => +v.toFixed(1)), a.av.root.visible, !!a.av.root.parent])],
     seek(t: number) {
       player.seek(t);
       for (const a of actors) { a.next = 0; a.av.stopEmote(); a.av.setCarried?.(false); a.av.setCarrying?.(false); a.av.setHeld(null); a.av.root.visible = true; a.av.root.traverse((o) => { if ((o as Sprite).isSprite) o.visible = false; }); } // no stale bubbles
@@ -526,6 +534,7 @@ export function createFilm(d: FilmDeps) {
       for (const o of [rover.root, limo.root, bar]) o.removeFromParent();
       bar.geometry.dispose();
       driver.dispose();
+      seeThrough?.dispose();
       dustMesh.removeFromParent(); dustMesh.geometry.dispose(); (dustMesh.material as MeshBasicMaterial).dispose();
       if (cam && cam.near !== near0) { cam.near = near0; cam.updateProjectionMatrix(); }
     },
