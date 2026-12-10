@@ -37,7 +37,7 @@ export function createDoors(scene: Scene) {
   const glass = new MeshLambertMaterial({ color: 0x9fd8e8, transparent: true, opacity: 0.6, depthWrite: false });
   const dark = new MeshBasicMaterial({ color: 0x0b0910, fog: false }); // unlit: an open doorway reads as dark at any time of day
   const root = new Group();
-  root.name = "doors"; // world.ts NOT_INTERIOR: idle slots sit at the origin, inside the casino floor box
+  root.name = "doors";
   scene.add(root);
   const slot = (hole: boolean) => {
     const g = new Group(), a = new Group(), b = new Group(), la = new Mesh(leafGeo, wood), lb = new Mesh(leafGeo, wood), h = new Mesh(holeGeo, dark);
