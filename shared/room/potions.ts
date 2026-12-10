@@ -6,7 +6,7 @@
 import type { ClientMsg } from "../protocol";
 import { ITEMS, type ItemId, type ItemStack } from "../items";
 import { PLACES, type District } from "../town";
-import { BREW_R, RV_BREW } from "../rv";
+import { BREW_R, RV_BREW, RV_BREW_R } from "../rv";
 import {
   BASES, BATCH, CAULDRON_COST, EFFECTS, LOYALTY, MAX_MIX, ORDER_MS, ORDER_TTL, REFER_AT, REFER_CHANCE, brewEffects, effectNames,
   cleanPotionName, fairPrice, hourText, isBase, isEffect, isMixin, likesSample, matches, orderGap, respond, supplyPrice,
@@ -84,7 +84,7 @@ export class PotionsModule implements RoomModule {
   /** Where p can brew: "rover", or the lab gear kinds of the crew home they're in (H1's brewing corner or, H2,
    *  any lab piece; [] = just the corner); null = nowhere (with an error). */
   private station(p: Player): "rover" | string[] | null {
-    if (Math.hypot(p.x - RV_BREW.x, p.z - RV_BREW.z) <= BREW_R) return "rover";
+    if (p.aboard && Math.hypot(p.aboard.x - RV_BREW.x, p.aboard.z - RV_BREW.z) <= RV_BREW_R) return "rover"; // car-local, even while it drives
     const b = this.api.mod<InteriorsModule>("interiors")?.buildingOf(p.id) ?? -1, l = LISTING_AT.get(b);
     const h = l && this.api.mod<HomesModule>("homes")?.home(l.id);
     if (h) {

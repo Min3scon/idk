@@ -7,7 +7,8 @@ import { ITEMS, type ItemId } from "../../../shared/items";
 import { BASES, BATCH, CAULDRON_COST, EFFECTS, MAX_MIX, MIXINS, brewEffects, effectNames, fairPrice, supplyPrice, type BaseId, type EffectId, type PotionData } from "../../../shared/potions";
 import type { Look } from "../../../shared/protocol";
 import { DEAL_R, type Order } from "../../../shared/room/potions";
-import { BREW_R, RV_BREW } from "../../../shared/rv";
+import { RV_BREW, RV_BREW_R } from "../../../shared/rv";
+import { cabinPose } from "./rover";
 import { inv } from "../../hud/inventory";
 import { phone } from "../../hud/phone";
 import { playSound } from "../../ui/sounds";
@@ -30,7 +31,7 @@ const _v = new THREE.Vector3();
 const money = (n: number) => "$" + Math.round(n).toLocaleString("en-US");
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const orders = () => ctx.net?.state.potions?.orders ?? [];
-const atStation = () => Math.hypot(ctx.me.x - RV_BREW.x, ctx.me.z - RV_BREW.z) <= BREW_R - 0.2;
+const atStation = () => { const c = cabinPose(); return !!c && Math.hypot(c.x - RV_BREW.x, c.z - RV_BREW.z) <= RV_BREW_R - 0.2; }; // in the Rover (car-local), even on the road
 const orderHere = () => orders().find((o) => Math.hypot(o.x - ctx.me.x, o.z - ctx.me.z) <= DEAL_R - 0.5) ?? null;
 const potionsInHotbar = () => inv.state.slots.map((s, i) => ({ s, i })).filter(({ s, i }) => i < 8 && s?.id === "potion" && s.data);
 

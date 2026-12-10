@@ -8,7 +8,7 @@ import { isIndoors } from "../../../shared/town";
 import { chaseCamera, resetChaseCamera } from "../../vehicles/camera";
 import { applyAimCamera } from "../../combat/aim";
 import { camPullSmoother, cameraCollide, collideBoxes, collideCircles } from "../../world/camera-collide";
-import { roverSolids } from "./rover";
+import { roverAboard, roverSolids } from "./rover";
 import { peopleNear } from "./npcs";
 import type { GameCtx } from "../context";
 import { actFrame } from "./acts";
@@ -61,6 +61,7 @@ function resize() {
 
 function placeCamera(dt: number) {
   const { camera, cam, me, net, challenge } = ctx;
+  if (roverAboard()) return void (cam.snap = true); // inside the Rover: rover.ts flies the camera in the van's frame
   const vehicles = ctx.world.vehicles;
   const mine = net && ctx.myCarId() ? vehicles.myCar() : null;
   if (mine) {

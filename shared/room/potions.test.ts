@@ -28,9 +28,9 @@ function setup(save?: unknown) {
   const a = room.join("s1", join("Ann", "ka"))!;
   const b = room.join("s2", join("Ben", "kb"))!;
   const pl = (id: string) => internals.players.get(id)!;
-  const put = (id: string, x: number, z: number) => Object.assign(pl(id), { x, z });
-  put(a, RV_BREW.x, RV_BREW.z);
-  put(b, RV_BREW.x + 0.5, RV_BREW.z);
+  const put = (id: string, x: number, z: number) => Object.assign(pl(id), { x, z, aboard: null }); // out in the world
+  Object.assign(pl(a), { aboard: { ...RV_BREW, ry: 0 } }); // at the Rover's brew station (car-local)
+  Object.assign(pl(b), { aboard: { x: RV_BREW.x + 0.5, z: RV_BREW.z, ry: 0 } });
   const inv = mod<InventoryModule>("inventory"), pots = mod<PotionsModule>("potions");
   const bag = (id: string) => sent.filter((s) => s.to === id && s.msg.t === "inventory").map((s) => s.msg as Extract<ServerMsg, { t: "inventory" }>).pop()!;
   const of = <T extends ServerMsg["t"]>(type: T, to?: string) => sent.filter((s) => s.msg.t === type && (to === undefined || s.to === to)).map(({ msg }) => msg as Extract<ServerMsg, { t: T }>);

@@ -14,7 +14,9 @@ import { openJobBoard } from "../../ui/job-board";
 import { playSound } from "../../ui/sounds";
 import { createCarMesh } from "../../vehicles/models";
 import { RV_ID } from "../../../shared/rv";
-import { roverAction, useRoverDoor } from "./rover";
+import { roverAboard, roverAction, roverWheel, useRoverDoor } from "./rover";
+
+const RV_LABELS = { enter: "Go inside", exit: "Step outside", jump: "Jump out", drive: "Drive", sit: "Sit up front", stand: "Stand up" } as const;
 import type { GameCtx } from "../context";
 import type { System } from "../system";
 import { nearDealer, talkTo } from "./npc";
@@ -92,26 +94,27 @@ function findNear() {
   const S = DEALERSHIP.showroom;
   inShowroom = me.x > S.minX && me.x < S.maxX && me.z > S.minZ && me.z < S.maxZ;
   if (!label && !panelTable && !challenge && inShowroom && !closeBoard) label = "Browse cars";
-  nearCar = !challenge && !panelTable ? vehicles.nearestCar(me.x, me.z) : null;
+  const aboard = roverAboard(); // inside the Rover: only its own spots (door, wheel, seat, brew station) and crewmates
+  nearCar = !challenge && !panelTable && !aboard ? vehicles.nearestCar(me.x, me.z) : null;
   if (nearCar && nearCar.d > CAR_ENTER_RANGE) nearCar = null;
   const rv = roverAction();
-  if (!label && rv && rv !== "drive" && !closeBoard) label = rv === "enter" ? "Go inside" : "Step outside";
+  if (!label && rv && (aboard || rv !== "drive") && !closeBoard) label = RV_LABELS[rv];
   if (!label && !panelTable && !challenge && !closeBoard) label = potionLabel();
-  pick = !challenge && !panelTable && !closeBoard ? nearPickup() : null;
+  pick = !challenge && !panelTable && !closeBoard && !aboard ? nearPickup() : null;
   if (!label && pick) label = pick.label;
-  if (!label && interactHooks.first && !panelTable && !challenge && !closeBoard) label = interactHooks.first.label;
+  if (!label && interactHooks.first && !aboard && !panelTable && !challenge && !closeBoard) label = interactHooks.first.label;
   let fKey = false;
   if (!label && nearCar && !closeBoard) {
     fKey = true; // F is the car key everywhere (E works too), so every car prompt shows F
     const st = vehicles.state(nearCar.id);
     label = st && !st.driver ? "Drive" : "Hop in";
   }
-  if (!label && !nearCar && !panelTable && !challenge && !closeBoard) fKey = !!(label = ambientCarLabel());
-  if (!label && !panelTable && !challenge && ctx.nearTalker && !talking) label = `Talk to ${ctx.nearTalker.name}`;
-  if (!label && !panelTable && !challenge && !talking && !atCounter()) label = npcTalkLabel();
-  nearExtra = extras.interactables.find((it) => Math.hypot(it.x - me.x, it.z - me.z) <= it.r) ?? null;
+  if (!label && !nearCar && !aboard && !panelTable && !challenge && !closeBoard) fKey = !!(label = ambientCarLabel());
+  if (!label && !aboard && !panelTable && !challenge && ctx.nearTalker && !talking) label = `Talk to ${ctx.nearTalker.name}`;
+  if (!label && !aboard && !panelTable && !challenge && !talking && !atCounter()) label = npcTalkLabel();
+  nearExtra = aboard ? null : extras.interactables.find((it) => Math.hypot(it.x - me.x, it.z - me.z) <= it.r) ?? null;
   if (!label && !panelTable && !challenge && nearExtra && !talking) label = nearExtra.label;
-  nearTownGag = isIndoors(me.x, me.z) ? null : townLife.interactables.find((it) => Math.hypot(it.x - me.x, it.z - me.z) <= it.r) ?? null;
+  nearTownGag = isIndoors(me.x, me.z) || aboard ? null : townLife.interactables.find((it) => Math.hypot(it.x - me.x, it.z - me.z) <= it.r) ?? null;
   if (!label && !panelTable && !challenge && nearTownGag && !talking) label = nearTownGag.label;
   giveTo = null;
   const hands = inv.state.slots[inv.state.selected];
@@ -125,7 +128,7 @@ function findNear() {
     if (giveTo) label = `Give ${ITEMS[hands.id].name} to ${giveTo.name}`;
   }
   const inCar = !!ctx.myCarId();
-  if (inCar) label = "Get out"; // any seat, driver or passenger: F (or E) always gets you out
+  if (inCar) label = ctx.myCarId() === RV_ID ? "Stand up" : "Get out"; // any seat, driver or passenger: F (or E) always gets you out (the Rover's wheel: into its cabin)
   if (talking || ctx.modalOpen || closeBoard) label = "";
   if (label) {
     // At the Rover's side door, say that F takes the wheel from here too (first-timers never found the driver's door).
@@ -145,6 +148,7 @@ function interact() {
   if (ctx.talking || ctx.closeBoard) return;
   if (!panelTable && !challenge && useRoverDoor()) return;
   if (!panelTable && !challenge && !modalOpen && usePotions()) return;
+  if (roverAboard()) return void (giveTo && !panelTable && !modalOpen && net.send({ t: "inv_give", to: giveTo.id, slot: inv.state.selected }));
   if (!nearTable && !nearBoard && !nearBank && inShowroom && !panelTable && !modalOpen && !challenge) return openShowroom();
   if (!nearTable && !nearBoard && !nearBank && !inShowroom && pick && !panelTable && !modalOpen && !challenge) return net.send({ t: "pickup", id: pick.id });
   if (!nearTable && !nearBoard && !nearBank && !inShowroom && !pick && interactHooks.first && !panelTable && !modalOpen && !challenge) return interactHooks.first.use();
@@ -170,6 +174,7 @@ function interact() {
 function enterVehicle() {
   if (ctx.myCarId()) return ctx.net.send({ t: "car_exit" });
   if (ctx.panelTable || ctx.modalOpen || ctx.challenge || ctx.talking || ctx.closeBoard || ctx.knockedOut()) return;
+  if (roverAboard()) return void roverWheel();
   if (nearCar) ctx.net.send({ t: "car_enter", car: nearCar.id });
   else stealAmbientCar();
 }

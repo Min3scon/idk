@@ -1,27 +1,28 @@
-// The Lucky Rover on the client (tickets R1/R2): the 3D main menu and crew lobby OUTSIDE it at the trailer park
-// (golden hour, awning, string lights, camp chairs, campfire, a slow draggable orbit; crew walk out of the door
-// and line up), the doors (E at the side door: its room; E/F at the driver's door: drive), the Rover's room (a
-// realm far from town, rv_interior scaled up, painted window backdrop, third-person camera held inside its
-// walls), eased camera blends between menu, play and seats, and the waypoint to Fortune Bay.
+// The Lucky Rover on the client (tickets R1/R2/RV3): the 3D main menu and crew lobby OUTSIDE it at the trailer park
+// (golden hour, awning, string lights, camp chairs, campfire, a slow draggable orbit; crew walk out of the door and
+// line up), the walk-in cabin (RV3: walk in at the side door and around the aisle while it drives, in the van's own
+// frame on every screen; take the wheel from inside; sit up front; step or jump out), the tight over-shoulder camera
+// inside it, the awning (out only once it has stood parked with nobody at the wheel), eased camera blends between
+// menu and play, and the waypoint to Fortune Bay.
 import "../../ui/waypoint.css";
-import { BackSide, BufferAttribute, Color, ConeGeometry, CylinderGeometry, Group, Mesh, MeshBasicMaterial, PointLight, Quaternion, SphereGeometry, BoxGeometry, Vector3, type Material, type Object3D } from "three";
-import { RV_ID, RV_REALM, RV_ROOM, RV_ROOM_SOLIDS, RV_SCALE, RV_FLOOR, besideDoor, doorAction, realmDoor, toLocal, toWorld } from "../../../shared/rv";
+import { ConeGeometry, CylinderGeometry, Group, Mesh, PointLight, Quaternion, SphereGeometry, BoxGeometry, Vector3, type Object3D } from "three";
+import type { Collider } from "../../../shared/colliders";
+import { RV_CABIN, RV_CABIN_SOLIDS, RV_ENTER_MAX_SPEED, RV_FLOOR, RV_ID, besideDoor, cabinAction, canReachWheel, doorAction, toLocal, toWorld } from "../../../shared/rv";
 import { CITY_BOUNDS, RV_SPOT } from "../../../shared/town";
-import { load } from "../../assets/models";
 import { sfxBus } from "../../ui/sounds";
-import { createRvMesh, type RvMesh } from "../../vehicles/rv-mesh";
-import { daylightAt } from "../../world/daylight";
+import { RV_PASSENGER_SEAT, createRvMesh, type RvMesh } from "../../vehicles/rv-mesh";
+import { collideBoxes } from "../../world/camera-collide";
 import { glow, toon } from "../../world/materials";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
-import { currentHour, setTime } from "./world";
+import { setTime } from "./world";
 import { getRoute, getWaypoint } from "../../hud/hud";
 import { lookAhead, routeLeft } from "../../hud/gps";
 
 let ctx: GameCtx;
 let menuRv: RvMesh | null = null;
-let lamp: PointLight, fire: PointLight, flame: Mesh, room: Group, backdrop: Mesh, camp: Group;
-let speed = 0, lastX = NaN, lastZ = NaN, paintedAt = -1, doorOpen = 0, doorUntil = 0, roomD = 3;
+let lamp: PointLight, fire: PointLight, flame: Mesh, camp: Group;
+let speed = 0, lastX = NaN, lastZ = NaN, doorOpen = 0, doorUntil = 0, doorAsk = 0;
 let lastCar: string | null = null, lastPhase = "", lastView = true, blendT = 1, blendDur = 0.5;
 const look = { yaw: 0, pitch: 0, drag: false, x: 0, y: 0 };
 /** Crew members walking out of the door in the lobby: id -> start (ms). */
@@ -32,8 +33,34 @@ const CITY = { x: 384, z: -384 };
 const MENU_HOUR = 18.6;
 let waypoint: HTMLElement | null = null;
 const _q = new Quaternion(), _v = new Vector3(), _t = new Vector3(), prevPos = new Vector3(), prevQuat = new Quaternion(), fromPos = new Vector3(), fromQuat = new Quaternion();
-/** The room's inner walls and ceiling (the camera stays inside them). */
-const S = RV_SCALE, BOX = { minX: RV_REALM.x - 1.1 * S, maxX: RV_REALM.x + 1.1 * S, minZ: RV_REALM.z - 3.6 * S, maxZ: RV_REALM.z + 2.45 * S, top: 2.2 * S }; // maxZ: stop behind the over-cab bunk (rv_interior y -2.5), or the camera sits in it
+
+// ---- the walk-in cabin (RV3)
+/** My spot in the Rover, car-local (null: not inside). The controller walks it in a far-off scratch space (no town
+ *  colliders there) and players.ts draws it on the van. */
+let cabin: { x: number; z: number; ry: number } | null = null;
+let sitting = false;
+const SCRATCH = { x: 3800, z: 3800 };
+const CABIN_REALM = {
+  bounds: { minX: SCRATCH.x + RV_CABIN.minX, maxX: SCRATCH.x + RV_CABIN.maxX, minZ: SCRATCH.z + RV_CABIN.minZ, maxZ: SCRATCH.z + RV_CABIN.maxZ },
+  solids: RV_CABIN_SOLIDS.map((c): Collider => c.kind === "box" ? { ...c, minX: c.minX + SCRATCH.x, maxX: c.maxX + SCRATCH.x, minZ: c.minZ + SCRATCH.z, maxZ: c.maxZ + SCRATCH.z } : { ...c, x: c.x + SCRATCH.x, z: c.z + SCRATCH.z }),
+};
+const NO_SOLIDS: never[] = [];
+/** The van's body frame this frame (synced once by players.ts): position, and rotation as a quaternion. */
+let body: Object3D | null = null;
+const bodyQuat = new Quaternion(), _bp = new Vector3(), _bs = new Vector3(), _yq = new Quaternion(), UP = new Vector3(0, 1, 0);
+/** World facing I last gave me.ry (anything else changing it, e.g. aiming, turns me in the cabin by as much). */
+let ryGiven = NaN;
+/** The Rover's heading last frame: the camera turns with the van. */
+let lastRvRy = NaN;
+/** Inside camera: boom length (pulls in at once, eases back out). */
+let cabD = 1.6;
+/** Camera walls inside: the shell (minus a margin) and the door-side counters/fridge (up to the ceiling). */
+const CAB_BOX = { minX: -1.05, maxX: 1.05, minZ: -3.75, maxZ: 2.4, top: 2.85 };
+const CAB_WALLS = RV_CABIN_SOLIDS.filter((c) => c.kind === "box") as { minX: number; maxX: number; minZ: number; maxZ: number }[];
+const _a = new Vector3(), _b = new Vector3(), _c = new Vector3();
+/** Awning: 0 rolled up .. 1 out; out at the start, then only after PARK_MS parked with nobody at the wheel. */
+let awning = 1, parkedAt = -Infinity;
+const PARK_MS = 8000;
 
 type Pose = { x: number; z: number; ry: number; speed: number; obj: Object3D };
 
@@ -44,35 +71,128 @@ function pose(): Pose | null {
 
 /** Title or crew lobby: the cinematic view outside the Rover. */
 const menuView = () => !ctx.net || ctx.net.state.phase === "lobby";
-/** Standing in the Rover's room. */
-export const inRoverRoom = () => ctx.me.realm?.bounds === RV_ROOM;
+/** Walking (or sitting) inside the Rover. */
+export const roverAboard = () => !!cabin && !!ctx?.net;
+/** My car-local spot inside the Rover (null: not inside). */
+export const cabinPose = () => (ctx?.net ? cabin : null);
+/** Sitting in the front passenger seat. */
+export const roverSitting = () => roverAboard() && sitting;
 
 /** What E does at the Rover right now (null: nothing, or not near it). */
-export function roverAction(): "enter" | "exit" | "drive" | null {
+export function roverAction(): "enter" | "exit" | "jump" | "drive" | "sit" | "stand" | null {
   if (!ctx.net || ctx.mode !== "onFoot" || menuView()) return null;
-  if (inRoverRoom()) return realmDoor(ctx.me.x, ctx.me.z) ? "exit" : null;
+  if (cabin) {
+    if (sitting) return "stand";
+    const a = cabinAction(cabin.x, cabin.z);
+    return a === "exit" && Math.abs(speed) > RV_ENTER_MAX_SPEED ? "jump" : a;
+  }
   const p = pose();
   return p ? doorAction(p, ctx.me.x, ctx.me.z) : null;
 }
 
-/** E at a door: ask the host to step into (or out of) the Rover's room. */
+/** E at the Rover: step in or out at the door, take the wheel, sit up front or stand up. */
 export function useRoverDoor(): boolean {
   const a = roverAction();
-  if ((a !== "enter" && a !== "exit") || ctx.modalOpen) return false;
+  if (!a || ctx.modalOpen || (a === "drive" && !cabin)) return false; // outside, the driver's door is the car prompt (F)
+  if (a === "sit" || a === "stand") {
+    sitting = a === "sit";
+    if (!sitting && cabin) Object.assign(cabin, { x: -0.45, z: 1.95 }); // back on your feet beside the seat
+    const p = pose();
+    if (sitting && p) ctx.cam.yaw = p.ry + Math.PI; // looking out of the windscreen
+    ctx.me.vx = ctx.me.vz = 0;
+    return true;
+  }
+  if (a === "drive") return roverWheel();
   ctx.net.send({ t: "rv_door", in: a === "enter" });
   doorUntil = performance.now() + 1200;
   creak();
   return true;
 }
 
+/** F inside the Rover: take the wheel from the front of the aisle. */
+export function roverWheel(): boolean {
+  if (!cabin || !canReachWheel(cabin.x, cabin.z)) return false;
+  ctx.net.send({ t: "car_enter", car: RV_ID });
+  return true;
+}
+
 /** The Rover's body for someone walking outside it (circles along its length). */
 export function roverSolids(x: number, z: number, add: (x: number, z: number, r: number) => void) {
   const p = pose();
-  if (!p || Math.hypot(x - p.x, z - p.z) > 12) return;
+  if (!p || roverAboard() || Math.hypot(x - p.x, z - p.z) > 12) return;
   for (const lz of [-3.2, -1.6, 0, 1.6, 3.2]) {
     const w = toWorld(p, 0, lz);
     add(w.x, w.z, 1.25);
   }
+}
+
+/** Once a frame, after the cars moved (players.ts): the van's body frame for everyone drawn inside it. */
+export function syncRover(): boolean {
+  const root = ctx.world.vehicles.carObject(RV_ID);
+  body = (root?.userData.body as Object3D | undefined) ?? null;
+  if (!root || !body) return false;
+  root.updateMatrixWorld();
+  body.matrixWorld.decompose(_bp, bodyQuat, _bs);
+  return true;
+}
+
+/** Draw someone (avatar root) standing at car-local (x, z) facing ry, y metres over the cabin floor, inside the van. */
+export function drawAboard(root: Object3D, x: number, z: number, ry: number, y: number, sit = false): boolean {
+  if (!body) return false;
+  const s = RV_PASSENGER_SEAT;
+  if (sit) root.position.set(s.x, s.y, s.z);
+  else root.position.set(x, RV_FLOOR + y, z);
+  root.position.applyMatrix4(body.matrixWorld);
+  _yq.setFromAxisAngle(UP, sit ? 0 : ry);
+  root.quaternion.copy(bodyQuat).multiply(_yq);
+  return true;
+}
+
+/** players.ts, on foot inside the Rover: walk the aisle in the van's frame (ix, iy: the world move input). */
+export function cabinWalk(dt: number, ix: number, iy: number) {
+  const p = pose(), me = ctx.me;
+  if (!cabin || !p) return;
+  if (Number.isFinite(ryGiven)) cabin.ry += me.ry - ryGiven; // someone turned me (aiming...)
+  const c = Math.cos(p.ry), s = Math.sin(p.ry);
+  if (sitting) {
+    Object.assign(cabin, { x: RV_PASSENGER_SEAT.x, z: RV_PASSENGER_SEAT.z, ry: 0 });
+    me.speed = me.vx = me.vz = 0;
+  } else {
+    // into the scratch space, one step of the usual controller (walls = the aisle, solids = the counters), back
+    const vx = me.vx, vz = me.vz;
+    me.realm = CABIN_REALM;
+    me.x = SCRATCH.x + cabin.x;
+    me.z = SCRATCH.z + cabin.z;
+    me.ry = cabin.ry;
+    me.vx = vx * c - vz * s;
+    me.vz = vx * s + vz * c;
+    me.setExtraSolids(NO_SOLIDS);
+    me.update(dt, ix * c - iy * s, ix * s + iy * c);
+    cabin.x = me.x - SCRATCH.x;
+    cabin.z = me.z - SCRATCH.z;
+    cabin.ry = me.ry;
+    const lx = me.vx, lz = me.vz;
+    me.vx = lx * c + lz * s;
+    me.vz = -lx * s + lz * c;
+    me.realm = null;
+    // Walking into the door: out you go (parked only; at speed jumping out is E).
+    const a = cabinAction(cabin.x, cabin.z), push = ix * c - iy * s;
+    if (a === "exit" && push < -0.5 && Math.abs(speed) <= 1 && cabin.x < -0.7) askDoor(false);
+  }
+  const w = toWorld(p, cabin.x, cabin.z);
+  me.x = w.x;
+  me.z = w.z;
+  me.ry = ryGiven = p.ry + cabin.ry;
+}
+
+/** One door request at a time (walking into the doorway asks every frame). */
+function askDoor(goIn: boolean) {
+  const now = performance.now();
+  if (now < doorAsk) return;
+  doorAsk = now + 700;
+  ctx.net.send({ t: "rv_door", in: goIn });
+  doorUntil = now + 1200;
+  creak();
 }
 
 /** Arrow to Fortune Bay after the intro, until you get there. */
@@ -107,15 +227,13 @@ function blend(seconds: number) {
   blendDur = seconds;
 }
 
-/** Short fade over a teleport (the room is 3.8 km from town). */
+/** A camera cut through the van's wall (in, out, onto the wheel): a short dip to dark instead of a blend through it. */
 let fadeEl: HTMLElement;
-function fadeOver(work: () => void) {
-  fadeEl.style.transition = "opacity .16s ease-in";
-  fadeEl.style.opacity = "1";
-  setTimeout(() => {
-    work();
-    requestAnimationFrame(() => { fadeEl.style.transition = "opacity .35s ease-out"; fadeEl.style.opacity = "0"; });
-  }, 170);
+function dip() {
+  blendT = 1;
+  fadeEl.style.transition = "none";
+  fadeEl.style.opacity = "0.85";
+  requestAnimationFrame(() => requestAnimationFrame(() => { fadeEl.style.transition = "opacity .32s ease-out"; fadeEl.style.opacity = "0"; }));
 }
 
 /** The trailer-park camp beside the Rover's parking spot: string lights, two camp chairs, a campfire. */
@@ -162,63 +280,51 @@ function buildCamp(): Group {
   return camp;
 }
 
-/** Paint the window backdrop for this hour: sky gradient over rolling toy hills (no real outside in the room). */
-function paintBackdrop(hour: number) {
-  const d = daylightAt(hour), pos = backdrop.geometry.getAttribute("position"), col = backdrop.geometry.getAttribute("color") as BufferAttribute;
-  const zen = new Color(d.zenith), hor = new Color(d.horizon), hill = new Color(d.hemiGround).lerp(new Color(0x2b6b4a), 0.5).multiplyScalar(0.55 + 0.45 * (1 - d.lamps)), far = hill.clone().lerp(hor, 0.45), c = new Color();
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i), a = Math.atan2(x, z), e = y / 30;
-    const ridge = 0.05 + 0.05 * Math.sin(a * 3 + 1) + 0.03 * Math.sin(a * 7), ridge2 = 0.12 + 0.06 * Math.sin(a * 2 + 4) + 0.03 * Math.sin(a * 11);
-    if (e < ridge) c.copy(hill);
-    else if (e < ridge2) c.copy(far);
-    else c.copy(hor).lerp(zen, Math.min(1, (e - ridge2) * 2.2));
-    col.setXYZ(i, c.r, c.g, c.b);
-  }
-  col.needsUpdate = true;
-}
-
-function buildRoom(): Group {
-  const g = new Group();
-  g.position.set(RV_REALM.x, 0, RV_REALM.z);
-  g.visible = false;
-  const sphere = new SphereGeometry(30, 64, 40);
-  sphere.setAttribute("color", new BufferAttribute(new Float32Array(sphere.getAttribute("position").count * 3), 3));
-  backdrop = new Mesh(sphere, new MeshBasicMaterial({ vertexColors: true, side: BackSide, fog: false }));
-  g.add(backdrop);
-  // Windows let the painted backdrop through (the van's own glass stays as it is on the street).
-  const glass = new MeshBasicMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.18, depthWrite: false });
-  void load("rv/rv_interior").then((src) => {
-    const inner = src.clone(true);
-    for (const o of [...inner.children]) if (o.name.startsWith("spawn_")) inner.remove(o);
-    inner.scale.setScalar(S);
-    inner.position.y = -RV_FLOOR * S; // floor at y = 0
-    inner.traverse((o) => {
-      o.castShadow = o.receiveShadow = false;
-      const m = o as Mesh;
-      if (m.isMesh && (m.material as Material).name === "glass") m.material = glass;
-    });
-    g.add(inner);
-  });
-  return g;
-}
-
-/** Third-person in the room: the usual boom, pulled in so it never leaves the walls or ceiling. */
-function roomCamera(dt: number) {
+/** Inside the Rover: a tight over-shoulder boom in the van's frame, held inside its walls and above the counters,
+ *  so it rides along with every bump and turn; sitting up front, a look out of the windscreen. Crew right in front
+ *  of the lens are hidden rather than filling the screen. */
+function cabinCamera(dt: number, p: Pose) {
   const { camera, cam, me } = ctx;
-  _t.set(me.x, 1.45, me.z);
-  const pitch = Math.max(0.12, Math.min(cam.pitch, 0.85));
-  const ox = Math.sin(cam.yaw) * Math.cos(pitch), oy = Math.sin(pitch), oz = Math.cos(cam.yaw) * Math.cos(pitch);
-  let d = Math.min(cam.dist, 3.4);
-  if (ox > 0) d = Math.min(d, (BOX.maxX - _t.x) / ox);
-  if (ox < 0) d = Math.min(d, (BOX.minX - _t.x) / ox);
-  if (oz > 0) d = Math.min(d, (BOX.maxZ - _t.z) / oz);
-  if (oz < 0) d = Math.min(d, (BOX.minZ - _t.z) / oz);
-  if (oy > 0) d = Math.min(d, (BOX.top - _t.y) / oy);
-  d = Math.max(0.6, d);
-  roomD = d < roomD ? d : roomD + (d - roomD) * Math.min(1, dt * 4); // pull in at once, ease back out
-  ctx.myAvatar.root.visible = roomD > 0.9; // boom squeezed into a corner: hide yourself rather than fill the screen
-  camera.position.set(_t.x + ox * roomD, _t.y + oy * roomD, _t.z + oz * roomD);
-  camera.lookAt(_t.x, _t.y + 0.15, _t.z);
+  if (!cabin || !body) return;
+  const yawL = cam.yaw - p.ry;
+  if (sitting) {
+    // look out of the windscreen from the seat, free to glance about (kept within a half turn of straight ahead)
+    const off = Math.atan2(Math.sin(yawL - Math.PI), Math.cos(yawL - Math.PI)), lim = 1.4;
+    if (Math.abs(off) > lim) cam.yaw -= (off - Math.sign(off) * lim);
+    const yl = cam.yaw - p.ry, pitch = Math.max(-0.3, Math.min(cam.pitch - 0.25, 0.4)), s = RV_PASSENGER_SEAT;
+    _a.set(s.x, s.y + 0.95, s.z - 0.05);
+    _b.set(_a.x - Math.sin(yl) * Math.cos(pitch), _a.y - Math.sin(pitch), _a.z - Math.cos(yl) * Math.cos(pitch));
+    ctx.myAvatar.root.visible = false;
+  } else {
+    const pitch = Math.max(0.08, Math.min(cam.pitch, 0.8));
+    const ox = Math.sin(yawL) * Math.cos(pitch), oy = Math.sin(pitch), oz = Math.cos(yawL) * Math.cos(pitch);
+    // over the right shoulder: the pivot shifts to the screen's right, so you stand left of centre
+    const B = CAB_BOX, sh = 0.32;
+    _t.set(cabin.x - Math.cos(yawL) * sh, RV_FLOOR + 1.5 + me.y * 0.6, cabin.z + Math.sin(yawL) * sh);
+    _t.x = Math.max(B.minX + 0.1, Math.min(B.maxX - 0.1, _t.x));
+    let d = Math.min(cam.dist, 2.6);
+    if (ox > 0) d = Math.min(d, (B.maxX - _t.x) / ox);
+    if (ox < 0) d = Math.min(d, (B.minX - _t.x) / ox);
+    if (oz > 0) d = Math.min(d, (B.maxZ - _t.z) / oz);
+    if (oz < 0) d = Math.min(d, (B.minZ - _t.z) / oz);
+    if (oy > 0) d = Math.min(d, (B.top - _t.y) / oy);
+    _c.set(_t.x + ox * d, _t.y + oy * d, _t.z + oz * d);
+    d *= collideBoxes(_t, _c, _c, CAB_WALLS, B.top + 1);
+    d = Math.max(0.35, d);
+    cabD = d < cabD ? d : cabD + (d - cabD) * Math.min(1, dt * 3); // pull in at once, ease back out
+    _a.set(_t.x + ox * cabD, _t.y + oy * cabD, _t.z + oz * cabD);
+    _b.set(_t.x, _t.y + 0.1, _t.z);
+    ctx.myAvatar.root.visible = cabD > 0.75; // boom squeezed into a corner: hide yourself rather than fill the screen
+  }
+  _a.applyMatrix4(body.matrixWorld);
+  _b.applyMatrix4(body.matrixWorld);
+  camera.position.copy(_a);
+  camera.lookAt(_b);
+  // crewmates standing right in front of the lens: hide them this frame (they're back as soon as there's room)
+  for (const r of ctx.remotes.values()) {
+    const at = r.avatar.root.position;
+    r.avatar.root.visible = Math.hypot(at.x - _a.x, at.y + 1.2 - _a.y, at.z - _a.z) > 0.75;
+  }
 }
 
 /** Title and lobby: a slow orbit over the camp, door side, golden hour; drag to swing it. */
@@ -245,14 +351,23 @@ function hop(id: string, now: number, p: Pose) {
   } else av.setAnim(t < 2.5 ? "cheer" : "idle"); // the wave hello
 }
 
+/** Out of the van (door, jump, wasted, a new host...): back to the street. */
+function leaveCabin() {
+  cabin = null;
+  sitting = false;
+  ryGiven = NaN;
+  ctx.myAvatar.root.visible = true;
+  for (const r of ctx.remotes.values()) r.avatar.root.visible = true;
+}
+
 export const roverSystem: System = {
   name: "rover",
   init(c) {
     ctx = c;
     // Both lights exist before the first compile (adding lights later recompiles every material).
-    lamp = new PointLight(0xffb36b, 0, 9, 1.6);
+    lamp = new PointLight(0xffb36b, 0, 6, 1.6);
     fire = new PointLight(0xff8a3a, 0, 9, 1.8);
-    ctx.scene.add(lamp, fire, (camp = buildCamp()), (room = buildRoom()));
+    ctx.scene.add(lamp, fire, (camp = buildCamp()));
     menuRv = createRvMesh();
     menuRv.root.position.set(RV_SPOT.x, 0, RV_SPOT.z);
     menuRv.root.rotation.y = RV_SPOT.ry;
@@ -282,22 +397,28 @@ export const roverSystem: System = {
     if (dt > 0 && Number.isFinite(lastX)) speed += (Math.hypot(p.x - lastX, p.z - lastZ) / dt - speed) * Math.min(1, dt * 6);
     lastX = p.x;
     lastZ = p.z;
-    const { me, myAvatar, camera } = ctx;
+    const { me, myAvatar, camera, cam } = ctx;
     const view = menuView(), t = now / 1000;
-    const inside = !!ctx.net && inRoverRoom();
+    const inside = roverAboard();
+    // The camera turns with the van while you're in it (your view of the cabin holds still as it corners).
+    if (inside && Number.isFinite(lastRvRy)) cam.yaw += Math.atan2(Math.sin(p.ry - lastRvRy), Math.cos(p.ry - lastRvRy));
+    lastRvRy = p.ry;
 
-    // Camp: the fire flickers; the room's lamp is on while you're in it.
+    // Awning: rolled up the moment anyone takes the wheel; out again once it has stood parked, wheel empty, PARK_MS.
+    const driver = ctx.net ? ctx.world.vehicles.state(RV_ID)?.driver ?? null : null;
+    if (driver || speed > 0.3) parkedAt = now;
+    const want = driver ? 0 : now - parkedAt >= PARK_MS ? 1 : awning > 0 && !ctx.net ? 1 : 0;
+    awning = want < awning ? Math.max(0, awning - dt * 2.5) : Math.min(1, awning + dt * 0.8);
+    (p.obj.userData.setAwning as ((k: number) => void) | undefined)?.(awning * awning * (3 - 2 * awning));
+    (p.obj.userData.setInside as ((on: boolean) => void) | undefined)?.(inside);
+
+    // Camp: the fire flickers. It only stands while the Rover is parked at home with its awning out.
     const flick = 0.85 + Math.sin(t * 11) * 0.08 + Math.sin(t * 23.7) * 0.06;
-    // The camp only stands while the Rover is parked at home (it packs up when you drive off).
-    camp.visible = Math.hypot(p.x - RV_SPOT.x, p.z - RV_SPOT.z) < 4 && speed < 0.5; // with the awning: rolled up as soon as it rolls
-    fire.intensity = inside || !camp.visible ? 0 : 3.2 * flick;
+    camp.visible = Math.hypot(p.x - RV_SPOT.x, p.z - RV_SPOT.z) < 4 && awning > 0.6;
+    fire.intensity = !camp.visible ? 0 : 3.2 * flick;
     flame.scale.set(1, flick * 1.1, 1);
-    room.visible = inside;
-    lamp.intensity = inside ? 4 : 0;
-    if (inside) {
-      lamp.position.set(RV_REALM.x, 2.6, RV_REALM.z);
-      if (Math.abs(currentHour - paintedAt) > 0.1) paintBackdrop((paintedAt = currentHour));
-    }
+    lamp.intensity = inside ? 3 : 0; // the cabin's ceiling lamp, for you inside (nights are dark in there)
+    if (inside && body) lamp.position.set(0, 2.75, 0.6).applyMatrix4(body.matrixWorld);
     if (view) setTime(MENU_HOUR);
     else if (lastView) setTime(); // back to the room clock, however you left the title (a friend joining mid-run skips the lobby)
     lastView = view;
@@ -321,10 +442,14 @@ export const roverSystem: System = {
     } else {
       const car = ctx.myCarId();
       if (car !== lastCar) {
-        blend(0.5); // into a seat or out of one: ease, don't snap
-        if (lastCar && !car) {
-          me.jump(); // hop down from the seat
-          if (lastCar === RV_ID) doorUntil = now + 900;
+        if (car === RV_ID && cabin) { leaveCabin(); dip(); } // took the wheel from inside: cut to the chase camera
+        else if (lastCar === RV_ID && cabin) dip(); // stood up from the wheel into the cabin
+        else {
+          blend(0.5); // into a seat or out of one: ease, don't snap
+          if (lastCar && !car) {
+            me.jump(); // hop down from the seat
+            if (lastCar === RV_ID) doorUntil = now + 900;
+          }
         }
         lastCar = car;
       }
@@ -336,18 +461,23 @@ export const roverSystem: System = {
         }
       }
       for (const id of hops.keys()) hop(id, now, p);
+      // Walking into the open doorway from outside steps you in (E works too).
+      if (!cabin && !view && ctx.mode === "onFoot" && doorAction(p, me.x, me.z) === "enter") {
+        const l = toLocal(p, me.x, me.z), c = Math.cos(p.ry), s = Math.sin(p.ry);
+        if (l.x > -1.95 && Math.abs(l.z - 1.35) < 0.5 && ctx.moveInput.x * c - ctx.moveInput.y * s > 0.5) askDoor(true);
+      }
     }
 
-    // The side door swings open for anyone stepping through it, and shuts behind them.
-    const near = !inside && Math.hypot(me.x - besideDoor(p).x, me.z - besideDoor(p).z) < 1.1 && ctx.mode === "onFoot" && !view;
+    // The side door swings open for anyone near it or stepping through it, and shuts behind them.
+    const bd = besideDoor(p);
+    const near = !view && ctx.mode === "onFoot" && (inside ? cabinAction(cabin!.x, cabin!.z) === "exit" : Math.hypot(me.x - bd.x, me.z - bd.z) < 1.6);
     doorOpen += ((now < doorUntil || near ? 1 : 0) - doorOpen) * Math.min(1, dt * 6);
     (p.obj.userData.setDoor as ((k: number) => void) | undefined)?.(doorOpen);
 
     if (view) menuCamera(p, t);
     else {
       look.yaw = look.pitch = 0;
-      if (inside) roomCamera(dt);
-      else ctx.myAvatar.root.visible = true; // left the room any way at all (door, wasted, busted, new host)
+      if (inside) cabinCamera(dt, p);
     }
     if (blendT < 1) {
       blendT = Math.min(1, blendT + dt / blendDur);
@@ -362,7 +492,6 @@ export const roverSystem: System = {
       const d = Math.hypot(CITY.x - me.x, CITY.z - me.z);
       const inCity = me.x > CITY_BOUNDS.minX + 250 && me.x < CITY_BOUNDS.maxX && me.z > CITY_BOUNDS.minZ && me.z < CITY_BOUNDS.maxZ; // past the outskirts: you are there
       if (d < 150 || inCity) { waypoint.remove(); waypoint = null; return; }
-      waypoint.style.display = inside ? "none" : "";
       camera.getWorldDirection(_v);
       // Follow the GPS route to Fortune Bay (the goal pins it) rather than straight across the sand.
       const wp = getWaypoint(), route = wp && Math.hypot(wp.x - CITY.x, wp.z - CITY.z) < 200 ? getRoute() : null;
@@ -375,6 +504,7 @@ export const roverSystem: System = {
   },
   onMessage(m) {
     if (m.t === "welcome") {
+      leaveCabin(); // a (new) host starts everyone on the street
       // Stand where the host put you: your line-up spot, or beside the door if the run already started.
       const mine = m.state.players.find((q) => q.id === m.you);
       if (mine && !mine.inCar) {
@@ -391,23 +521,49 @@ export const roverSystem: System = {
       }
     } else if (m.t === "join" && ctx.net?.state.phase === "lobby") hops.set(m.player.id, performance.now());
     else if (m.t === "rv_door") {
-      fadeOver(() => {
-        const { me, cam } = ctx;
-        me.realm = m.in ? { bounds: RV_ROOM, solids: RV_ROOM_SOLIDS } : null;
-        me.x = m.x; me.z = m.z; me.vx = me.vz = 0; me.ry = m.ry;
-        // inside: boom out towards the cab, looking down the aisle. Outside you face away from the van, so a camera behind
-        // you would sit in its body (Q1 bug 2): it stands out in front, a little to the side, looking back at you and the door.
-        cam.yaw = m.in ? 0 : m.ry + 0.6;
-        cam.pitch = m.in ? 0.35 : Math.max(cam.pitch, 0.2);
-        ctx.myAvatar.root.visible = true;
-        cam.snap = true;
-        roomD = 0.6;
-        blendT = 1;
-        if (!m.in) doorUntil = performance.now() + 900;
-      });
+      const now = performance.now(), p = pose();
+      doorUntil = now + 900;
+      if (m.id !== ctx.net.myId) {
+        const av = ctx.avatarOf(m.id);
+        if (m.tumble && av && p) {
+          av.ragdoll({ x: Math.sin(p.ry) * m.tumble * 0.5 - Math.cos(p.ry) * 2, y: 3, z: Math.cos(p.ry) * m.tumble * 0.5 + Math.sin(p.ry) * 2 });
+          setTimeout(() => av.getUp(), 1300);
+        }
+        return;
+      }
+      const { me, cam } = ctx;
+      if (m.in) {
+        const fresh = !cabin;
+        cabin = { x: m.x, z: m.z, ry: m.ry }; // (also the host snapping a refused move back)
+        me.vx = me.vz = 0;
+        if (fresh) {
+          sitting = false;
+          ryGiven = NaN;
+          cabD = 0.6;
+          if (!ctx.myCarId()) { me.jump(); dip(); } // up the step and in (from the wheel the car change dips)
+          if (p) cam.yaw = p.ry + m.ry + Math.PI; // behind you, looking where you face
+          cam.pitch = 0.3;
+        }
+        return;
+      }
+      leaveCabin();
+      me.x = m.x; me.z = m.z; me.vx = me.vz = 0; me.ry = m.ry;
+      // Outside you face away from the van, so a camera behind you would sit in its body (Q1 bug 2): it stands out in
+      // front, a little to the side, looking back at you and the door.
+      cam.yaw = m.ry + 0.6;
+      cam.pitch = Math.max(cam.pitch, 0.2);
+      cam.snap = true;
+      dip();
+      if (m.tumble && p) {
+        ctx.myAvatar.ragdoll({ x: Math.sin(p.ry) * m.tumble * 0.5 - Math.cos(p.ry) * 2, y: 3, z: Math.cos(p.ry) * m.tumble * 0.5 + Math.sin(p.ry) * 2 });
+        setTimeout(() => ctx.myAvatar.getUp(), 1300);
+      }
     }
   },
 };
 
 /** Debug: where am I relative to the Rover (car-local metres)? */
-export const roverDebug = () => { const p = pose(); return p ? { ...toLocal(p, ctx.me.x, ctx.me.z), speed, room: inRoverRoom(), action: roverAction() } : null; };
+export const roverDebug = () => {
+  const p = pose();
+  return p ? { ...(cabin ? { x: cabin.x, z: cabin.z } : toLocal(p, ctx.me.x, ctx.me.z)), speed, aboard: roverAboard(), sitting, action: roverAction(), awning } : null;
+};

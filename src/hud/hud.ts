@@ -9,7 +9,7 @@ import { WEAPON, type WeaponId } from "../../shared/combat/weapons";
 import { timeOfDay } from "../../shared/room/clock";
 import { nearestHighway } from "../../shared/terrain";
 import { PLACES, RV_SPOT, districtOf, isIndoors, nearestRoad } from "../../shared/town";
-import { RV_ROOM } from "../../shared/rv";
+import { roverAboard } from "../game/systems/rover";
 import type { ServerMsg } from "../../shared/protocol";
 import type { GameCtx } from "../game/context";
 import { CHALLENGE_NAMES } from "../../shared/layout";
@@ -579,7 +579,7 @@ function build(ctx: GameCtx) {
       if (ctx.me.realm !== lastRealm) { lastRealm = ctx.me.realm; streetAcc = 1; } // arriving somewhere: say so at once
       if ((streetAcc += dt) > 0.5) {
         streetAcc = 0;
-        const { x, z, realm } = ctx.me, inside = realm ? (realm.bounds === RV_ROOM ? "Lucky Rover" : ctx.world.interior.active?.name ?? "Indoors") : isIndoors(x, z) ? "The House" : "";
+        const { x, z, realm } = ctx.me, inside = roverAboard() ? "Lucky Rover" : realm ? ctx.world.interior.active?.name ?? "Indoors" : isIndoors(x, z) ? "The House" : "";
         const c = nearestRoad(x, z), h = nearestHighway(x, z), r = h.dist < c.dist ? h : c, d = districtOf(x, z);
         setText(streetName, inside || (r.dist < r.road.width / 2 + 8 ? r.road.name : ""));
         setText(streetArea, inside ? "" : districtName(d === "casino" ? "strip" : d)); // "Casino" only inside its doors

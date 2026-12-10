@@ -9,7 +9,7 @@ import { AMBIENT_MODELS, CAR_CAP, CAR_ENTER_RANGE, CAR_RESALE, MAX_CAR_SPEED, MA
 import { CAR_HP } from "../combat/weapons";
 import { clamp, num, pub, quant, validLook, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
 import type { EconomyModule } from "./economy";
-import { RV_COLOR, RV_ID, RV_RESPAWN_MS, RV_STANDING, canBoard } from "../rv";
+import { RV_COLOR, RV_ID, RV_RESPAWN_MS, canBoard } from "../rv";
 import { RV_SPOT } from "../town";
 import type { NpcsModule } from "./npcs";
 import type { CombatModule } from "./combat";
@@ -316,6 +316,18 @@ export class CarsModule implements RoomModule {
     this.api.send(null, { t: "player", player: pub(p) });
   }
 
+  /** The Rover's driver stands up into its cabin (the lobby module has put them there): the seat empties, the van stops. */
+  standUp(p: Player) {
+    const rv = this.rv();
+    if (rv.driver !== p.id) return;
+    rv.driver = null;
+    rv.speed = 0;
+    p.inCar = null;
+    p.anim = "idle";
+    this.api.send(null, { t: "car", car: carPub(rv) });
+    this.api.send(null, { t: "player", player: pub(p) });
+  }
+
   handle(p: Player, msg: ClientMsg): boolean {
     if (!MSGS.has(msg.t)) return false;
     this.on(p, msg as CarsClientMsg);
@@ -438,7 +450,7 @@ export class CarsModule implements RoomModule {
         if (Math.hypot(car.x - p.x, car.z - p.z) > CAR_ENTER_RANGE + spec.length / 2 + 1) return err("Walk up to the car");
         if (car.id === RV_ID && !canBoard(car)) return err("Wait till it stops");
         if (!car.driver) car.driver = p.id;
-        else if (car.passengers.length < spec.seats - 1 + (car.id === RV_ID ? RV_STANDING : 0)) car.passengers.push(p.id);
+        else if (car.id !== RV_ID && car.passengers.length < spec.seats - 1) car.passengers.push(p.id); // the Rover: walk in (lobby.ts)
         else return err("Car's full");
         p.inCar = car.id;
         p.x = car.x;

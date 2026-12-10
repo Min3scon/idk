@@ -276,7 +276,7 @@ test("lose the cops: stars flash with a countdown, then ESCAPED! with a getaway 
 test("hiding spots: in an alley the police only spot you up close, and the search runs twice as fast", async () => {
   const { hideSpot } = await import("./wanted");
   const { ROADS } = await import("../town");
-  const { RV_ROOM } = await import("../rv");
+  const { RV_ID } = await import("../rv");
   const s = setup();
   const alleys = ROADS.filter((r) => /Alley$/.test(r.name));
   assert.ok(alleys.length >= 3, `alleys to hide in (${alleys.length})`);
@@ -284,7 +284,7 @@ test("hiding spots: in an alley the police only spot you up close, and the searc
   const mx = (r.ax + r.bx) / 2, mz = (r.az + r.bz) / 2;
   assert.equal(hideSpot(mx, mz, null), "an alley");
   assert.equal(hideSpot(400, -512, null), "", "Big Wheel Hwy is no hiding spot");
-  assert.equal(hideSpot((RV_ROOM.minX + RV_ROOM.maxX) / 2, (RV_ROOM.minZ + RV_ROOM.maxZ) / 2, RV_ROOM), "the Rover");
+  assert.equal(hideSpot(0, 0, RV_ID), "the Rover", "walking around inside the Rover (aboard)");
   const gas = PLACES.find((p) => p.kind === "gas")!;
   assert.equal(hideSpot(gas.lot.x, gas.lot.z, null), "the car wash");
 

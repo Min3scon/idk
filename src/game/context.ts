@@ -26,7 +26,7 @@ export type Mode = "menu" | "onFoot" | "driving" | "seated" | "challenge";
 export interface Remote {
   avatar: Avatar;
   plate: ReturnType<typeof createNameplate>;
-  buf: [number, number, number, number][]; // [serverTime, x, z, ry]
+  buf: [number, number, number, number, number?][]; // [serverTime, x, z, ry, 1 = car-local inside the Lucky Rover]
   anim: Anim;
   lastX: number;
   lastZ: number;
