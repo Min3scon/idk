@@ -22,13 +22,13 @@ const R: Record<string, Rect> = {
 };
 
 /** A plane (w x h, facing +Z of the prop) textured with atlas rect `r`, placed in prop-local coords. */
-function quad(parts: Parts, r: Rect, sp: Spot, x: number, y: number, z: number, w: number, h: number, ry = 0) {
+function quad(parts: Parts, r: Rect, sp: Spot, x: number, y: number, z: number, w: number, h: number, ry = 0, rx = 0) { // rx: tilt after the turn
   const g = new PlaneGeometry(w, h).toNonIndexed();
   const uv = g.getAttribute("uv") as BufferAttribute, i = 1.5 / AT;
   const u0 = r[0] / AT + i, u1 = (r[0] + r[2]) / AT - i, v1 = 1 - r[1] / AT - i, v0 = 1 - (r[1] + r[3]) / AT + i;
   for (let k = 0; k < uv.count; k++) uv.setXY(k, u0 + uv.getX(k) * (u1 - u0), v0 + uv.getY(k) * (v1 - v0));
   const c = Math.cos(sp.ry), s = Math.sin(sp.ry);
-  g.applyMatrix4(new Matrix4().compose(new Vector3(sp.x + x * c + z * s, y, sp.z - x * s + z * c), new Quaternion().setFromEuler(new Euler(0, sp.ry + ry, 0)), new Vector3(1, 1, 1)));
+  g.applyMatrix4(new Matrix4().compose(new Vector3(sp.x + x * c + z * s, y, sp.z - x * s + z * c), new Quaternion().setFromEuler(new Euler(rx, sp.ry + ry, 0, "YXZ")), new Vector3(1, 1, 1)));
   g.deleteAttribute("normal"); g.computeVertexNormals();
   parts.push(g);
 }
@@ -122,11 +122,13 @@ export function createGags(spots: Partial<Record<GagKind, Spot>>, stat: Parts, g
 
   // ---- ATM
   sit("atm", (sp) => {
-    put(sp, stat, B, 0x5a6070, 0, 0.95, 0, 0, 0, 0, 0.9, 1.9, 0.7);
-    put(sp, stat, B, 0x3a3f4a, 0, 1.25, 0.33, -0.3, 0, 0, 0.7, 0.5, 0.1);
-    put(sp, stat, B, 0x22252c, 0, 0.9, 0.36, 0, 0, 0, 0.5, 0.05, 0.03);
-    quad(signs, R.lol, sp, 0, 1.27, 0.39, 0.55, 0.3, 0);
-    quad(signs, R.atm, sp, 0, 1.75, 0.36, 0.6, 0.25);
+    if (!glb(sp, "prop/gagatm")) { // the Blender model (ticket A7); these primitives until it loads
+      put(sp, stat, B, 0x5a6070, 0, 0.95, 0, 0, 0, 0, 0.9, 1.9, 0.7);
+      put(sp, stat, B, 0x3a3f4a, 0, 1.25, 0.33, -0.3, 0, 0, 0.7, 0.5, 0.1);
+      put(sp, stat, B, 0x22252c, 0, 0.9, 0.36, 0, 0, 0, 0.5, 0.05, 0.03);
+    }
+    quad(signs, R.lol, sp, 0, 1.27, 0.378, 0.5, 0.28); // inside the screen's neon rim
+    quad(signs, R.atm, sp, 0, 1.79, 0.364, 0.62, 0.22); // on the teal header
     const say = lines(["lol", "lmao even", "Insufficient funds. Also insufficient vibes.", "ha. no.", "Card declined. Card also judged.", "Have you tried winning?"]);
     inter("town-atm", sp, "Use the ATM", 1.8, say);
   });
@@ -165,14 +167,16 @@ export function createGags(spots: Partial<Record<GagKind, Spot>>, stat: Parts, g
   });
   if (hasFountain) group.add(drops); else drops.count = 0;
 
-  // ---- busker (the person is a townsfolk special; here: guitar, case, tip sign)
+  // ---- busker (the person is a townsfolk special; here: guitar on its strap, open case, tent card)
   sit("busker", (sp) => {
-    put(sp, stat, S, 0xc07a3a, 0.05, 0.62, 0.3, 0, 0, 0.6, 0.2, 0.26, 0.08);
-    put(sp, stat, B, 0x6a4020, 0.32, 0.86, 0.3, 0, 0, 0.6, 0.05, 0.6, 0.04);
-    put(sp, stat, B, 0x2a1a10, 0, 0.06, 0.9, 0, 0.2, 0, 0.9, 0.12, 0.4);
-    put(sp, stat, B, 0x9a2040, 0, 0.1, 0.9, 0, 0.2, 0, 0.8, 0.04, 0.32);
-    for (let k = 0; k < 3; k++) put(sp, stat, C, P.gold, -0.2 + k * 0.17, 0.13, 0.88 + (k % 2) * 0.08, 0, 0, 0, 0.05, 0.01, 0.05);
-    quad(signs, R.tips, sp, 0, 0.35, 1.12, 0.4, 0.2, 0);
+    if (!glb(sp, "prop/busker")) { // the Blender model (ticket A7); these primitives until it loads
+      put(sp, stat, S, 0xc07a3a, 0.05, 0.62, 0.3, 0, 0, 0.6, 0.2, 0.26, 0.08);
+      put(sp, stat, B, 0x6a4020, 0.32, 0.86, 0.3, 0, 0, 0.6, 0.05, 0.6, 0.04);
+      put(sp, stat, B, 0x2a1a10, 0, 0.06, 0.9, 0, 0.2, 0, 0.9, 0.12, 0.4);
+      put(sp, stat, B, 0x9a2040, 0, 0.1, 0.9, 0, 0.2, 0, 0.8, 0.04, 0.32);
+      for (let k = 0; k < 3; k++) put(sp, stat, C, P.gold, -0.2 + k * 0.17, 0.13, 0.88 + (k % 2) * 0.08, 0, 0, 0, 0.05, 0.01, 0.05);
+    }
+    quad(signs, R.tips, sp, 0.067, 0.131, 0.998, 0.28, 0.14, -0.2094, -0.2618); // the tent card's front (busker.py result["tips"])
     const say = lines([
       "He plays a song about a man who bet his hat. He is not wearing a hat.",
       "You tip a button. He plays the button song. It's surprisingly good.",
