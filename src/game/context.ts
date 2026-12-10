@@ -15,7 +15,6 @@ import { loadProfile, type Profile } from "../progress";
 import { createAchievements, type Achievement, type GameEvent } from "../progress/achievements";
 import { sanitizeLook } from "../progress/unlocks";
 import { toastAll } from "../ui/achievements";
-import type { createHud } from "../ui/hud";
 import { loadSettings, onSettingsChange, type Settings } from "../ui/settings";
 import { buildWorld, type World } from "./systems/world";
 
@@ -76,7 +75,6 @@ export interface GameCtx {
   myAvatar: Avatar;
   myPlate: ReturnType<typeof createNameplate>;
   remotes: Map<string, Remote>;
-  hud: ReturnType<typeof createHud> | null;
   juice: Juice;
   bus: Bus;
   mode: Mode;
@@ -163,7 +161,6 @@ export function createGameCtx(): GameCtx {
     input: new Input($("view"), $("joy"), $("knob"), settings.bindings),
     me, myAvatar, myPlate,
     remotes: new Map(),
-    hud: null,
     juice,
     bus: createBus(),
     mode: "menu",

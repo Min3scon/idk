@@ -3,6 +3,7 @@
 import { ARENA, CHALLENGE_NAMES } from "../../../shared/layout";
 import type { ChallengeKind } from "../../../shared/protocol";
 import { startChallenge } from "../../challenges/index";
+import { setObjective } from "../../hud/hud";
 import { announce, playSound } from "../../ui/sounds";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
@@ -43,7 +44,7 @@ function endChallenge(send: boolean) {
   if (send) ctx.net.send({ t: "challenge_end", kind, token, score: run.score });
   run.dispose();
   ctx.challenge = null;
-  ctx.hud?.setActiveObjective(null);
+  setObjective(null);
   challengeCtx = null;
   ctx.challengeHud.classList.remove("on");
   ctx.challengeHud.innerHTML = "";
@@ -61,7 +62,7 @@ export const challengesSystem: System = {
     const challenge = ctx.challenge;
     if (ctx.mode !== "challenge" || !challenge || !challengeCtx) return;
     challenge.run.update(dt);
-    ctx.hud?.setActiveObjective(challenge.run.objective, challenge.kind);
+    setObjective(challenge.run.objective);
     const p = challengeCtx.player;
     const me = ctx.me;
     me.x = p.x;
