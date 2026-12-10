@@ -4,7 +4,8 @@
 
 import * as THREE from "three";
 import { ITEMS, type ItemId } from "../../../shared/items";
-import { BASES, BATCH, CAULDRON_COST, EFFECTS, MAX_MIX, MIXINS, brewEffects, effectNames, fairPrice, supplyPrice, type BaseId, type PotionData } from "../../../shared/potions";
+import { BASES, BATCH, CAULDRON_COST, EFFECTS, MAX_MIX, MIXINS, brewEffects, effectNames, fairPrice, supplyPrice, type BaseId, type EffectId, type PotionData } from "../../../shared/potions";
+import type { Look } from "../../../shared/protocol";
 import { DEAL_R, type Order } from "../../../shared/room/potions";
 import { BREW_R, RV_BREW } from "../../../shared/rv";
 import { inv } from "../../hud/inventory";
@@ -219,14 +220,87 @@ function updateWaypoint() {
   waypoint.lastElementChild!.textContent = d > 1000 ? `${(d / 1000).toFixed(1)} km` : `${Math.round(d)} m`;
 }
 
+// ---------------------------------------------------------------- drinking: goofy effects on the drinker, seen by everyone (potion_fx)
+/** Each beat (round robin over the brew's effects) the drinker shows one: an emoji and a line. */
+const BEAT: Record<EffectId, [string, string]> = {
+  bouncy: ["🦘", "boing!"], glowing: ["✨", "I'm glowing!"], giggly: ["😂", "hehehehe"], squeaky: ["🐭", "*squeak squeak*"], hiccups: ["😳", "hic!"],
+  burps: ["✨", "*BURP*"], moonwalk: ["🕺", "hee-hee!"], zoomies: ["💨", "nyoooom!"], cold_feet: ["🥶", "brrr, my toes!"], toast: ["🍞", "...is that toast?"],
+  rainbow: ["🌈", "fabulous."], floaty: ["🎈", "wheee!"], dragon: ["🔥", "RAWR!"], grumpy: ["😠", "hmph."], sneezy: ["🤧", "ACHOO!"],
+};
+interface Drunk { fx: EffectId[]; until: number; next: number; beat: number; x: number; z: number; glow?: THREE.Sprite; look?: Look }
+const drunk = new Map<string, Drunk>();
+let glowMat: THREE.SpriteMaterial | null = null;
+function glow() {
+  if (glowMat) return glowMat;
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const g = c.getContext("2d")!, r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  r.addColorStop(0, "rgba(255,255,170,0.9)");
+  r.addColorStop(1, "rgba(255,255,120,0)");
+  g.fillStyle = r;
+  g.fillRect(0, 0, 64, 64);
+  return (glowMat = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+}
+const lookOf = (id: string) => (id === ctx.net?.myId ? ctx.profile.look : ctx.net?.state.players.find((p) => p.id === id)?.look);
+
+function sober(id: string, d: Drunk) {
+  drunk.delete(id);
+  const av = ctx.avatarOf(id);
+  d.glow?.removeFromParent();
+  if (d.look && av) av.setLook(lookOf(id) ?? d.look);
+  if (id === ctx.net?.myId) ctx.me.fx = { jump: 1, gravity: 1, run: false };
+}
+
+function drinkFx(dt: number, now: number) {
+  for (const [id, d] of drunk) {
+    const av = ctx.avatarOf(id), mine = id === ctx.net?.myId, has = (e: EffectId) => d.fx.includes(e);
+    if (now > d.until || !av) { sober(id, d); continue; }
+    const r = av.root, t = now / 1000, moving = Math.hypot(r.position.x - d.x, r.position.z - d.z) > 0.5 * dt;
+    d.x = r.position.x; d.z = r.position.z;
+    // after the players system has posed the avatar for this frame
+    if (has("floaty")) r.position.y += 0.35 + Math.sin(t * 3) * 0.15;
+    if (has("bouncy") && !mine) r.position.y += Math.abs(Math.sin(t * 6)) * 0.45;
+    if (has("cold_feet")) r.position.x += Math.sin(t * 70) * 0.03;
+    if (has("moonwalk") && moving) r.rotation.y += Math.PI;
+    if (d.glow) d.glow.scale.setScalar(2.4 + Math.sin(t * 4) * 0.3);
+    if (has("rainbow") && d.look && Math.floor(t / 0.8) !== Math.floor((t - dt) / 0.8)) av.setLook({ ...d.look, colors: { ...d.look.colors, hair: `hsl(${Math.floor(t / 0.8) * 47 % 360},90%,60%)` } as Look["colors"] });
+    if (now < d.next) continue;
+    d.next = now + 2400;
+    const e = d.fx[d.beat++ % d.fx.length];
+    av.emote(BEAT[e][0]);
+    av.say(BEAT[e][1]);
+    if (e === "burps") ctx.world.effects.confetti(r.position.clone().setY(r.position.y + 1.8));
+    if (mine && (e === "bouncy" || e === "hiccups")) ctx.me.jump();
+    if (mine && e === "sneezy") { ctx.me.vx -= Math.sin(ctx.me.ry) * 5; ctx.me.vz -= Math.cos(ctx.me.ry) * 5; }
+  }
+}
+
+function onDrink(m: { id: string; fx: EffectId[]; ms: number }) {
+  const old = drunk.get(m.id);
+  if (old) sober(m.id, old);
+  const av = ctx.avatarOf(m.id), look = lookOf(m.id);
+  if (!av) return;
+  const d: Drunk = { fx: m.fx, until: performance.now() + Math.min(m.ms, 60_000), next: 0, beat: 0, x: av.root.position.x, z: av.root.position.z, look: m.fx.includes("rainbow") ? look : undefined };
+  if (m.fx.includes("glowing")) {
+    d.glow = new THREE.Sprite(glow());
+    d.glow.position.y = 1.0;
+    av.root.add(d.glow);
+  }
+  if (m.id === ctx.net?.myId) ctx.me.fx = { jump: m.fx.includes("bouncy") ? 1.6 : 1, gravity: m.fx.includes("floaty") ? 0.3 : 1, run: m.fx.includes("zoomies") };
+  drunk.set(m.id, d);
+}
+
 export const potionsSystem: System = {
   name: "potions",
   init(c) { ctx = c; brewingHook.open = () => open(brewPanel); }, // a home's brewing corner works like the Rover's
   update(_dt, now) {
     if (Math.floor(now / 250) !== Math.floor((now - 17) / 250)) updateWaypoint();
+    if (drunk.size) drinkFx(_dt, now);
   },
   onMessage(m) {
     if (m.t === "potion_text") phone.messages.push({ from: m.from, text: m.text, kind: "customer" });
+    else if (m.t === "potion_fx") onDrink(m);
+    else if (m.t === "welcome") for (const [id, d] of drunk) sober(id, d);
     else if (m.t === "potion_reply") { if (onReply) onReply(m.outcome, m.price, m.text); else ctx.toast(m.text); }
   },
 };

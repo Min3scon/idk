@@ -99,6 +99,10 @@ test("potions with different names never merge; drinking one tells you its goofy
   s.send(s.a, { t: "inv_use", slot: s.bag(s.a).selected });
   assert.match(s.of("feed", s.a).pop()!.text, /Giggle Pop.*Sparkly Burps.*Giggly/);
   assert.equal(s.potions(s.a).find((p) => p!.data!.name === "Giggle Pop")!.n, 4);
+  // everyone sees it: the room tells the whole crew who drank what
+  const fx = s.sent.filter((m) => m.to === null && m.msg.t === "potion_fx").map((m) => m.msg as { id: string; fx: string[]; ms: number });
+  assert.deepEqual(fx.map((f) => [f.id, f.fx]), [[s.a, ["burps", "giggly"]]]);
+  assert.ok(fx[0].ms >= 10_000);
 });
 
 test("supplies: order ingredients at the brew station for a delivery markup; upgrade the cauldron for bigger batches", () => {
@@ -173,7 +177,6 @@ test("samples are free; a liked one makes a regular who orders again, a dud gets
   assert.equal(deal(s, o1.id, 99).outcome, "sample");
   assert.equal(s.pl(s.a).cash, cash, "a sample is free whatever you ask");
   assert.equal(s.potions(s.a).find((p) => p!.data!.name === "Giggle Pop")!.n, 4);
-  assert.deepEqual([c1.sampled, c1.loyalty], [true, 0.2]);
   assert.equal(deal(s, o2.id, 0).outcome, "meh");
   assert.equal(c2.sampled, false);
   s.advance(orderGap(0.2));

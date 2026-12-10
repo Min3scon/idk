@@ -156,8 +156,9 @@ function togglePause() {
 export function showStart() {
   ctx.loading.classList.remove("on");
   if (ctx.params.has("room")) {
-    // Arrived from an invite link: straight in.
-    customize(!ctx.profile.name);
+    // Arrived from an invite link (or reloaded): straight in; the gambler editor only for a profile with no name.
+    if (ctx.profile.name) void join();
+    else customize(true);
     return;
   }
   ctx.modalOpen = true;

@@ -19,6 +19,8 @@ import type { InventoryModule } from "./inventory";
 import type { LifeModule } from "./life";
 import type { NpcsModule } from "./npcs";
 import { TALK_RANGE } from "./life";
+import type { EconomyModule } from "./economy";
+import { TOWN_BOUNDS } from "../town";
 
 export type HomesClientMsg =
   /** At the property's door, inside it on a viewing, or at the estate agent's. */
@@ -71,6 +73,9 @@ export class HomesModule implements RoomModule {
   private voteAt = 0;
   private agent: string | null = null;
   private nextCheck = 0;
+  /** keyHash -> last outdoor spot, so a reload or a new host doesn't send you back to the camp. */
+  private where = new Map<string, [number, number]>();
+  private nextWhere = 0;
 
   init(api: RoomApi) {
     this.api = api;
@@ -103,6 +108,7 @@ export class HomesModule implements RoomModule {
   }
 
   onLeave(p: Player) {
+    this.mark(p);
     for (const m of this.pledges.values()) m.delete(p.id);
     if (this.votes.delete(p.id)) this.sleepNews();
   }
@@ -219,11 +225,32 @@ export class HomesModule implements RoomModule {
     this.api.sendState();
   }
 
+  /** Remember where you stand outdoors (not inside, in the Rover or in a challenge). */
+  private mark(p: Player) {
+    if (p.pkey && p.connected && !p.realm && !p.challenge) this.where.set(keyHash(p.pkey), [Math.round(p.x * 10) / 10, Math.round(p.z * 10) / 10]);
+  }
+
+  /** After the lobby's camp spot: outside your own home if you have one, else where you last stood. */
+  onJoin(p: Player) {
+    if (this.api.mod<EconomyModule>("economy")?.phase !== "playing" || !p.pkey) return;
+    const k = keyHash(p.pkey), home = [...this.owned].find(([, h]) => h.owner === k), w = this.where.get(k);
+    const l = home && LISTING_BY.get(home[0]);
+    if (l) Object.assign(p, { x: l.door.x + Math.sin(l.door.ry) * 2.5, z: l.door.z + Math.cos(l.door.ry) * 2.5, ry: l.door.ry });
+    else if (w) Object.assign(p, { x: w[0], z: w[1] });
+  }
+
   saveRun() {
-    return { owned: Object.fromEntries(this.owned) };
+    for (const q of this.api.players()) this.mark(q);
+    return { owned: Object.fromEntries(this.owned), where: Object.fromEntries(this.where) };
   }
 
   restoreRun(data: unknown) {
+    const where = (data as { where?: unknown } | null)?.where, B = TOWN_BOUNDS;
+    if (where && typeof where === "object") {
+      for (const [k, v] of Object.entries(where as Record<string, unknown>)) {
+        if (Array.isArray(v) && num(v[0]) && num(v[1]) && v[0] > B.minX && v[0] < B.maxX && v[1] > B.minZ && v[1] < B.maxZ) this.where.set(k.slice(0, 64), [v[0], v[1]]);
+      }
+    }
     const owned = (data as { owned?: unknown } | null)?.owned;
     if (!owned || typeof owned !== "object") return;
     this.owned.clear();
@@ -348,5 +375,13 @@ export class HomesModule implements RoomModule {
     for (const [pid, v] of this.viewing) if (v.until < now) this.viewing.delete(pid);
     if (this.votes.size && now - this.voteAt > SLEEP_VOTE_MS) { this.votes.clear(); this.sleepNews(); }
     this.garageCheck();
+    if (now < this.nextWhere) return;
+    this.nextWhere = now + 15_000;
+    // Browsers keep the run from state messages (reloads, host migration): resend when someone's wandered off.
+    for (const p of this.api.players()) {
+      if (!p.pkey || !p.connected || p.realm || p.challenge) continue;
+      const w = this.where.get(keyHash(p.pkey));
+      if (!w || Math.hypot(p.x - w[0], p.z - w[1]) > 25) return this.api.sendState();
+    }
   }
 }

@@ -54,6 +54,8 @@ export class PlayerController {
   z: number;
   /** Visual height above the floor (jump). Gameplay/collision ignores it. */
   y = 0;
+  /** Potion effects: jump and gravity multipliers, and always sprinting (zoomies). */
+  fx = { jump: 1, gravity: 1, run: false };
   ry = Math.PI;
   /** Current horizontal speed in u/s (never above MAX_SPEED). */
   speed = 0;
@@ -128,7 +130,7 @@ export class PlayerController {
       iy /= len;
       len = 1;
     }
-    const maxSpeed = Math.min(MAX_SPEED, this.sprint ? SPRINT_SPEED : WALK_SPEED);
+    const maxSpeed = Math.min(MAX_SPEED, this.sprint || this.fx.run ? SPRINT_SPEED : WALK_SPEED);
     const tx = len < 0.05 ? 0 : ix * maxSpeed;
     const tz = len < 0.05 ? 0 : iy * maxSpeed;
     const dx = tx - this.vx;
@@ -196,13 +198,13 @@ export class PlayerController {
     if (this.jumpBuffer > 0) {
       this.jumpBuffer -= h;
       if (this.vy <= 0 && this.sinceGrounded <= COYOTE && this.y <= 0.05) {
-        this.vy = JUMP_VELOCITY;
+        this.vy = JUMP_VELOCITY * this.fx.jump;
         this.jumpBuffer = 0;
         this.sinceGrounded = COYOTE + 1; // consumed: no double jump
       }
     }
     if (!this.grounded || this.vy > 0) {
-      this.vy -= GRAVITY * h;
+      this.vy -= GRAVITY * this.fx.gravity * h;
       this.y += this.vy * h;
       if (this.y <= 0) {
         this.y = 0;

@@ -29,6 +29,8 @@ export type PotionsClientMsg =
   | { t: "potion_deal"; order: string; price: number };
 export type PotionsServerMsg =
   | { t: "potion_text"; from: string; text: string }
+  /** Someone drank a potion: everyone plays its effects on them for ms. */
+  | { t: "potion_fx"; id: string; fx: EffectId[]; ms: number }
   | { t: "potion_reply"; order: string; outcome: "accept" | "counter" | "refuse" | "sample" | "meh"; price: number; text: string };
 
 export interface Recipe { name: string; base: BaseId; mix: ItemId[] }
@@ -129,6 +131,7 @@ export class PotionsModule implements RoomModule {
   private drink(p: Player, s: ItemStack) {
     const fx = Array.isArray(s.data?.effects) ? (s.data.effects as unknown[]).filter(isEffect) : [];
     this.api.send(p.id, { t: "feed", text: `You drink the ${typeof s.data?.name === "string" ? s.data.name : "potion"}: ${fx.length ? effectNames(fx) : "nothing happens"}!`, kind: "info" });
+    if (fx.length) this.api.send(null, { t: "potion_fx", id: p.id, fx, ms: 20_000 });
     return true;
   }
 
