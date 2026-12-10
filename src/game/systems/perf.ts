@@ -4,6 +4,7 @@ import { interiorStats } from "./interiors";
 import { wantedDebug } from "./wanted";
 import type { Action } from "../../input";
 import type { GameCtx } from "../context";
+import { SOFT_RATIO } from "../software";
 import type { System } from "../system";
 import { setTime, setTimeScale } from "./world";
 import { PANELS, findOverlaps } from "../../hud/layout";
@@ -35,7 +36,7 @@ const perfState = { frames: 0, since: performance.now(), slow: 0, fast: 0 };
 let fpsEl: HTMLDivElement;
 
 /** Highest pixel ratio this device/quality allows; dynamic resolution works below it. */
-const maxRatio = () => Math.min(devicePixelRatio, ctx.settings.quality === "low" || ctx.lowPower ? 1 : 1.5) * ctx.settings.renderScale;
+const maxRatio = () => (ctx.software ? SOFT_RATIO : Math.min(devicePixelRatio, ctx.settings.quality === "low" || ctx.lowPower ? 1 : 1.5)) * ctx.settings.renderScale;
 
 let shadowsOn: boolean | null = null;
 function applySettings() {
@@ -63,6 +64,7 @@ function perf(now: number) {
   fps = (p.frames * 1000) / span;
   p.frames = 0;
   p.since = now;
+  if (ctx.software) p.slow = p.fast = 0; // CPU WebGL: fixed internal resolution (SOFT_RATIO), CSS-upscaled under the native-res UI
   // Drop resolution after 2 slow seconds, raise it again after 5 smooth ones.
   if (fps < 45) {
     p.slow++;

@@ -7,6 +7,7 @@ import {
 } from "three";
 import { load } from "../assets/models";
 import { toon } from "../world/materials";
+import { SOFT_RATIO, softwareGpu } from "../game/software";
 import "./loading3d.css";
 
 const TIPS = [
@@ -37,7 +38,7 @@ export function openLoading3D(low: boolean): Loading3D {
 
   const renderer = new WebGLRenderer({ canvas, antialias: !low, powerPreference: "high-performance" });
   renderer.outputColorSpace = SRGBColorSpace;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, low ? 1 : 1.5));
+  renderer.setPixelRatio(softwareGpu() ? SOFT_RATIO : Math.min(devicePixelRatio, low ? 1 : 1.5));
   const scene = new Scene();
   const dusk = new Color(0xf08a5d);
   scene.background = dusk;
