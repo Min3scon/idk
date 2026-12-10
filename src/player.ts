@@ -54,8 +54,8 @@ export class PlayerController {
   z: number;
   /** Height above the floor (jump). Only low colliders (with a height, e.g. fences) care: you pass over them. */
   y = 0;
-  /** Potion effects: jump and gravity multipliers, and always sprinting (zoomies). */
-  fx = { jump: 1, gravity: 1, run: false };
+  /** Potion effects: jump and gravity multipliers, always sprinting (zoomies), your own slow motion, controls turned by steer radians. */
+  fx: { jump: number; gravity: number; run: boolean; time?: number; steer?: number } = { jump: 1, gravity: 1, run: false };
   ry = Math.PI;
   /** Current horizontal speed in u/s (never above MAX_SPEED). */
   speed = 0;
@@ -108,7 +108,13 @@ export class PlayerController {
   /** ix/iy: camera-relative world direction (x → +X, y → +Z), length 0..1. */
   update(dt: number, ix: number, iy: number) {
     if (!(dt > 0)) return;
-    dt = Math.min(dt, 0.1);
+    dt = Math.min(dt, 0.1) * (this.fx.time ?? 1);
+    if (this.fx.steer) {
+      const c = Math.cos(this.fx.steer), s = Math.sin(this.fx.steer);
+      const jx = ix * c - iy * s;
+      iy = ix * s + iy * c;
+      ix = jx;
+    }
     const startX = this.x;
     const startZ = this.z;
     const startRy = this.ry;

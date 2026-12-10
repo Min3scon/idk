@@ -20,9 +20,10 @@ export const ITEM_PICKUP_MS = 5 * 60_000;
 const MAX_PICKUPS = 200;
 const PICKUP_VIEW = 120;
 /** Health a bite or a sip gives back. */
-export const FOOD_HP: Partial<Record<ItemId, number>> = { burger: 35, soda: 12, crisps: 10, pie: 50,
-  coffee: 8, donut: 15, hotdog: 25, fries: 15, pancakes: 40, hashbrown: 12, eggs: 25, milkshake: 18, milk: 8, lettuce: 5, energy: 10,
-  root_beer: 10, nachos: 20, peanuts: 8, pizza: 30, taco: 25, waffle: 25, noodles: 35, juice: 15, bubble_tea: 14, protein: 20 };
+export const FOOD_HP: Partial<Record<ItemId, number>> = { crisps: 15, soda: 20, grog: 25, burger: 40, pie: 60,
+  // I2 shop food, on F1's scale: snacks and drinks 8-25, meals 30-50
+  coffee: 12, donut: 20, hotdog: 35, fries: 20, pancakes: 50, hashbrown: 18, eggs: 35, milkshake: 22, milk: 12, lettuce: 8, energy: 15,
+  root_beer: 18, nachos: 30, peanuts: 12, pizza: 40, taco: 35, waffle: 35, noodles: 45, juice: 20, bubble_tea: 20, protein: 25 };
 /** These fill the backpack before the hotbar (the hotbar is for things you hold). */
 const PACK_FIRST = new Set<ItemKind>(["ammo", "ingredient", "valuable", "key"]);
 /** What a robbed container holds besides its cash: [item, how many, chance]. */
@@ -128,12 +129,20 @@ export class InventoryModule implements RoomModule {
   private nextPickup = 1;
   /** Use effects by item id or kind (P1 plugs real potions in here). true = it worked: one is used up. */
   uses: Partial<Record<ItemId | ItemKind, (p: Player, s: ItemStack) => boolean>> = {
-    food: (p, s) => this.api.mod<CombatModule>("combat")?.heal(p.id, FOOD_HP[s.id] ?? 10) || (this.api.error(p.id, "You're not hungry"), false),
+    food: (p, s) => this.eat(p, s.id) || (this.api.error(p.id, "You're not hungry"), false),
     potion: (p, s) => (this.api.send(p.id, { t: "feed", text: `You drink the ${itemName({ ...s, n: 1 })}. Nothing happens... yet.`, kind: "info" }), true),
   };
 
   init(api: RoomApi) {
     this.api = api;
+  }
+
+  /** Heal by the food's FOOD_HP and say so. false = full health (or downed): nothing eaten. */
+  eat(p: Player, id: ItemId): boolean {
+    const n = FOOD_HP[id] ?? 10;
+    if (!this.api.mod<CombatModule>("combat")?.heal(p.id, n)) return false;
+    this.api.send(p.id, { t: "feed", text: `Nom! ${ITEMS[id].name} +${n} HP`, kind: "win" });
+    return true;
   }
 
   onJoin(p: Player) {

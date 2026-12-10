@@ -1,8 +1,11 @@
 {
   "step_concrete": {"files":["impact-sounds/footstep_concrete_000","impact-sounds/footstep_concrete_001","impact-sounds/footstep_concrete_002"],"vol":0.75,"trigger":"your footsteps on roads, pavement and town streets (audio system, stride)"},
-  "step_grass": {"files":["impact-sounds/footstep_grass_000","impact-sounds/footstep_grass_001","impact-sounds/footstep_grass_002"],"vol":0.66,"trigger":"footsteps in hills, suburb, outskirts and the beach"},
-  "step_wood": {"files":["impact-sounds/footstep_wood_000","impact-sounds/footstep_wood_001","impact-sounds/footstep_wood_002"],"vol":0.45,"trigger":"footsteps inside shops, houses and the RV"},
+  "step_grass": {"files":["impact-sounds/footstep_grass_000","impact-sounds/footstep_grass_001","impact-sounds/footstep_grass_002"],"vol":0.66,"trigger":"footsteps on grass: hills, suburb lawns, outskirts"},
+  "step_wood": {"files":["impact-sounds/footstep_wood_000","impact-sounds/footstep_wood_001","impact-sounds/footstep_wood_002"],"vol":0.45,"trigger":"footsteps on house, flat, mansion, trailer and bar floors"},
   "step_carpet": {"files":["impact-sounds/footstep_carpet_000","impact-sounds/footstep_carpet_001","impact-sounds/footstep_carpet_002"],"vol":0.48,"trigger":"footsteps in the casino district"},
+  "step_sand": {"files":["opengameart/sand_footsteps_0 @0.2s","opengameart/sand_footsteps_0 @2.0s","opengameart/sand_footsteps_0 @2.6s","opengameart/sand_footsteps_0 @3.2s"],"vol":0.2,"trigger":"footsteps in the desert and on the beach (audio system, surfaceAt)","src":"https://opengameart.org/content/water-splash-and-sand-footsteps","licence":"CC0 1.0"},
+  "step_metal": {"files":["opengameart/yd-Sounds/steps_platform","opengameart/yd-Sounds/steps_platform","opengameart/yd-Sounds/steps_platform2"],"vol":0.58,"trigger":"footsteps inside the Lucky Rover","src":"https://opengameart.org/content/platformer-sounds-terminal-interaction-door-shots-bang-and-footsteps","licence":"CC0 1.0"},
+  "step_tile": {"files":["opengameart/kdd-DifferentSteps/stone01","opengameart/kdd-DifferentSteps/stone01 (pitched up)"],"vol":0.51,"trigger":"footsteps on shop, diner, bank, police, hospital, office and chapel floors","src":"https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud","licence":"CC0 1.0"},
   "punch": {"files":["impact-sounds/impactPunch_medium_000","impact-sounds/impactPunch_medium_001","impact-sounds/impactPunch_medium_002"],"vol":0.65,"trigger":"a punch lands (combat, NPC fights)"},
   "punch_heavy": {"files":["impact-sounds/impactPunch_heavy_000","impact-sounds/impactPunch_heavy_001"],"vol":0.73,"trigger":"a knockout hit"},
   "whoosh": {"files":["rpg-audio/cloth1","rpg-audio/cloth2","rpg-audio/cloth3"],"vol":0.82,"trigger":"a swing or throw (melee, fists)"},
