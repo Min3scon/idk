@@ -52,7 +52,7 @@ async function join() {
       onMode: (mode) => {
         const code = roomFromUrl();
         if (mode === "p2p-host") ctx.toast(`You're hosting room ${code}. Friends join with the same code. Keep this tab open!`);
-        else if (mode === "p2p-client") ctx.toast(`Joined your friend's casino (room ${code}).`);
+        else if (mode === "p2p-client") ctx.toast(`Joined your friend's crew (room ${code}).`);
       },
       onSolo: () => {
         const b = document.createElement("div");

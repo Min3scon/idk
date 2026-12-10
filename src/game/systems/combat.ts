@@ -347,7 +347,7 @@ function updateWeapons(dt: number) {
   hud.status(held, g.mag, g.ammo, !!g.reloadUntil, Math.ceil(hp), Math.ceil(armour));
   const left = down ? Math.max(0, Math.ceil((myDownedUntil - net.serverNow()) / 1000)) : 0;
   const text = down ? String(left) : "";
-  if (text !== lastDownText) { lastDownText = text; hud.downed(down ? left : null); }
+  if (text !== lastDownText) { lastDownText = text; hud.downed(down ? left : null, ctx.net.state.players.filter((p) => p.connected).length <= 1); }
 }
 
 // ---------------------------------------------------------------- fists, grabbing, KO (unchanged)

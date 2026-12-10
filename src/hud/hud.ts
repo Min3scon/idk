@@ -511,7 +511,7 @@ function build(ctx: GameCtx) {
       if (lastDeltaAt && now - lastDeltaAt > 2200) { delta.classList.remove("on"); lastDeltaAt = 0; }
       setText(bank, formatMoney(p?.bank ?? 0));
       debtRow.style.display = s.debt > 0 ? "" : "none";
-      setText(debt, formatMoney(s.debt));
+      setText(debt, s.debt > 0 ? `${formatMoney(s.debt)} · Sal collects 06:00` : formatMoney(s.debt));
 
       // wanted: the wanted system's setStars, else state.wanted (number or { stars, searching })
       let n = ext.stars, searching = ext.searching;
