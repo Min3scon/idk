@@ -3,7 +3,7 @@
 Newest first. Each: what, why, what else was considered. Made overnight on 2026-12-09 while Jack
 slept; he was asked these in chat with these defaults.
 
-## 0017 Police that are fun to run from (ticket POL4, Jack's class playtest + Q3 #3, #9, #16)
+## 0018 Police that are fun to run from (ticket POL4, Jack's class playtest + Q3 #3, #9, #16)
 - 2026-12-10: cops never stand in a player: every police NPC on foot is pushed out to 1.1 m of any player each tick, chasing cops take fanned-out slots in front of you and walk round you, cop cars brake for anyone on foot within 7 m ahead, cops get out of cars on a clear side. Measured: 3-minute 3-star two-player chase, closest cop 0.73 m (was 0.37 m).
 - 2026-12-10: arrests are telegraphed: cuffing needs a cop standing within 1.6 m for 2.5 s, after a shout and a "BEING CUFFED! RUN!" HUD line; from 2 stars a cop within 5 m shouts "Taser!" and aims 1.2 s before the zap (2.2 s stun, then a 0.9 s cuff if a cop reaches you). Never shooting downed players and arrest-not-kill (C3) stay.
 - 2026-12-10: standing next to a wanted crewmate gives no stars; riding in their car does, and you're told. Police go after the most-wanted player within 60 m (a friend can play decoy).
@@ -11,6 +11,14 @@ slept; he was asked these in chat with these defaults.
 - 2026-12-10: fewer, smarter cops: 1 cruiser at 1 star, 2 at 2-3, then SWAT; one new unit per 4 s, spawned 100+ m away out of every player's sight; every other unit cuts you off where you're heading. Cruisers chase at 80% of their VEH3 top speed at 1-2 stars and flat out (34 m/s) from 3. So 1-2 stars are escapable on foot, 3+ want a car or a hiding spot.
 - 2026-12-10: busted = a fine of 30% of the cash on you (banks are safe), the police keep potions and valuables you carry (weapons, food and the rest stay); you're let out side by side on the station steps facing the street. The card says the fine and what they kept.
 - 2026-12-10: police wear navy caps (LookColors.hat paints a hat). The radio names the street and your clothes or car, and says when a cruiser is stolen. Curfew stops walk up in front of you; potions clinking near a cop mean a stop and pat-down, never an instant star.
+
+## 0017 The walk-in Rover and multiplayer cameras (ticket RV3, Jack's class playtest)
+
+- 2026-12-10: the Lucky Rover is walked into, not sat in: no passenger seats. Crew inside stand and walk in the van's own frame (Player.aboard {x, z, ry} car-local; clients send rv_move, the host checks speed and walls and keeps the world spot at the van; snapshots carry aboard players car-local with rv: 1, drawn on the van's rolling body), so nobody slides or lags behind while it drives. Considered: the old separate Rover room (a realm far away) - gone; teleporting into a room broke the camera, the minimap and riding together.
+- 2026-12-10: the door is the side door (rv.glb has no back door): E or walking into it when the van is under 2 m/s; jumping out is always allowed, a small tumble above 4 m/s, never damage. The wheel: E (or F) at the front of the aisle takes it, F stands you up into the cabin behind it (stop first). The front passenger seat is a look out of the windscreen (E to sit, E to stand).
+- 2026-12-10: the awning and camp come out only after the van has stood parked with nobody at the wheel for 8 s (out at the start of a run), and roll up the moment someone takes the wheel; the side door is shut above 2 m/s.
+- 2026-12-10: cab riders sit at y 0.45 (faces show in the windscreen from outside); the cabin's over-cab bunk is squashed up to clear their heads; one steering wheel (VEH3's turnWheel).
+- 2026-12-10: cameras never show through walls: the outdoor boom stops 0.45 m off building boxes (the near plane's corners), also when you hug the wall; props that stick out at lens height (lamp heads, street-sign blades, tree canopies, palms, rocks, umbrellas) are upright cylinders over a height band; parked cars and crewmates stop it too; with no room behind you it rises over your head. Inside the Rover a tight over-shoulder boom runs down the aisle. Seated at a table the camera looks past the middle of the table over your head.
 
 ## 0016 Cars: smooth, faster, stealable police cars (ticket VEH3, Jack's class playtest)
 - 2026-12-10: other players' cars are drawn 230 ms behind (was 130) from samples stamped with when the driver's car was there (driver clock + the smallest lag the host has seen); drivers send 20 Hz (was 12). Measured jitter seen by the other player fell about 10x (mean 37-40 mm -> 3.5 mm per frame). Considered: keep stamping with the snapshot time (that was the jerk), extrapolate more (overshoots on turns).

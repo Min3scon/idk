@@ -40,6 +40,9 @@ export interface Player extends PlayerPublic {
   lastInteract: number;
   /** interiors: moves are held inside this rect (an interior slot); null = the city. */
   realm: Rect | null;
+  /** Walking around inside the Lucky Rover (RV3): spot and facing in car-local metres (x, z, x and z stay in the world
+   *  at the van, kept up to date by the lobby module); null = not inside it. */
+  aboard: { x: number; z: number; ry: number } | null;
   // cars
   lastHonk: number;
 }

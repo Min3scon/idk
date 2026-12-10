@@ -8,7 +8,7 @@ import { isIndoors } from "../../../shared/town";
 import { chaseCamera, resetChaseCamera } from "../../vehicles/camera";
 import { applyAimCamera } from "../../combat/aim";
 import { camPullSmoother, cameraCollide, collideBoxes, collideCircles } from "../../world/camera-collide";
-import { roverSolids } from "./rover";
+import { roverAboard, roverSolids } from "./rover";
 import { peopleNear } from "./npcs";
 import type { GameCtx } from "../context";
 import { actFrame } from "./acts";
@@ -28,21 +28,38 @@ const addRv = (x: number, z: number, r: number) => { if (nRv < rv.length) { cons
 /** Casino pillars (their plinths are wider than the shaft) and the chip fountain. */
 const PILLARS = OBSTACLES.map((o) => ({ x: o.x, z: o.z, r: o.r * 1.4 }));
 /** People around you (NPCs, walkers), refilled each frame: the boom stops in front of them, not inside a head. */
-const ppl = Array.from({ length: 12 }, () => ({ x: 0, z: 0, r: 0 }));
+const ppl = Array.from({ length: 16 }, () => ({ x: 0, z: 0, r: 0 }));
+/** Cars near you on foot (the boom stops at a roof, not inside the body), refilled each frame. */
+const cars = Array.from({ length: 8 }, () => ({ x: 0, z: 0, r: 0 }));
+let nCars = 0;
+const addCar = (x: number, z: number, r: number) => { if (nCars < cars.length) { const c = cars[nCars++]; c.x = x; c.z = z; c.r = r; } };
 let nPpl = 0;
 const addPpl = (x: number, z: number, r: number) => { if (nPpl < ppl.length) { const c = ppl[nPpl++]; c.x = x; c.z = z; c.r = r; } };
 function peoplePull(head: Vector3, pos: Vector3): number {
   nPpl = 0;
   for (const n of ctx.world.props.npcs) if (Math.abs(n.x - head.x) < 7 && Math.abs(n.z - head.z) < 7) addPpl(n.x, n.z, 0.45);
   peopleNear(head.x, head.z, 7, addPpl);
+  for (const r of ctx.remotes.values()) { const p = r.avatar.root.position; if (r.avatar.root.visible && Math.abs(p.x - head.x) < 7 && Math.abs(p.z - head.z) < 7) addPpl(p.x, p.z, 0.45); } // the crew crowding round
   return nPpl ? collideCircles(head, pos, pulled, ppl, head.y + 0.35, nPpl) : 1;
 }
 function collide(head: Vector3, pos: Vector3, dt: number, onFoot = false) {
   nRv = 0;
-  if (onFoot) roverSolids(head.x, head.z, addRv); // not from a seat: the chase camera would hit the van it follows
-  const k = Math.min(cameraCollide(head, pos, pulled), nRv ? collideCircles(head, pos, pulled, rv, groundY(head.x, head.z) + 3.4, nRv) : 1, onFoot ? peoplePull(head, pos) : 1);
+  nCars = 0;
+  if (onFoot) { roverSolids(head.x, head.z, addRv); ctx.world.vehicles.solids(head.x, head.z, 6, addCar, "rv"); } // not from a seat: the chase camera would hit the van it follows
+  const gy = groundY(head.x, head.z);
+  const k = Math.min(cameraCollide(head, pos, pulled), nRv ? collideCircles(head, pos, pulled, rv, gy + 3.4, nRv) : 1, nCars ? collideCircles(head, pos, pulled, cars, gy + 1.5, nCars) : 1, onFoot ? peoplePull(head, pos) : 1);
+  const len = head.distanceTo(pos), hx = pos.x - head.x, hz = pos.z - head.z, hl = Math.hypot(hx, hz);
   pos.lerpVectors(head, pos, smoothPull(k, dt));
+  // backed against a wall the boom has no room behind you: rather than sit in your head it rises over it and looks
+  // down (straight up is clear of every wall you are outside of), a hand's width back so the view keeps its heading
+  const h = Math.hypot(pos.x - head.x, pos.z - head.z), want = Math.min(1.1, len * 0.5);
+  if (h < want && hl > 1e-3) {
+    const rise = (want - h) * 1.8, back = Math.max(h, 0.2);
+    _up.set(head.x, head.y + rise, head.z);
+    pos.set(head.x + (hx / hl) * back, Math.max(pos.y, head.y + rise * Math.min(1, cameraCollide(head, _up, pulled))), head.z + (hz / hl) * back);
+  }
 }
+const _up = new Vector3();
 /** Seconds left to swing the camera round to face the table you just sat at. */
 let seatTurn = 0;
 /** Smoothed framing for big action moments (smash, safe, carjack...): pull in, drop, swing to a 3/4 view. */
@@ -61,6 +78,7 @@ function resize() {
 
 function placeCamera(dt: number) {
   const { camera, cam, me, net, challenge } = ctx;
+  if (roverAboard()) return void (cam.snap = true); // inside the Rover: rover.ts flies the camera in the van's frame
   const vehicles = ctx.world.vehicles;
   const mine = net && ctx.myCarId() ? vehicles.myCar() : null;
   if (mine) {
@@ -93,10 +111,11 @@ function placeCamera(dt: number) {
       seatTurn = Math.max(0, seatTurn - dt);
       cam.yaw += Math.atan2(Math.sin(want - cam.yaw), Math.cos(want - cam.yaw)) * Math.min(1, dt * 5);
     }
-    px = me.x + (table.x - me.x) * 0.45;
-    pz = me.z + (table.z - me.z) * 0.45;
-    py = 1.1;
-    pitch = Math.max(pitch, 0.55);
+    // aim past the middle of the table and look down over your own head: it never covers the wheel or the cards
+    px = me.x + (table.x - me.x) * 0.65;
+    pz = me.z + (table.z - me.z) * 0.65;
+    py = 1.0;
+    pitch = Math.max(pitch, 0.72);
     dist = Math.max(dist, 3.2 + table.r);
   }
   if (!net) cam.yaw += dt * 0.06; // slow orbit behind the title screen

@@ -7,7 +7,7 @@
 
 import { CLOTH_COLORS, outfitSignature } from "../look";
 import { DOORS, SLOT_X0, slotOf } from "../interiors";
-import { RV_ROOM } from "../rv";
+import { RV_ID } from "../rv";
 import { radioLine, type RadioEv } from "../npc/radio";
 
 /** A spot inside an interior (its building's slot far off the map) is that building's front door to the police. */
@@ -118,7 +118,7 @@ const inLot = (p: (typeof PLACES)[number], x: number, z: number) => Math.abs(p.l
 /** A hiding spot at (x, z) ("" = none): an alley, a gas station's car wash, or inside the Rover. Police there only make
  *  you out up close (SIGHT_CHANGED), the helicopter not at all, and the search runs twice as fast. */
 export function hideSpot(x: number, z: number, realm: unknown): string {
-  if (realm === RV_ROOM) return "the Rover";
+  if (realm === RV_ID) return "the Rover";
   if (realm) return "";
   for (const r of ALLEYS) if (x >= Math.min(r.ax, r.bx) - r.width / 2 && x <= Math.max(r.ax, r.bx) + r.width / 2 && z >= Math.min(r.az, r.bz) - r.width / 2 && z <= Math.max(r.az, r.bz) + r.width / 2) return "an alley";
   return WASHES.some((p) => inLot(p, x, z)) ? "the car wash" : "";
@@ -345,7 +345,7 @@ export class WantedModule implements RoomModule {
     for (const [pid, h] of this.heat) {
       const p = this.api.player(pid);
       if (!p || !h.stars) continue;
-      h.hide = hideSpot(p.x, p.z, p.realm);
+      h.hide = hideSpot(p.x, p.z, p.aboard ? RV_ID : p.realm);
       const sees = p.connected && this.sees(p, h);
       h.seeMs = sees ? h.seeMs + dt * 1000 : 0;
       h.seen = sees && (!h.searching || h.seeMs >= REACT_MS); // a searching cop takes a moment to be sure it's you
@@ -563,7 +563,7 @@ export class WantedModule implements RoomModule {
       if (!townBlocked(b.x + ux, b.z + uz, 0.3)) { b.x += ux; b.z += uz; }
     }
     for (const p of this.api.players()) {
-      if (!p.connected || p.inCar || p.realm) continue;
+      if (!p.connected || p.inCar || p.realm || p.aboard) continue;
       for (const n of foot) {
         const dx = n.x - p.x, dz = n.z - p.z;
         if (dx >= COP_SPACE || dx <= -COP_SPACE || dz >= COP_SPACE || dz <= -COP_SPACE) continue;
@@ -584,7 +584,7 @@ export class WantedModule implements RoomModule {
   private footAhead(d: Drive) {
     const fx = Math.sin(d.ry), fz = Math.cos(d.ry);
     for (const p of this.api.players()) {
-      if (!p.connected || p.inCar || p.realm) continue;
+      if (!p.connected || p.inCar || p.realm || p.aboard) continue;
       const dx = p.x - d.x, dz = p.z - d.z, f = dx * fx + dz * fz;
       if (f > -1 && f < CAR_BUBBLE && Math.abs(dx * fz - dz * fx) < 2.2) return true;
     }

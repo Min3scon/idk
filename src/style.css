@@ -90,7 +90,9 @@ body:has(.tp-panel, .mp-panel, .hp-panel, .pk-panel, .ll-screen) #jump { display
   display: inline-block; margin-left: 12px; padding-left: 12px; border-left: 3px solid var(--ink);
   font: 800 13px var(--body); letter-spacing: 0; text-transform: lowercase; opacity: 0.8; vertical-align: 2px;
 }
-#prompt .pr-alt kbd { margin-left: 4px; }
+#prompt .pr-alt kbd { margin-left: 4px; text-transform: none; }
+/* #prompt is row-reverse (key, then label): order -1 keeps the hint after the label, not before the key */
+body #prompt .pr-alt { order: -1; }
 
 /* Phone: the pot sign spans the top, so the gap column moves below room/feed. */
 @media (max-width: 600px) {
