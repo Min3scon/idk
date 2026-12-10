@@ -411,7 +411,7 @@ interface Op { m: OpName; a: unknown[]; lit: number }
 // near/far: the building kit's own walls (roofs, friezes, hidden shadow walls) and the old box buildings as its distance
 // LOD; a chunk shows one of the two (and holds the kit's instances only while near)
 const L_GROUND = 0, L_ROADS = 1, L_MARKS = 2, L_BLD = 3, L_DET = 4, L_GLOW = 5, L_BLINK = 6, L_SIGNS = 7, L_NEAR = 8, L_FAR = 9, LAYERS = 10;
-const LAYER_NAME = ["ground", "roads", "marks", "buildings", "details", "glow", "blink", "signs", "near", "far"];
+const LAYER_NAME = ["ground", "roads", "flat", "buildings", "details", "glow", "blink", "signs", "near", "far"];
 /** props: always drawn; kit: while near (the building kit, full street props and fire escapes; their far LODs are merged
  *  into the chunk's far layers). */
 interface ChunkSrc { ops: Op[][]; props: Map<Pool, number[]>; kit: Map<Pool, number[]> }
@@ -513,10 +513,13 @@ class PropSink {
 }
 
 type Slot = { pool: Pool; at: number; n: number };
-interface Built { meshes: Mesh[]; slots: Slot[]; seen: number; near: boolean; kitSlots: Slot[]; nearMesh?: Mesh; farMesh?: Mesh }
+/** flat: ground + roads + road marks in one mesh, the marks last (from vertex marksAt) so far chunks can drop them. */
+interface Built { meshes: Mesh[]; slots: Slot[]; seen: number; near: boolean; kitSlots: Slot[]; nearMesh?: Mesh; farMesh?: Mesh; flat?: Mesh; marksAt: number; marksOff?: boolean }
 const BUDGET_MS = 3, LRU_SPARE = 12;
 /** Chunks this close (m, to their square) show the building kit; the rest the old boxes. Out again past NEAR + 32. */
 const NEAR = { high: 90, low: 40, strip: 60 };
+/** Road marks are not drawn on chunks further than this (m): they would z-fight the road and are too thin to read. */
+const MARKS_FAR = 200;
 /** Districts whose chunks use the shorter kit ring on high (neon-heavy shopfronts: draw calls). */
 const STRIPPY = new Set(["strip", "casino"]);
 /** Kit pieces drawn at every distance: big silhouettes, few of them. */
@@ -716,7 +719,13 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
   };
   const signMat = new MeshBasicMaterial({ map: atlas.tex, toneMapped: false, side: DoubleSide });
   const plain = vcToon();
-  const layerMat: Material[] = [plain, vcToon({ polygonOffset: 1 }), vcToon({ polygonOffset: 2 }), bMat, plain, vcGlow, vcGlow, signMat, bMat, bMat, plain];
+  // Ground, roads and road marks share one mesh per chunk (PF1). aLit holds the layer (0 ground, 1 roads, 2 marks); each
+  // layer is pulled toward the camera in clip space on top of its few cm of height, as the old per-layer polygon offset did.
+  const flatMat = vcToon();
+  flatMat.onBeforeCompile = (s) => {
+    s.vertexShader = "attribute float aLit;\n" + s.vertexShader.replace("#include <project_vertex>", "#include <project_vertex>\ngl_Position.z -= aLit * 1e-6 * gl_Position.w;");
+  };
+  const layerMat: Material[] = [plain, plain, flatMat, bMat, plain, vcGlow, vcGlow, signMat, bMat, bMat, plain];
 
   // ---- the island: terrain chunks (with scenery and highways) and the sea (src/world/terrain.ts)
   const terrain = createTerrain(root);
@@ -780,23 +789,26 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
   const blinks: Mesh[] = [];
   function* buildChunk(key: number): Generator<void, Built> {
     const s = srcs.get(key);
-    const vbs: VB[] = [];
-    for (let l = 0; l < LAYERS; l++) { const w = l === L_BLD || l === L_NEAR || l === L_FAR; vbs.push(new VB(w || l === L_SIGNS, w)); }
+    const vbs: VB[] = [], flat = new VB(false, true); // ground, roads, marks: one VB, aLit = layer
+    for (let l = 0; l < LAYERS; l++) { const w = l === L_BLD || l === L_NEAR || l === L_FAR; vbs.push(l <= L_MARKS ? flat : new VB(w || l === L_SIGNS, w)); }
+    let marksAt = 0;
     if (s) for (let l = 0; l < LAYERS; l++) {
       const ops = s.ops[l], vb = vbs[l];
+      if (l === L_MARKS) marksAt = flat.pos.length / 3;
       for (let i = 0; i < ops.length; i++) {
         const o = ops[i];
-        vb.lit = o.lit;
+        vb.lit = l <= L_MARKS ? l : o.lit;
         (vb[o.m] as unknown as (...a: unknown[]) => void).apply(vb, o.a);
         if ((i & 31) === 31) yield;
       }
     }
-    const out: Built = { meshes: [], slots: [], seen: 0, near: false, kitSlots: [] };
+    const out: Built = { meshes: [], slots: [], seen: 0, near: false, kitSlots: [], marksAt };
     for (let l = 0; l < LAYERS; l++) {
-      if (vbs[l].empty) continue;
+      if (l < L_MARKS || vbs[l].empty) continue; // the flat VB is built once, as the marks layer
       const m = new Mesh(vbs[l].build(), layerMat[l]); // build() sets the bounding box: chunks are frustum culled
       m.name = `town-${LAYER_NAME[l]}`; m.matrixAutoUpdate = false; root.add(m); out.meshes.push(m);
       if (high && (l <= L_DET || l >= L_NEAR)) { m.receiveShadow = true; m.castShadow = l >= L_BLD; } // ground..details receive; buildings + details cast
+      if (l === L_MARKS) out.flat = m;
       if (l === L_NEAR) { out.nearMesh = m; m.visible = false; }
       if (l === L_FAR) out.farMesh = m;
       if (l === L_BLINK) blinks.push(m);
@@ -825,6 +837,8 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
   const lod = (b: Built, k: number) => {
     const d = chunkDist(k, wx, wz), nd = nearOf(k);
     if (b.near ? d > nd + 32 : d <= nd) setNear(k, b, !b.near);
+    const off = d > MARKS_FAR;
+    if (b.flat && off !== b.marksOff) { b.marksOff = off; b.flat.geometry.setDrawRange(0, off ? b.marksAt : Infinity); }
   };
   function free(key: number, b: Built) {
     for (const m of b.meshes) {
