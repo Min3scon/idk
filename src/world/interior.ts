@@ -21,8 +21,11 @@ const SP = plain(new SphereGeometry(0.5, 8, 6));
 const WALLS = [0xffe3c2, 0xf7d6e0, 0xd8f0e0, 0xdfe4ff, 0xfff1b8, 0xf2d2b6, 0xcfe9f2];
 const WOOD = [0xb8743a, 0x9c5a2c, 0xc98d4f, 0x8a4a28];
 const ACCENT = [0xff6fb0, 0x3fc6c0, 0xffb020, 0x7a5cff, 0xff6b4a, 0x4ab0ff, 0x7dd35a];
-const KIND_WALL: Partial<Record<Interior["kind"], number>> = { warehouse: 0xb8c4d0, bank: 0xf2ead8, police: 0xc8d4e8, hospital: 0xe4f4f2, office: 0xe8ecf4 };
-const KIND_FLOOR: Partial<Record<Interior["kind"], number>> = { warehouse: 0x8f9098, bank: 0xd8cfc0, police: 0xa8b0c0, hospital: 0xcfe2de, office: 0x7c8aa0, shop: 0xe0d8c8, diner: 0xf0e6d8 };
+// I2: a few colourways per kind (and per kind of shop), picked by the building's seed, so neighbours don't match
+const KIND_WALL: Partial<Record<Interior["kind"], number[]>> = { warehouse: [0xb8c4d0, 0xc8c0b0, 0xa8b8c8, 0xd0c8a8], bank: [0xf2ead8, 0xe6eef2, 0xf2e2e6], police: [0xc8d4e8, 0xd4dcc8, 0xd8d0e8], hospital: [0xe4f4f2, 0xf4f0e2, 0xe8eef8], office: [0xe8ecf4, 0xf4ece0, 0xe0f0ea, 0xf0e4f0, 0xdfe8d8] };
+const KIND_FLOOR: Partial<Record<Interior["kind"], number[]>> = { warehouse: [0x8f9098, 0x9a9080, 0x7f8a90], bank: [0xd8cfc0, 0xc8b8a8, 0xe0d8d0], police: [0xa8b0c0, 0xb0a8a0], hospital: [0xcfe2de, 0xdde4ea], office: [0x7c8aa0, 0x8a7a6a, 0x6a8a7a, 0x9a8aa8], shop: [0xe0d8c8, 0xd8e4e0, 0xf0dcd0, 0xc8b8a0, 0xe8e0f0, 0xb0c8b8], diner: [0xf0e6d8, 0xf5d8d8, 0xd8e8f5], bar: [0x8a5a3a, 0x6a4a5a, 0x5a6a5a] };
+const SUB_WALL: Record<string, number[]> = { garden: [0xdcf0c8, 0xe8f4d0], hardware: [0xd0d4d8, 0xe8dcc0], jeweller: [0xf4e8f8, 0xe8f0ff], barber: [0xf0f4f8, 0xe0f0f8] };
+const SUB_FLOOR: Record<string, number[]> = { garden: [0x9a8a68, 0x8a9a6a], hardware: [0x9a9a9a, 0x8a8478], jeweller: [0xf0e8f8, 0xe0d8f0], barber: [0xf5f5f5, 0xe8e0d8], gun: [0x6a4a30, 0x7a6a58] };
 const ROOM_FLOOR: Partial<Record<RoomKind, number>> = { bath: 0xe6eef5, kitchen: 0xf0e0c8, vault: 0x6a6a74, cells: 0x9a9aa4, stock: 0x9a8f86, breakroom: 0xe8dcc8 };
 const NEON = [0xff3fbf, 0x3ff6ff, 0xfff35c, 0x7dff5c];
 
@@ -55,14 +58,15 @@ export function createInteriorView(scene: Scene): InteriorView {
       const tp: Parts = [], gp: Parts = [], sp: Parts = [];
       const r = rng(it.seed + it.building);
       const pick = <T,>(a: readonly T[]) => a[Math.floor(r() * a.length)];
-      const wallCol = KIND_WALL[it.kind] ?? pick(WALLS), wood = pick(WOOD), accent = pick(ACCENT), accent2 = pick(ACCENT), trim = 0xfff6e6;
+      const wallCol = pick(SUB_WALL[it.sub ?? ""] ?? KIND_WALL[it.kind] ?? WALLS), wood = pick(WOOD), accent = pick(ACCENT), accent2 = pick(ACCENT), trim = 0xfff6e6;
+      const floorCol = pick(SUB_FLOOR[it.sub ?? ""] ?? KIND_FLOOR[it.kind] ?? [wood, wood, 0xd8c8e0, 0xc8dce8, 0xe8d0b8]);
       const H = it.height, b = it.bounds, T = WALL_T;
       const box = (g: BufferGeometry, col: number, x: number, y0: number, z: number, sx: number, sy: number, sz: number, lit = false) =>
         addAt(lit ? gp : tp, g, col, x, z, 0, 0, y0 + sy / 2, 0, 0, 0, 0, sx, sy, sz);
 
       // shell: floors per room, ceiling, walls with skirting, lintels and frames over every doorway
       for (const room of it.rooms) {
-        const col = ROOM_FLOOR[room.kind] ?? KIND_FLOOR[it.kind] ?? wood;
+        const col = ROOM_FLOOR[room.kind] ?? floorCol;
         box(BX, col, (room.minX + room.maxX) / 2, -0.1, (room.minZ + room.maxZ) / 2, room.maxX - room.minX, 0.1, room.maxZ - room.minZ);
       }
       // no ceiling: a dollhouse cut-away on a dark base plate, seen from above (camera.ts)
