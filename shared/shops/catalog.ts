@@ -4,6 +4,7 @@
 import { HATS } from "../cosmetics";
 import type { Interior } from "../interiors";
 import { ITEMS, type ItemId, type ItemKind } from "../items";
+import { LAB, LAB_KINDS } from "../lab";
 import { BOTTOMS, GLASSES, HAIRS, SHOES, TOPS } from "../look";
 
 export type ShopKind = "convenience" | "gun" | "clothes" | "shoes" | "diner" | "bar" | "jeweller" | "barber" | "pawn" | "garden" | "hardware";
@@ -30,7 +31,7 @@ export const STOCK: Record<ShopKind, Ware[]> = {
   jeweller: [item("watch", 440), item("jewel", 700)],
   pawn: [item("bat", 50), item("knife", 70), item("crowbar", 35), item("watch", 300)],
   garden: [item("herb", 10), item("shroom", 15), item("glowberry", 12), item("thunder_tabs", 15), item("moon_salt", 18), item("cosmic_dust", 30), item("ghost_pepper", 20), item("honey", 10)], // potion mix-ins (P1)
-  hardware: [item("crowbar", 40), item("bat", 60), item("phone", 120), item("duffel", 60)],
+  hardware: [item("crowbar", 40), item("bat", 60), item("phone", 120), item("duffel", 60), ...LAB_KINDS.map((k) => item(k, LAB[k].price))], // + home lab gear (H2)
 };
 
 const KINDS = new Set(Object.keys(STOCK));

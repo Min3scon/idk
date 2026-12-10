@@ -21,7 +21,8 @@ export type FurnitureKind =
   | "rug" | "sofa" | "armchair" | "tv" | "shelf" | "bookshelf" | "plant" | "lamp" | "dresser" | "coffee" | "kitchen" | "stove"
   | "fridge" | "dinette" | "bed" | "wardrobe" | "tub" | "toilet" | "sink" | "bench" | "mailbox" | "desk" | "bigdesk" | "safe"
   | "counter" | "gondola" | "display" | "rack" | "crate" | "pallet" | "booth" | "jukebox" | "pool" | "cell" | "hbed"
-  | "cabinet" | "stairs" | "barberchair" | "water" | "longtable" | "piano" | "locker";
+  | "cabinet" | "stairs" | "barberchair" | "water" | "longtable" | "piano" | "locker"
+  | "lab_cauldron" | "lab_bottler" | "lab_mixer" | "lab_rack" | "lab_fridge"; // H2 home lab gear (shared/lab.ts)
 export type ContainerKind = "drawer" | "register" | "safe" | "jewels" | "locker";
 
 export interface Room extends Rect { kind: RoomKind }

@@ -49,6 +49,9 @@ export const CRIMES: Record<CrimeKind, { w: number; cap: number }> = {
   punch: { w: 40, cap: 2 }, car_alarm: { w: 40, cap: 2 }, trespass: { w: 40, cap: 1 }, car: { w: 60, cap: 3 },
   car_theft: { w: 100, cap: 3 }, carjack: { w: 100, cap: 3 }, burglary: { w: 100, cap: 3 },
   shoot: { w: 100, cap: 3 }, bullet: { w: 100, cap: 4 }, explosion: { w: 100, cap: 4 }, rob: { w: 200, cap: 4 },
+  // H2: fizz = brewing in the Rover / clinking with lots of potions (light heat); curfew = contraband found in a
+  // curfew search; flee = running from a curfew stop
+  fizz: { w: 100, cap: 1 }, curfew: { w: 100, cap: 2 }, flee: { w: 200, cap: 2 },
 };
 export const MAX_STARS = 6;
 /** A cop sees a crime: heat x2. */
@@ -118,7 +121,7 @@ const police = (n: Npc) => n.kind === "cop" || n.kind === "army";
 const up = (n: Npc) => n.mood !== "ko" && n.mood !== "dead";
 
 /** Nothing solid between a and b (sampled every 2 m). */
-function clearLine(ax: number, az: number, bx: number, bz: number) {
+export function clearLine(ax: number, az: number, bx: number, bz: number) {
   const d = Math.hypot(bx - ax, bz - az), steps = Math.floor(d / 2);
   for (let i = 1; i < steps; i++) if (townBlocked(ax + ((bx - ax) * i) / steps, az + ((bz - az) * i) / steps, 0.05)) return false;
   return true;
