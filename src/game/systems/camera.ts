@@ -119,10 +119,11 @@ function placeCamera(dt: number) {
   camPos.set(camX, Math.max(groundY(camX, camZ) + 0.35, camTarget.y + oy * d), camZ);
   if (outdoors) collide(camTarget, camPos, dt, !seat);
   else if (!challenge && !inside) camPos.lerpVectors(camTarget, camPos, smoothPull(collideCircles(camTarget, camPos, pulled, PILLARS, 5.6), dt));
-  else if (inside) camPos.lerpVectors(camTarget, camPos, smoothPull(collideBoxes(camTarget, camPos, pulled, inside.walls, inside.height), dt));
+  else if (inside) camPos.lerpVectors(camTarget, camPos, smoothPull(collideBoxes(camTarget, camPos, pulled, ctx.world.interior.camWalls, inside.height), dt));
   camera.position.copy(camPos);
   camera.lookAt(camTarget.x, camTarget.y + 0.15, camTarget.z);
   applyAimCamera(camera, me.x, me.z, cam.yaw, cam.pitch, ctx.combat.aim, dt);
+  if (inside) ctx.world.interior.cutaway(camera.position.x, camera.position.z);
 }
 
 export const cameraSystem: System = {

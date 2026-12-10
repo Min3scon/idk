@@ -4,10 +4,13 @@
 // would recompile every shader at the door. Furniture is a Blender GLB furniture/<kind> (src/assets/models.ts MODELS)
 // scaled to the piece's w x h x d and merged into the same batches; its moving nodes (safe door + dial, drawers) stay
 // separate objects in a group named furniture:<kind> for the animations. Bevelled shapes are the fallback.
+// Dollhouse cut-away: each outer wall (with its door, windows and stripe) is its own pair of meshes, hidden while the
+// camera is outside it, so the wall you walked in through never hides you; a low stub keeps the room's outline.
 
 import { Box3, BoxGeometry, BufferGeometry, CylinderGeometry, Euler, Group, Matrix4, Mesh, PointLight, Quaternion, SphereGeometry, Vector3, type Scene } from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { WALL_T, type Furniture, type Interior, type RoomKind } from "../../shared/interiors";
+import type { Rect } from "../../shared/town";
 import { MODELS, anchor, flat, movers, type ModelName } from "../assets/models";
 import { glow, toon } from "./materials";
 import { addAt, merged, rng, type Parts } from "./townlife-geo";
@@ -31,6 +34,10 @@ export interface InteriorView {
   active: Interior | null;
   /** Camera box: around the interior, above its open top. */
   box: { minX: number; maxX: number; minZ: number; maxZ: number; top: number };
+  /** What the camera boom stops at: inner walls and every inner doorway's lintel (outer walls are cut away). */
+  camWalls: Rect[];
+  /** Hide the outer walls the camera at (x, z) is outside of. Call each frame while inside. */
+  cutaway(x: number, z: number): void;
   /** Build and light it (night: windows dark, lamps brighter). Returns main-thread ms. */
   show(it: Interior, night: boolean): number;
   hide(): void;
@@ -45,10 +52,19 @@ export function createInteriorView(scene: Scene): InteriorView {
   const toonMat = toon(0xffffff, { vertexColors: true }), glowMat = glow(0xffffff, { vertexColors: true });
   const glassMat = toon(0xffffff, { vertexColors: true, opacity: 0.45 }); // models.ts "glass"
   let meshes: Mesh[] = [];
+  /** Outer walls N (minZ), E (maxX), S (maxZ), W (minX): [toon, glow] meshes each. */
+  let sides: Mesh[][] = [];
 
   const view: InteriorView = {
     active: null,
     box: { minX: 0, maxX: 0, minZ: 0, maxZ: 0, top: 0 },
+    camWalls: [],
+    cutaway(x, z) {
+      const b = view.active?.bounds;
+      if (!b) return;
+      const out = [z < b.minZ, x > b.maxX, z > b.maxZ, x < b.minX];
+      sides.forEach((ms, k) => { for (const m of ms) m.visible = !out[k]; });
+    },
     show(it, night) {
       const t0 = performance.now();
       view.hide();
@@ -57,8 +73,12 @@ export function createInteriorView(scene: Scene): InteriorView {
       const pick = <T,>(a: readonly T[]) => a[Math.floor(r() * a.length)];
       const wallCol = KIND_WALL[it.kind] ?? pick(WALLS), wood = pick(WOOD), accent = pick(ACCENT), accent2 = pick(ACCENT), trim = 0xfff6e6;
       const H = it.height, b = it.bounds, T = WALL_T;
+      const sp4: Parts[][] = [0, 1, 2, 3].map(() => [[], []]);
+      /** Which outer wall (x, z) sits in, or -1 (inside). */
+      const sideOf = (x: number, z: number) => Math.abs(z - b.minZ) < 0.2 ? 0 : Math.abs(x - b.maxX) < 0.2 ? 1 : Math.abs(z - b.maxZ) < 0.2 ? 2 : Math.abs(x - b.minX) < 0.2 ? 3 : -1;
+      let side = -1; // set while drawing an outer wall's parts
       const box = (g: BufferGeometry, col: number, x: number, y0: number, z: number, sx: number, sy: number, sz: number, lit = false) =>
-        addAt(lit ? gp : tp, g, col, x, z, 0, 0, y0 + sy / 2, 0, 0, 0, 0, sx, sy, sz);
+        addAt(side >= 0 ? sp4[side][lit ? 1 : 0] : lit ? gp : tp, g, col, x, z, 0, 0, y0 + sy / 2, 0, 0, 0, 0, sx, sy, sz);
 
       // shell: floors per room, ceiling, walls with skirting, lintels and frames over every doorway
       for (const room of it.rooms) {
@@ -69,12 +89,20 @@ export function createInteriorView(scene: Scene): InteriorView {
       box(BX, 0x2a1a3a, (b.minX + b.maxX) / 2, -0.4, (b.minZ + b.maxZ) / 2, b.maxX - b.minX + 8, 0.28, b.maxZ - b.minZ + 8);
       for (const w of it.walls) {
         const x = (w.minX + w.maxX) / 2, z = (w.minZ + w.maxZ) / 2, sx = w.maxX - w.minX, sz = w.maxZ - w.minZ;
+        box(BX, trim, x, 0, z, sx + 0.04, 0.14, sz + 0.04);
+        side = sideOf(x, z);
+        if (side >= 0) { // the stub left when this wall is cut away, just inside the full wall
+          const along = sx > sz;
+          addAt(tp, BX, wallCol, x, z, 0, 0, 0.25, 0, 0, 0, 0, along ? sx : sx - 0.02, 0.5, along ? sz - 0.02 : sz);
+          addAt(tp, BX, trim, x, z, 0, 0, 0.52, 0, 0, 0, 0, along ? sx : sx - 0.02, 0.04, along ? sz - 0.02 : sz);
+        }
         box(BX, wallCol, x, 0, z, sx, H, sz);
         box(BX, 0x3a2a4a, x, H - 0.02, z, sx + 0.02, 0.05, sz + 0.02);
-        box(BX, trim, x, 0, z, sx + 0.04, 0.14, sz + 0.04);
         box(BX, accent2, x, 1.0, z, sx + 0.02, 0.06, sz + 0.02);
+        side = -1;
       }
       it.doors.forEach((d, k) => {
+        side = sideOf(d.x, d.z);
         const along = d.axis === "x", gw = d.w;
         box(BX, wallCol, d.x, 2.3, d.z, along ? gw : T, H - 2.3, along ? T : gw);
         for (const s of [-1, 1]) box(BX, trim, d.x + (along ? s * (gw / 2 - 0.05) : 0), 0, d.z + (along ? 0 : s * (gw / 2 - 0.05)), along ? 0.1 : T + 0.06, 2.3, along ? T + 0.06 : 0.1);
@@ -84,13 +112,16 @@ export function createInteriorView(scene: Scene): InteriorView {
           box(BX, night ? 0x2a3a7a : 0xbfe6ff, d.x, 1.4, d.z + T / 2 + 0.0, 0.5, 0.6, 0.06, true);
           box(BX, 0x7dff5c, d.x, 2.45, d.z - T / 2 - 0.05, 0.6, 0.2, 0.05, true);
         }
+        side = -1;
       });
       for (const w of it.windows) {
         const along = w.axis === "x";
+        side = sideOf(w.x, w.z);
         box(BX, trim, w.x, 0.95, w.z, along ? w.w + 0.2 : T + 0.12, 1.3, along ? T + 0.12 : w.w + 0.2);
         box(BX, night ? 0x2a3a7a : 0xbfe6ff, w.x, 1.05, w.z, along ? w.w : T + 0.14, 1.1, along ? T + 0.14 : w.w, true);
         box(BX, trim, w.x, 1.58, w.z, along ? w.w : T + 0.16, 0.05, along ? T + 0.16 : w.w);
       }
+      side = -1;
       const main = it.rooms[0];
       if (it.kind === "shop" || it.kind === "diner" || it.kind === "bar" || it.kind === "bank") {
         box(RB, pick(NEON), (main.minX + main.maxX) / 2, H - 0.9, main.minZ + T / 2 + 0.06, Math.min(6, (b.maxX - b.minX) * 0.4), 0.32, 0.08, true);
@@ -101,7 +132,11 @@ export function createInteriorView(scene: Scene): InteriorView {
       meshes = [new Mesh(merged(tp), toonMat), new Mesh(merged(gp), glowMat)];
       if (sp.length) meshes.push(new Mesh(merged(sp), glassMat));
       for (const g of [...tp, ...gp, ...sp]) g.dispose();
-      for (const m of meshes) { m.matrixAutoUpdate = false; root.add(m); }
+      sides = sp4.map(([t, g]) => [new Mesh(merged(t), toonMat), new Mesh(merged(g), glowMat)].filter((m) => m.geometry.getAttribute("position")?.count));
+      for (const ps of sp4) for (const p of ps) for (const g of p) g.dispose();
+      for (const m of [...meshes, ...sides.flat()]) { m.matrixAutoUpdate = false; root.add(m); }
+      view.camWalls = [...it.walls.filter((w) => sideOf((w.minX + w.maxX) / 2, (w.minZ + w.maxZ) / 2) < 0),
+        ...it.doors.slice(1).map((d) => d.axis === "x" ? { minX: d.x - d.w / 2, maxX: d.x + d.w / 2, minZ: d.z - T / 2, maxZ: d.z + T / 2 } : { minX: d.x - T / 2, maxX: d.x + T / 2, minZ: d.z - d.w / 2, maxZ: d.z + d.w / 2 })];
 
       // two warm lamps: the main room and the biggest other room
       const other = it.rooms.slice(1).sort((p, q) => (q.maxX - q.minX) * (q.maxZ - q.minZ) - (p.maxX - p.minX) * (p.maxZ - p.minZ))[0] ?? main;
@@ -115,7 +150,8 @@ export function createInteriorView(scene: Scene): InteriorView {
       return performance.now() - t0;
     },
     hide() {
-      for (const m of meshes) { root.remove(m); m.geometry.dispose(); }
+      for (const m of [...meshes, ...sides.flat()]) { root.remove(m); m.geometry.dispose(); }
+      sides = [];
       for (const o of [...root.children]) root.remove(o); // GLB copies share the cached geometry: just drop them
       meshes = [];
       for (const l of lights) l.intensity = 0;
@@ -248,6 +284,23 @@ function furnish(f: Furniture, tp: Parts, gp: Parts, s: Style) {
     }
     case "gondola": P(RB, 0xf5f0e6, 0, 0, 0, w, 0.12, d); P(BX, 0xd8d0c0, 0, 0, 0, w - 0.1, h, 0.08); for (let y = 0.15; y < h - 0.1; y += 0.45) for (const side of [-1, 1]) { P(BX, 0xf5f0e6, 0, y, side * d / 4, w, 0.04, d / 2 - 0.04); for (let x = -w / 2 + 0.15; x < w / 2 - 0.1; x += 0.22) P(BX, bright(), x, y + 0.04, side * d / 4, 0.16, 0.24, d / 2 - 0.15); } break;
     case "display": P(RB, 0x2a2a3a, 0, 0, 0, w, 0.8, d); P(BX, 0xbfe6ff, 0, 0.8, 0, w - 0.06, 0.22, d - 0.06, true); for (let k = 0; k < 4; k++) P(SP, k % 2 ? 0xf2c230 : 0x3ff6ff, -w / 2 + 0.25 + k * (w - 0.5) / 3, 0.82, 0, 0.12, 0.08, 0.12, true); break;
+    case "gunrack": case "toolwall": { // a pegboard of chunky toy blasters (orange safety tips) or of hammers and wrenches
+      const z = -d / 2 + 0.16, gun = f.kind === "gunrack";
+      P(RB, gun ? 0x2a3a5a : 0xc89050, 0, 0.25, -d / 2 + 0.05, w, h - 0.25, 0.1);
+      P(BX, gun ? 0xff8c1a : 0x3fc6c0, 0, h - 0.18, -d / 2 + 0.11, w - 0.2, 0.08, 0.03, true);
+      for (const y of [0.75, 1.3, 1.85]) for (let x = -w / 2 + 0.35; x < w / 2 - 0.25; x += 0.55) {
+        const col = bright();
+        if (gun) { P(RB, col, x, y, z, 0.36, 0.14, 0.09); P(BX, 0xfff6e6, x + 0.24, y + 0.04, z, 0.14, 0.07, 0.07); P(BX, 0xff8c1a, x + 0.33, y + 0.035, z, 0.05, 0.08, 0.08); P(RB, 0x2a2a30, x - 0.1, y - 0.15, z, 0.09, 0.17, 0.08); }
+        else if (r() < 0.5) { P(BX, wood, x, y - 0.2, z, 0.05, 0.36, 0.05); P(RB, 0x888890, x, y + 0.12, z, 0.22, 0.08, 0.08); }
+        else { P(BX, col, x, y - 0.2, z, 0.06, 0.22, 0.05); P(BX, 0x888890, x, y, z, 0.04, 0.24, 0.04); P(RB, 0x888890, x, y + 0.14, z, 0.12, 0.08, 0.04); }
+      }
+      break;
+    }
+    case "guncase": // a glass-sided counter with toy blasters lying on top
+      P(RB, 0x2a2a3a, 0, 0, 0, w, 0.8, d); P(BX, 0xfff6e6, 0, 0.8, 0, w, 0.04, d);
+      for (const c of [-1, 1]) P(BX, 0xbfe6ff, 0, 0.84, c * (d / 2 - 0.01), w, 0.16, 0.02, true);
+      for (let x = -w / 2 + 0.35; x < w / 2 - 0.2; x += 0.5) { P(RB, bright(), x, 0.84, 0, 0.34, 0.07, 0.13); P(BX, 0xff8c1a, x + 0.2, 0.845, -0.02, 0.06, 0.06, 0.06); }
+      break;
     case "crate": P(RB, 0xc89050, 0, 0, 0, w, h, d); for (const y of [0.25, 0.65]) P(BX, 0x8a5a2a, 0, y * h, 0, w + 0.02, 0.08, d + 0.02); break;
     case "pallet": {
       for (const a of [-1, 1]) for (const c of [-1, 1]) P(BX, 0xff8c1a, a * (w / 2 - 0.05), 0, c * (d / 2 - 0.05), 0.1, h, 0.1);
