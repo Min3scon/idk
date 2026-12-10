@@ -42,7 +42,7 @@ export const MODELS = [
   // street prop (town.ts draws <name> close by and <name>_lod further out)
   "prop/umbrella", "prop/container", "prop/billboard", "prop/bandstand", "prop/crane", "prop/watertower", "prop/pylon",
   "prop/column", "prop/canopyPost", "prop/rock", "prop/valet", "prop/lifeguard", "prop/cone", "prop/meter", "prop/fence",
-  "prop/sign", "prop/phonebox", "prop/trafficlight", "prop/trafficlight_lod",
+  "prop/sign", "prop/phonebox", "prop/trafficlight", "prop/trafficlight_lod", "prop/heli",
   "prop/hotdog", "prop/payphone", "prop/busstop", "prop/news", "prop/fortune", "prop/wishfountain",
   "prop/gagatm", "prop/busker", "prop/soapbox", "prop/watchtable",
   "prop/lamp_lod", "prop/hydrant_lod", "prop/bench_lod", "prop/tree_lod", "prop/pine_lod", "prop/palm_lod", "prop/bush_lod",

@@ -16,6 +16,10 @@ export function findOverlaps(boxes: Box[]): [string, string][] {
   return out;
 }
 
+/** Every panel and menu that can open over the game (brew station / stir / deal, bank, homes, shop, casino tables,
+ *  dealership, job board, pause/settings, big map, phone). The hotbar is the bottom UI layer: hidden while any is up. */
+export const PANELS = ".ll-potions, .ll-bank, .hh-panel, .sh-root, .dl-root, .jb-root, .tp-panel, .mp-panel, .hp-panel, .pk-panel, .lm-card, .hm-panel, .hm-big-map, .hm-phone.on";
+
 export const HEALTH_LOW = 30;
 export const HEALTH_LINGER_MS = 5000;
 /** Schedule 1 rule: hidden by default; shows after a hit (5 s), while low, with the backpack open, or always (setting). */

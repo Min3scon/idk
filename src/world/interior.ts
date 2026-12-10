@@ -4,10 +4,13 @@
 // would recompile every shader at the door. Furniture is a Blender GLB furniture/<kind> (src/assets/models.ts MODELS)
 // scaled to the piece's w x h x d and merged into the same batches; its moving nodes (safe door + dial, drawers) stay
 // separate objects in a group named furniture:<kind> for the animations. Bevelled shapes are the fallback.
+// Dollhouse cut-away: each outer wall (with its door, windows and stripe) is its own pair of meshes, hidden while the
+// camera is outside it, so the wall you walked in through never hides you; a low stub keeps the room's outline.
 
 import { Box3, BoxGeometry, BufferGeometry, CylinderGeometry, Euler, Group, Matrix4, Mesh, PointLight, Quaternion, SphereGeometry, Vector3, type Scene } from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { WALL_T, type Furniture, type Interior, type RoomKind } from "../../shared/interiors";
+import type { Rect } from "../../shared/town";
 import { MODELS, anchor, flat, movers, type ModelName } from "../assets/models";
 import { glow, toon } from "./materials";
 import { addAt, merged, rng, type Parts } from "./townlife-geo";
@@ -31,6 +34,10 @@ export interface InteriorView {
   active: Interior | null;
   /** Camera box: around the interior, above its open top. */
   box: { minX: number; maxX: number; minZ: number; maxZ: number; top: number };
+  /** What the camera boom stops at: inner walls and every inner doorway's lintel (outer walls are cut away). */
+  camWalls: Rect[];
+  /** Hide the outer walls the camera at (x, z) is outside of. Call each frame while inside. */
+  cutaway(x: number, z: number): void;
   /** Build and light it (night: windows dark, lamps brighter). Returns main-thread ms. */
   show(it: Interior, night: boolean): number;
   hide(): void;
@@ -45,10 +52,19 @@ export function createInteriorView(scene: Scene): InteriorView {
   const toonMat = toon(0xffffff, { vertexColors: true }), glowMat = glow(0xffffff, { vertexColors: true });
   const glassMat = toon(0xffffff, { vertexColors: true, opacity: 0.45 }); // models.ts "glass"
   let meshes: Mesh[] = [];
+  /** Outer walls N (minZ), E (maxX), S (maxZ), W (minX): [toon, glow] meshes each. */
+  let sides: Mesh[][] = [];
 
   const view: InteriorView = {
     active: null,
     box: { minX: 0, maxX: 0, minZ: 0, maxZ: 0, top: 0 },
+    camWalls: [],
+    cutaway(x, z) {
+      const b = view.active?.bounds;
+      if (!b) return;
+      const out = [z < b.minZ, x > b.maxX, z > b.maxZ, x < b.minX];
+      sides.forEach((ms, k) => { for (const m of ms) m.visible = !out[k]; });
+    },
     show(it, night) {
       const t0 = performance.now();
       view.hide();
@@ -57,8 +73,12 @@ export function createInteriorView(scene: Scene): InteriorView {
       const pick = <T,>(a: readonly T[]) => a[Math.floor(r() * a.length)];
       const wallCol = KIND_WALL[it.kind] ?? pick(WALLS), wood = pick(WOOD), accent = pick(ACCENT), accent2 = pick(ACCENT), trim = 0xfff6e6;
       const H = it.height, b = it.bounds, T = WALL_T;
+      const sp4: Parts[][] = [0, 1, 2, 3].map(() => [[], []]);
+      /** Which outer wall (x, z) sits in, or -1 (inside). */
+      const sideOf = (x: number, z: number) => Math.abs(z - b.minZ) < 0.2 ? 0 : Math.abs(x - b.maxX) < 0.2 ? 1 : Math.abs(z - b.maxZ) < 0.2 ? 2 : Math.abs(x - b.minX) < 0.2 ? 3 : -1;
+      let side = -1; // set while drawing an outer wall's parts
       const box = (g: BufferGeometry, col: number, x: number, y0: number, z: number, sx: number, sy: number, sz: number, lit = false) =>
-        addAt(lit ? gp : tp, g, col, x, z, 0, 0, y0 + sy / 2, 0, 0, 0, 0, sx, sy, sz);
+        addAt(side >= 0 ? sp4[side][lit ? 1 : 0] : lit ? gp : tp, g, col, x, z, 0, 0, y0 + sy / 2, 0, 0, 0, 0, sx, sy, sz);
 
       // shell: floors per room, ceiling, walls with skirting, lintels and frames over every doorway
       for (const room of it.rooms) {
@@ -69,12 +89,20 @@ export function createInteriorView(scene: Scene): InteriorView {
       box(BX, 0x2a1a3a, (b.minX + b.maxX) / 2, -0.4, (b.minZ + b.maxZ) / 2, b.maxX - b.minX + 8, 0.28, b.maxZ - b.minZ + 8);
       for (const w of it.walls) {
         const x = (w.minX + w.maxX) / 2, z = (w.minZ + w.maxZ) / 2, sx = w.maxX - w.minX, sz = w.maxZ - w.minZ;
+        box(BX, trim, x, 0, z, sx + 0.04, 0.14, sz + 0.04);
+        side = sideOf(x, z);
+        if (side >= 0) { // the stub left when this wall is cut away, just inside the full wall
+          const along = sx > sz;
+          addAt(tp, BX, wallCol, x, z, 0, 0, 0.25, 0, 0, 0, 0, along ? sx : sx - 0.02, 0.5, along ? sz - 0.02 : sz);
+          addAt(tp, BX, trim, x, z, 0, 0, 0.52, 0, 0, 0, 0, along ? sx : sx - 0.02, 0.04, along ? sz - 0.02 : sz);
+        }
         box(BX, wallCol, x, 0, z, sx, H, sz);
         box(BX, 0x3a2a4a, x, H - 0.02, z, sx + 0.02, 0.05, sz + 0.02);
-        box(BX, trim, x, 0, z, sx + 0.04, 0.14, sz + 0.04);
         box(BX, accent2, x, 1.0, z, sx + 0.02, 0.06, sz + 0.02);
+        side = -1;
       }
       it.doors.forEach((d, k) => {
+        side = sideOf(d.x, d.z);
         const along = d.axis === "x", gw = d.w;
         box(BX, wallCol, d.x, 2.3, d.z, along ? gw : T, H - 2.3, along ? T : gw);
         for (const s of [-1, 1]) box(BX, trim, d.x + (along ? s * (gw / 2 - 0.05) : 0), 0, d.z + (along ? 0 : s * (gw / 2 - 0.05)), along ? 0.1 : T + 0.06, 2.3, along ? T + 0.06 : 0.1);
@@ -84,13 +112,16 @@ export function createInteriorView(scene: Scene): InteriorView {
           box(BX, night ? 0x2a3a7a : 0xbfe6ff, d.x, 1.4, d.z + T / 2 + 0.0, 0.5, 0.6, 0.06, true);
           box(BX, 0x7dff5c, d.x, 2.45, d.z - T / 2 - 0.05, 0.6, 0.2, 0.05, true);
         }
+        side = -1;
       });
       for (const w of it.windows) {
         const along = w.axis === "x";
+        side = sideOf(w.x, w.z);
         box(BX, trim, w.x, 0.95, w.z, along ? w.w + 0.2 : T + 0.12, 1.3, along ? T + 0.12 : w.w + 0.2);
         box(BX, night ? 0x2a3a7a : 0xbfe6ff, w.x, 1.05, w.z, along ? w.w : T + 0.14, 1.1, along ? T + 0.14 : w.w, true);
         box(BX, trim, w.x, 1.58, w.z, along ? w.w : T + 0.16, 0.05, along ? T + 0.16 : w.w);
       }
+      side = -1;
       const main = it.rooms[0];
       if (it.kind === "shop" || it.kind === "diner" || it.kind === "bar" || it.kind === "bank") {
         box(RB, pick(NEON), (main.minX + main.maxX) / 2, H - 0.9, main.minZ + T / 2 + 0.06, Math.min(6, (b.maxX - b.minX) * 0.4), 0.32, 0.08, true);
@@ -101,7 +132,11 @@ export function createInteriorView(scene: Scene): InteriorView {
       meshes = [new Mesh(merged(tp), toonMat), new Mesh(merged(gp), glowMat)];
       if (sp.length) meshes.push(new Mesh(merged(sp), glassMat));
       for (const g of [...tp, ...gp, ...sp]) g.dispose();
-      for (const m of meshes) { m.matrixAutoUpdate = false; root.add(m); }
+      sides = sp4.map(([t, g]) => [new Mesh(merged(t), toonMat), new Mesh(merged(g), glowMat)].filter((m) => m.geometry.getAttribute("position")?.count));
+      for (const ps of sp4) for (const p of ps) for (const g of p) g.dispose();
+      for (const m of [...meshes, ...sides.flat()]) { m.matrixAutoUpdate = false; root.add(m); }
+      view.camWalls = [...it.walls.filter((w) => sideOf((w.minX + w.maxX) / 2, (w.minZ + w.maxZ) / 2) < 0),
+        ...it.doors.slice(1).map((d) => d.axis === "x" ? { minX: d.x - d.w / 2, maxX: d.x + d.w / 2, minZ: d.z - T / 2, maxZ: d.z + T / 2 } : { minX: d.x - T / 2, maxX: d.x + T / 2, minZ: d.z - d.w / 2, maxZ: d.z + d.w / 2 })];
 
       // two warm lamps: the main room and the biggest other room
       const other = it.rooms.slice(1).sort((p, q) => (q.maxX - q.minX) * (q.maxZ - q.minZ) - (p.maxX - p.minX) * (p.maxZ - p.minZ))[0] ?? main;
@@ -115,7 +150,8 @@ export function createInteriorView(scene: Scene): InteriorView {
       return performance.now() - t0;
     },
     hide() {
-      for (const m of meshes) { root.remove(m); m.geometry.dispose(); }
+      for (const m of [...meshes, ...sides.flat()]) { root.remove(m); m.geometry.dispose(); }
+      sides = [];
       for (const o of [...root.children]) root.remove(o); // GLB copies share the cached geometry: just drop them
       meshes = [];
       for (const l of lights) l.intensity = 0;
