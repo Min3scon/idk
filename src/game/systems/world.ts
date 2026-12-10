@@ -1,9 +1,10 @@
 // World: builds the casino, the town and everything in them at boot; ticks every world module after the camera moves.
 
-import type { Scene } from "three";
+import { Box3, Frustum, Matrix4, Vector3, type InstancedMesh, type Mesh, type Object3D, type PerspectiveCamera, type Scene } from "three";
+import { FLOOR } from "../../../shared/layout";
 import { carSpec } from "../../../shared/cars";
 import { DAY_MINUTES, START_HOUR } from "../../../shared/room/clock";
-import { isIndoors, townCollidersNear } from "../../../shared/town";
+import { CASINO_DOOR, CASINO_SHELL, isIndoors, townCollidersNear } from "../../../shared/town";
 import { createVehicles, type VehiclesOpts } from "../../vehicles/manager";
 import { createBank } from "../../world/bank";
 import { createCasino } from "../../world/casino";
@@ -71,6 +72,46 @@ let forced: number | null = null, scale = 1, lampsOn: boolean | null = null;
 /** The hour the world is drawn at (the Rover room paints its window backdrop to match). */
 export let currentHour = 8;
 
+// ---- casino interior culling (PF1): the shell is closed but for the door, so from outside its floor is only seen through
+// the door. Meshes wholly inside the floor go on their own camera layer, drawn while the camera is inside, near the shell,
+// in the film, or has the door in view. ~50 draw calls (tables, machines, the House floor) saved around Lucky Lane.
+const INSIDE_LAYER = 1;
+/** Top-level groups never tagged: they move, stream or hold the player. */
+const NOT_INTERIOR = new Set(["town", "townlife", "sky", "avatar", "interior", "casino-exterior", "lucky-rover"]);
+/** Pure casino modules: their unculled instanced parts (reels, levers, horses) never leave the floor either. */
+const CASINO_ONLY = new Set(["machines3d", "horse-track"]);
+let interiorTagged = false, seeInside = true;
+const _box = new Box3(), _fr = new Frustum(), _pv = new Matrix4();
+const doorBox = new Box3(new Vector3(CASINO_DOOR.x - CASINO_DOOR.halfWidth - 0.5, -0.5, CASINO_DOOR.z - 1), new Vector3(CASINO_DOOR.x + CASINO_DOOR.halfWidth + 0.5, 5, CASINO_DOOR.z + 0.5));
+function tagInterior(scene: Scene) {
+  interiorTagged = true;
+  const inFloor = (b: Box3) => !b.isEmpty() && b.min.x > FLOOR.minX && b.max.x < FLOOR.maxX && b.min.z > FLOOR.minZ && b.max.z < FLOOR.maxZ;
+  for (const top of scene.children) {
+    if (NOT_INTERIOR.has(top.name)) continue;
+    top.updateMatrixWorld(true);
+    const pure = CASINO_ONLY.has(top.name);
+    top.traverse((o: Object3D) => {
+      const m = o as Mesh, im = o as InstancedMesh;
+      if (!m.isMesh || !(m.frustumCulled || (pure && im.isInstancedMesh))) return; // other unculled meshes (particles) may be drawn anywhere
+      if (im.isInstancedMesh) { if (!im.count) return; im.computeBoundingBox(); _box.copy(im.boundingBox!); }
+      else { if (!m.geometry.boundingBox) m.geometry.computeBoundingBox(); _box.copy(m.geometry.boundingBox!); }
+      if (inFloor(_box.applyMatrix4(m.matrixWorld))) m.layers.set(INSIDE_LAYER);
+    });
+  }
+}
+function cullInterior(cam: PerspectiveCamera, outside: boolean) {
+  const p = cam.position, S = CASINO_SHELL;
+  let see = !outside || film.on || (p.x > S.minX - 2 && p.x < S.maxX + 2 && p.z > S.minZ - 2 && p.z < S.maxZ + 2);
+  if (!see && p.z > CASINO_DOOR.z - 1) {
+    cam.updateMatrixWorld();
+    _fr.setFromProjectionMatrix(_pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    see = _fr.intersectsBox(doorBox);
+  }
+  if (see === seeInside) return;
+  seeInside = see;
+  if (see) cam.layers.enable(INSIDE_LAYER); else cam.layers.disable(INSIDE_LAYER);
+}
+
 /** Debug (__ll.setTime): run the day from this hour; no argument goes back to the room clock. */
 export function setTime(hour?: number) {
   forced = hour === undefined ? null : ((hour % 24) + 24) % 24;
@@ -101,6 +142,7 @@ export const worldSystem: System = {
   init(c) {
     ctx = c;
     applyDrawDistance(ctx.settings);
+    ctx.camera.layers.enable(INSIDE_LAYER);
     onSettingsChange(applyDrawDistance);
     if (ctx.params.get("night") === "1") setTime(23); // old dev flag
   },
@@ -128,11 +170,13 @@ export const worldSystem: System = {
       wasOutside = outside;
       town.setOutside(outside);
     }
+    if (outside && !interiorTagged) tagInterior(ctx.scene);
     // Compile every town shader once, up front, so the first look down a new street doesn't stall.
     if (outside && !compiled) {
       compiled = true;
       ctx.renderer.compile(ctx.scene, ctx.camera);
     }
+    cullInterior(ctx.camera, outside); // after the compile, so interior shaders are ready when the door comes into view
     // day and night
     if (forced === null && scale !== 1) forced = roomHour(now);
     const hour = forced === null ? roomHour(now) : (forced = (forced + ((dt * 1000) / dayMs()) * 24 * scale) % 24);
