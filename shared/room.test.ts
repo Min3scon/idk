@@ -5,7 +5,7 @@ import type { ClientMsg, ServerMsg, Look } from "./protocol";
 import type { CreateTable, TableLogic } from "./tables/types";
 import type { RoomApi, RoomModule } from "./room/module";
 import { BANK, FLOOR, SPAWN, TABLES } from "./layout";
-import { SHARK_OFFICE, type EconomyModule } from "./room/economy";
+import { SHARK_OFFICE, bankLog, keyHash as keyHashOf, type EconomyModule } from "./room/economy";
 import { timeOfDay } from "./room/clock";
 
 const look: Look = { color: "#5ad1ff", hat: "cap", outfit: "tee", accessory: "none" };
@@ -38,8 +38,10 @@ function setup(opts: { realTables?: boolean; at?: number } = {}) {
     advance: (ms: number) => { t += ms; room.tick(); },
     /** Host starts; random casino events (which move cash) are parked. */
     start: (id: string) => { for (const p of room.fullState().players) if (p.id !== id) room.handle(p.id, { t: "ready", on: true }); room.handle(id, { t: "start" }); room.nextEventAt = Number.MAX_SAFE_INTEGER; },
-    /** [cash, bank] as everyone sees it. */
-    money: (id: string) => { const p = room.fullState().players.find((q) => q.id === id)!; return [p.cash, p.bank]; },
+    /** [their cash, the crew bank] as everyone sees it. */
+    money: (id: string) => { const st = room.fullState(), p = st.players.find((q) => q.id === id)!; return [p.cash, st.crewBank]; },
+    /** The economy module (the crew bank, its log). */
+    eco: () => api.mod<EconomyModule>("economy"),
     /** Teleport (skips walking past the speed check). */
     place: (id: string, x: number, z: number) => Object.assign(players.get(id)!, { x, z }),
     count: (type: ServerMsg["t"]) => sent.filter((x) => x.msg.t === type).length,
@@ -110,27 +112,62 @@ test("give_cash: hand-over to a player within 3 m, from your own cash only", () 
   assert.equal(s.count("hand_over"), 1);
 });
 
-test("atm and transfer: deposit/withdraw within 3 m of the booth, bank to bank from anywhere", () => {
+test("crew bank: one account; deposit anywhere, withdraw at an ATM; whole dollars, never more than there is", () => {
   const s = setup();
   const a = s.room.join("s1", join("Alice", "ka"))!;
   const b = s.room.join("s2", join("Bob", "kb"))!;
-  s.place(a, BANK.x + 3.5, BANK.z);
-  s.room.handle(a, { t: "atm", action: "deposit", amount: 100 });
-  assert.match(s.last("error", a)!.msg, /ATM/);
-  s.place(a, BANK.x + 2.5, BANK.z);
-  s.room.handle(a, { t: "atm", action: "deposit", amount: 301 });
-  assert.deepEqual(s.money(a), [300, 0]);
-  s.room.handle(a, { t: "atm", action: "deposit", amount: 250 });
-  s.room.handle(a, { t: "atm", action: "withdraw", amount: 50 });
-  assert.deepEqual(s.money(a), [100, 200]);
-  // The old Piggy Bank panel's message works as an ATM too.
+  s.place(a, 150, 150); // nowhere near a cash machine: the phone
+  s.room.handle(a, { t: "bank", action: "deposit", amount: 301 });
+  assert.match(s.last("error", a)!.msg, /cash/);
+  for (const amount of [0, -5, 0.5, NaN, "100" as unknown as number]) s.room.handle(a, { t: "bank", action: "deposit", amount });
+  s.room.handle(a, { t: "bank", action: "deposit", amount: 250.9 });
+  assert.deepEqual([s.money(a), s.money(b)], [[50, 250], [300, 250]], "everyone sees one balance");
+  s.room.handle(b, { t: "bank", action: "withdraw", amount: 100 });
+  assert.match(s.last("error", b)!.msg, /ATM/);
+  s.place(b, BANK.x + 3.5, BANK.z);
+  s.room.handle(b, { t: "atm", action: "withdraw", amount: 100 });
+  assert.match(s.last("error", b)!.msg, /ATM/);
+  s.place(b, BANK.x + 2.5, BANK.z);
+  s.room.handle(b, { t: "atm", action: "withdraw", amount: 251 });
+  assert.match(s.last("error", b)!.msg, /crew bank/);
+  s.room.handle(b, { t: "bank", action: "withdraw", amount: 200 }); // Bob takes what Alice put in
+  assert.deepEqual([s.money(a), s.money(b)], [[50, 50], [500, 50]]);
+  assert.deepEqual(s.last("wallet", b), { t: "wallet", money: 500, delta: 200, by: b, reason: "crew bank withdrawal" });
+});
+
+test("crew bank: every move is logged (who, amount, game day and time) and announced to the crew; 30 kept", () => {
+  const s = setup();
+  const a = s.room.join("s1", join("Alice", "ka"))!;
+  const b = s.room.join("s2", join("Lucas", "kb"))!;
+  s.start(a);
+  s.api().give(b, 5000, "test");
+  s.room.handle(b, { t: "bank", action: "deposit", amount: 800 });
+  s.place(b, BANK.x + 2, BANK.z);
+  s.room.handle(b, { t: "bank", action: "withdraw", amount: 500 });
+  const t = timeOfDay(s.room.fullState().clock, s.now());
+  assert.deepEqual(s.eco().log, [
+    { who: "Lucas", n: 800, k: "in", day: t.day, min: t.hour * 60 + t.minute },
+    { who: "Lucas", n: 500, k: "out", day: t.day, min: t.hour * 60 + t.minute },
+  ]);
+  const feed = s.sent.filter((m) => m.msg.t === "feed" && /crew bank/.test(m.msg.text));
+  assert.deepEqual(feed.map((m) => [m.to, (m.msg as { text: string }).text]), [[null, "Lucas put $800 in the crew bank"], [null, "Lucas took $500 from the crew bank"]]);
+  assert.deepEqual(bankLog(s.last("state")!.state), s.eco().log, "clients read the log from the state");
+  for (let i = 0; i < 40; i++) { s.advance(50); s.room.handle(b, { t: "bank", action: i % 2 ? "withdraw" : "deposit", amount: 10 + i }); }
+  assert.equal(s.eco().log.length, 30);
+  assert.equal(s.eco().log[29].n, 49, "newest last");
+});
+
+test("crew bank: no phone banking with the police on you (an ATM still works)", () => {
+  const s = setup();
+  const a = s.room.join("s1", join("Alice", "ka"))!;
+  s.start(a);
+  s.api().mod<{ name: string; set(pid: string, n: number): void } & RoomModule>("wanted").set(a, 2);
+  s.place(a, 150, 150);
   s.room.handle(a, { t: "bank", action: "deposit", amount: 100 });
-  assert.deepEqual(s.money(a), [0, 300]);
-  s.place(b, 150, 150);
-  s.room.handle(a, { t: "transfer", to: b, amount: 301 });
-  assert.match(s.last("error", a)!.msg, /bank/);
-  s.room.handle(a, { t: "transfer", to: b, amount: 120 });
-  assert.deepEqual([s.money(a), s.money(b)], [[0, 180], [300, 120]]);
+  assert.match(s.last("error", a)!.msg, /cops/);
+  s.place(a, BANK.x + 2, BANK.z);
+  s.room.handle(a, { t: "bank", action: "deposit", amount: 100 });
+  assert.deepEqual(s.money(a), [200, 100]);
 });
 
 test("casino: a bet comes out of the bettor's cash", () => {
@@ -417,18 +454,19 @@ test("room settings: host only, validated, broadcast; a new day length keeps the
 // The run starts at dawn (ClockModule.startRun: 07:24 when the 67.6 s film hands over), so day 2, 06:00 is this far in.
 const TO_6AM = Math.round((30 - (7.4 - (67_600 / 1_440_000) * 24)) * 60_000);
 
-test("shark: collects max($400, 4%) at 06:00 from banks first, then cash, split evenly", () => {
+test("shark: collects max($400, 4%) at 06:00 from the crew bank first, then cash, split evenly", () => {
   const s = setup();
   const a = s.room.join("s1", join("Alice", "ka"))!;
   const b = s.room.join("s2", join("Bob", "kb"))!;
   s.start(a);
-  s.api().player(a)!.bank = 800;
+  s.eco().crewBank = 800;
   s.advance(TO_6AM - 1); // day 2, 05:59
   assert.equal(s.last("state")!.state.debt, 25_000);
   s.advance(1);
   assert.deepEqual([s.money(a), s.money(b)], [[200, 0], [200, 0]]);
   const st = s.last("state")!.state;
   assert.deepEqual([st.debt, st.sharkHeat], [24_000, 0]);
+  assert.deepEqual(s.eco().log.map((m) => [m.who, m.n, m.k]), [["Sal", 800, "shark"]], "the bank part is in the log");
   s.advance(60_000); // 07:00: once a day
   assert.equal(s.last("state")!.state.debt, 24_000);
 });
@@ -447,7 +485,7 @@ test("shark: a short collection adds a 20% fee and heat (max 3, -1 per good morn
   s.advance(day);
   s.advance(day);
   assert.equal(st().sharkHeat, 3);
-  s.api().player(a)!.bank = 5_000;
+  s.eco().crewBank = 5_000;
   s.advance(day);
   assert.equal(st().sharkHeat, 2);
   assert.equal(s.room.phase, "playing");
@@ -471,6 +509,25 @@ test("pay_debt: from cash within 4 m of the shark's office; clearing it broadcas
   assert.deepEqual(s.money(a), [5_300, 0]);
   assert.equal(s.count("debt_cleared"), 1);
   assert.equal(s.room.phase, "playing");
+});
+
+test("pay_debt from the crew bank: a wire from anywhere, logged; never more than the bank or the debt", () => {
+  const s = setup();
+  const a = s.room.join("s1", join("Alice", "ka"))!;
+  s.start(a);
+  s.eco().crewBank = 30_000;
+  s.place(a, 150, 150);
+  s.room.handle(a, { t: "pay_debt", amount: 1000, from: "cash" });
+  assert.match(s.last("error", a)!.msg, /office/);
+  s.room.handle(a, { t: "pay_debt", amount: 1000, from: "bank" });
+  assert.deepEqual([s.money(a), s.last("state")!.state.debt], [[300, 29_000], 24_000]);
+  assert.equal(s.last("feed")!.text, "Alice paid Sal $1,000 from the crew bank");
+  s.eco().crewBank = 500;
+  s.room.handle(a, { t: "pay_debt", amount: 600, from: "bank" });
+  assert.match(s.last("error", a)!.msg, /crew bank/);
+  s.eco().crewBank = 30_000;
+  s.room.handle(a, { t: "pay_debt", amount: 99_999, from: "bank" });
+  assert.deepEqual([s.money(a), s.last("state")!.state.debt, s.count("debt_cleared")], [[300, 6_000], 0, 1]);
 });
 
 test("hooks: wasted drops 10% of cash as a pickup anyone near can grab for 60 s; busted loses 30%", () => {
@@ -504,7 +561,7 @@ test("saves: written by room code, restored in a new room; money comes back by p
   const a = s.room.join("s1", join("Alice", "ka", "alice-browser-key"))!;
   s.start(a);
   s.api().give(a, 700, "test");
-  s.api().player(a)!.bank = 50;
+  s.eco().crewBank = 50;
   s.room.handle(a, { t: "room_settings", settings: { shark: "chill" } });
   s.advance(TO_6AM); // day 2, 06:00: the shark collects
   const before = s.last("state")!.state;
@@ -644,4 +701,76 @@ test("a client's copy of the save game never replaces one further along (a fresh
   assert.deepEqual(readSave(storage, "ABCD"), run(50_000, 887));
   keepSave(storage, "ABCD", run(80_000, 1200)); // the same run, later (a friend hosted on)
   assert.deepEqual(readSave(storage, "ABCD"), run(80_000, 1200));
+});
+
+test("save round trip: the whole room (every module's saveRun) comes back as it was saved", async () => {
+  const { readSave, writeSave } = await import("../src/net/migrate");
+  const s = setup();
+  const a = s.room.join("s1", join("Alice", "ka", "alice-key"))!;
+  const b = s.room.join("s2", join("Lucas", "kb", "lucas-key"))!;
+  s.start(a);
+  s.api().give(b, 900, "test");
+  s.room.handle(b, { t: "bank", action: "deposit", amount: 700 });
+  s.advance(TO_6AM); // a morning collection, a day on the clock
+  const kv = new Map<string, string>();
+  const storage = { getItem: (k: string) => kv.get(k) ?? null, setItem: (k: string, v: string) => void kv.set(k, v) };
+  s.room.disconnect(b); // Lucas went home earlier: his cash waits in the ledger
+  writeSave(storage, s.room);
+  const saved = s.room.save();
+  const s2 = setup({ at: 9_000_000 });
+  s2.room.restoreRun(readSave(storage, "ABCD")!);
+  assert.deepEqual(s2.room.save(), JSON.parse(JSON.stringify(saved)));
+  const a2 = s2.room.join("x1", join("Alice", "new", "alice-key"))!;
+  const b2 = s2.room.join("x2", join("Lucas", "new2", "lucas-key"))!;
+  assert.deepEqual([s2.money(a2), s2.money(b2)], [s.money(a), [s.api().player(b)!.cash, s.money(a)[1]]]);
+  assert.deepEqual(s2.eco().log, s.eco().log);
+});
+
+test("old saves: everyone's personal bank merges into the crew bank (cash stays personal)", () => {
+  const s = setup();
+  s.room.restoreRun({ economy: { phase: "playing", debt: 20_000, money: { [keyHashOf("alice-key")]: [120, 800], [keyHashOf("lucas-key")]: [40, 1200] } } });
+  const a = s.room.join("s1", join("Alice", "ka", "alice-key"))!;
+  const b = s.room.join("s2", join("Lucas", "kb", "lucas-key"))!;
+  assert.deepEqual([s.money(a), s.money(b)], [[120, 2000], [40, 2000]]);
+  assert.deepEqual(s.eco().log.map((m) => [m.who, m.n, m.k]), [["Old accounts", 2000, "in"]]);
+  // A new save restores as saved (no merging twice).
+  const s2 = setup();
+  s2.room.restoreRun(s.room.save());
+  assert.equal(s2.eco().crewBank, 2000);
+});
+
+test("save slots: crew names, chapter (if a story module saves one), game day, crew bank, last played; max 3", async () => {
+  const { MAX_SLOTS, deleteSave, keepSave, listSaves, writeSave } = await import("../src/net/migrate");
+  const kv = new Map<string, string>();
+  const storage = { getItem: (k: string) => kv.get(k) ?? null, setItem: (k: string, v: string) => void kv.set(k, v), removeItem: (k: string) => void kv.delete(k), get length() { return kv.size; }, key: (i: number) => [...kv.keys()][i] ?? null };
+  const s = setup();
+  const a = s.room.join("s1", join("Jack", "ka", "jack-key"))!;
+  s.room.join("s2", join("Lucas", "kb", "lucas-key"));
+  s.start(a);
+  s.room.handle(a, { t: "bank", action: "deposit", amount: 250 });
+  s.advance(TO_6AM + 60_000); // day 2
+  writeSave(storage, { code: "ABCD", save: () => ({ ...s.room.save(), story: { chapter: 2 } }) }, 5000);
+  writeSave(storage, { code: "OLD1", save: () => ({ economy: { money: { x: [10, 300], y: [5, 200] } } }) }, 1000);
+  kv.set("luckylobby.save.JUNK", "{nope");
+  const slots = listSaves(storage);
+  assert.deepEqual(slots.map((x) => x.code), ["ABCD", "OLD1"]);
+  assert.deepEqual(slots[0], { code: "ABCD", at: 5000, crew: ["Jack", "Lucas"], chapter: 2, day: 2, bank: 0, debt: s.room.fullState().debt });
+  assert.deepEqual(slots[1], { code: "OLD1", at: 1000, crew: [], chapter: null, day: 1, bank: 500, debt: 0 });
+  // A friend's crew is kept as a copy only while there's a free slot.
+  keepSave(storage, "FRND", { economy: {} }, 6000);
+  keepSave(storage, "MORE", { economy: {} }, 7000);
+  assert.equal(listSaves(storage).length, MAX_SLOTS);
+  assert.ok(!listSaves(storage).some((x) => x.code === "MORE"));
+  deleteSave(storage, "OLD1");
+  assert.deepEqual(listSaves(storage).map((x) => x.code), ["FRND", "ABCD"]);
+});
+
+test("the host saves soon after a big moment: a purchase, a crew bank move, the debt paid", async () => {
+  const { bigMoment } = await import("../src/net/migrate");
+  assert.ok(bigMoment({ t: "feed", text: "Lucas put $800 in the crew bank", kind: "win" }));
+  assert.ok(bigMoment({ t: "feed", text: "Jack bought a Hilltop House", kind: "big" }));
+  assert.ok(bigMoment({ t: "wallet", money: 1, delta: -500, by: "p1", reason: "bought a Pistol" }));
+  assert.ok(bigMoment({ t: "debt_cleared" }));
+  assert.ok(!bigMoment({ t: "wallet", money: 1, delta: -5, by: "p1", reason: "bet" }));
+  assert.ok(!bigMoment({ t: "feed", text: "A car is on fire", kind: "danger" }));
 });

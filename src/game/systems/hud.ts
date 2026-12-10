@@ -55,6 +55,7 @@ export const hudSystem: System = {
   onMessage(m) {
     hud.onMessage(m);
     if (m.t === "chat") phone.messages.push({ from: "Crew chat", kind: "crew", text: `${m.name}: ${m.text}`, mine: m.name === ctx.profile.name });
+    else if (m.t === "state") ph.bankChanged();
     else if (m.t === "debt_cleared") phone.messages.push({ from: "Sal", kind: "shark", text: "Paid in full. Pleasure doing business. Call me if you need another loan." });
   },
 };

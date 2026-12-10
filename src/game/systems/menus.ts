@@ -249,7 +249,7 @@ function onWallet(m: Extract<ServerMsg, { t: "wallet" }>) {
   const who = m.by ? ctx.avatarOf(m.by) : undefined;
   if (who && m.delta > 0) {
     ctx.world.effects.coinBurst(who.root.position.clone().setY(2), Math.min(60, 8 + Math.round(m.delta / 25)));
-    if (m.delta >= 1000) ctx.world.effects.confetti(who.root.position.clone().setY(2.5));
+    if (m.delta >= 1000 && !/bank/i.test(m.reason)) ctx.world.effects.confetti(who.root.position.clone().setY(2.5));
   }
   // Money moments: a pop for every change, a full celebration (or an OOF) for big ones.
   const isStake = /bet|ante|stake|call|bank/i.test(m.reason);
@@ -263,6 +263,7 @@ function onWallet(m: Extract<ServerMsg, { t: "wallet" }>) {
     }
   }
   juice.moneyPop(m.delta, sx, sy);
+  if (/bank/i.test(m.reason)) return; // a crew bank move is no win or loss: the pop and the coin are enough
   // Casino events get the HUD's own plate (one amount, queued past menus); big screens never cover a menu.
   const big = loadSettings().winScreens && !ctx.modalOpen && !EVENT_NAMES.has(m.reason);
   if (m.delta >= 500 && big) juice.bigWin(m.delta, m.reason);

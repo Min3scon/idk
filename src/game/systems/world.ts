@@ -187,7 +187,7 @@ export const worldSystem: System = {
     ctx.world.sky.root.visible = outside;
     if (outside) ctx.world.sky.update(day, ctx.camera, focus, t);
     profLap("world.sky");
-    if (net) bank.update(t, net.state.savings ?? 0);
+    if (net) bank.update(t, net.state.crewBank ?? 0); // the piggy swells with the crew bank
     poker3d.update(t, dt);
     profLap("world.poker3d");
     if (net) {
