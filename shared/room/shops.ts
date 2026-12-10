@@ -146,8 +146,11 @@ export class ShopsModule implements RoomModule {
     this.alarms.push({ at: now + ALARM_MS, b: s.b, by: p.id });
     const d = DOORS[s.b]!;
     if (!SILENT.has(s.kind)) this.send(null, { t: "shop", ev: "alarm", building: s.b, x: d.x, z: d.z });
-    if (fightsBack(s.kind, c.brave, rng)) {
-      Object.assign(c, { target: p.id, drawn: true, gun: "shotgun", mood: "fight", anim: "aimPistol", until: now + FIGHT_MS });
+    const first = !this.heldUp.has(p.pkey);
+    this.heldUp.add(p.pkey);
+    if (!first && fightsBack(s.kind, c.brave, rng)) { // your first hold-up always goes your way
+      // A warning beat: the clerk yells and aims, the first shot comes ~1.5 s later (time to run).
+      Object.assign(c, { target: p.id, drawn: true, gun: "shotgun", mood: "fight", anim: "aimPistol", until: now + FIGHT_MS, lastSwing: now + 1500 });
       this.api.mod<NpcsModule>("npcs")?.say(c.id, pick(SHOTGUN, this.api.rng()));
       return this.send(null, { t: "shop", ev: "fight", building: s.b, by: p.id, clerk: c.id });
     }
@@ -157,6 +160,9 @@ export class ShopsModule implements RoomModule {
     this.send(null, { t: "shop", ev: "rob", building: s.b, by: p.id, clerk: c.id, k: 0 });
   }
 
+  /** pkeys that have held up a shop this session. */
+  private heldUp = new Set<string>();
+
   private robTick(p: Player, aim: boolean) {
     const r = this.robs.get(p.id);
     if (!r) return;
@@ -165,6 +171,7 @@ export class ShopsModule implements RoomModule {
     r.aimMs = aim ? r.aimMs + dt : 0;
     r.k += (dt / 1000) * fillRate(r.aimMs);
     const till = interiorFor(r.b).spawns.find((s) => s.role === "clerk")!, c = this.api.mod<NpcsModule>("npcs")?.get(r.clerk);
+    if (c?.mood === "cower") c.until = Infinity; // hands stay up while the bag fills, aimed at or not (a scare resets the timer)
     if (!c || c.mood !== "cower" || this.api.mod<InteriorsModule>("interiors")?.buildingOf(p.id) !== r.b || Math.hypot(p.x - till.x, p.z - till.z) > ROB_R + 1) return this.stop(p.id, r);
     if (r.k < 1) return this.send(p.id, { t: "shop", ev: "rob", building: r.b, by: p.id, clerk: r.clerk, k: Math.round(r.k * 100) / 100 });
     this.robs.delete(p.id);

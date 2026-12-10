@@ -23,6 +23,8 @@ export interface Peds {
   nearestSpecial(x: number, z: number, range: number, at: { x: number; y: number; z: number }): SpecialKind | null;
   /** Nearest visible ordinary person within range, or -1. Writes position, yaw and colours into `at`. */
   nearestPed(x: number, z: number, range: number, at: PedInfo): number;
+  /** Every visible person (not the pigeons) within r of (x, z) on each axis: add(x, z) (walking into them, the camera). */
+  near(x: number, z: number, r: number, add: (x: number, z: number) => void): void;
   /** Hide person i for good (they became a networked NPC); a far walker comes back as someone new when recycled. */
   hidePed(i: number): void;
   /** Danger at (x, z): walkers within r turn and run away from it, people standing about cower. */
@@ -433,8 +435,14 @@ export function createPeds(opts: {
     if (best >= 0) { const p = peds[best]; at.x = p.x; at.z = p.z; at.ry = p.yaw; at.shirt = shirtOf[best]; at.hat = hatOf[best]; }
     return best;
   }
+  function peopleNear(x: number, z: number, r: number, add: (x: number, z: number) => void) {
+    for (let i = 0; i < n; i++) {
+      const p = peds[i];
+      if (!p.hidden && !p.gone && p.kind !== "pigeons" && Math.abs(p.x - x) < r && Math.abs(p.z - z) < r) add(p.x, p.z);
+    }
+  }
   const hidePed = (i: number) => { if (peds[i]) peds[i].gone = true; };
   const panic = (x: number, z: number, r: number) => { panicX = x; panicZ = z; panicR = r; };
 
-  return { group, update, blockers, nBlockers: () => nBlk, nearestSpecial, nearestPed, hidePed, panic };
+  return { group, update, blockers, nBlockers: () => nBlk, nearestSpecial, nearestPed, near: peopleNear, hidePed, panic };
 }

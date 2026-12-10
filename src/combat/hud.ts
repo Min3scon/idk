@@ -65,7 +65,7 @@ export function createCombatHud() {
 <div class="cash"><div class="chip"></div><h1></h1><p></p></div>`;
   document.body.append(root);
   const $ = <T extends HTMLElement>(s: string) => root.querySelector(s) as T;
-  const xh = $(".xh"), hm = $(".hm"), kill = $(".kill"), ouch = $(".ouch"), down = $(".down");
+  const xh = $(".xh"), hm = $(".hm"), kill = $(".kill"), ouch = $(".ouch"), down = $(".down"), downText = $(".down p");
   // Hit marker: four ticks rotated into an X.
   hm.querySelectorAll("i").forEach((el, i) => { (el as HTMLElement).style.transform = `rotate(${45 + i * 90}deg)`; (el as HTMLElement).style.transformOrigin = "2px 17px"; });
   const cash = $(".cash"), ringNum = $(".ring b"), ringArc = root.querySelector(".ring circle + circle") as SVGCircleElement;
@@ -109,8 +109,9 @@ export function createCombatHud() {
       setWeapon(weapon, mag, reserve, reloading);
     },
     /** Downed: seconds until wasted (null = up again). The ring empties as the clock runs. */
-    downed(left: number | null) {
+    downed(left: number | null, alone = false) {
       root.classList.toggle("still", loadSettings().reduceMotion);
+      downText.innerHTML = alone ? "No crew to pick you up: you wake up at the hospital when the timer hits 0." : "Hang on. A crewmate can pick you up: they hold <kbd>E</kbd> next to you.";
       down.classList.toggle("on", left !== null);
       if (left === null) { downMax = 0; return; }
       downMax = Math.max(downMax, left, 1);

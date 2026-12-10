@@ -322,10 +322,10 @@ function updateWeapons(dt: number) {
   const onFoot = ctx.mode === "onFoot";
   const free = onFoot && !down && !ctx.knockedOut() && !ctx.carriedBy() && !ctx.panelTable && !ctx.modalOpen && !ctx.talking && !ctx.closeBoard && !ctx.challenge;
   const w = WEAPON[held];
-  // Right mouse with food or a potion in hand uses it (eat, drink) instead of raising your fists.
+  // Either mouse button with food or a potion in hand uses it (eat, drink) instead of punching or raising fists.
   const hands = held === "fists" ? inv.state.slots[inv.state.selected] : null;
   const usable = !!hands && (ITEMS[hands.id].kind === "food" || ITEMS[hands.id].kind === "potion");
-  if (free && usable && input.pressed("aim")) net.send({ t: "inv_use", slot: inv.state.selected });
+  if (free && usable && (input.pressed("attack") || input.pressed("aim"))) net.send({ t: "inv_use", slot: inv.state.selected });
   const aiming = free && !usable && input.down("aim");
   ctx.combat.aim = aiming;
   ctx.combat.anim = down && onFoot ? "downed" : aiming ? (w.melee ? "aimMelee" : held === "pistol" ? "aimPistol" : "aimRifle") : null;
@@ -337,7 +337,7 @@ function updateWeapons(dt: number) {
   }
   hud.crosshair(aiming && !w.melee, w.spread);
   if (free) {
-    if (held === "fists") { if (input.pressed("attack")) throwPunch(); }
+    if (held === "fists") { if (!usable && input.pressed("attack")) throwPunch(); }
     else if (w.auto ? input.down("attack") : input.pressed("attack")) fire(aiming);
     if (input.pressed("reload")) reload();
   }
@@ -347,7 +347,7 @@ function updateWeapons(dt: number) {
   hud.status(held, g.mag, g.ammo, !!g.reloadUntil, Math.ceil(hp), Math.ceil(armour));
   const left = down ? Math.max(0, Math.ceil((myDownedUntil - net.serverNow()) / 1000)) : 0;
   const text = down ? String(left) : "";
-  if (text !== lastDownText) { lastDownText = text; hud.downed(down ? left : null); }
+  if (text !== lastDownText) { lastDownText = text; hud.downed(down ? left : null, ctx.net.state.players.filter((p) => p.connected).length <= 1); }
 }
 
 // ---------------------------------------------------------------- fists, grabbing, KO (unchanged)
