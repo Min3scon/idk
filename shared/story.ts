@@ -13,7 +13,7 @@ import { DOORS } from "./interiors/index";
 export type StoryEv =
   | "brew" | "drink" | "camper" | "knuckles" | "rover_city"
   | "nana" | "sell" | "steal" | "rob" | "escape" | "pay_sal"
-  | "own_home" | "lab_gear" | "mix" | "cauldron"
+  | "own_home" | "lab_gear" | "mix" | "cauldron" | "hire"
   | "ko_coach" | "loot_stash" | "ko_chad" | "chad_talk"
   | "rope" | "sit_high" | "vault" | "cat";
 
@@ -93,7 +93,7 @@ export const CHAPTERS: Chapter[] = [
       { id: "nana", title: "Meet Nana Dot at blackjack table 2", key: "E", hint: "In The House: sit down at Nana Dot's blackjack table (E)", ev: "nana", at: table("bj-2"),
         from: NANA, text: "You made it! Come and see me at The House. Table two. I'm the one knitting.",
         done: [NANA, "Old Town is thirsty and I'm too old to carry crates. You brew, I'll make introductions. Mint?"] },
-      { id: "sell", title: "Sell potions to city customers", key: "P", hint: "Customers text you (P). Meet them, hold the potion, press E", ev: "sell", n: 3, scale: true, at: "order",
+      { id: "sell", title: "Sell potions to city customers", key: "P", hint: "Hold a potion, walk up to anyone and press E to offer it. Customers also text you (P)", ev: "sell", n: 3, scale: true, at: "order",
         from: NANA, text: "I gave your number to some friends. Your phone will buzz. Be nice, be on time." },
       { id: "steal", title: "Steal a faster car", key: "F", hint: "Walk up to any car and hold F", ev: "steal",
         from: NANA, text: "You can't do deliveries in a house on wheels, dear. Borrow a car. Permanently." },
@@ -118,9 +118,10 @@ export const CHAPTERS: Chapter[] = [
         from: NANA, text: "Now the good stuff. One mix-in is a drink. Two is a personality." },
       { id: "cauldron", title: "Install a Copper Cauldron", key: "E", hint: "At a brew station: buy the Copper Cauldron ($750)", ev: "cauldron", at: "brew",
         from: NANA, text: "Bigger batches, dears. My old cauldron is for sale. Cash only, no refunds, $750." },
-      // EMP1 hook: "Hire your first dealer" once dealers exist (ev "hire").
-      { id: "regulars", title: "Keep the regulars happy", key: "P", hint: "Customers text you (P). Sell to them", ev: "sell", n: 5, scale: true, at: "order",
+      { id: "regulars", title: "Keep the regulars happy", key: "P", hint: "Customers text you (P). Sell to them, or to anyone on the street (E)", ev: "sell", n: 5, scale: true, at: "order",
         from: NANA, text: "Word's getting round. Don't keep them waiting." },
+      { id: "dealer", title: "Hire your first dealer", key: "P", hint: "Phone (P) > Fizz Biz > Hire a dealer ($500), then hand them some bottles", ev: "hire",
+        from: NANA, text: "You can't be on every corner, dears. Hire a dealer: they sell to your regulars while you sleep. I put a word in for you." },
     ],
   },
   {

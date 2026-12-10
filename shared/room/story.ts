@@ -8,6 +8,7 @@ import type { ClientMsg, RoomState, ServerMsg } from "../protocol";
 import { TABLES, VAULT } from "../layout";
 import { inHighLimit } from "../house";
 import { isLab } from "../lab";
+import { RANKS } from "../potions";
 import {
   CAMPER_SALE, CAST, CAST_IDLE, CAT_STOOL, CHAPTERS, FORTUNE_BAY, FREE_PLAY, NANA, SCENE_LEN, STASH_BUILDING, STORY_DEBT_FIRST,
   maxBet, missionAt, needFor, type CastId, type SceneId, type StoryEv,
@@ -17,7 +18,7 @@ import type { EconomyModule } from "./economy";
 import type { InventoryModule } from "./inventory";
 import type { CarsModule } from "./cars";
 import type { HomesModule } from "./homes";
-import type { PotionsModule } from "./potions";
+import type { PotionEvent, PotionsModule } from "./potions";
 import type { InteriorsModule } from "./interiors";
 import type { NpcsModule } from "./npcs";
 import type { WantedModule } from "./wanted";
@@ -61,7 +62,17 @@ export class StoryModule implements RoomModule {
   private castFor = "";
   private nextPoll = 0;
 
-  init(api: RoomApi) { this.api = api; }
+  init(api: RoomApi) {
+    this.api = api;
+    // EMP1's potion events (DECISIONS 0015): chain whatever hook was there before.
+    const pm = api.mod<PotionsModule>("potions");
+    if (pm) { const prev = pm.hooks.onEvent; pm.hooks.onEvent = (e) => { prev(e); this.potion(e); }; }
+  }
+
+  private potion(e: PotionEvent) {
+    if (e.ev === "sale") { this.hit("sell"); this.hit("camper"); }
+    else if (e.ev === "dealer") this.hit("hire");
+  }
 
   get mission() { return missionAt(this.ch, this.m); }
   private playing() { return this.api.mod<EconomyModule>("economy")?.phase === "playing"; }
@@ -106,6 +117,9 @@ export class StoryModule implements RoomModule {
     this.tipped = false;
     this.counted.clear();
     this.lastDebt = this.api.mod<EconomyModule>("economy")?.debt ?? -1;
+    // Nana vouches for the crew, so the dealer mission never waits on a rank they haven't reached.
+    const pm = this.api.mod<PotionsModule>("potions");
+    if (this.mission?.ev === "hire" && pm && pm.rep < RANKS[1].rep) pm.addRep(RANKS[1].rep - pm.rep);
     this.syncCast();
     this.api.sendState();
   }
@@ -245,7 +259,6 @@ export class StoryModule implements RoomModule {
   observe(to: string | null, m: ServerMsg) {
     switch (m.t) {
       case "potion_fx": if (this.api.player(m.id)) this.hit("drink"); break;
-      case "potion_reply": if (m.outcome === "accept") this.hit("sell"); break;
       case "car_promoted": this.hit("steal"); break;
       case "shop": if (m.ev === "robbed") this.hit("rob"); break;
       case "escaped": this.hit("escape"); break;

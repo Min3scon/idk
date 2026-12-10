@@ -10,6 +10,7 @@ import type { EconomyModule } from "./economy";
 import type { InventoryModule } from "./inventory";
 import type { NpcsModule } from "./npcs";
 import type { WantedModule } from "./wanted";
+import type { PotionsModule } from "./potions";
 
 const look: Look = { color: "#5ad1ff", hat: "cap", outfit: "tee", accessory: "none" };
 
@@ -185,4 +186,18 @@ test("progress is saved and restored; junk is clamped", () => {
   assert.deepEqual([s2.story().ch, s2.story().m, s2.story().count], [6, 0, 0]);
   s2.story().restoreRun(null);
   assert.equal(CHAPTERS.length, 5);
+});
+
+test("EMP1 hooks: potion sales count for sell missions, Nana vouches for the dealer mission, hiring one ends chapter 3", () => {
+  const s = setup();
+  const a = s.join("a");
+  s.start(a);
+  const pm = s.mod<PotionsModule>("potions");
+  s.room.handle(a, { t: "story_jump", ch: 3, m: 4 });
+  const need = s.story().need;
+  for (let i = 0; i < need; i++) pm.emit({ ev: "sale", by: a, cash: 50, street: true, first: i === 0 });
+  assert.deepEqual(s.at(), [3, 5]);
+  assert.ok(pm.rep >= 60, "rank Corner Brewer: one dealer slot");
+  pm.emit({ ev: "dealer", by: a, name: "Dee" });
+  assert.deepEqual(s.at(), [4, 0]);
 });
