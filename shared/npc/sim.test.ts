@@ -128,3 +128,11 @@ test("a runner in a corner pocket goes round it instead of ping-ponging on the s
   run(n, w, 0, 4);
   assert.ok(n.z > 3, `got out of the pocket (z ${n.z.toFixed(2)})`);
 });
+
+test("a runner who flees into a dead end turns round and gets out of it", () => {
+  // A 1.8 m wide dead-end alley, open only on the danger's side (x > 1).
+  const n = ped(0, 0), w = world({ blocked: (x, z, r) => x - r < -1 || (x < 1 && Math.abs(z) + r > 0.9) });
+  scare(n, 10, 0, 0);
+  run(n, w, 0, 4);
+  assert.ok(Math.abs(n.z) > 2, `out of the alley at (${n.x.toFixed(2)}, ${n.z.toFixed(2)})`);
+});
