@@ -16,4 +16,4 @@ parts = [cyl(0.2, 0.07, (0, 0, 0.035), "red", seg=10, bevel=0.015),
          cyl(0.09, 0.16, (0, -0.17, 0.32), "red", seg=8, rot=(90, 0, 0)), cyl(0.1, 0.04, (0, -0.26, 0.32), "ink", seg=8, rot=(90, 0, 0))]
 node("hydrant", parts)
 result = gate("prop", "hydrant", 600)
-result["lod"] = lod("prop", "hydrant", 40)
+result["lod"] = lod("prop", "hydrant", 20)

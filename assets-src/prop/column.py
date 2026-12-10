@@ -18,4 +18,4 @@ parts = [box((1.8, 1.8, 0.4), (0, 0, 0.2), 0x3A1A4A, bevel=0.03), box((1.86, 1.8
          box((0.5, 0.3, 0.12), (0, 0, 8.76), 0x3A1A4A, bevel=0.0)]
 mend(node("column", parts), dissolve=1.0)
 result = gate("prop", "column", 520, view=(1.2, -1.3, 0.6))
-result["lod"] = lod("prop", "column", 100)
+result["lod"] = lod("prop", "column", 60)

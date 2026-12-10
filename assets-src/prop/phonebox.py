@@ -31,4 +31,4 @@ parts += [box((0.03, 0.05, 0.2), (0.3, -0.475, 1.2), "chrome", bevel=0.0),
           box((0.5, 0.3, 0.04), (0, 0.27, 1.0), "darkwood", bevel=0.0), box((0.26, 0.2, 0.06), (0, 0.27, 1.05), "yellow", bevel=0.0)]
 node("phonebox", parts, extra=glass + bars)
 result = gate("prop", "phonebox", 1400, view=(1.2, -1.3, 0.6))
-result["lod"] = lod("prop", "phonebox", 180)
+result["lod"] = lod("prop", "phonebox", 80)

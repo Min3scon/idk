@@ -28,16 +28,18 @@ export class VB {
   lit = 0;
   constructor(readonly withUv = false, readonly withLit = false) {}
 
-  /** Append a transformed, coloured copy of a non-indexed primitive. */
+  /** Append a transformed, coloured copy of a non-indexed primitive. A Blender model's own vertex colours are kept and
+   *  multiplied by color (only on its aTint = 1 vertices when it has that attribute, like the kit material). */
   add(g: BufferGeometry, color: number, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) {
     _m.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz)), _s.set(sx, sy, sz));
     _n.getNormalMatrix(_m);
     _c.setHex(color).convertSRGBToLinear();
-    const pa = g.getAttribute("position"), na = g.getAttribute("normal");
+    const pa = g.getAttribute("position"), na = g.getAttribute("normal"), ca = g.getAttribute("color"), ta = g.getAttribute("aTint");
     for (let i = 0; i < pa.count; i++) {
       _v.fromBufferAttribute(pa, i).applyMatrix4(_m); this.pos.push(_v.x, _v.y, _v.z);
       _v.fromBufferAttribute(na, i).applyMatrix3(_n).normalize(); this.nor.push(_v.x, _v.y, _v.z);
-      this.col.push(_c.r, _c.g, _c.b);
+      if (!ca) this.col.push(_c.r, _c.g, _c.b);
+      else { const k = ta ? ta.getX(i) : 1; this.col.push(ca.getX(i) * (1 - k + k * _c.r), ca.getY(i) * (1 - k + k * _c.g), ca.getZ(i) * (1 - k + k * _c.b)); }
       if (this.withUv) this.uv.push(0.01, 0.01);
       if (this.withLit) this.litA.push(this.lit);
     }

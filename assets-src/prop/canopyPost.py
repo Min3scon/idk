@@ -12,4 +12,4 @@ parts = [lathe([(0.0, 0.0), (0.4, 0.0), (0.4, 0.06), (0.32, 0.12), (0.32, 0.5), 
          cyl(0.26, 4.6, (0, 0, 2.7), 0xF5F0E6, seg=8), cyl(0.34, 0.1, (0, 0, 4.98), 0xF5F0E6, seg=8)]
 node("canopyPost", parts)
 result = gate("prop", "canopyPost", 160, view=(1.4, -1.2, 0.6))
-result["lod"] = lod("prop", "canopyPost", 40)
+result["lod"] = lod("prop", "canopyPost", 30)

@@ -18,4 +18,4 @@ for p in up:
 parts = [lathe([(0.0, -0.02), (0.14, -0.02), (0.1, 0.06), (0.045, 0.13), (0.0, 0.13)], (0, 0, 0), 0xE8D9A8, seg=6)] + up
 node("umbrella", parts)
 result = gate("prop", "umbrella", 320, view=(1.4, -1.2, 0.6))
-result["lod"] = lod("prop", "umbrella", 60)
+result["lod"] = lod("prop", "umbrella", 30)

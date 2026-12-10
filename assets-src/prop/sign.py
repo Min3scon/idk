@@ -17,4 +17,4 @@ parts = [lathe([(0.0, 0.0), (0.1, 0.0), (0.07, 0.06), (0.05, 0.14), (0.0, 0.14)]
          box((0.06, 0.03, 0.025), (0.17, -0.075, 2.1), "ink", bevel=0.0), box((0.12, 0.05, 0.05), (0, -0.03, 2.05), "grey", bevel=0.0)]
 mend(node("sign", parts), dissolve=1.0)
 result = gate("prop", "sign", 500, view=(1.2, -1.3, 0.6))
-result["lod"] = lod("prop", "sign", 60)
+result["lod"] = lod("prop", "sign", 30)

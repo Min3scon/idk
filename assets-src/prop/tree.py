@@ -14,4 +14,4 @@ parts = [lathe([(0.0, 0.0), (0.38, 0.0), (0.24, 0.25), (0.2, 1.4), (0.16, 3.2), 
          ball(0.95, (-0.85, 0.5, 3.15), "olive", seg=9, rings=5)]
 node("tree", parts)
 result = gate("prop", "tree", 600)
-result["lod"] = lod("prop", "tree", 150)
+result["lod"] = lod("prop", "tree", 70)

@@ -11,4 +11,4 @@ parts = [ball(0.85, (0, 0, 0.45), "green", seg=9, rings=5, scale=(1, 1, 0.7)), b
          ball(0.5, (-0.45, 0.25, 0.5), "olive", seg=8, rings=5)]
 node("bush", parts)
 result = gate("prop", "bush", 600)
-result["lod"] = lod("prop", "bush", 60)
+result["lod"] = lod("prop", "bush", 24)

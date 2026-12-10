@@ -23,4 +23,4 @@ for p in parts:
     paint(p, 0x7C8A3A, lambda c, n: n.z > 0.8)
 node("rock", parts, smooth_angle=20)
 result = gate("prop", "rock", 260, view=(1.3, -1.1, 0.6))
-result["lod"] = lod("prop", "rock", 40)
+result["lod"] = lod("prop", "rock", 30)

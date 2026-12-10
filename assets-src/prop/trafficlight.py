@@ -29,3 +29,4 @@ for hx, hy, ax in ((0.0, 3.4, 0), (-3.4, 0.0, 1)):
                       box((0.17, 0.27, 0.025) if ax == 0 else (0.27, 0.17, 0.025), (hx + o[0] * 1.42, hy + o[1] * 1.42, z + 0.13), "ink", bevel=0.0)]
 node("trafficlight", [mend(node("trafficlight", parts), dissolve=1.0)], extra=lens)
 result = gate("prop", "trafficlight", 1150, view=(1.2, -1.3, 0.6))
+result["lod"] = lod("prop", "trafficlight", 140)

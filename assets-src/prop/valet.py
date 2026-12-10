@@ -18,4 +18,4 @@ for i, x in enumerate((-0.22, -0.13, -0.04, 0.05, 0.14, 0.23)):
               box((0.035, 0.012, 0.08), (x, 0.37, 0.86 - 0.01 * (i % 2)), ("mustard", "red", "teal")[i % 3], bevel=0.0)]
 mend(node("valet", parts), dissolve=1.0)
 result = gate("prop", "valet", 760, view=(1.2, -1.3, 0.6))
-result["lod"] = lod("prop", "valet", 100)
+result["lod"] = lod("prop", "valet", 50)

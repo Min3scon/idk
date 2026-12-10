@@ -12,4 +12,4 @@ cone = lathe([(0.0, 0.02), *[(r(z), z) for z in (0.02, 0.3, 0.4, 0.48, 0.56)], (
 paint(cone, "white", lambda c, n: 0.3 < c.z < 0.4 or 0.48 < c.z < 0.56)
 node("cone", [box((0.42, 0.42, 0.045), (0, 0, 0.0225), "ink", bevel=0.012), cone])
 result = gate("prop", "cone", 160, view=(1.4, -1.2, 0.6))
-result["lod"] = lod("prop", "cone", 30)
+result["lod"] = lod("prop", "cone", 16)

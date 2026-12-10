@@ -33,4 +33,4 @@ for k in range(8):
         rail.append(rod((x, y, 0.79), (x, y, 1.77), r=0.03, color=0xF5F0E6, seg=4))
 mend(node("bandstand", parts, extra=rail), dissolve=1.0)
 result = gate("prop", "bandstand", 1700, view=(1.2, -1.3, 0.7))
-result["lod"] = lod("prop", "bandstand", 260)
+result["lod"] = lod("prop", "bandstand", 200)

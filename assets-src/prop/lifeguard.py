@@ -24,4 +24,4 @@ thin += [rod((-0.32, 1.12, z), (0.32, 1.12, z), r=0.025, color="white", seg=4) f
 thin += [rod((0.82, 0.9, 3.4), (0.82, 0.9, 4.45), r=0.025, color="white", seg=4)]
 node("lifeguard", parts, extra=thin)
 result = gate("prop", "lifeguard", 1000, view=(1.2, -1.3, 0.6))
-result["lod"] = lod("prop", "lifeguard", 170)
+result["lod"] = lod("prop", "lifeguard", 90)

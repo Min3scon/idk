@@ -15,4 +15,4 @@ parts = [lathe([(0.0, 0.0), (0.09, 0.0), (0.07, 0.05), (0.045, 0.12), (0.0, 0.12
          plate(0.06, 0.012, (0, -0.082, 1.15), "ink"), cyl(0.028, 0.04, (0.055, -0.085, 1.12), "chrome", seg=6, rot=(90, 0, 0))]
 mend(node("meter", parts), dissolve=1.0)
 result = gate("prop", "meter", 300, view=(1.2, -1.3, 0.6))
-result["lod"] = lod("prop", "meter", 50)
+result["lod"] = lod("prop", "meter", 24)

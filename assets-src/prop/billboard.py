@@ -27,4 +27,4 @@ thin += [rod((-4.2, -0.42, z), (-3.8, -0.42, z), r=0.018, color="ink", seg=4, ov
 thin += [rod((-4 + dx, -0.17, z), (-4 + dx, -0.44, z), r=0.02, color="ink", seg=4, over=0.01) for dx in (-0.2, 0.2) for z in (1.2, 3.8)]
 mend(node("billboard", parts, extra=thin), dissolve=1.0)
 result = gate("prop", "billboard", 1100, view=(1.0, -1.4, 0.6))
-result["lod"] = lod("prop", "billboard", 160)
+result["lod"] = lod("prop", "billboard", 90)

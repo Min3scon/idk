@@ -18,4 +18,4 @@ f = 0.754
 parts += [box((0.42, 0.1, 0.42), (x, y, 2.5), "mustard", bevel=0.0, rot=(0, 45, 0) if y else (45, 0, 0)) for x, y in ((0, -f), (0, f), (-f, 0), (f, 0))]
 mend(node("pylon", parts), dissolve=1.0)
 result = gate("prop", "pylon", 600, view=(1.2, -1.3, 0.6))
-result["lod"] = lod("prop", "pylon", 110)
+result["lod"] = lod("prop", "pylon", 70)

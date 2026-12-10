@@ -32,4 +32,4 @@ thin += [rod((-0.27, -5.4, z), (0.27, -5.4, z), r=0.025, color="ink", seg=4) for
 thin += [rod((dx, -5.4, z), (dx, -3.0, z), r=0.035, color="ink", seg=4, over=0.05) for dx in (-0.25, 0.25) for z in (5.0, 10.0)]
 mend(node("watertower", parts, extra=thin), dissolve=1.0)
 result = gate("prop", "watertower", 1900, view=(1.2, -1.3, 0.6))
-result["lod"] = lod("prop", "watertower", 280)
+result["lod"] = lod("prop", "watertower", 800)

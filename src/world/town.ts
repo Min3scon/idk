@@ -12,6 +12,7 @@ import {
 import {
   ROADS, SEA_Z, SIDEWALK_W, TOWN_AREAS, TOWN_BUILDINGS, TOWN_PROPS, CASINO_DOOR, type TownBuilding, type AreaKind,
 } from "../../shared/town";
+import { districtOf } from "../../shared/town";
 import { BufferAttribute } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { MODELS, flat, type ModelName } from "../assets/models";
@@ -408,10 +409,11 @@ type OpName = "add" | "boxMM" | "quad" | "rect" | "strip";
 interface Op { m: OpName; a: unknown[]; lit: number }
 // near/far: the building kit's own walls (roofs, friezes, hidden shadow walls) and the old box buildings as its distance
 // LOD; a chunk shows one of the two (and holds the kit's instances only while near)
-const L_GROUND = 0, L_ROADS = 1, L_MARKS = 2, L_BLD = 3, L_DET = 4, L_GLOW = 5, L_BLINK = 6, L_SIGNS = 7, L_NEAR = 8, L_FAR = 9, LAYERS = 10;
-const LAYER_NAME = ["ground", "roads", "marks", "buildings", "details", "glow", "blink", "signs", "near", "far"];
-/** props: always drawn; kit: while near (the building kit); close / far: street props and fire escapes, full or LOD. */
-interface ChunkSrc { ops: Op[][]; props: Map<Pool, number[]>; kit: Map<Pool, number[]>; close: Map<Pool, number[]>; far: Map<Pool, number[]> }
+const L_GROUND = 0, L_ROADS = 1, L_MARKS = 2, L_BLD = 3, L_DET = 4, L_GLOW = 5, L_BLINK = 6, L_SIGNS = 7, L_NEAR = 8, L_FAR = 9, L_PFAR = 10, LAYERS = 11;
+const LAYER_NAME = ["ground", "roads", "marks", "buildings", "details", "glow", "blink", "signs", "near", "far", "propfar"];
+/** props: always drawn; kit: while near (the building kit); close: the full street props and fire escapes (their far LODs
+ *  are merged into the chunk's propfar layer instead: one draw call per chunk). */
+interface ChunkSrc { ops: Op[][]; props: Map<Pool, number[]>; kit: Map<Pool, number[]>; close: Map<Pool, number[]> }
 type SrcOf = (key: number) => ChunkSrc;
 
 /** Records VB draw calls into the chunk they belong to (by centre). Flat rects and axis-aligned strips are cut at chunk borders. */
@@ -491,13 +493,13 @@ const _m = new Matrix4(), _q = new Quaternion(), _e = new Euler(), _p = new Vect
 /** Records prop parts as instances of (primitive, material) pools, bucketed by chunk. */
 class PropSink {
   /** which: "kit" = instances a chunk holds only while near the viewer (the building kit's LOD). */
-  constructor(private mat: Material, private pools: Map<string, Pool>, private src: SrcOf, private which: "props" | "kit" | "close" | "far" = "props") {}
+  constructor(private mat: Material, private pools: Map<string, Pool>, private src: SrcOf, private which: "props" | "kit" | "close" = "props") {}
   add(g: BufferGeometry, color: number, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) {
     const id = `${this.mat.id}:${g.id}`;
     let pool = this.pools.get(id);
     if (!pool) this.pools.set(id, pool = new Pool(g, this.mat));
     pool.total++;
-    if (this.which === "props" || this.which === "far") pool.full = true;
+    if (this.which === "props") pool.full = true;
     const props = this.src(chunkKey(chunkOf(x), chunkOf(z)))[this.which];
     let arr = props.get(pool);
     if (!arr) props.set(pool, arr = []);
@@ -510,10 +512,12 @@ class PropSink {
 }
 
 type Slot = { pool: Pool; at: number; n: number };
-interface Built { meshes: Mesh[]; slots: Slot[]; seen: number; near: boolean; kitSlots: Slot[]; nearMesh?: Mesh; farMesh?: Mesh; close?: boolean; closeSlots: Slot[]; farSlots: Slot[] }
+interface Built { meshes: Mesh[]; slots: Slot[]; seen: number; near: boolean; kitSlots: Slot[]; nearMesh?: Mesh; farMesh?: Mesh; close?: boolean; closeSlots: Slot[]; pfarMesh?: Mesh }
 const BUDGET_MS = 3, LRU_SPARE = 12;
 /** Chunks this close (m, to their square) show the building kit; the rest the old boxes. Out again past NEAR + 32. */
-const NEAR = { high: 90, low: 40 };
+const NEAR = { high: 90, low: 40, strip: 60 };
+/** Districts whose chunks use the shorter kit ring on high (neon-heavy shopfronts: draw calls). */
+const STRIPPY = new Set(["strip", "casino"]);
 /** Chunks this close (m) draw the full Blender street props and fire escapes, the rest their far LODs. Out past CLOSE + 24. */
 const CLOSE = { high: 50, low: 30 };
 /** Kit pieces drawn at every distance: big silhouettes, few of them. */
@@ -536,7 +540,7 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
   const srcs = new Map<number, ChunkSrc>();
   const src: SrcOf = (k) => {
     let s = srcs.get(k);
-    if (!s) srcs.set(k, s = { ops: Array.from({ length: LAYERS }, () => []), props: new Map(), kit: new Map(), close: new Map(), far: new Map() });
+    if (!s) srcs.set(k, s = { ops: Array.from({ length: LAYERS }, () => []), props: new Map(), kit: new Map(), close: new Map() });
     return s;
   };
   const rec = (layer: number) => new Rec(layer, src);
@@ -625,7 +629,7 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
   const kitGlow = new MeshBasicMaterial({ vertexColors: true, toneMapped: false });
   const kT = new PropSink(kitMat, pools, src, "kit"), kG = new PropSink(kitGlass, pools, src, "kit"), kL = new PropSink(kitGlow, pools, src, "kit");
   const aT = new PropSink(kitMat, pools, src), aG = new PropSink(kitGlass, pools, src), aL = new PropSink(kitGlow, pools, src);
-  const cT = new PropSink(kitMat, pools, src, "close"), fT = new PropSink(kitMat, pools, src, "far");
+  const cT = new PropSink(kitMat, pools, src, "close"), fT = rec(L_PFAR);
   const kitPut: KitPut = (p, tint, x, y, z, ry, sx, sy, sz, glass = 0x1c2238) => {
     if (p === "fire_escape") { // 650 tris each: full close by, the far LOD beyond (on the far box buildings too, so no pop at NEAR)
       cT.add(kitGeo!.fire_escape.opaque!, tint, x, y, z, 0, ry, 0, sx, sy, sz);
@@ -668,8 +672,8 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
   // models in chunks within CLOSE, the _lod ones further out (both presets)
   const propGlass = new MeshToonMaterial({ color: 0xffffff, gradientMap: gradientMap(), vertexColors: true, transparent: true, opacity: 0.45, depthWrite: false });
   const propLit = new MeshBasicMaterial({ toneMapped: false, vertexColors: true });
-  const lodSinks = (w: "close" | "far"): GlbSinks => ({ t: new PropSink(kitMat, pools, src, w), gl: new PropSink(propGlass, pools, src, w), g: new PropSink(propLit, pools, src, w) });
-  const gN = lodSinks("close"), gF = lodSinks("far");
+  const gN: GlbSinks = { t: new PropSink(kitMat, pools, src, "close"), gl: new PropSink(propGlass, pools, src, "close"), g: new PropSink(propLit, pools, src, "close") };
+  const gF: GlbSinks = { t: fT, gl: fT, g: fT }; // far LODs: glass and glow parts become plain toon colours
   for (const p of TOWN_PROPS) if (!(kitGeo && p.kind === "canopyPost")) addProp(pDet, pGlow, pPools, pHeads, p, high, gN, gF); // the kit canopy has its posts
   // boardwalk railing and a pier out to sea (beyond the walkable edge)
   {
@@ -714,7 +718,7 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
   };
   const signMat = new MeshBasicMaterial({ map: atlas.tex, toneMapped: false, side: DoubleSide });
   const plain = vcToon();
-  const layerMat: Material[] = [plain, vcToon({ polygonOffset: 1 }), vcToon({ polygonOffset: 2 }), bMat, plain, vcGlow, vcGlow, signMat, bMat, bMat];
+  const layerMat: Material[] = [plain, vcToon({ polygonOffset: 1 }), vcToon({ polygonOffset: 2 }), bMat, plain, vcGlow, vcGlow, signMat, bMat, bMat, plain];
 
   // ---- the island: terrain chunks (with scenery and highways) and the sea (src/world/terrain.ts)
   const terrain = createTerrain(root);
@@ -789,12 +793,13 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
         if ((i & 31) === 31) yield;
       }
     }
-    const out: Built = { meshes: [], slots: [], seen: 0, near: false, kitSlots: [], closeSlots: [], farSlots: [] };
+    const out: Built = { meshes: [], slots: [], seen: 0, near: false, kitSlots: [], closeSlots: [] };
     for (let l = 0; l < LAYERS; l++) {
       if (vbs[l].empty) continue;
       const m = new Mesh(vbs[l].build(), layerMat[l]); // build() sets the bounding box: chunks are frustum culled
       m.name = `town-${LAYER_NAME[l]}`; m.matrixAutoUpdate = false; root.add(m); out.meshes.push(m);
-      if (high && (l <= L_DET || l >= L_NEAR)) { m.receiveShadow = true; m.castShadow = l >= L_BLD; } // ground..details receive; buildings + details cast
+      if (high && (l <= L_DET || l === L_NEAR || l === L_FAR)) { m.receiveShadow = true; m.castShadow = l >= L_BLD; } // ground..details receive; buildings + details cast
+      if (l === L_PFAR) out.pfarMesh = m;
       if (l === L_NEAR) { out.nearMesh = m; m.visible = false; }
       if (l === L_FAR) out.farMesh = m;
       if (l === L_BLINK) blinks.push(m);
@@ -819,21 +824,23 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
       if (at >= 0) { pool.write(at, data); b.kitSlots.push({ pool, at, n }); }
     }
   }
-  /** Swap a chunk's street props and fire escapes between the full models (close) and their far LODs. */
+  /** Swap a chunk's street props and fire escapes between the full models (instances taken / given back) and the merged far
+   *  LOD layer. */
   function setClose(key: number, b: Built, close: boolean) {
     if (close === b.close) return;
     b.close = close;
-    const give = close ? b.farSlots : b.closeSlots, take = close ? b.closeSlots : b.farSlots, s = srcs.get(key);
-    for (const g of give) g.pool.release(g.at, g.n);
-    give.length = 0;
-    if (s) for (const [pool, data] of s[close ? "close" : "far"]) {
+    if (b.pfarMesh) b.pfarMesh.visible = !close;
+    if (!close) { for (const g of b.closeSlots) g.pool.release(g.at, g.n); b.closeSlots.length = 0; return; }
+    const s = srcs.get(key);
+    if (s) for (const [pool, data] of s.close) {
       const n = data.length / I, at = pool.alloc(n);
-      if (at >= 0) { pool.write(at, data); take.push({ pool, at, n }); }
+      if (at >= 0) { pool.write(at, data); b.closeSlots.push({ pool, at, n }); }
     }
   }
+  const nearOf = (k: number) => (high && STRIPPY.has(districtOf(chunkX(k) * CHUNK + CHUNK / 2, chunkZ(k) * CHUNK + CHUNK / 2)) ? NEAR.strip : nearDist);
   const lod = (b: Built, k: number) => {
-    const d = chunkDist(k, wx, wz);
-    if (b.near ? d > nearDist + 32 : d <= nearDist) setNear(k, b, !b.near);
+    const d = chunkDist(k, wx, wz), nd = nearOf(k);
+    if (b.near ? d > nd + 32 : d <= nd) setNear(k, b, !b.near);
     if (b.close ? d > closeDist + 24 : d <= closeDist) setClose(k, b, !b.close);
   };
   function free(key: number, b: Built) {
@@ -844,7 +851,6 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
     for (const s of b.slots) s.pool.release(s.at, s.n);
     for (const s of b.kitSlots) s.pool.release(s.at, s.n);
     for (const s of b.closeSlots) s.pool.release(s.at, s.n);
-    for (const s of b.farSlots) s.pool.release(s.at, s.n);
     built.delete(key);
   }
 
@@ -892,7 +898,7 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
       const t1 = performance.now(), r = job.next();
       jobMs += performance.now() - t1;
       if (!r.done) continue;
-      r.value.seen = frameNo; built.set(jobKey, r.value); setNear(jobKey, r.value, chunkDist(jobKey, wx, wz) <= nearDist); setClose(jobKey, r.value, chunkDist(jobKey, wx, wz) <= closeDist); job = null;
+      r.value.seen = frameNo; built.set(jobKey, r.value); setNear(jobKey, r.value, chunkDist(jobKey, wx, wz) <= nearOf(jobKey)); setClose(jobKey, r.value, chunkDist(jobKey, wx, wz) <= closeDist); job = null;
       stats.lastBuildMs = jobMs; if (!warm) stats.worstBuildMs = Math.max(stats.worstBuildMs, jobMs);
     }
     warm = false;

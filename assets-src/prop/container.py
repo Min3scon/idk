@@ -22,4 +22,4 @@ parts += [box((0.05, 0.12, 0.2), (L / 2 + 0.04, y + 0.08, 1.1), "steel", bevel=0
 parts += [box((0.04, 0.03, Hh - 0.3), (L / 2 + 0.005, 0, Hh / 2), "ink", bevel=0.0)]
 mend(node("container", parts), dissolve=1.0)
 result = gate("prop", "container", 900, view=(1.3, -1.0, 0.5))
-result["lod"] = lod("prop", "container", 110)
+result["lod"] = lod("prop", "container", 50)

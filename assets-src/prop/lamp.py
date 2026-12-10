@@ -16,4 +16,4 @@ parts = [lathe([(0.0, 0.0), (0.22, 0.0), (0.22, 0.08), (0.15, 0.2), (0.12, 0.55)
          lathe([(0.36, 0.0), (0.34, 0.05), (0.2, 0.15), (0.0, 0.18)], (0, -1.5, 5.08), "navy", seg=10)]
 node("lamp", parts)
 result = gate("prop", "lamp", 600, view=(1.4, -0.6, 0.5))
-result["lod"] = lod("prop", "lamp", 140)
+result["lod"] = lod("prop", "lamp", 60)

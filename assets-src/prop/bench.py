@@ -18,4 +18,4 @@ for sx in (-1, 1):
     parts.append(box((0.05, 0.05, 0.2), (sx * 0.8, -0.22, 0.55), "charcoal", bevel=0.0))
 node("bench", parts, extra=slats)
 result = gate("prop", "bench", 600)
-result["lod"] = lod("prop", "bench", 100)
+result["lod"] = lod("prop", "bench", 40)
