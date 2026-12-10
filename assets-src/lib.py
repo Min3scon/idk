@@ -21,7 +21,7 @@ import numpy as np
 from mathutils import Euler, Matrix, Vector
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MATS = ("toon", "glow", "glass")
+MATS = ("toon", "glow", "glass", "tint")  # tint: toon whose vertex colour is a shade the game multiplies by a per-building colour
 
 PAL = {
     "cream": 0xF2E3C2, "paper": 0xFFF6E0, "white": 0xF7F3EA, "ink": 0x23202B, "charcoal": 0x3A3742,
@@ -78,7 +78,7 @@ def _materials():
         col = nt.nodes.new("ShaderNodeVertexColor")
         col.layer_name = "Col"
         em = nt.nodes.new("ShaderNodeEmission")
-        if name == "toon":
+        if name in ("toon", "tint"):
             dif = nt.nodes.new("ShaderNodeBsdfDiffuse")
             s2r = nt.nodes.new("ShaderNodeShaderToRGB")
             ramp = nt.nodes.new("ShaderNodeValToRGB")
@@ -94,6 +94,12 @@ def _materials():
             nt.links.new(s2r.outputs[0], ramp.inputs[0])
             nt.links.new(ramp.outputs[0], mul.inputs[0])
             nt.links.new(col.outputs[0], mul.inputs[1])
+            if name == "tint":  # previews show tint parts in a sample wall colour
+                t = nt.nodes.new("ShaderNodeVectorMath")
+                t.operation = "MULTIPLY"
+                t.inputs[1].default_value = _lin("salmon")[:3]
+                nt.links.new(mul.outputs[0], t.inputs[0])
+                mul = t
             nt.links.new(mul.outputs[0], em.inputs[0])
             nt.links.new(em.outputs[0], out.inputs[0])
         elif name == "glow":
