@@ -16,7 +16,7 @@ export function street(x: number, z: number): { x: number; z: number } {
 }
 import { PLACES, ROADS, onRoad, townBlocked } from "../town";
 import { carSpec, type CarModel } from "../cars";
-import { copLook, driveStep, onto, roadNet, type Drive, type RoadNet } from "../npc/cop";
+import { copLook, driveStep, onto, roadAhead, roadNet, type Drive, type RoadNet } from "../npc/cop";
 import { npcName, steer, type Npc, type NpcWorld } from "../npc/sim";
 import { COMBAT_DEBUG, type CombatModule } from "./combat";
 import type { CarsModule } from "./cars";
@@ -63,6 +63,12 @@ export const escapeBonus = (stars: number) => (stars < 2 ? 0 : 25 * stars * star
 /** Units by star level: police cruisers, SWAT, an army truck and the cartoon tank. The helicopter joins from HELI_STARS. */
 export const HELI_STARS = 4;
 export const FORCE: CarModel[][] = [[], ["police"], ["police", "police"], ["police", "police", "police"], ["police", "police", "swat"], ["police", "police", "swat", "swat"], ["police", "swat", "truck", "tank"]];
+/** Roadblocks from 3 stars when you drive: cruisers parked across the road BLOCK_AHEAD m ahead, one every BLOCK_EVERY ms. */
+export const BLOCK_STARS = 3, BLOCK_AHEAD = 80, BLOCK_EVERY = 25_000, BLOCK_MS = 40_000;
+/** The host's browser runs the low preset (set by the client wanted system): at most LOW_UNITS chasing units and
+ *  one-car roadblocks, so a weak PC isn't drowned in cop cars. */
+export const WANTED_CAPS = { low: false };
+export const LOW_UNITS = 3;
 const TICK_MS = 100;
 const SPRAYS = PLACES.filter((p) => p.kind === "spray");
 const ALLEYS = ROADS.filter((r) => /Alley$/.test(r.name));
@@ -80,7 +86,11 @@ const STATIONS = PLACES.filter((p) => p.kind === "police").map((p) => p.door);
 
 interface Heat { stars: number; heat: number; x: number; z: number; seenAt: number; outfit: string; car: string; seen: boolean; searching: boolean; arrest: number; /** search progress (ms, faster when changed or hiding) and its pace */ prog: number; sent: string; hide: string }
 interface Call { n: Npc; c: Crime; at: number; outfit: string; car: string }
-interface Unit { model: CarModel; car: string | null; cops: string[]; foot: boolean; drive: Drive; stuck: number; wx: number; wz: number; leaving: number; fireAt: number }
+interface Unit {
+  model: CarModel; car: string | null; cops: string[]; foot: boolean; drive: Drive; stuck: number; wx: number; wz: number; leaving: number; fireAt: number;
+  /** A roadblock: parked at (x, z) facing traffic coming along (dx, dz), until the target is past or `until`. */
+  post?: { x: number; z: number; dx: number; dz: number; until: number };
+}
 
 const police = (n: Npc) => n.kind === "cop" || n.kind === "army";
 const up = (n: Npc) => n.mood !== "ko" && n.mood !== "dead";
@@ -113,6 +123,7 @@ export class WantedModule implements RoomModule {
   private world!: NpcWorld;
   private lastTick = 0;
   private lastSpawn = 0;
+  private lastBlock = 0;
 
   init(api: RoomApi) {
     this.api = api;
@@ -329,11 +340,12 @@ export class WantedModule implements RoomModule {
   private police(now: number, dt: number) {
     let top: [Player, Heat] | null = null;
     for (const [pid, h] of this.heat) { const p = this.api.player(pid); if (p?.connected && h.stars && (!top || h.stars > top[1].stars)) top = [p, h]; }
-    const force = this.dispatch && top ? FORCE[top[1].stars] : [];
+    const force = this.dispatch && top ? FORCE[top[1].stars].slice(0, WANTED_CAPS.low ? LOW_UNITS : undefined) : [];
     // Units no longer needed head off; missing ones arrive (one every 1.5 s).
     const need = [...force];
-    for (const u of this.units) { const i = need.indexOf(u.model); if (i >= 0 && !u.leaving) need.splice(i, 1); else if (!u.leaving) u.leaving = now + 15_000; }
+    for (const u of this.units) { if (u.post) continue; const i = need.indexOf(u.model); if (i >= 0 && !u.leaving) need.splice(i, 1); else if (!u.leaving) u.leaving = now + 15_000; }
     if (top && need.length && now - this.lastSpawn > 1500) { this.lastSpawn = now; this.spawnUnit(need[0], top[1]); }
+    if (top && this.dispatch && top[1].stars >= BLOCK_STARS && now - this.lastBlock > BLOCK_EVERY) this.roadblock(top[0], now);
     this.units = this.units.filter((u) => this.stepUnit(u, now, dt));
     // The helicopter (4+ stars): a flying cop with a spotlight that follows you, or circles where you were.
     if (!top || top[1].stars < HELI_STARS || !this.dispatch) this.heli = null;
@@ -374,6 +386,28 @@ export class WantedModule implements RoomModule {
     }
   }
 
+  /** Cruisers parked across the road ahead of p's car, a cop behind each. */
+  private roadblock(p: Player, now: number) {
+    const cars = this.api.mod<CarsModule>("cars"), npcs = this.api.mod<NpcsModule>("npcs"), car = p.inCar ? cars?.get(p.inCar) : undefined;
+    if (!cars || !npcs || !car || Math.abs(car.speed) < 8) return;
+    this.lastBlock = now - BLOCK_EVERY + 2000; // no road ahead: look again in 2 s
+    const fx = Math.sin(car.ry) * Math.sign(car.speed), fz = Math.cos(car.ry) * Math.sign(car.speed);
+    const at = roadAhead(this.roads(), car.x, car.z, fx, fz, BLOCK_AHEAD);
+    if (!at) return;
+    for (const q of this.api.players()) if (q.connected && Math.hypot(q.x - at.x, q.z - at.z) < 45) return;
+    this.lastBlock = now;
+    const dx = at.alongX ? Math.sign(fx) : 0, dz = at.alongX ? 0 : Math.sign(fz), rng = () => this.api.rng();
+    for (const side of WANTED_CAPS.low ? [0] : [-1, 1]) {
+      const x = at.x + (at.alongX ? 0 : side * 2.6), z = at.z + (at.alongX ? side * 2.6 : 0);
+      const n = npcs.spawn("cop", x + dx * 3.5, z + dz * 3.5, { look: copLook("police", rng), name: `Officer ${npcName(rng).split(" ")[1]}` });
+      if (!n) return;
+      n.until = Infinity; n.anim = "idle"; n.ry = Math.atan2(-dx, -dz);
+      const c = cars.spawn("police", carSpec("police")?.colors[0] ?? "#1b0f2e", x, z, at.alongX ? 0 : Math.PI / 2, "police", null);
+      if (!c) { npcs.remove(n.id); return; }
+      this.units.push({ model: "police", car: c.id, cops: [n.id], foot: true, drive: onto(this.roads(), x, z, c.ry), stuck: 0, wx: x, wz: z, leaving: 0, fireAt: 0, post: { x: at.x, z: at.z, dx, dz, until: now + BLOCK_MS } });
+    }
+  }
+
   /** One unit's brain. false = it's gone (despawned, or every cop down: the car stays for you to steal). */
   private stepUnit(u: Unit, now: number, dt: number): boolean {
     const npcs = this.api.mod<NpcsModule>("npcs"), cars = this.api.mod<CarsModule>("cars");
@@ -400,6 +434,15 @@ export class WantedModule implements RoomModule {
     else if (Math.hypot(u.wx - ux, u.wz - uz) < 8 || Math.hypot(u.wx - h.x, u.wz - h.z) > 20 + 15 * h.stars) {
       const a = this.api.rng() * Math.PI * 2, r = this.api.rng() * (20 + 15 * h.stars);
       u.wx = tx = h.x + Math.sin(a) * r; u.wz = tz = h.z + Math.cos(a) * r;
+    }
+    if (u.post && !u.leaving) {
+      const past = p ? (p.x - u.post.x) * u.post.dx + (p.z - u.post.z) * u.post.dz : Infinity;
+      if (!p || !h || past > 60 || now > u.post.until) u.leaving = now; // they're through (or gone): pack up
+      else {
+        for (const n of cops) if (up(n)) { n.anim = "idle"; n.ry = Math.atan2(p.x - n.x, p.z - n.z); }
+        if (h.seen && h.stars >= 3) this.shoot(u, cops, p, h, now);
+        return true;
+      }
     }
     const chasing = !!p && !!h?.seen && !u.leaving;
     if (!u.foot && car) {

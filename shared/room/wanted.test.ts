@@ -303,3 +303,38 @@ test("hiding spots: in an alley the police only spot you up close, and the searc
   s.advance(3000);
   assert.deepEqual([s.wanted.stars(s.b), s.wanted.searching(s.b)], [2, false], "out in the open the same cop keeps Ben in sight");
 });
+
+/** Ann drives east along Big Wheel Hwy at 20 m/s; step(fn) runs fn after each 100 ms. */
+function drive(s: ReturnType<typeof setup>, x0: number, ms: number, step: (x: number) => boolean | void) {
+  const cars = s.mod<CarsModule>("cars"), ann = s.players.get(s.a)!;
+  const car = cars.get(ann.inCar ?? "") ?? cars.spawn("sedan", "#e8dcc0", x0, -512, Math.PI / 2, "world", s.a)!;
+  ann.inCar = car.id;
+  let x = x0;
+  for (let t = 0; t < ms; t += 100) {
+    x += 2;
+    cars.place(car.id, x, -512, Math.PI / 2, 20);
+    Object.assign(ann, { x, z: -512 });
+    s.advance(100);
+    if (step(x)) break;
+  }
+  return car;
+}
+
+test("3 stars at the wheel: a roadblock of cruisers parked across the road ahead, which clears once you're past", () => {
+  const s = setup();
+  s.wanted.dispatch = true;
+  const cars = s.mod<CarsModule>("cars");
+  const ahead = (x: number) => [...cars.list()].filter((c) => c.owner === "police" && !c.driver && c.x > x + 30 && Math.abs(c.z + 512) < 12);
+  s.wanted.set(s.a, 2);
+  drive(s, -300, 6000, () => assert.equal(ahead(-1e9).length, 0, "no roadblocks at 2 stars"));
+  s.wanted.set(s.a, 3);
+  let block: ReturnType<typeof ahead> = [];
+  const car = drive(s, -180, 6000, (x) => (block = ahead(x)).length >= 2);
+  assert.equal(block.length, 2, "two parked cruisers ahead");
+  for (const c of block) assert.ok(Math.abs(Math.sin(c.ry)) < 0.2, "parked across the road");
+  const cops = [...s.npcs.all()].filter((n) => n.kind === "cop" && n.anim !== "drive" && Math.hypot(n.x - block[0].x, n.z - block[0].z) < 10);
+  assert.ok(cops.length >= 2, "cops standing at the roadblock");
+  const bx = block[0].x;
+  drive(s, cars.get(car.id)!.x, 30_000, (x) => x > bx + 200 && ![...cars.list()].some((c) => c.id === block[0].id));
+  assert.ok(![...cars.list()].some((c) => c.id === block[0].id), "the roadblock packs up once she's well past");
+});
