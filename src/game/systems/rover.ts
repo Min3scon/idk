@@ -10,8 +10,8 @@ import type { Collider } from "../../../shared/colliders";
 import { RV_CABIN, RV_CABIN_SOLIDS, RV_ENTER_MAX_SPEED, RV_FLOOR, RV_ID, besideDoor, cabinAction, canReachWheel, doorAction, toLocal, toWorld } from "../../../shared/rv";
 import { CITY_BOUNDS, RV_SPOT } from "../../../shared/town";
 import { sfxBus } from "../../ui/sounds";
-import { RV_PASSENGER_SEAT, createRvMesh, type RvMesh } from "../../vehicles/rv-mesh";
-import { collideBoxes } from "../../world/camera-collide";
+import { RV_PASSENGER_SEAT, RV_SIT_Y, createRvMesh, type RvMesh } from "../../vehicles/rv-mesh";
+import { camPullSmoother, cameraCollide, collideBoxes } from "../../world/camera-collide";
 import { glow, toon } from "../../world/materials";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
@@ -57,7 +57,9 @@ let cabD = 1.6;
 /** Camera walls inside: the shell (minus a margin) and the door-side counters/fridge (up to the ceiling). */
 const CAB_BOX = { minX: -1.05, maxX: 1.05, minZ: -3.75, maxZ: 2.4, top: 2.85 };
 const CAB_WALLS = RV_CABIN_SOLIDS.filter((c) => c.kind === "box") as { minX: number; maxX: number; minZ: number; maxZ: number }[];
-const _a = new Vector3(), _b = new Vector3(), _c = new Vector3();
+const _a = new Vector3(), _b = new Vector3(), _c = new Vector3(), _m = new Vector3(), _o = new Vector3();
+/** The title orbit eases in front of a rock and back out (camera-collide). */
+const menuPull = camPullSmoother(20, 2);
 /** Awning: 0 rolled up .. 1 out; out at the start, then only after PARK_MS parked with nobody at the wheel. */
 let awning = 1, parkedAt = -Infinity;
 const PARK_MS = 8000;
@@ -140,7 +142,7 @@ export function syncRover(): boolean {
 export function drawAboard(root: Object3D, x: number, z: number, ry: number, y: number, sit = false): boolean {
   if (!body) return false;
   const s = RV_PASSENGER_SEAT;
-  if (sit) root.position.set(s.x, s.y, s.z);
+  if (sit) root.position.set(s.x, RV_SIT_Y, s.z);
   else root.position.set(x, RV_FLOOR + y, z);
   root.position.applyMatrix4(body.matrixWorld);
   _yq.setFromAxisAngle(UP, sit ? 0 : ry);
@@ -249,8 +251,9 @@ function buildCamp(): Group {
     camp.add(m);
   }
   const fabric = [toon(0x2fb9a8), toon(0xff7a59)], leg = toon(0x3a3550);
-  for (const [i, [lx, lz, face]] of ([[-4.3, 1.0, -2.4], [-4.7, -2.1, -0.6]] as const).entries()) {
-    const chair = new Group(), w = at(lx, lz);
+  // in front of the door, clear of the lobby line-up (lobbySpot: x -2.7..-3.2, z 0.5 backwards), turned to the fire
+  for (const [i, [lx, lz]] of ([[-4.6, 1.9], [-6.4, 1.2]] as const).entries()) {
+    const chair = new Group(), w = at(lx, lz), face = Math.atan2(-5.6 - lx, -0.5 - lz);
     const seat = new Mesh(new BoxGeometry(0.55, 0.08, 0.5), fabric[i]);
     seat.position.y = 0.42;
     const back = new Mesh(new BoxGeometry(0.55, 0.55, 0.07), fabric[i]);
@@ -292,7 +295,7 @@ function cabinCamera(dt: number, p: Pose) {
     const off = Math.atan2(Math.sin(yawL - Math.PI), Math.cos(yawL - Math.PI)), lim = 1.4;
     if (Math.abs(off) > lim) cam.yaw -= (off - Math.sign(off) * lim);
     const yl = cam.yaw - p.ry, pitch = Math.max(-0.3, Math.min(cam.pitch - 0.25, 0.4)), s = RV_PASSENGER_SEAT;
-    _a.set(s.x, s.y + 0.95, s.z - 0.05);
+    _a.set(s.x, RV_SIT_Y + 1.3, s.z - 0.05);
     _b.set(_a.x - Math.sin(yl) * Math.cos(pitch), _a.y - Math.sin(pitch), _a.z - Math.cos(yl) * Math.cos(pitch));
     ctx.myAvatar.root.visible = false;
   } else {
@@ -333,8 +336,10 @@ function cabinCamera(dt: number, p: Pose) {
 function menuCamera(p: Pose, t: number) {
   const c = toWorld(p, -3.4, -0.6), a = p.ry - Math.PI / 2 + 0.5 + Math.sin(t * 0.06) * 0.45 + look.yaw * 2;
   const r = 9.5 - Math.sin(t * 0.09) * 0.8;
-  ctx.camera.position.set(c.x + Math.sin(a) * r, 2.6 + look.pitch * 6 + Math.sin(t * 0.11) * 0.25, c.z + Math.cos(a) * r);
-  ctx.camera.lookAt(_t.set(c.x, 1.25, c.z));
+  _t.set(c.x, 1.25, c.z);
+  _m.set(c.x + Math.sin(a) * r, 2.6 + look.pitch * 6 + Math.sin(t * 0.11) * 0.25, c.z + Math.cos(a) * r);
+  ctx.camera.position.lerpVectors(_t, _m, menuPull(cameraCollide(_t, _m, _o), 1 / 60)); // the desert rocks: swing in front of one, not through
+  ctx.camera.lookAt(_t);
 }
 
 /** A crewmate walking out of the door to their spot in the line-up, then waving at the camera. */

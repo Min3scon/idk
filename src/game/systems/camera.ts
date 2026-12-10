@@ -28,19 +28,26 @@ const addRv = (x: number, z: number, r: number) => { if (nRv < rv.length) { cons
 /** Casino pillars (their plinths are wider than the shaft) and the chip fountain. */
 const PILLARS = OBSTACLES.map((o) => ({ x: o.x, z: o.z, r: o.r * 1.4 }));
 /** People around you (NPCs, walkers), refilled each frame: the boom stops in front of them, not inside a head. */
-const ppl = Array.from({ length: 12 }, () => ({ x: 0, z: 0, r: 0 }));
+const ppl = Array.from({ length: 16 }, () => ({ x: 0, z: 0, r: 0 }));
+/** Cars near you on foot (the boom stops at a roof, not inside the body), refilled each frame. */
+const cars = Array.from({ length: 8 }, () => ({ x: 0, z: 0, r: 0 }));
+let nCars = 0;
+const addCar = (x: number, z: number, r: number) => { if (nCars < cars.length) { const c = cars[nCars++]; c.x = x; c.z = z; c.r = r; } };
 let nPpl = 0;
 const addPpl = (x: number, z: number, r: number) => { if (nPpl < ppl.length) { const c = ppl[nPpl++]; c.x = x; c.z = z; c.r = r; } };
 function peoplePull(head: Vector3, pos: Vector3): number {
   nPpl = 0;
   for (const n of ctx.world.props.npcs) if (Math.abs(n.x - head.x) < 7 && Math.abs(n.z - head.z) < 7) addPpl(n.x, n.z, 0.45);
   peopleNear(head.x, head.z, 7, addPpl);
+  for (const r of ctx.remotes.values()) { const p = r.avatar.root.position; if (r.avatar.root.visible && Math.abs(p.x - head.x) < 7 && Math.abs(p.z - head.z) < 7) addPpl(p.x, p.z, 0.45); } // the crew crowding round
   return nPpl ? collideCircles(head, pos, pulled, ppl, head.y + 0.35, nPpl) : 1;
 }
 function collide(head: Vector3, pos: Vector3, dt: number, onFoot = false) {
   nRv = 0;
-  if (onFoot) roverSolids(head.x, head.z, addRv); // not from a seat: the chase camera would hit the van it follows
-  const k = Math.min(cameraCollide(head, pos, pulled), nRv ? collideCircles(head, pos, pulled, rv, groundY(head.x, head.z) + 3.4, nRv) : 1, onFoot ? peoplePull(head, pos) : 1);
+  nCars = 0;
+  if (onFoot) { roverSolids(head.x, head.z, addRv); ctx.world.vehicles.solids(head.x, head.z, 6, addCar, "rv"); } // not from a seat: the chase camera would hit the van it follows
+  const gy = groundY(head.x, head.z);
+  const k = Math.min(cameraCollide(head, pos, pulled), nRv ? collideCircles(head, pos, pulled, rv, gy + 3.4, nRv) : 1, nCars ? collideCircles(head, pos, pulled, cars, gy + 1.5, nCars) : 1, onFoot ? peoplePull(head, pos) : 1);
   pos.lerpVectors(head, pos, smoothPull(k, dt));
 }
 /** Seconds left to swing the camera round to face the table you just sat at. */
@@ -94,10 +101,11 @@ function placeCamera(dt: number) {
       seatTurn = Math.max(0, seatTurn - dt);
       cam.yaw += Math.atan2(Math.sin(want - cam.yaw), Math.cos(want - cam.yaw)) * Math.min(1, dt * 5);
     }
-    px = me.x + (table.x - me.x) * 0.45;
-    pz = me.z + (table.z - me.z) * 0.45;
-    py = 1.1;
-    pitch = Math.max(pitch, 0.55);
+    // aim past the middle of the table and look down over your own head: it never covers the wheel or the cards
+    px = me.x + (table.x - me.x) * 0.65;
+    pz = me.z + (table.z - me.z) * 0.65;
+    py = 1.0;
+    pitch = Math.max(pitch, 0.72);
     dist = Math.max(dist, 3.2 + table.r);
   }
   if (!net) cam.yaw += dt * 0.06; // slow orbit behind the title screen
