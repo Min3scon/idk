@@ -92,6 +92,22 @@ export function roadAhead(net: RoadNet, x: number, z: number, hx: number, hz: nu
   return ax ? { x: u, z: s.az, alongX: true } : { x: s.ax, z: u, alongX: false };
 }
 
+/** Cops on foot never come closer to a player's centre than this (m): arm's length, never standing in you. */
+export const COP_SPACE = 1.1;
+/** Where a cop stops to cuff you: this far off, fanned out in front of you (slot 0 dead ahead). */
+export const CUFF_R = 1.4;
+const SLOTS = [0, 0.9, -0.9, 1.8, -1.8, 2.7, -2.7];
+const wrap = (a: number) => ((a + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+/** Where cop (nx, nz) heads to take slot k in front of a player at (px, pz) facing pry. Within 4 m and on the wrong
+ *  side it walks round the player (a short chord of the circle, which stays clear of COP_SPACE), never through them. */
+export function cuffSpot(nx: number, nz: number, px: number, pz: number, pry: number, k: number, out = { x: 0, z: 0 }) {
+  const want = pry + SLOTS[k % SLOTS.length], d = Math.hypot(nx - px, nz - pz), at = Math.atan2(nx - px, nz - pz), diff = wrap(want - at);
+  let a = want, r = CUFF_R;
+  if (d < 4 && Math.abs(diff) > 0.7) { a = at + Math.sign(diff) * 0.7; r = Math.max(CUFF_R, Math.min(d, 2)); }
+  out.x = px + Math.sin(a) * r; out.z = pz + Math.cos(a) * r;
+  return out;
+}
+
 const SKINS =["#f1b98a", "#c98a5e", "#8d5a3b", "#ffd8b8"];
 /** Navy cops in caps and shades, SWAT in black with visors, the army in green beanies. */
 export function copLook(kind: "police" | "swat" | "army", rng: () => number): Look {
@@ -100,6 +116,6 @@ export function copLook(kind: "police" | "swat" | "army", rng: () => number): Lo
   return {
     color: skin, hat: kind === "police" ? "cap" : kind === "army" ? "beanie" : "none", outfit: "suit", accessory: "none",
     top: kind === "police" ? "shirt" : "puffer", bottom: kind === "police" ? "suit" : "trackies", shoes: "boots",
-    glasses: kind === "swat" ? "visor" : kind === "police" ? "shades" : "none", colors: { skin, top, bottom },
+    glasses: kind === "swat" ? "visor" : kind === "police" ? "shades" : "none", colors: { skin, top, bottom, ...(kind === "police" ? { hat: "#1d2a5c" } : {}) },
   };
 }
