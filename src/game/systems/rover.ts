@@ -11,6 +11,7 @@ import { RV_BEHIND_WHEEL, RV_CABIN, RV_CABIN_SOLIDS, RV_ENTER_MAX_SPEED, RV_FLOO
 import { RV_SPOT } from "../../../shared/town";
 import { sfxBus } from "../../ui/sounds";
 import { RV_PASSENGER_SEAT, RV_SIT_Y, createRvMesh, type RvMesh } from "../../vehicles/rv-mesh";
+import { brakeToStop } from "../../vehicles/drive-input";
 import { camPullSmoother, cameraCollide } from "../../world/camera-collide";
 import { glow, toon } from "../../world/materials";
 import type { GameCtx } from "../context";
@@ -60,6 +61,8 @@ const menuPull = camPullSmoother(20, 2);
 let awning = 1, parkedAt = -Infinity;
 /** Cabin ceiling (rv_interior.py C = 3.05) and the over-cab bunk's underside up front, body frame: the eye stays under. */
 const CEIL_Y = 3.05 - 0.22, BUNK_Y = 2.06 - 0.16, BUNK_Z = 2.42;
+/** E/F at the wheel while it rolls: brake to a stop, then stand up. */
+let standWhenStopped = false;
 const PARK_MS = 8000;
 
 type Pose = { x: number; z: number; ry: number; speed: number; obj: Object3D };
@@ -115,6 +118,24 @@ export function roverWheel(): boolean {
   ctx.net.send({ t: "car_enter", car: RV_ID });
   return true;
 }
+
+/** E or F at the Rover's wheel: stand up into the cabin behind the seat; rolling, it brakes to a stop first. */
+export function roverLeaveWheel(): boolean {
+  if (ctx.myCarId() !== RV_ID) return false;
+  if (Math.abs(ctx.world.vehicles.myCar()?.speed ?? speed) > RV_ENTER_MAX_SPEED * 0.75) {
+    standWhenStopped = true;
+    brakeToStop(true);
+  } else standUp();
+  return true;
+}
+function standUp() {
+  standWhenStopped = false;
+  brakeToStop(false);
+  ctx.net.send({ t: "car_exit" });
+}
+/** The prompt at the Rover's wheel. */
+export const roverWheelLabel = () =>
+  standWhenStopped ? "Stopping..." : Math.abs(ctx.world.vehicles.myCar()?.speed ?? speed) > RV_ENTER_MAX_SPEED * 0.75 ? "Stop and stand up" : "Stand up";
 
 /** The Rover's body for someone walking outside it (circles along its length). */
 export function roverSolids(x: number, z: number, add: (x: number, z: number, r: number) => void) {
@@ -454,6 +475,8 @@ export const roverSystem: System = {
       myAvatar.update(dt, 0);
     } else {
       const car = ctx.myCarId();
+      if (car !== RV_ID && standWhenStopped) { standWhenStopped = false; brakeToStop(false); } // out some other way
+      if (standWhenStopped && Math.abs(ctx.world.vehicles.myCar()?.speed ?? 0) < 0.5) standUp();
       if (car !== lastCar) {
         if (car === RV_ID && cabin) { leaveCabin(); dip(); } // took the wheel from inside: cut to the chase camera
         else if (lastCar === RV_ID && cabin) dip(); // stood up from the wheel into the cabin
