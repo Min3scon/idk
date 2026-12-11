@@ -56,6 +56,8 @@ export class CrewModule implements RoomModule {
   name = "crew";
   private api!: RoomApi;
   private lastPing = new Map<string, number>();
+  /** AC1: last pose / high five per player (they go to everyone: a hacked client could send 30 a second). */
+  private lastPose = new Map<string, number>();
   private hand = new Map<string, number>();
   /** Late joiners to put in the moving Rover once their welcome is out. */
   private toBoard: string[] = [];
@@ -162,6 +164,10 @@ export class CrewModule implements RoomModule {
 
   handle(p: Player, msg: ClientMsg): boolean {
     const now = this.api.now();
+    if (msg.t === "pose" || msg.t === "high_five") {
+      if (now - (this.lastPose.get(p.id) ?? -Infinity) < PING_GAP_MS) return true;
+      this.lastPose.set(p.id, now);
+    }
     switch (msg.t) {
       case "mark": {
         if (!num(msg.x) || !num(msg.z) || !KINDS.has(msg.kind) || now - (this.lastPing.get(p.id) ?? -Infinity) < PING_GAP_MS) return true;

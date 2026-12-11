@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MAX_SPEED, Room } from "../room";
-import type { ClientMsg, Look, ServerMsg } from "../protocol";
+import { BODY_EMOTES, type ClientMsg, type Look, type ServerMsg } from "../protocol";
 import { TABLES } from "../layout";
 import { DOORS, interiorFor } from "../interiors";
 import { PLACES, TOWN_BUILDINGS } from "../town";
@@ -209,4 +209,11 @@ test("AC1 text: names and chat carry no markup", () => {
   s.send(s.c, { t: "chat", text: "<b>hi</b> <3" });
   const said = s.of("chat").at(-1)!;
   assert.equal(said.text, "‹b›hi‹/b› ‹3");
+});
+
+test("AC1 spam: poses and high fives (sent to everyone) are held to one per 400 ms", () => {
+  const s = setup();
+  for (let i = 0; i < 30; i++) { s.wait(33); s.send(s.b, { t: "pose", pose: BODY_EMOTES[0].id }); s.send(s.b, { t: "high_five" }); }
+  const out = s.sent.filter(({ to, msg }) => to === null && (msg.t === "pose" || msg.t === "high_five") && ((msg as { id?: string; a?: string }).id ?? (msg as { a?: string }).a) === s.b);
+  assert.ok(out.length >= 2 && out.length <= 3, `${out.length} broadcasts for 60 presses in a second`);
 });
