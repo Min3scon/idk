@@ -273,13 +273,16 @@ export const SIDE = {
 export type SideId = keyof typeof SIDE;
 /** What every bottle of a strength gets whatever is in it, so stronger always looks worse. */
 const FLOOR: readonly (readonly SideId[])[] = [[], ["cherry"], ["cherry", "noodle"], ["cherry", "noodle", "sweat"], ["cherry", "noodle", "sweat", "jitters", "creeps"], ["cherry", "sweat", "jitters", "brute"]];
-/** The side effects of a strength-s brew: the floor plus every unlocked one its effects bring on (the brute never has noodle legs). */
+/** At most this many side effects by strength (a long list reads as mush on the avatar and in the feed). */
+const CAP = [0, 2, 3, 4, 6, 6];
+/** The side effects of a strength-s brew: the floor, then the unlocked ones its effects bring on, wildest and most
+ *  brought-on first, up to CAP (the brute never has noodle legs). */
 export function sideEffects(s: number, effects: readonly EffectId[]): SideId[] {
   const k = Math.max(1, Math.min(5, Math.round(s)));
-  const out = new Set<SideId>(FLOOR[k]);
-  for (const id of Object.keys(SIDE) as SideId[]) if (SIDE[id].tier <= k && (SIDE[id].from as readonly EffectId[]).some((e) => effects.includes(e))) out.add(id);
-  if (k === 5) out.delete("noodle");
-  return [...out];
+  const hits = (id: SideId) => (SIDE[id].from as readonly EffectId[]).filter((e) => effects.includes(e)).length;
+  const extra = (Object.keys(SIDE) as SideId[]).filter((id) => SIDE[id].tier <= k && !(k === 5 && id === "noodle") && hits(id) > 0);
+  extra.sort((a, b) => SIDE[b].tier * 10 + hits(b) - SIDE[a].tier * 10 - hits(a));
+  return [...new Set<SideId>([...FLOOR[k], ...extra])].slice(0, CAP[k]);
 }
 export const sideNames = (side: readonly SideId[]) => side.filter((s) => s !== "cherry").map((s) => SIDE[s].name).join(", ");
 /** How long a drink lasts by strength (ms); then strength 3+ crashes (sleepy, slow) for CRASH_MS, the brute the longest. */

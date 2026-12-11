@@ -60,6 +60,7 @@ test("EMP2 side effects: picked by the potion's effects, unlocked by strength, t
     assert.ok(!top.includes("noodle"), "brutes don't have noodle legs");
   }
   assert.ok(!sideEffects(4, ["floaty"]).includes("brute"));
+  assert.ok(sideEffects(4, ["burps", "glowing", "zoomies", "giggly"]).length <= 6, "capped, the strongest kept");
 });
 
 test("EMP2 dose: stacking lifts the next bottle, past the limit you pass out; it fades over time", async () => {
