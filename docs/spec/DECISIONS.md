@@ -5,6 +5,9 @@ slept; he was asked these in chat with these defaults.
 
 ## 0027 Ghost players and draw cost (ticket Z13)
 - 2026-12-11: P2P keepalive: host and clients ping each other every 2 s and drop a channel silent for 10 s (src/net/p2p.ts keepAlive); a closing page sends "bye" so the drop is instant. A dropped player's slot frees at once (Room only counts connected players); a reload within 60 s gets the same player and spot, later the wallet comes back by player key. A client whose host goes silent takes the normal host-migration path. Considered: watching the WebRTC ICE state (PeerJS-only, and a hung tab keeps its ICE alive).
+- 2026-12-11: a full room shows a player card "This crew is full (8/8)" with Try again and Back; the join screen never shows developer wording (npm, server).
+- 2026-12-11: town prop pools stay one InstancedMesh per kind, but chunks hold their instances per 32 m cell and only cells in view (box grown by their biggest instance) or within 8 m of the camera are packed into the buffer; FOR SALE signs are culled one by one. Considered: one InstancedMesh per chunk and kind (hundreds more draw calls), BatchedMesh (needs the kit shader hooks redone).
+- 2026-12-11: the casino is drawn from outside only through its door: every casino-set mesh wholly inside the shell (and *-static merged meshes) is on the inside layer, and from the street a portal frustum through the door opening hides the ones it can't frame; NPC avatars inside the shell follow the same test. Anything new placed inside the shell must be enclosed by town-exterior.ts's walls and roof.
 
 ## 0026 Leftovers round 2 (ticket Z10)
 - 2026-12-11: backed against a wall on foot, the camera swings along the wall to the side with more room instead of rising over your head and looking straight down (that stays only for a corner with no room either way). Considered: a shorter boom plus hiding your own body (a first-person view in a third-person game).
