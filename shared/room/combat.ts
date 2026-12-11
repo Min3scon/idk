@@ -51,7 +51,8 @@ export type CombatServerMsg =
 /** In the welcome's room state, for late joiners. */
 export interface CombatPublic { held: Record<string, WeaponId>; downed: Record<string, number>; /** Non-weapon items in hand. */ items?: Record<string, ItemId> }
 
-/** Set by a ?debug=1 host page: allows debug_give. Never set on the Node server. */
+/** Set by a ?debug=1 page: allows debug_give / debug_stars from the host player only (AC1: a P2P host can cheat its
+ *  own game anyway; joiners never). Never set on the Node server. */
 export const COMBAT_DEBUG = { on: false };
 /** Muzzle vs the host's copy of the shooter (lag, shoulder offset). */
 const ORIGIN_SLACK = 3;
@@ -118,7 +119,7 @@ export class CombatModule implements RoomModule {
     const now = this.api.now();
     switch (msg.t) {
       case "debug_give":
-        if (!COMBAT_DEBUG.on) return this.api.error(p.id, "Weapons come from gun shops");
+        if (!COMBAT_DEBUG.on || p.id !== this.api.hostId()) return this.api.error(p.id, "Weapons come from gun shops");
         if (msg.item === "armour") f.armour = MAX_ARMOUR;
         else this.api.mod<InventoryModule>("inventory")?.debugGive(p, msg.item, msg.n);
         return this.sendArsenal(p);

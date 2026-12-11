@@ -104,7 +104,8 @@ export const quant = (v: number) => Math.round(v * 100) / 100;
 export const strip = (s: unknown, max: number): string | null => {
   if (typeof s !== "string") return null;
   // eslint-disable-next-line no-control-regex
-  const t = s.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").trim();
+  // AC1: no markup from players anywhere (names, chat, potion names): < > become look-alike quotes, so "<3" still reads.
+  const t = s.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").replace(/</g, "‹").replace(/>/g, "›").trim();
   return t.length >= 1 && t.length <= max ? t : null;
 };
 
