@@ -457,6 +457,7 @@ export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings
   function close() {
     if (!open) return;
     open = false;
+    if (screen.contains(document.activeElement)) (document.activeElement as HTMLElement).blur(); // or the game's keys stay off
     hudFlags.selfie = false;
     frame.classList.remove("on");
     ctx.modalOpen = false;
@@ -465,12 +466,20 @@ export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings
   openFn = openPhone;
   closeFn = close;
   refresh = () => { if (open && (at.app === "messages" || at.app === "thread" || at.app === "home")) render(); };
-  /** The crew bank moved (state): redraw its app, unless you're typing an amount. */
-  const bankChanged = () => { if (open && (at.app === "bank" || at.app === "fizz") && !typing()) render(); };
+  /** The crew bank moved (state): redraw its app, keeping an amount you're typing (Q6 R12: it went stale instead). */
+  const bankChanged = () => {
+    if (!open || (at.app !== "bank" && at.app !== "fizz")) return;
+    const typed = typing() && screen.contains(document.activeElement) ? (document.activeElement as HTMLInputElement).value : null;
+    render();
+    const box = typed === null ? null : screen.querySelector("input");
+    if (box) { box.value = typed!; box.focus(); }
+  };
 
   const typing = () => { const a = document.activeElement; return !!a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA"); };
   window.addEventListener("keydown", (e) => {
     if (open && e.code === "Backspace" && !typing()) { e.preventDefault(); back(); }
+    // The game's keys skip text boxes, but P and Esc can't go into the bank's number box: put the phone away (Q6 R12)
+    if (open && (e.code === "KeyP" || e.code === "Escape") && !e.repeat && (document.activeElement as HTMLInputElement | null)?.type === "number" && screen.contains(document.activeElement)) { e.preventDefault(); close(); }
   });
 
   let lastMinute = "";
