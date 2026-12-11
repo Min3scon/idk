@@ -22,6 +22,7 @@ import type { TablesModule } from "./tables";
 import type { CarsModule } from "./cars";
 import type { NpcsModule } from "./npcs";
 import type { ScuffleModule } from "./scuffle";
+import type { CurfewModule } from "./curfew";
 
 export type HitPart = "head" | "body";
 
@@ -43,7 +44,7 @@ export type CombatServerMsg =
   | { t: "boom"; by: string; x: number; y: number; z: number; r: number }
   | { t: "revived"; id: string; by: string; hp: number }
   /** Not revived in time: wakes at the nearest hospital. */
-  | { t: "wasted"; id: string; x: number; z: number }
+  | { t: "wasted"; id: string; x: number; z: number; why?: string }
   /** What a player is holding (for their avatar on everyone's screen): a weapon, or with fists any other item in hand. */
   | { t: "held"; id: string; weapon: WeaponId; item?: ItemId }
   /** Your health and the gun in your hands (guns: [] when empty-handed), after every change. Ownership is the inventory. */
@@ -63,7 +64,14 @@ const HOSPITALS = PLACES.filter((p) => p.kind === "hospital").map((p) => p.door)
 const MSGS = new Set<string>(["shoot", "reload", "revive", "debug_give"]);
 
 /** guns: fire-rate clocks and reloads per weapon kind (the rounds themselves live in the inventory). */
-interface Fighter { hp: number; armour: number; held: WeaponId; item?: ItemId | null; guns: Partial<Record<WeaponId, Gun>>; downedUntil: number; reviving: string | null; reviveStart: number }
+interface Fighter { hp: number; armour: number; held: WeaponId; item?: ItemId | null; guns: Partial<Record<WeaponId, Gun>>; downedUntil: number; reviving: string | null; reviveStart: number; /** What knocked them down (said on WASTED). */ why?: string }
+
+/** "Ben's pistol", "Dan's car" (a fists hit with blast is a car), "a passing car", "an explosion". */
+export function hitBy(who: string, weapon: WeaponId, blast: boolean): string {
+  const what = weapon === "fists" ? (blast ? "car" : "fists") : WEAPON[weapon]?.name.toLowerCase() ?? weapon;
+  if (who) return `${who === "their own" ? who : who + "'s"} ${what}`;
+  return weapon === "fists" ? (blast ? "a passing car" : "a punch") : blast ? "an explosion" : `a stray ${what}`;
+}
 
 export class CombatModule implements RoomModule {
   name = "combat";
@@ -291,15 +299,18 @@ export class CombatModule implements RoomModule {
   }
 
   /** The one damage path for players: bullets, swings, blasts and punches (scuffle.ts). */
-  damage(v: Player, amount: number, by: Player | null, weapon: WeaponId, part: HitPart = "body", dx = 0, dz = 0, blast = false) {
+  /** why: what hit them, for the feed and the WASTED card ("a passing car", "Officer Biscuits' pistol"); the default
+   *  comes from by and weapon (Q5 #9: a bystander went to hospital and nothing said why). */
+  damage(v: Player, amount: number, by: Player | null, weapon: WeaponId, part: HitPart = "body", dx = 0, dz = 0, blast = false, why?: string) {
     const f = this.f.get(v.id);
     if (!f || f.downedUntil || inVehicle(v) || !(amount > 0)) return; // in a car you are safe (a wreck throws you out before its blast)
     ({ hp: f.hp, armour: f.armour } = applyDamage(f.hp, f.armour, amount));
     if (f.hp <= 0) {
       f.downedUntil = this.api.now() + DOWNED_MS;
       f.reviving = null;
+      f.why = why ?? hitBy(by && by !== v ? by.name : by ? "their own" : "", weapon, blast);
       this.api.mod<TablesModule>("tables")?.standUp(v);
-      this.api.send(null, { t: "feed", text: by === v ? `${v.name} flattened themselves!` : by ? `${by.name} flattened ${v.name}!` : `${v.name} got flattened!`, kind: "danger" });
+      this.api.send(null, { t: "feed", text: by === v ? `${v.name} flattened themselves!` : `${v.name} got flattened by ${f.why}!`, kind: "danger" });
     }
     this.api.send(null, { t: "hurt", kind: "player", id: v.id, by: by?.id ?? "", weapon, hp: Math.ceil(f.hp), armour: Math.ceil(f.armour), part, dx, dz, downedUntil: f.downedUntil, ...(blast ? { blast: true } : {}) });
   }
@@ -342,7 +353,9 @@ export class CombatModule implements RoomModule {
     let best = HOSPITALS[0] ?? { x: 0, z: 0 };
     for (const d of HOSPITALS) if (Math.hypot(d.x - p.x, d.z - p.z) < Math.hypot(best.x - p.x, best.z - p.z)) best = d;
     // Cash drops where they fell (economy.wasted), then they wake at the hospital. Items are kept (DECISIONS 0012).
-    this.api.mod<EconomyModule>("economy")?.wasted?.(p.id);
+    const why = f.why ?? "a nasty fall";
+    f.why = undefined;
+    this.api.mod<EconomyModule>("economy")?.wasted?.(p.id, why);
     this.api.mod<WantedModule>("wanted")?.clear(p.id);
     Object.assign(f, { hp: MAX_HP, armour: 0, downedUntil: 0, reviving: null });
     p.x = best.x;
@@ -350,7 +363,8 @@ export class CombatModule implements RoomModule {
     p.lastMoveAt = now;
     p.anim = "idle";
     if (p.koUntil) this.api.mod<ScuffleModule>("scuffle")?.wake(p); // knocked out as well: wake at the hospital
-    this.api.send(null, { t: "wasted", id: p.id, x: p.x, z: p.z });
-    this.api.send(null, { t: "feed", text: `${p.name} got WASTED (mostly just embarrassed)`, kind: "danger" });
+    this.api.mod<CurfewModule>("curfew")?.released(p.id); // not stopped on the hospital steps at night
+    this.api.send(null, { t: "wasted", id: p.id, x: p.x, z: p.z, why });
+    this.api.send(null, { t: "feed", text: `${p.name} got WASTED by ${why} (mostly just embarrassed)`, kind: "danger" });
   }
 }

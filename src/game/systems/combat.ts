@@ -612,7 +612,7 @@ export const combatSystem: System = {
       (m.id === ctx.net.myId ? ctx.myAvatar : ctx.avatarOf(m.id))?.setHeld(heldItem(m.weapon, m.item));
     }
     else if (m.t === "revived") { upAgain(m.id); if (m.id === ctx.net.myId) { hp = m.hp; ctx.toast("Back on your feet!"); } }
-    else if (m.t === "wasted") { upAgain(m.id, m.x, m.z); if (m.id === ctx.net.myId) { hp = MAX_HP; armour = 0; hud.wasted(); } }
+    else if (m.t === "wasted") { upAgain(m.id, m.x, m.z); if (m.id === ctx.net.myId) { hp = MAX_HP; armour = 0; hud.wasted(m.why); } }
     else if (m.t === "busted" && m.id === ctx.net.myId) hud.busted(m.fine, m.took);
     else if (m.t === "escaped" && m.id === ctx.net.myId) hud.escaped(m.stars, m.bonus);
     else if (m.t === "welcome") onWelcome(m);

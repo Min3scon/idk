@@ -202,14 +202,14 @@ export class EconomyModule implements RoomModule {
   // ---- hooks other modules call ----
 
   /** Killed: drop 10% of cash where they fell; anyone can grab it (pickup) for 60 s. */
-  wasted(pid: string) {
+  wasted(pid: string, why = "") {
     const p = this.api.player(pid);
     const n = p ? Math.floor(p.cash * WASTED_DROP) : 0;
     if (!p || !n) return;
     p.cash -= n;
     const id = "m" + this.nextPickup++;
     this.pickups.set(id, { id, x: p.x, z: p.z, amount: n, until: this.api.now() + PICKUP_MS });
-    this.changed(p, -n, "wasted");
+    this.changed(p, -n, why ? `Wasted by ${why}: dropped where you fell` : "wasted");
   }
 
   /** Cash on the ground at (x, z) that anyone can grab for PICKUP_MS (ROB1: a mugged wallet, spilled pockets). */
