@@ -140,10 +140,11 @@ export class CrewModule implements RoomModule {
   }
 
   /** Called for joins and reconnects alike; someone who dropped while riding in the Rover (a reconnect: no onJoin) is
-   *  put back aboard while it still has a driver. Anyone else reappears where they were. */
+   *  put back aboard, wherever it went (their stale cabin spot is overwritten: the lobby only drops a gone rider while
+   *  someone else is aboard). Anyone else reappears where they were. */
   welcome(p: Player) {
-    const rode = this.riders.delete(p.id);
-    if (!this.fresh.delete(p.id) && rode && !p.inCar && !p.aboard && !p.realm && this.rolling()) this.toBoard.push(p.id);
+    const rode = this.riders.delete(p.id), rv = this.api.mod<CarsModule>("cars")?.rv();
+    if (!this.fresh.delete(p.id) && rode && rv && !rv.wreck && !p.inCar && !p.realm) this.toBoard.push(p.id);
     return {};
   }
 
@@ -152,7 +153,7 @@ export class CrewModule implements RoomModule {
       const lobby = this.api.mod<LobbyModule>("lobby");
       for (const id of this.toBoard.splice(0)) {
         const p = this.api.player(id);
-        if (p?.connected && !p.aboard && !p.inCar) lobby.board(p, RV_IN);
+        if (p?.connected && !p.inCar) lobby.board(p, RV_IN);
       }
     }
     for (const [id, at] of this.hand) if (now - at > HIGH_FIVE_MS) this.hand.delete(id);

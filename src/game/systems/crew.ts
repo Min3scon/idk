@@ -205,8 +205,9 @@ function catchUp(m: Extract<ServerMsg, { t: "welcome" }>) {
   if (st.phase !== "playing") return;
   const crew = st.players.filter((p) => p.connected && p.id !== m.you);
   if (!crew.length) return;
-  const me = st.players.find((p) => p.id === m.you);
-  const near = me ? crew.map((p) => `${p.name}${Math.hypot(p.x - me.x, p.z - me.z) < 30 ? " (right here)" : ""}`) : crew.map((p) => p.name);
+  // "right here" from where everyone is drawn now: a rider put back in the van has a stale spot in the welcome
+  const here = (id: string) => { const p = ctx.avatarOf(id)?.root.position; return !!p && Math.hypot(p.x - ctx.me.x, p.z - ctx.me.z) < 30; };
+  const near = crew.map((p) => `${p.name}${here(p.id) ? " (right here)" : ""}`);
   const el = document.createElement("div");
   el.className = "crew-card";
   el.innerHTML = `<h3>You're in the crew!</h3><p class="who"></p><p class="money"></p><p class="tips"><kbd>Z</kbd> ping &nbsp; <kbd>B</kbd> emotes &nbsp; work near a crewmate for a <b>crew bonus</b></p>`;
@@ -225,7 +226,7 @@ function onMessage(m: ServerMsg) {
   switch (m.t) {
     case "welcome":
       while (marks.length) dropMark(0);
-      if (m.serverTime) catchUp(m);
+      if (m.serverTime) setTimeout(() => catchUp(m), 1200); // after the first snapshots (and a ride back into the van)
       return;
     case "mark": return addMark(m);
     case "pose":
