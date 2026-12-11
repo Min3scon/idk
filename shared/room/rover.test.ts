@@ -27,6 +27,11 @@ function setup() {
   return {
     room, sent,
     advance: (ms: number) => { t += ms; room.tick(); },
+    /** Drive the car id is driving to (x, z) at a legal 18 m/s (AC1: the host refuses teleports). */
+    drive: (id: string, x: number, z: number, ry = 0) => {
+      const c = room.fullState().cars.find((k) => k.driver === id)!, n = Math.ceil(Math.hypot(x - c.x, z - c.z) / 9);
+      for (let i = 1; i <= n; i++) { t += 500; room.tick(); room.handle(id, { t: "car_move", x: c.x + ((x - c.x) * i) / n, z: c.z + ((z - c.z) * i) / n, ry, speed: 0 }); }
+    },
     rv: () => room.fullState().cars.find((c) => c.id === RV_ID)!,
     me: (id: string) => room.fullState().players.find((p) => p.id === id)!,
     place: (id: string, x: number, z: number) => Object.assign(players.get(id)!, { x, z }),
@@ -211,8 +216,7 @@ test("crew inside the Rover keep it where it was parked", () => {
   const a = s.room.join("s", join("Al"))!;
   s.room.handle(a, { t: "start" });
   s.room.handle(a, { t: "car_enter", car: RV_ID });
-  s.advance(20_000);
-  s.room.handle(a, { t: "car_move", x: RV_SPOT.x + 600, z: RV_SPOT.z, ry: 0, speed: 0 });
+  s.drive(a, RV_SPOT.x + 600, RV_SPOT.z);
   s.room.handle(a, { t: "car_exit" });
   assert.ok(s.aboard(a), "stood up into the cabin");
   s.advance(0);
@@ -224,8 +228,7 @@ test("the Rover stays where it was parked while the crew is far away (wasted, at
   const a = s.room.join("s", join("Al"))!;
   s.room.handle(a, { t: "start" });
   s.room.handle(a, { t: "car_enter", car: RV_ID });
-  s.advance(20_000);
-  s.room.handle(a, { t: "car_move", x: RV_SPOT.x + 600, z: RV_SPOT.z, ry: 0, speed: 0 });
+  s.drive(a, RV_SPOT.x + 600, RV_SPOT.z);
   s.room.handle(a, { t: "car_exit" });
   s.place(a, RV_SPOT.x + 2600, RV_SPOT.z);
   s.advance(0);
@@ -343,9 +346,8 @@ test("reload / host migration: the Rover stays where the crew left it (heading, 
   assert.ok(bought, "bought a car");
   s.place(a, RV_SPOT.x, RV_SPOT.z);
   s.room.handle(a, { t: "car_enter", car: RV_ID });
-  s.advance(10_000);
   const far = { x: RV_SPOT.x + 150, z: RV_SPOT.z + 20, ry: 1.2 };
-  s.room.handle(a, { t: "car_move", ...far, speed: 0 });
+  s.drive(a, far.x, far.z, far.ry);
   (s.room as unknown as { modules: { name: string; damage?(id: string, n: number, by: null): void }[] }).modules.find((m) => m.name === "cars")!.damage!(RV_ID, carSpec("rv")!.hp - 40, null);
   const before = s.rv();
   assert.ok(before.hp !== undefined && before.hp < 100, "the Rover took a knock");
