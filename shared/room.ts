@@ -275,6 +275,9 @@ export class Room {
       return;
     }
     const wasInBounds = p.x >= b.minX - 0.01 && p.x <= b.maxX + 0.01 && p.z >= b.minZ - 0.01 && p.z <= b.maxZ + 0.01;
+    // Z19: moved out of a building by the host (wasted, busted...) and not let go yet: a late step from inside it must
+    // not pull them back in (interiors' tick lets them go).
+    if (p.realm && !wasInBounds) return this.o.send(p.id, { t: "player", player: pub(p) });
     const elapsed = Math.max(now - p.lastMoveAt, 1) / 1000;
     const dist = Math.hypot(nx - p.x, nz - p.z);
     // Walking is 4.6–5 units/s. AC1: a distance credit (refills at MAX_SPEED, holds MOVE_SLACK_S of it) absorbs jitter,

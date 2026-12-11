@@ -3,7 +3,7 @@
 // and leaving by the door. The host (shared/room/interiors.ts) decides; this only asks and shows.
 
 import { BoxGeometry, InstancedMesh, Matrix4, Quaternion, Vector3 } from "three";
-import { DOORS, ENTER_RANGE, SEARCH_MS, SEARCH_RANGE, interiorFor, type Container, type Interior } from "../../../shared/interiors";
+import { DOORS, ENTER_RANGE, SEARCH_MS, SEARCH_RANGE, interiorFor, slotOf, type Container, type Interior } from "../../../shared/interiors";
 import { timeOfDay } from "../../../shared/room/clock";
 import { lootedSound, playSample, searchSound } from "../../audio/samples";
 import { playSound } from "../../ui/sounds";
@@ -146,6 +146,13 @@ export const interiorsSystem: System = {
     void now;
   },
   onMessage(m) {
+    if (m.t === "welcome") {
+      // Z19: a new host (or a reload the host hadn't noticed yet) may have me somewhere other than the room on my
+      // screen: follow it, else I'm walled into a room nobody else has, or clamped from an interior slot out to sea.
+      const p = m.state.players.find((q) => q.id === m.you), b = p ? slotOf(p.x, p.z) : -1;
+      if (p && b !== interiorStats.inside) interiorsSystem.onMessage!(b >= 0 ? { t: "interior", ev: "enter", building: b, x: p.x, z: p.z, looted: [] } : { t: "interior", ev: "exit", building: interiorStats.inside, x: p.x, z: p.z, ry: p.ry });
+      return;
+    }
     if (m.t !== "interior") return;
     const { me, world } = ctx;
     switch (m.ev) {
