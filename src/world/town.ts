@@ -6,7 +6,7 @@
 import {
   Box3, BufferGeometry, CanvasTexture, Color, DirectionalLight, DoubleSide, DynamicDrawUsage, 
   Euler, Fog, Frustum, Group, HemisphereLight, InstancedBufferAttribute, InstancedMesh, Light, Material, Matrix4, Mesh,
-  MeshBasicMaterial, MeshToonMaterial, PerspectiveCamera, PlaneGeometry, Quaternion, RepeatWrapping, Scene, SRGBColorSpace,
+  MeshBasicMaterial, MeshToonMaterial, PerspectiveCamera, PlaneGeometry, Quaternion, RepeatWrapping, Scene, Sphere, SRGBColorSpace,
   Texture, Vector3,
 } from "three";
 import {
@@ -445,51 +445,52 @@ class Rec {
 }
 
 const I = 19; // floats per recorded instance: matrix (16) + linear rgb (3)
-/** One InstancedMesh shared by every chunk; a built chunk takes a block of slots and gives it back when freed. */
+/** A chunk's instances in one pool (matrices and linear colours), and whether its chunk is drawn now. */
+type Hold = { m: Float32Array; c: Float32Array; on: boolean };
+/** One InstancedMesh shared by every chunk. Each built chunk holds its instances here; pack() writes only the chunks that
+ *  are drawn (in view or near the camera) to the front of the buffer, so chunks behind you cost nothing (Z13). */
 class Pool {
   mesh!: InstancedMesh;
   total = 0; // instances on the whole map
-  /** false while only the kit LOD uses it: only near chunks take slots, so a share of the map total is enough. */
+  /** false while only the kit LOD uses it: only near chunks hold it, so a share of the map total is enough. */
   full = false;
-  private top = 0; private free: number[] = []; // [start, len] pairs below top
+  private held = new Set<Hold>(); private dirty = false;
   constructor(readonly geo: BufferGeometry, readonly mat: Material) {}
   init(root: Group, name: string) {
-    // shortcut: fixed capacity with 50% slack for fragmentation; alloc refuses (props missing) if it ever runs out
-    // shortcut: kit-only pools get 35% of the map total (peak seen ~19% in old town at 90 m); alloc warns if it ever runs out
-    const cap = Math.ceil(this.total * (this.full ? 1.5 : 0.35)) + 64;
+    // shortcut: fixed capacity (prop pools: the whole map; kit-only pools: 35%, peak seen ~19% in old town at 90 m); pack warns and drops the rest if it ever runs out
+    const cap = Math.ceil(this.total * (this.full ? 1 : 0.35)) + 64;
     const m = this.mesh = new InstancedMesh(this.geo, this.mat, cap);
-    m.instanceMatrix.setUsage(DynamicDrawUsage); (m.instanceMatrix.array as Float32Array).fill(0);
+    m.instanceMatrix.setUsage(DynamicDrawUsage);
     m.instanceColor = new InstancedBufferAttribute(new Float32Array(cap * 3), 3).setUsage(DynamicDrawUsage);
-    m.frustumCulled = false; m.matrixAutoUpdate = false; m.name = name;
-    this.sync(); root.add(m);
+    m.frustumCulled = false; m.matrixAutoUpdate = false; m.name = name; m.count = 0; m.visible = false;
+    root.add(m);
   }
-  alloc(n: number): number {
-    for (let i = 0; i < this.free.length; i += 2) if (this.free[i + 1] >= n) {
-      const s = this.free[i]; this.free[i] += n; this.free[i + 1] -= n;
-      if (this.free[i + 1] === 0) this.free.splice(i, 2);
-      return s;
-    }
-    if (this.top + n > this.mesh.instanceMatrix.count) { console.warn("town prop pool full", this.mesh.name); return -1; }
-    const s = this.top; this.top += n; this.sync(); return s;
-  }
-  write(at: number, data: number[]) {
-    const M = this.mesh.instanceMatrix, C = this.mesh.instanceColor!, ma = M.array as Float32Array, ca = C.array as Float32Array, n = data.length / I;
+  hold(data: number[]): Hold {
+    const n = data.length / I, h: Hold = { m: new Float32Array(n * 16), c: new Float32Array(n * 3), on: true };
     for (let i = 0; i < n; i++) {
-      for (let j = 0; j < 16; j++) ma[(at + i) * 16 + j] = data[i * I + j];
-      for (let j = 0; j < 3; j++) ca[(at + i) * 3 + j] = data[i * I + 16 + j];
+      for (let j = 0; j < 16; j++) h.m[i * 16 + j] = data[i * I + j];
+      for (let j = 0; j < 3; j++) h.c[i * 3 + j] = data[i * I + 16 + j];
     }
-    M.addUpdateRange(at * 16, n * 16); M.needsUpdate = true; C.addUpdateRange(at * 3, n * 3); C.needsUpdate = true;
+    this.held.add(h); this.dirty = true;
+    return h;
   }
-  release(at: number, n: number) {
-    const M = this.mesh.instanceMatrix;
-    (M.array as Float32Array).fill(0, at * 16, (at + n) * 16); M.addUpdateRange(at * 16, n * 16); M.needsUpdate = true;
-    this.free.push(at, n);
-    for (let i = 0; i < this.free.length;) { // hand blocks at the top back so the draw count shrinks
-      if (this.free[i] + this.free[i + 1] === this.top) { this.top = this.free[i]; this.free.splice(i, 2); i = 0; } else i += 2;
+  release(h: Hold) { if (this.held.delete(h) && h.on) this.dirty = true; }
+  show(h: Hold, on: boolean) { if (h.on !== on) { h.on = on; this.dirty = true; } }
+  /** After the chunks' show() calls of this frame: rewrite the buffer if what is drawn changed. */
+  pack() {
+    if (!this.dirty) return;
+    this.dirty = false;
+    const M = this.mesh.instanceMatrix, C = this.mesh.instanceColor!, ma = M.array as Float32Array, ca = C.array as Float32Array;
+    let n = 0;
+    for (const h of this.held) {
+      if (!h.on) continue;
+      const k = h.c.length / 3;
+      if (n + k > M.count) { console.warn("town prop pool full", this.mesh.name); break; }
+      ma.set(h.m, n * 16); ca.set(h.c, n * 3); n += k;
     }
-    this.sync();
+    if (n) { M.clearUpdateRanges(); M.addUpdateRange(0, n * 16); M.needsUpdate = true; C.clearUpdateRanges(); C.addUpdateRange(0, n * 3); C.needsUpdate = true; }
+    this.mesh.count = n; this.mesh.visible = n > 0;
   }
-  private sync() { this.mesh.count = this.top; this.mesh.visible = this.top > 0; }
 }
 
 const _m = new Matrix4(), _q = new Quaternion(), _e = new Euler(), _p = new Vector3(), _s = new Vector3(), _c = new Color();
@@ -514,10 +515,14 @@ class PropSink {
   quad() { throw new Error("props are primitives only"); }
 }
 
-type Slot = { pool: Pool; at: number; n: number };
+type Slot = { pool: Pool; h: Hold; cell: number };
 /** flat: ground + roads + road marks in one mesh, the marks last (from vertex marksAt) so far chunks can drop them. */
-interface Built { meshes: Mesh[]; slots: Slot[]; seen: number; near: boolean; kitSlots: Slot[]; nearMesh?: Mesh; farMesh?: Mesh; flat?: Mesh; marksAt: number; marksOff?: boolean }
+/** cellPad/cellTop: per prop cell, the biggest instance radius and the highest point, so its culling box holds every instance. */
+interface Built { meshes: Mesh[]; slots: Slot[]; seen: number; near: boolean; kitSlots: Slot[]; cellPad: Float32Array; cellTop: Float32Array; nearMesh?: Mesh; farMesh?: Mesh; flat?: Mesh; marksAt: number; marksOff?: boolean }
 const BUDGET_MS = 3, LRU_SPARE = 12;
+/** Pooled props are culled in cells of CELL m (CN x CN per chunk): a chunk is too coarse, most of one near you is behind you. */
+const CELL = 32, CN = CHUNK / CELL;
+const cellOf = (d: number) => Math.min(CN - 1, Math.max(0, Math.floor(d / CELL)));
 /** Chunks this close (m, to their square) show the building kit; the rest the old boxes. Out again past NEAR + 32. */
 const NEAR = { high: 90, low: 40, strip: 60, soft: 12 };
 /** Road marks are not drawn on chunks further than this (m): they would z-fight the road and are too thin to read. */
@@ -704,14 +709,15 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
   const sale = kitGeo?.forsale.opaque ? new InstancedMesh(kitGeo.forsale.opaque, kitMat, LISTINGS.length) : null;
   const saleAt = LISTINGS.map((l) => { const c = Math.cos(l.door.ry), s = Math.sin(l.door.ry); return new Matrix4().compose(_p.set(l.door.x + c * 2.6, 0, l.door.z - s * 2.6), _q.setFromEuler(_e.set(0, l.door.ry, 0)), _s.set(1, 1, 1)); });
   let sold = new Set<string>(), saleX = 0, saleZ = 0;
+  const saleOn = new Uint8Array(LISTINGS.length).fill(1); // in view (cull() below)
   const placeSale = () => { // unsold signs packed first (count skips the rest); the software tier only near ones
     if (!sale) return;
     let n = 0;
-    LISTINGS.forEach((l, i) => { const e = saleAt[i].elements; if (!sold.has(l.id) && (!soft.on || Math.hypot(e[12] - saleX, e[14] - saleZ) < PROPS_SOFT)) sale.setMatrixAt(n++, saleAt[i]); });
+    LISTINGS.forEach((l, i) => { const e = saleAt[i].elements; if (saleOn[i] && !sold.has(l.id) && (!soft.on || Math.hypot(e[12] - saleX, e[14] - saleZ) < PROPS_SOFT)) sale.setMatrixAt(n++, saleAt[i]); });
     sale.count = n; sale.instanceMatrix.needsUpdate = true;
   };
   const setSold = (owned: Iterable<string>) => { sold = new Set(owned); placeSale(); };
-  if (sale) { sale.name = "town-forsale"; sale.frustumCulled = false; root.add(sale); setSold([]); }
+  if (sale) { sale.name = "town-forsale"; sale.frustumCulled = false; sale.geometry.computeBoundingSphere(); root.add(sale); setSold([]); }
 
   // ---- materials per chunk layer (shared by every chunk). Windows: lit share per building, all scaled by uNight.
   const bMat = vcToon({ map, emissiveMap: lit });
@@ -815,7 +821,7 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
         vb.defU = vb.defV = 0.01;
       }
     }
-    const out: Built = { meshes: [], slots: [], seen: 0, near: false, kitSlots: [], marksAt };
+    const out: Built = { meshes: [], slots: [], seen: 0, near: false, kitSlots: [], marksAt, cellPad: new Float32Array(CN * CN), cellTop: new Float32Array(CN * CN) };
     for (let l = 0; l < LAYERS; l++) {
       if (l < L_MARKS || vbs[l].empty) continue; // the flat VB is built once, as the marks layer
       const m = new Mesh(vbs[l].build(), layerMat[l]); // build() sets the bounding box: chunks are frustum culled
@@ -830,29 +836,37 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
     holdProps(out, key);
     return out;
   }
-  const nearProps: number[] = [];
-  /** Give a chunk's prop instances pool slots (b.slots empty); the software tier only those within PROPS_SOFT of the viewer. */
+  /** Hold a chunk's prop instances in their pools, one hold per cell (b.slots empty); the software tier only those within
+   *  PROPS_SOFT of the viewer. */
+  const cellData: (number[] | undefined)[] = [];
   function holdProps(b: Built, key: number, kit = false) {
     const s = srcs.get(key);
-    if (s) for (const [pool, all] of kit ? s.kit : s.props) {
-      let data = all;
-      if (soft.on) {
-        data = nearProps; data.length = 0;
-        for (let i = 0; i < all.length; i += I) if (Math.hypot(all[i + 12] - wx, all[i + 14] - wz) < PROPS_SOFT) for (let j = 0; j < I; j++) data.push(all[i + j]);
-        if (!data.length) continue;
+    if (!s) return;
+    const x0 = chunkX(key) * CHUNK, z0 = chunkZ(key) * CHUNK;
+    for (const [pool, all] of kit ? s.kit : s.props) {
+      if (!pool.geo.boundingSphere) pool.geo.computeBoundingSphere();
+      const gr = pool.geo.boundingSphere!.center.length() + pool.geo.boundingSphere!.radius;
+      cellData.length = 0;
+      for (let i = 0; i < all.length; i += I) {
+        const x = all[i + 12], y = all[i + 13], z = all[i + 14];
+        if (soft.on && Math.hypot(x - wx, z - wz) >= PROPS_SOFT) continue;
+        const c = cellOf(x - x0) + cellOf(z - z0) * CN;
+        const r = gr * Math.max(Math.hypot(all[i], all[i + 1], all[i + 2]), Math.hypot(all[i + 4], all[i + 5], all[i + 6]), Math.hypot(all[i + 8], all[i + 9], all[i + 10]));
+        b.cellPad[c] = Math.max(b.cellPad[c], r); b.cellTop[c] = Math.max(b.cellTop[c], y + r);
+        const d = (cellData[c] ??= []);
+        for (let j = 0; j < I; j++) d.push(all[i + j]);
       }
-      const n = data.length / I, at = pool.alloc(n);
-      if (at >= 0) { pool.write(at, data); (kit ? b.kitSlots : b.slots).push({ pool, at, n }); }
+      for (let c = 0; c < cellData.length; c++) if (cellData[c]) (kit ? b.kitSlots : b.slots).push({ pool, h: pool.hold(cellData[c]!), cell: c });
     }
   }
-  const dropProps = (b: Built) => { for (const s of [...b.slots, ...b.kitSlots]) s.pool.release(s.at, s.n); b.slots.length = b.kitSlots.length = 0; };
+  const dropProps = (b: Built) => { for (const s of [...b.slots, ...b.kitSlots]) s.pool.release(s.h); b.slots.length = b.kitSlots.length = 0; };
   /** Swap a chunk between the kit (near) and the old boxes (far): kit instances are taken or given back. */
   function setNear(key: number, b: Built, near: boolean) {
     if (near === b.near) return;
     b.near = near;
     if (b.nearMesh) b.nearMesh.visible = near;
     if (b.farMesh) b.farMesh.visible = !near;
-    if (!near) { for (const s of b.kitSlots) s.pool.release(s.at, s.n); b.kitSlots.length = 0; return; }
+    if (!near) { for (const s of b.kitSlots) s.pool.release(s.h); b.kitSlots.length = 0; return; }
     holdProps(b, key, true);
   }
   const nearOf = (k: number) => (high && STRIPPY.has(districtOf(chunkX(k) * CHUNK + CHUNK / 2, chunkZ(k) * CHUNK + CHUNK / 2)) ? NEAR.strip : nearDist);
@@ -867,8 +881,8 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
       root.remove(m); m.geometry.dispose();
       const i = blinks.indexOf(m); if (i >= 0) blinks.splice(i, 1);
     }
-    for (const s of b.slots) s.pool.release(s.at, s.n);
-    for (const s of b.kitSlots) s.pool.release(s.at, s.n);
+    for (const s of b.slots) s.pool.release(s.h);
+    for (const s of b.kitSlots) s.pool.release(s.h);
     built.delete(key);
   }
 
@@ -923,6 +937,36 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
     warm = false;
     stats.built = built.size;
   }
+  /** Z13: a cell's pooled props are drawn only while its box (grown by its biggest instance, up to its highest point) is
+   *  in view or the camera is within CULL_NEAR of it, so nothing pops; FOR SALE signs one by one. Pools rewrite only when
+   *  that changes. */
+  const CULL_NEAR = 8, sph = new Sphere(), cellOn = new Uint8Array(CN * CN);
+  let cx = 0, cz = 0;
+  const cullChunk = (b: Built, k: number) => {
+    const x0 = chunkX(k) * CHUNK, z0 = chunkZ(k) * CHUNK;
+    for (let c = 0; c < CN * CN; c++) {
+      const p = b.cellPad[c], ax = x0 + (c % CN) * CELL, az = z0 + Math.floor(c / CN) * CELL;
+      box.min.set(ax - p, -4 - p, az - p); box.max.set(ax + CELL + p, b.cellTop[c], az + CELL + p);
+      cellOn[c] = Math.hypot(Math.max(ax - cx, 0, cx - ax - CELL), Math.max(az - cz, 0, cz - az - CELL)) < CULL_NEAR || frustum.intersectsBox(box) ? 1 : 0;
+    }
+    for (const s of b.slots) s.pool.show(s.h, cellOn[s.cell] === 1);
+    for (const s of b.kitSlots) s.pool.show(s.h, cellOn[s.cell] === 1);
+  };
+  function cull() {
+    if (!cam) return;
+    cam.updateMatrixWorld();
+    frustum.setFromProjectionMatrix(pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    cx = cam.matrixWorld.elements[12]; cz = cam.matrixWorld.elements[14];
+    built.forEach(cullChunk);
+    for (const p of pools.values()) p.pack();
+    if (!sale) return;
+    let changed = false;
+    for (let i = 0; i < saleAt.length; i++) {
+      const v = frustum.intersectsSphere(sph.copy(sale.geometry.boundingSphere!).applyMatrix4(saleAt[i])) ? 1 : 0;
+      if (v !== saleOn[i]) { saleOn[i] = v; changed = true; }
+    }
+    if (changed) placeSale();
+  }
   function setDrawDistance(m: number) {
     drawDist = stats.drawDistance = m;
     // until update() gets the camera (camera.far unknown, main.ts uses 320) keep today's fog so the edge stays hidden
@@ -943,6 +987,7 @@ export function createTown(scene: Scene, quality: "low" | "high"): Town {
     update(t, dt, viewer, camera) {
       if (camera && camera !== cam) { cam = camera; setDrawDistance(drawDist); }
       stream(viewer.x, viewer.z);
+      cull();
       terrain.update(viewer.x, viewer.z, drawDist, terrainWarm); terrainWarm = false;
       // from deep inside the casino nothing of the town can be seen: skip drawing it all
       root.visible = !!outside || viewer.z > CASINO_DOOR.z - 14;
