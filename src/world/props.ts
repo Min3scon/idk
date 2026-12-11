@@ -1,5 +1,6 @@
 // Casino flavour: goofy NPCs and visual jokes. Everything is vertex-coloured and merged so the
 // whole file costs ~10 draw calls: one merged static mesh plus one or two meshes per animated NPC.
+import { screenClamp } from "../avatar/screen-clamp";
 import {
   BoxGeometry, BufferAttribute, BufferGeometry, Color, ConeGeometry, CylinderGeometry, Group, Matrix4, Mesh,
   Object3D, Quaternion, Scene, SphereGeometry, TorusGeometry, Vector3, Euler, CanvasTexture, Sprite, SpriteMaterial,
@@ -91,6 +92,7 @@ function makeBubble(parent: Object3D) {
   const tex = new CanvasTexture(canvas);
   const sprite = new Sprite(new SpriteMaterial({ map: tex, transparent: true, depthTest: false, toneMapped: false }));
   sprite.visible = false; sprite.renderOrder = 10; sprite.scale.set(2.2, 2.2 * 192 / 512, 1);
+  screenClamp(sprite, 110); // like the avatars': capped, and kept off the screen edges and the top HUD (Q4 R29)
   parent.add(sprite);
   let until = 0;
   return {
