@@ -24,7 +24,7 @@
 import { overlaps, type Collider } from "./colliders";
 import { ARENA, FLOOR } from "./layout";
 import { BEACH_NAMES, PLACE_NAMES, SHOP_NAMES, STREETS, STRIP_NAMES, TOWER_NAMES, WAREHOUSE_NAMES } from "./city/names";
-import { DECOR, PAD, WATER_BOXES, WORLD, decorRadius, desertWeight } from "./terrain";
+import { DECOR, PAD, WATER_BOXES, WATER_Y, WORLD, decorRadius, desertWeight, terrainY } from "./terrain";
 
 export interface Rect { minX: number; maxX: number; minZ: number; maxZ: number }
 export interface RoadSeg { ax: number; az: number; bx: number; bz: number; width: number; name: string }
@@ -95,6 +95,13 @@ export const CASINO_DOOR = { x: 0, halfWidth: 3, z: FLOOR.maxZ + 2.4 };
 const INDOOR: Rect = { minX: FLOOR.minX - 0.5, maxX: FLOOR.maxX + 0.5, minZ: FLOOR.minZ - 0.5, maxZ: CASINO_DOOR.z + 0.25 };
 export function isIndoors(x: number, z: number): boolean {
   return x > INDOOR.minX && x < INDOOR.maxX && z > INDOOR.minZ && z < INDOOR.maxZ;
+}
+/** Off the land (Z19): in the sea or a lake, or off the island (an interior slot's spot while not inside one). The pier
+ *  stands over the sea, so it counts as land. */
+export function offLand(x: number, z: number): boolean {
+  if (x < WORLD.minX || x > WORLD.maxX || z < WORLD.minZ || z > WORLD.maxZ) return true;
+  if (Math.abs(x) < 7 && z > SEA_Z - 8 && z < SEA_Z + 72) return false; // Lucky Pier (generateTown: PW 7, PEND SEA_Z + 72)
+  return terrainY(x, z) < WATER_Y;
 }
 /** Just outside the entrance, facing away from the casino (ry 0 = facing +Z). */
 export const CASINO_EXIT = { x: 0, z: 30, ry: 0 };

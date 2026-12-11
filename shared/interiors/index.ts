@@ -60,6 +60,21 @@ export function slotOf(x: number, z: number): number {
   const i = gx + gz * SLOT_COLS;
   return i < TOWN_BUILDINGS.length ? i : -1;
 }
+/** A spot inside an interior (its building's slot far off the map) is that building's front door: for the police,
+ *  the map and a crew put back after a host move. Anywhere else is itself. */
+export function street(x: number, z: number): { x: number; z: number } {
+  const d = x >= SLOT_X0 - 32 ? DOORS[slotOf(x, z)] : null;
+  return d ? { x: d.x, z: d.z } : { x, z };
+}
+/** Z19: where someone stuck off the land goes: the door of the interior slot they're at, else the nearest front door
+ *  (a street spot every building has), with its name for the "Washed up at ..." line. */
+export function safeSpot(x: number, z: number): { x: number; z: number; ry: number; name: string } {
+  const b = x >= SLOT_X0 - 32 ? slotOf(x, z) : -1;
+  let best = b >= 0 && DOORS[b] ? b : -1, bd = Infinity;
+  if (best < 0) DOORS.forEach((d, i) => { const dd = d ? Math.hypot(d.x - x, d.z - z) : Infinity; if (dd < bd) { bd = dd; best = i; } });
+  const d = DOORS[best]!;
+  return { x: d.x, z: d.z, ry: d.ry, name: interiorFor(best).name };
+}
 
 const RY = [0, Math.PI / 2, Math.PI, -Math.PI / 2];
 const FACE = [[0, 1], [1, 0], [0, -1], [-1, 0]] as const;
