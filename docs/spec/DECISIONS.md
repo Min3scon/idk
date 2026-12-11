@@ -11,6 +11,7 @@ slept; he was asked these in chat with these defaults.
 - 2026-12-11: the game keeps running behind Pause; being hurt there shows a red line over the menu instead of pausing the game. The phone and big map never open over Pause.
 - 2026-12-11: the HUD stays the top layer, but any HUD zone that would draw over an open panel hides until it closes (src/hud/hud.ts); short windows get a smaller minimap. Considered: drawing panels above the HUD (they'd cover the money and minimap the deals need, and every panel's z-index would change).
 - 2026-12-11: story scenes and the opening film hide the game HUD; the city is not drawn under the opaque opening card.
+
 ## 0027 Ghost players and draw cost (ticket Z13)
 - 2026-12-11: P2P keepalive: host and clients ping each other every 2 s and drop a channel silent for 10 s (src/net/p2p.ts keepAlive); a closing page sends "bye" so the drop is instant. A dropped player's slot frees at once (Room only counts connected players); a reload within 60 s gets the same player and spot, later the wallet comes back by player key. A client whose host goes silent takes the normal host-migration path. Considered: watching the WebRTC ICE state (PeerJS-only, and a hung tab keeps its ICE alive).
 - 2026-12-11: a full room shows a player card "This crew is full (8/8)" with Try again and Back; the join screen never shows developer wording (npm, server).
