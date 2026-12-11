@@ -23,7 +23,8 @@ let myStars = 0, siren: ReturnType<typeof startSiren> = null;
 export const wantedStars = () => myStars;
 /** Police cars I know about (from car messages), for the siren's distance. */
 const police = new Map<string, { x: number; z: number }>();
-let radioEl: HTMLDivElement | null = null, radioT = 0, t = 0;
+let radioEl: HTMLDivElement | null = null, subEl: HTMLElement | null = null, radioT = 0, radioOver = 0, t = 0;
+const RADIO_BOTTOM = "calc(var(--prompt-y, 108px) + 100px)";
 
 function makeHeli(): Group {
   const g = new Group();
@@ -50,7 +51,7 @@ function makeHeli(): Group {
 function radio(text: string) {
   if (!radioEl) {
     radioEl = document.createElement("div");
-    radioEl.style.cssText = "position:fixed;left:50%;bottom:calc(var(--prompt-y, 108px) + 100px);transform:translateX(-50%);z-index:31;pointer-events:none;max-width:70vw;padding:6px 14px;border-radius:10px;background:#1b0f2e;border:2px solid #3f7bff;color:#9fe8ff;font:700 15px system-ui,sans-serif;text-align:center;transition:opacity .4s,visibility .4s";
+    radioEl.style.cssText = "position:fixed;left:50%;bottom:" + RADIO_BOTTOM + ";transform:translateX(-50%);z-index:31;pointer-events:none;max-width:70vw;padding:6px 14px;border-radius:10px;background:#1b0f2e;border:2px solid #3f7bff;color:#9fe8ff;font:700 15px system-ui,sans-serif;text-align:center;transition:opacity .4s,visibility .4s";
     document.body.append(radioEl);
   }
   radioEl.textContent = `POLICE RADIO: ${text}`;
@@ -81,6 +82,14 @@ export const wantedSystem: System = {
     t += dt;
     // faded out AND hidden: a see-through line stayed in the page text for 15 minutes (Q4 R27)
     if (radioEl && radioT > 0 && (radioT -= dt) <= 0) { radioEl.style.opacity = "0"; radioEl.style.visibility = "hidden"; }
+    else if (radioEl && radioT > 0) { // a two-line story subtitle reached up under the radio line: sit on top of it (Z18)
+      subEl ??= document.querySelector<HTMLElement>(".hm-sub");
+      const top = Math.round(subEl?.classList.contains("on") ? subEl.getBoundingClientRect().top : innerHeight);
+      if (top !== radioOver) {
+        radioOver = top;
+        radioEl.style.bottom = top > innerHeight / 2 ? `max(${RADIO_BOTTOM}, ${innerHeight - top + 8}px)` : RADIO_BOTTOM;
+      }
+    }
     // The siren from the moment the police are sent: faint far off, loud as the nearest cruiser closes in.
     if (myStars > 0) {
       siren ??= startSiren("police");
