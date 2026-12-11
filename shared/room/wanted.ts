@@ -716,7 +716,8 @@ export class WantedModule implements RoomModule {
       const left = brake || u.off ? Math.hypot(tx - u.drive.x, tz - u.drive.z) : driveStep(this.roads(), u.drive, tx, tz, top, dt);
       cars.place(car.id, u.drive.x, u.drive.z, u.drive.ry, u.drive.speed);
       for (const n of cops) { n.x = u.drive.x; n.z = u.drive.z; n.ry = u.drive.ry; n.anim = "drive"; }
-      u.stuck = u.drive.speed < 0.5 && left > 25 ? u.stuck + dt : 0;
+      // Stopped short of every get-out distance below (the road ends 12-25 m from a robber standing still): get out (Z18).
+      u.stuck = u.drive.speed < 0.5 && left >= 10 ? u.stuck + dt : 0;
       const outNow = u.model !== "tank" && !u.leaving && ((chasing && !inVehicle(p!) && left < (Math.hypot(h!.vx, h!.vz) < 1 ? 12 : 25)) || (!chasing && left < 10) || u.stuck > 2);
       if (outNow) {
         u.foot = true;
