@@ -102,6 +102,10 @@ body #prompt.on, body #prompt:active { transform: translateX(-50%); }
   background: rgba(27, 15, 46, 0.8); font-size: 18px; font-weight: 700; line-height: 1.35; text-align: center;
 }
 .hm-sub.on { opacity: 1; visibility: visible; transform: translateX(-50%); transition: opacity 0.18s ease-out, transform 0.18s ease-out; }
+/* panels open from the bottom and middle: story lines go up top meanwhile, and any HUD zone still over a panel hides
+   (hud.ts marks it hm-under; Q5 R2/R18) */
+.hm.panel-open .hm-sub { bottom: auto; top: 64px; }
+.hm-under, .hm-under * { visibility: hidden !important; }
 .hm-sub b { color: var(--mustard); font-weight: 900; }
 
 /* ---- phone ---- */
@@ -336,3 +340,19 @@ body:has(.tp-panel, .mp-panel, .hp-panel, .pk-panel, .lm-screen) .hm-fps { visib
 body:has(.tp-panel, .mp-panel, .hp-panel, .pk-panel) #toasts { left: 20px; top: auto; bottom: 20px; transform: none; justify-items: start; max-width: 320px; }
 /* ...and so does the feed (dealer lines, crew news): up to the top-left corner, clear of every panel */
 body:has(.tp-panel, .mp-panel, .hp-panel, .pk-panel) .hm-left { top: 64px; bottom: auto; max-height: min(230px, calc(100vh - 560px)); }
+/* short windows (960x540, 640x360): a smaller minimap so it stays clear of the mission card top left (Q5 R2) */
+@media (max-height: 600px) {
+  .hm-mapbox, .hm-mini { width: 128px; height: 128px; }
+  .hm-mapbox { left: 12px; bottom: 12px; }
+  .hm-street { left: 12px; bottom: 150px; }
+  .hm-street b { font-size: var(--t-s); }
+  .hm-left { left: 12px; bottom: 196px; max-height: calc(100vh - 196px - 150px); }
+}
+/* 640x360: smaller still, and a wider, smaller-type mission card that stays one short block above the street name */
+@media (max-height: 420px) {
+  .hm-mapbox, .hm-mini { width: 96px; height: 96px; }
+  .hm-street { bottom: 116px; }
+  .hm-goal { max-width: 300px; }
+  .hm-goal div { font-size: var(--t-s); }
+  .hm-sub { font-size: 14px; max-width: 70vw; }
+}
