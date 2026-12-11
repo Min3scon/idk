@@ -48,11 +48,12 @@ function makeHeli(): Group {
 function radio(text: string) {
   if (!radioEl) {
     radioEl = document.createElement("div");
-    radioEl.style.cssText = "position:fixed;left:50%;bottom:calc(var(--prompt-y, 108px) + 100px);transform:translateX(-50%);z-index:31;pointer-events:none;max-width:70vw;padding:6px 14px;border-radius:10px;background:#1b0f2e;border:2px solid #3f7bff;color:#9fe8ff;font:700 15px system-ui,sans-serif;text-align:center;transition:opacity .4s";
+    radioEl.style.cssText = "position:fixed;left:50%;bottom:calc(var(--prompt-y, 108px) + 100px);transform:translateX(-50%);z-index:31;pointer-events:none;max-width:70vw;padding:6px 14px;border-radius:10px;background:#1b0f2e;border:2px solid #3f7bff;color:#9fe8ff;font:700 15px system-ui,sans-serif;text-align:center;transition:opacity .4s,visibility .4s";
     document.body.append(radioEl);
   }
   radioEl.textContent = `POLICE RADIO: ${text}`;
   radioEl.style.opacity = "1";
+  radioEl.style.visibility = "visible";
   radioT = 4.5;
 }
 
@@ -76,7 +77,8 @@ export const wantedSystem: System = {
   init(c) { ctx = c; WANTED_CAPS.low = c.quality === "low"; }, // a low-preset host sends fewer cop cars
   update(dt, now) {
     t += dt;
-    if (radioEl && radioT > 0 && (radioT -= dt) <= 0) radioEl.style.opacity = "0";
+    // faded out AND hidden: a see-through line stayed in the page text for 15 minutes (Q4 R27)
+    if (radioEl && radioT > 0 && (radioT -= dt) <= 0) { radioEl.style.opacity = "0"; radioEl.style.visibility = "hidden"; }
     // The siren from the moment the police are sent: faint far off, loud as the nearest cruiser closes in.
     if (myStars > 0) {
       siren ??= startSiren("police");

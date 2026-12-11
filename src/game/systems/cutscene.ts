@@ -55,10 +55,11 @@ export function playFilm(done: () => void): void {
   warmed = false;
   onDone = done;
   view.on = true;
+  document.body.classList.add("hm-film-on"); // the HUD (GPS banner, money, goal) stays off the bars (Q4 R30)
   space = paused = false;
   addEventListener("keydown", onKey, true);
   addEventListener("keyup", onKey, true);
-  if (ctx.params.has("debug")) Object.assign(window, { __film: { seek: (t: number) => film?.seek(t), pause: (p: boolean) => (paused = p), t: () => film?.player.t, shots: () => film?.shots.map((x) => [x.at, x.name]), who: () => film?.who(), again: () => { if (!film) playFilm(done); } } });
+  if (ctx.params.has("debug")) Object.assign(window, { __film: { seek: (t: number) => film?.seek(t), pause: (p: boolean) => (paused = p), t: () => film?.player.t, frame: () => film?.frame, shots: () => film?.shots.map((x) => [x.at, x.name]), who: () => film?.who(), again: () => { if (!film) playFilm(done); } } });
 }
 
 /** Crew names and looks, you first (you star). */
@@ -85,6 +86,7 @@ export function playScene(id: SceneId, ago: number, h: { votes(): [number, numbe
   warmed = true;
   onDone = done;
   view.on = true;
+  document.body.classList.add("hm-film-on"); // the HUD (GPS banner, money, goal) stays off the bars (Q4 R30)
   space = paused = false;
   addEventListener("keydown", onKey, true);
   addEventListener("keyup", onKey, true);
@@ -98,6 +100,8 @@ function end() {
   film.dispose();
   film = null;
   view.on = false;
+  ctx.scene.visible = true;
+  document.body.classList.remove("hm-film-on");
   setTime(); // back to the room clock
   closeScore();
   const s = loadSettings();
@@ -139,6 +143,9 @@ export const cutsceneSystem: System = {
     view.z = f.focus.z;
     view.indoors = f.focus.indoors;
     if (f.focus.warm) ctx.world.town.prewarm();
+    // under the opening card (opaque black) skip drawing the city: it ran at 6 fps behind it (Q4 R5); the first
+    // frames still draw, so the warm-up above and the buffer uploads happen under the card as before
+    ctx.scene.visible = !(f.covered && film.player.t > 0.4);
     setTime(f.hour ?? undefined);
     // the real players and the real Rover sit out the film until the last shot lands on them
     ctx.myAvatar.root.visible = f.realVisible;

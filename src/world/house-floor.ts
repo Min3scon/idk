@@ -13,11 +13,13 @@ import { glow, PALETTE as P, toon } from "./materials";
 
 export interface HouseFloor {
   /** Every frame (no allocations): wheel, pusher plates, rope gate, searchlights; screens redraw when they change. */
-  update(dt: number, now: number, h: HouseState | null, night: number, ropeOpen: boolean): void;
+  update(dt: number, now: number, h: HouseState | null, night: number, ropeOpen: boolean, cam: Vector3): void;
   /** Light up the jackpot sign (someone hit it). */
   flash(): void;
 }
 
+/** Height (m) of the HIGH LIMIT sign over the rope gate. */
+const HL_SIGN_Y = 4.3;
 const WHEEL_HEX = ["#d7263d", "#2f6fdc", "#1fb55a", "#ffd23f"];
 const money = (n: number) => "$" + Math.floor(n).toLocaleString("en-US");
 
@@ -83,7 +85,8 @@ export function createHouseFloor(scene: Scene, quality: "low" | "high"): HouseFl
   const gate = new Mesh(new CylinderGeometry(0.045, 0.045, ROPE_GATE.maxX - ROPE_GATE.minX, 8).rotateZ(Math.PI / 2), red);
   gate.position.set((ROPE_GATE.minX + ROPE_GATE.maxX) / 2, 0.86, H.maxZ);
   root.add(gate);
-  plane(signMat("HIGH LIMIT · $50K CASH", "#ffd23f", 768, 128, 62), (ROPE_GATE.minX + ROPE_GATE.maxX) / 2, 2.9, H.maxZ, 4.2, 0.7, 0, true);
+  // high over the gate, out of the lens: at 2.9 m the camera behind you went through it and it filled the top third (Q4 R34)
+  const hlSign = plane(signMat("HIGH LIMIT · $50K CASH", "#ffd23f", 768, 128, 62), (ROPE_GATE.minX + ROPE_GATE.maxX) / 2, HL_SIGN_Y, H.maxZ, 4.2, 0.7, 0, true);
   const chandelier = new TorusGeometry(0.9, 0.06, 6, 24);
   for (const t of TABLES) if (t.zone === "high") { // crystal chandeliers over the high-limit tables
     put(chandelier, gold, t.x, 4.7, t.z, 1, 1, 1, Math.PI / 2);
@@ -258,8 +261,10 @@ export function createHouseFloor(scene: Scene, quality: "low" | "high"): HouseFl
 
   return {
     flash() { flashUntil = performance.now() + 4000; },
-    update(dt, now, h, night, ropeOpen) {
+    update(dt, now, h, night, ropeOpen, cam) {
       gate.visible = !ropeOpen;
+      // pitched up, the lens can still reach the sign: hidden while the camera is right at it
+      hlSign.visible = Math.abs(cam.z - HIGH_LIMIT.maxZ) > 1.2 || Math.abs(cam.y - HL_SIGN_Y) > 1 || Math.abs(cam.x - hlSign.position.x) > 3;
       const t = now / 1000;
       for (let i = 0; i < plates.length; i++) plates[i].position.z = plateZ[i] + Math.sin(t * 2 + i) * 0.15;
       beamMat.opacity = Math.max(0, (night - 0.2) * 0.22);

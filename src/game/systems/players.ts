@@ -6,6 +6,7 @@ import { groundY } from "../../../shared/terrain";
 import { isIndoors } from "../../../shared/town";
 import { createAvatar } from "../../avatar/avatar";
 import { createNameplate } from "../../avatar/nameplate";
+import { screenClamp } from "../../avatar/screen-clamp";
 import type { Solid } from "../../player";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
@@ -43,6 +44,7 @@ function addRemote(p: PlayerPublic) {
   plate.setDim(!p.connected);
   avatar.root.add(plate.sprite);
   plate.sprite.position.y = avatar.height + 0.35;
+  screenClamp(plate.sprite, 26); // world-sized tags were 60-75 px tall a few metres off and stacked over each other (Q4 R6, R3)
   avatar.root.position.set(p.x, 0, p.z);
   ctx.scene.add(avatar.root);
   remotes.set(p.id, { avatar, plate, buf: [[0, p.x, p.z, p.ry]], anim: p.anim, lastX: p.x, lastZ: p.z, koUntil: p.koUntil ?? 0 });

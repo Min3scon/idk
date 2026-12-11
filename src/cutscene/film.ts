@@ -102,6 +102,8 @@ export interface FilmFrame {
   split: number;
   /** The players, the real Rover and their name plates show again (the last shot lands on them). */
   realVisible: boolean;
+  /** A full-screen opaque card (the black under "FORTUNE BAY") hides the 3D view: no need to draw it. */
+  covered?: boolean;
 }
 
 export function createFilm(d: FilmDeps) {
@@ -296,7 +298,7 @@ export function createFilm(d: FilmDeps) {
     { at: T.house, len: T.gasp - T.house, name: "11-house-wins", pos: [s3(-0.95, 1.55, 0.6), s3(-1.0, 1.5, 0.45)], look: [s3(-1.5, 1.25, -1.45)], fov: [36, 33] },
     { at: T.gasp, len: T.salIn - T.gasp, name: "12-vertigo", pos: [s3(-0.45, 1.45, -1.9), s3(-0.45, 1.45, -5.0)], look: [s3(-0.55, 1.3, 1.32)], fov: [62, 30], ease: "linear" },
     { at: T.salIn, len: T.out - T.salIn, name: "13-big-sal", pos: [s3(-2.4, 0.5, -0.8), s3(-2.5, 0.6, -1.05)], look: [s3(-3.9, 1.3, -4.4), s3(-2.6, 1.55, -2.3)], fov: [50, 46] },
-    { at: T.out, len: T.slam - T.out, name: "14-thrown-out", pos: [h3(-4.6, 1.8, 7.7), h3(-4.1, 1.9, 8.4)], look: [h3(0.2, 1.7, 6.8), h3(2.0, 1.5, 10.6)], fov: [50, 46], sway: 0.04 }, // out past the neon arch
+    { at: T.out, len: T.slam - T.out, name: "14-thrown-out", pos: [h3(-2.6, 1.8, 8.6), h3(-2.0, 1.9, 9.3)], look: [h3(0.2, 1.7, 6.8), h3(2.0, 1.5, 10.6)], fov: [50, 46], sway: 0.04 }, // out past the neon arch, inside its legs: the left leg covered a third of the frame (Q4 R4)
     { at: T.slam, len: T.tow - T.slam, name: "15-sal-loves-you", pos: [h3(-1.5, 1.35, 6.5), h3(-1.2, 1.3, 7.0)], look: [h3(DOOR_AT_HOUSE.x - 0.8, 1.4, DOOR_AT_HOUSE.z - CASINO_DOOR.z - 1.0)], fov: [42, 40] },
     { at: T.tow, len: T.dump - T.tow, name: "16-towed", ease: "linear", pos: [towCam], look: [towSample(T.tow, 6), towSample(T.tow + 1.4, 6), towSample(T.tow + 2.8), towSample(T.dump - 0.01)], fov: [44, 44] },
     { at: T.dump, len: T.dawn - T.dump, name: "17-dumped", pos: [c3(-26, 2.8, -20), c3(-28, 3.4, -22)], look: [c3(0, 8, 8), c3(0, 10, 12)], fov: [54, 56] },
@@ -527,6 +529,7 @@ export function createFilm(d: FilmDeps) {
       frame.hour = t >= T.home ? null : track(HOUR, t) % 24;
       frame.split = track(SPLIT, t);
       frame.realVisible = t >= T.home;
+      frame.covered = track(FADE, t) >= 0.999;
       overlay(t, c.blur, player.hold);
       return state;
     },

@@ -20,7 +20,7 @@ import type { System } from "../system";
 import { brewingHook } from "./homes";
 import { isLab, labPower } from "../../../shared/lab";
 import { doAct } from "./acts";
-import { SOBER, crashTripAt, setTrip, tripAt } from "../../fx/trip";
+import { SOBER, crashTripAt, setTrip, tripAt, warmTrip } from "../../fx/trip";
 import { playSample } from "../../audio/samples";
 import { startSiren } from "../../vehicles/sound";
 import { groundY } from "../../../shared/terrain";
@@ -97,7 +97,7 @@ function open(fill: (el: HTMLElement) => void) {
   playSound("click");
   panel = document.createElement("div");
   panel.className = "ll-potions";
-  panel.style.cssText = "position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:30;width:min(560px,96vw);max-height:80vh;overflow:auto;pointer-events:auto;" +
+  panel.style.cssText = "position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:30;width:min(560px,96vw);max-height:calc(100dvh - 48px);overflow:auto;pointer-events:auto;" +
     "background:#fff1d6;color:#1b0f2e;border:4px solid #1b0f2e;border-radius:10px;box-shadow:6px 6px 0 #1b0f2e;font:700 14px Nunito,system-ui,sans-serif;padding:12px 14px 14px";
   ctx.uiRoot.append(panel);
   ctx.closeBoard = close;
@@ -147,9 +147,16 @@ function brewPanel(el: HTMLElement) {
     if (!panel) return;
     const recipes = ctx.net.state.potions?.recipes ?? [];
     head(el, "MIXING STATION");
-    const b = row(el, "1. BASE");
+    el.style.width = "min(900px, 96vw)";
+    // two columns when there's room (ingredients | the brew and Stir), so "Stir & heat!" is on screen at 1280x720
+    // and 960x540 (Q4 R12: a single column ran 300 px past the bottom); narrower, one column that scrolls
+    const cols = document.createElement("div"), L = document.createElement("div"), R = document.createElement("div");
+    cols.style.cssText = "display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:0 18px;align-items:start";
+    cols.append(L, R);
+    el.append(cols);
+    const b = row(L, "1. BASE");
     for (const k of Object.keys(BASES) as BaseId[]) button(b, `${BASES[k].name} <small>${money(BASES[k].cost)}</small>`, () => { base = k; draw(); }, k === base ? "#2bb3a3" : "#fff");
-    const m = row(el, `2. MIX-INS (${mix.length}/${MAX_MIX}) - click to drop in, in order: each one can change what's already in; + orders one (delivery)`);
+    const m = row(L, `2. MIX-INS (${mix.length}/${MAX_MIX}) - click to drop in, in order: each one can change what's already in; + orders one (delivery)`);
     for (const id of Object.keys(MIXINS) as ItemId[]) {
       const n = have(id) - mix.filter((x) => x === id).length;
       const wrap = document.createElement("span");
@@ -158,14 +165,14 @@ function brewPanel(el: HTMLElement) {
       button(wrap, `+ ${money(supplyPrice(ITEMS[id].value))}`, () => { ctx.net.send({ t: "potion_buy", item: id, n: 1 }); setTimeout(draw, 400); }, "#c48bff");
       m.append(wrap);
     }
-    const pot = row(el, "IN THE POT (click to fish one out)");
+    const pot = row(L, "IN THE POT (click to fish one out)");
     pot.append(BASES[base].name);
     mix.forEach((id, i) => button(pot, ITEMS[id].name, () => { mix.splice(i, 1); draw(); }, "#ffe9a8"));
     const fx = brewEffects(base, mix), bottles = BATCH[ctx.net.state.potions?.cauldron ?? 0] + lab.bottles;
     const known = recipes.find((r) => recipeKey(r.base, r.mix) === recipeKey(base, mix)), auto = known?.name ?? autoName(base, mix, fx);
     const qLo = brewQuality(lab.minQ, gear, mix), qHi = brewQuality(1, gear, mix), sLo = potionStrength(qLo, fx), sHi = potionStrength(qHi, fx);
     const value = Math.round(fairPrice(base, fx) * (1 + lab.value + (fancy ? FANCY_PCT / 100 : 0)));
-    const r = row(el, "");
+    const r = row(R, "");
     r.innerHTML = `<b style="font:900 17px 'Bowlby One',system-ui">${esc(auto)}</b>${!known && mix.length ? ` <span style="background:#ff4f8b;color:#fff;border-radius:4px;padding:1px 6px;font-size:11px">NEW RECIPE</span>` : ""}<br>` +
       `<b>Effects:</b> ${effectNames(fx)}<br><small>${fx.map((e) => `${EFFECTS[e].name} +${EFFECTS[e].pct}%`).join(" · ")}</small><br>` +
       `<b>Fair price:</b> ${money(value)} a bottle - ${bottles}+ bottles${lab.bottles || lab.value ? " (home lab)" : ""}<br>` +
@@ -173,19 +180,19 @@ function brewPanel(el: HTMLElement) {
       `<b>Fizz:</b> <span style="color:#ff4f8b;letter-spacing:1px">${fizzLabel(sLo)}</span>${sHi > sLo ? ` to <span style="color:#ff4f8b;letter-spacing:1px">${fizzLabel(sHi)}</span>` : ""}` +
       ` <small>(stronger with quality and more or wilder effects)</small><br><small><b>Side effects:</b> ${sideNames(sideEffects(sHi, fx)) || "red eyes, that's all"}</small>`;
     if (recipes.length) {
-      const rb = row(el, "CREW RECIPE BOOK");
+      const rb = row(R, "CREW RECIPE BOOK");
       for (const rc of recipes) button(rb, `${esc(rc.name)} <small>${rc.effects ? effectNames(rc.effects) : ""}${rc.by ? ` · ${esc(rc.by)}` : ""}</small>`, () => { base = rc.base; mix = [...rc.mix]; name = rc.name; draw(); }, "#fff");
     }
     const shelf = ctx.net.state.potions?.helper?.shelf ?? 0;
-    if (shelf) button(row(el, ""), `Take ${shelf} bottles off the lab helper's shelf`, () => { ctx.net.send({ t: "potion_helper", action: "take" }); setTimeout(draw, 400); }, "#c48bff");
-    const bt = row(el, "3. BOTTLES");
+    if (shelf) button(row(R, ""), `Take ${shelf} bottles off the lab helper's shelf`, () => { ctx.net.send({ t: "potion_helper", action: "take" }); setTimeout(draw, 400); }, "#c48bff");
+    const bt = row(R, "3. BOTTLES");
     for (const c of BOTTLES) {
       const sw = button(bt, "&nbsp;", () => { color = c; draw(); }, c);
       sw.style.width = "28px";
       if (c === color) sw.style.outline = "3px solid #1b0f2e";
     }
     button(bt, `${fancy ? "✔ " : ""}Fancy bottles <small>+${money(FANCY_COST)} each, +${FANCY_PCT}% value</small>`, () => { fancy = !fancy; draw(); }, fancy ? "#2bb3a3" : "#fff");
-    const n = row(el, "4. NAME IT (or keep the crew name)");
+    const n = row(R, "4. NAME IT (or keep the crew name)");
     const input = document.createElement("input");
     input.maxLength = 24;
     input.placeholder = auto;
@@ -199,7 +206,7 @@ function brewPanel(el: HTMLElement) {
       doAct("brew");
       close();
     }), "#2bb3a3");
-    if ((ctx.net.state.potions?.cauldron ?? 0) < BATCH.length - 1) button(row(el, ""), `Buy a Copper Cauldron (${money(CAULDRON_COST)}): batches of ${BATCH[1]}`, () => ctx.net.send({ t: "potion_upgrade" }), "#f2b632");
+    if ((ctx.net.state.potions?.cauldron ?? 0) < BATCH.length - 1) button(row(R, ""), `Buy a Copper Cauldron (${money(CAULDRON_COST)}): batches of ${BATCH[1]}`, () => ctx.net.send({ t: "potion_upgrade" }), "#f2b632");
   };
   draw();
 }
@@ -417,7 +424,7 @@ function creepsFx(now: number) {
   (creepLight!.material as THREE.SpriteMaterial).color.setHex(red ? 0xff2a4a : 0x2a6aff);
 }
 
-let swayY = 0, swayP = 0;
+let swayY = 0, swayP = 0, warmed = false;
 function drinkFx(now: number) {
   for (const [id, d] of drunk) {
     if (now > d.until && !crash(id, d, now)) { sober(id, d); continue; }
@@ -511,7 +518,10 @@ export const potionsSystem: System = {
   name: "potions",
   init(c) { ctx = c; brewingHook.open = (l) => { const kinds = ctx.net.state.homes?.owned[l.id]?.furn.map((f) => f.kind) ?? []; lab = labPower(kinds); gear = new Set(kinds.filter(isLab)).size; open(brewPanel); }; }, // a home's brewing corner works like the Rover's
   update(_dt, now) {
-    if (Math.floor(now / 250) !== Math.floor((now - 17) / 250)) updateWaypoint();
+    if (Math.floor(now / 250) !== Math.floor((now - 17) / 250)) {
+      updateWaypoint();
+      if (!warmed && !ctx.lowPower && ctx.settings.quality !== "low" && inv.state.slots.some((s) => s?.id === "potion")) { warmed = true; warmTrip(); }
+    }
     if (drunk.size || creepUntil) drinkFx(now);
   },
   onMessage(m) {

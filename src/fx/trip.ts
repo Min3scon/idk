@@ -94,7 +94,7 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
-let trip: Trip = SOBER, lite = false, calmSetting = false, rt: WebGLRenderTarget | null = null, quad: Mesh<PlaneGeometry, ShaderMaterial> | null = null, css = "";
+let trip: Trip = SOBER, lite = false, calmSetting = false, rt: WebGLRenderTarget | null = null, quad: Mesh<PlaneGeometry, ShaderMaterial> | null = null, css = "", warmNext = false;
 const quadScene = new Scene(), quadCam = new OrthographicCamera(-1, 1, 1, -1, 0, 1), size = new Vector2();
 const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -106,17 +106,7 @@ export function setTrip(t: Trip, low: boolean, calm = false) {
   calmSetting = calm;
 }
 
-/** Draw the frame: straight to the screen when sober, else through the trip pass (or the CSS fallback). */
-export function renderTrip(renderer: WebGLRenderer, scene: Scene, camera: Camera) {
-  const on = trip !== SOBER;
-  const calm = calmSetting || reduced() ? 0.3 : 1; // reduced motion: keep the colours, tone down the movement
-  const canvas = renderer.domElement;
-  const want = on && lite ? `rotate(${(trip.roll * calm).toFixed(4)}rad) scale(${(1 + trip.fisheye * 0.12 * calm + Math.abs(trip.roll)).toFixed(4)})` : "";
-  if (want !== css) canvas.style.transform = css = want;
-  if (!on || lite) {
-    if (rt) { rt.dispose(); rt = null; }
-    return renderer.render(scene, camera);
-  }
+function targets(renderer: WebGLRenderer): [WebGLRenderTarget, Mesh<PlaneGeometry, ShaderMaterial>] {
   renderer.getDrawingBufferSize(size);
   if (!rt || rt.width !== size.x || rt.height !== size.y) {
     rt?.dispose();
@@ -131,15 +121,51 @@ export function renderTrip(renderer: WebGLRenderer, scene: Scene, camera: Camera
     quad.frustumCulled = false;
     quadScene.add(quad);
   }
-  const u = quad.material.uniforms;
-  u.tDiffuse.value = rt.texture;
+  return [rt, quad];
+}
+
+/** Compile the scene's render-target shader variants (no tone mapping, linear output) and the trip pass ahead of the
+ *  first drink: done on the drink itself it froze one frame for ~650 ms (Q4 R13). */
+function warm(renderer: WebGLRenderer, scene: Scene, camera: Camera) {
+  const [t] = targets(renderer);
+  renderer.setRenderTarget(t);
+  void renderer.compileAsync(scene, camera).catch(() => {}); // the programs are created now, with this target's settings
+  renderer.setRenderTarget(null);
+  void renderer.compileAsync(quadScene, quadCam).catch(() => {});
+  t.dispose();
+  rt = null;
+}
+
+/** Ask for a warm-up on the next sober frame (the potions system calls it when you first hold a potion). */
+export const warmTrip = () => { warmNext = true; };
+
+/** Draw the frame: straight to the screen when sober, else through the trip pass (or the CSS fallback). */
+export function renderTrip(renderer: WebGLRenderer, scene: Scene, camera: Camera) {
+  const on = trip !== SOBER;
+  const calm = calmSetting || reduced() ? 0.3 : 1; // reduced motion: keep the colours, tone down the movement
+  const canvas = renderer.domElement;
+  const want = on && lite ? `rotate(${(trip.roll * calm).toFixed(4)}rad) scale(${(1 + trip.fisheye * 0.12 * calm + Math.abs(trip.roll)).toFixed(4)})` : "";
+  if (want !== css) canvas.style.transform = css = want;
+  if (!on || lite) {
+    if (rt) { rt.dispose(); rt = null; }
+    // shortcut: warms the scene as it is when you first hold a potion; parts streamed in later still compile on the drink
+    if (warmNext) { warmNext = false; warm(renderer, scene, camera); }
+    return renderer.render(scene, camera);
+  }
+  const [t, q] = targets(renderer);
+  const u = q.material.uniforms;
+  u.tDiffuse.value = t.texture;
   u.uTime.value = performance.now() / 1000;
   u.uAspect.value = size.x / Math.max(1, size.y);
   u.uWobble.value = trip.wobble * calm; u.uRoll.value = trip.roll * calm; u.uFish.value = trip.fisheye * calm; u.uDouble.value = trip.double * calm;
   u.uHue.value = trip.hue; u.uSat.value = trip.sat; u.uLines.value = trip.lines * calm;
   (u.uTint.value as Vector3).set(...trip.tint);
-  renderer.setRenderTarget(rt);
+  // the perf line counts the scene pass too, not just the last (overlay) draw (Q4 R13: "1 draws 0k tris")
+  renderer.info.autoReset = false;
+  renderer.info.reset();
+  renderer.setRenderTarget(t);
   renderer.render(scene, camera);
   renderer.setRenderTarget(null);
   renderer.render(quadScene, quadCam);
+  renderer.info.autoReset = true;
 }

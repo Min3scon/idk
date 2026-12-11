@@ -15,7 +15,7 @@ import { createCarMesh } from "../../vehicles/models";
 import { RV_ID } from "../../../shared/rv";
 import { roverAboard, roverAction, roverWheel, useRoverDoor } from "./rover";
 
-const RV_LABELS = { enter: "Go inside", exit: "Step outside", jump: "Jump out", drive: "Drive", sit: "Sit up front", stand: "Stand up" } as const;
+const RV_LABELS = { enter: "Go inside", exit: "Step outside", jump: "Jump out", drive: "Take the wheel", sit: "Sit up front", stand: "Stand up" } as const;
 import type { GameCtx } from "../context";
 import type { System } from "../system";
 import { nearDealer, talkTo } from "./npc";
@@ -109,7 +109,7 @@ function findNear() {
   pick = !challenge && !panelTable && !closeBoard && !aboard ? nearPickup() : null;
   if (!label && pick) label = pick.label;
   if (!label && interactHooks.first && !aboard && !panelTable && !challenge && !closeBoard) label = interactHooks.first.label;
-  let fKey = false;
+  let fKey = aboard && rv === "drive" && label === RV_LABELS.drive; // the wheel is F only: E there drove off with the crew (Q4 R18)
   if (!label && nearCar && !closeBoard) {
     fKey = true; // F is the car key everywhere (E works too), so every car prompt shows F
     const st = vehicles.state(nearCar.id);
@@ -131,7 +131,7 @@ function findNear() {
       const d = at ? Math.hypot(at.x - me.x, at.z - me.z) : Infinity;
       if (d < bd) { bd = d; giveTo = p; }
     }
-    if (giveTo) label = `Give ${giveOne() && hands.n > 1 ? "one " : ""}${ITEMS[hands.id].name} to ${giveTo.name}`;
+    if (giveTo) label = `Give ${giveOne() ? "one " : ""}${ITEMS[hands.id].name} to ${giveTo.name}`; // same words for 1 or 10 (Q4 R21)
   }
   const inCar = !!ctx.myCarId();
   if (inCar) label = ctx.myCarId() === RV_ID ? "Stand up" : "Get out"; // any seat, driver or passenger: F (or E) always gets you out (the Rover's wheel: into its cabin)

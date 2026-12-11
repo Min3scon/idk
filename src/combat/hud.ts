@@ -24,10 +24,11 @@ export function createCombatHud() {
 .ll-combat .hm.on{animation:llhm .22s ease-out}
 .ll-combat .hm.head i{background:#f2b632}
 .ll-combat .hm.kill i{background:#ff3d7f;height:16px}
-.ll-combat .kill{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);font:400 34px 'Bowlby One',system-ui,sans-serif;color:#f2b632;text-shadow:3px 3px 0 ${INK};opacity:0}
+.ll-combat .kill{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);font:400 34px 'Bowlby One',system-ui,sans-serif;color:#f2b632;text-shadow:3px 3px 0 ${INK};opacity:0;visibility:hidden}
 .ll-combat .kill.on{animation:llkill .9s ease-out}
+/* hidden, not just see-through, between kills: "FLATTENED!" sat in the page text from the title on (Q4 R1) */
 @keyframes llhm{0%{opacity:1;transform:scale(1.5)}100%{opacity:0;transform:scale(1)}}
-@keyframes llkill{0%{opacity:0;transform:translate(-50%,-50%) scale(1.4)}15%{opacity:1;transform:translate(-50%,-50%) scale(1)}80%{opacity:1}100%{opacity:0}}
+@keyframes llkill{0%{opacity:0;visibility:visible;transform:translate(-50%,-50%) scale(1.4)}15%{opacity:1;transform:translate(-50%,-50%) scale(1)}80%{opacity:1;visibility:visible}100%{opacity:0;visibility:hidden}}
 .ll-combat .ouch{position:absolute;inset:0;box-shadow:inset 0 0 90px 30px rgba(255,61,127,.55);opacity:0}
 .ll-combat .ouch.on{animation:llouch .35s ease-out}
 @keyframes llouch{0%{opacity:1}100%{opacity:0}}

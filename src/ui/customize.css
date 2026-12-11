@@ -72,3 +72,16 @@
   .cz-preview { flex: 0 0 34%; }
   .cz-title { font-size: 22px; }
 }
+/* short screens (1280x720, 960x540): everything, three rows of colours included, fits without a hidden half row (Q4 R2) */
+@media (max-height: 760px) and (min-width: 721px) and (orientation: landscape) {
+  .cz-panel { height: calc(100dvh - 24px); padding: 12px; }
+  .cz-side { gap: 7px; }
+  .cz-title { font-size: 24px; }
+  .cz-name { min-height: 38px; padding: 5px 12px; font-size: 18px; }
+  .cz-tabs button { min-height: 36px; padding: 5px 4px; font-size: 14px; }
+  .cz-grid { gap: 7px; }
+  .cz-tile { min-height: 58px; }
+  .cz-swatch { min-height: 30px; }
+  .cz-actions button { padding: 7px 12px; min-height: 42px; font-size: 16px; white-space: nowrap; }
+  .cz-actions .cz-done { font-size: 18px; }
+}

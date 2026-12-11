@@ -125,7 +125,7 @@ export const houseSystem: System = {
     if (pnow - cashAt > 250) { cashAt = pnow; cash = ctx.net.state.players.find((p) => p.id === ctx.net.myId)?.cash ?? 0; }
     const clock = ctx.net.state.clock;
     const chapter = ctx.net.state.chapter ?? 4, open = ropeOpen(chapter, cash, HIGH_LIMIT_CASH);
-    floor.update(dt, now, st, clock ? timeOfDay(clock, now).night : 0, open);
+    floor.update(dt, now, st, clock ? timeOfDay(clock, now).night : 0, open, ctx.camera.position);
     // the velvet rope: closed before chapter 4, under $50k you bounce off it in chapter 4, open from chapter 5
     if (!open && inHighLimit(ctx.me.x, ctx.me.z)) {
       ctx.me.z = HIGH_LIMIT.maxZ + 0.55;

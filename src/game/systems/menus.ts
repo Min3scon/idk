@@ -22,6 +22,8 @@ import type { System } from "../system";
 
 let ctx: GameCtx;
 let pauseClose: (() => void) | null = null;
+/** When I was last hurt, and the "you're getting hurt" line over Pause. */
+let hurtAt = 0, dangerEl: HTMLElement | null = null;
 let lastRunPhase = "lobby";
 let lastRound = 0; // for "round cleared" achievements
 let teamStreak = 0;
@@ -327,6 +329,15 @@ export const menusSystem: System = {
     ctx = c;
   },
   update() {
+    // the game runs on behind Pause (co-op): say so when you get hit, tased or grabbed there (Q4 R41)
+    const danger = !!pauseClose && (ctx.knockedOut() || !!ctx.carriedBy() || performance.now() - hurtAt < 4000);
+    if (danger && !dangerEl) {
+      dangerEl = document.createElement("div");
+      dangerEl.setAttribute("role", "alert");
+      dangerEl.textContent = "You're getting hurt! The game keeps going while paused: press Esc to get back in.";
+      dangerEl.style.cssText = "position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:80;pointer-events:none;max-width:min(560px,90vw);padding:10px 16px;border-radius:10px;background:#d7263d;color:#fff;border:3px solid #1b0f2e;font:900 16px/1.3 system-ui,sans-serif;text-align:center;box-shadow:0 6px 18px rgba(0,0,0,.4)";
+      document.body.append(dangerEl);
+    } else if (!danger && dangerEl) { dangerEl.remove(); dangerEl = null; }
     if (!ctx.input.pressed("pause") || closeOverlays()) return;
     // Esc on an open board (the brew station, a street deal) closes it; it used to leave it open and pause on top
     if (ctx.closeBoard && !pauseClose) ctx.closeBoard();
@@ -339,6 +350,9 @@ export const menusSystem: System = {
         break;
       case "state":
         onState(m);
+        break;
+      case "hurt":
+        if (m.kind === "player" && m.id === ctx.net?.myId) hurtAt = performance.now();
         break;
       case "event":
         if (m.event) {

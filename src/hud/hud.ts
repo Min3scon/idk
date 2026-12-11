@@ -519,11 +519,26 @@ function build(ctx: GameCtx) {
       if (now > panelCheckAt) { // the hotbar is the bottom layer: hidden under any open panel or menu (the backpack keeps it)
         panelCheckAt = now + 200;
         let open = ctx.modalOpen || !!ctx.closeBoard || !!ctx.panelTable || !!ctx.talking;
-        if (!open) for (const e of document.querySelectorAll<HTMLElement>(PANELS)) if (e.checkVisibility()) { open = true; break; }
+        // visibility and opacity count: the homes panel sits in the page, hidden, from the start (it kept this on)
+        const shown = (e: HTMLElement) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+        if (!open) for (const e of document.querySelectorAll<HTMLElement>(PANELS)) if (shown(e)) { open = true; break; }
         root.classList.toggle("panel-open", open && !inv.open);
+        // the HUD is a layer above every panel: a zone that would draw over an open one hides until it closes (Q5 R2,
+        // R18: the minimap over the mission card and the OFFER TO panel at 640x360; the goal card and cash over the
+        // brew station at 960x540). visibility keeps the layout, so the boxes measure the same either way.
+        const panels = open ? [...document.querySelectorAll<HTMLElement>(PANELS)].filter(shown) : [];
+        for (const z of [...world.children, left, prompt, sub] as HTMLElement[]) {
+          const r = z.getBoundingClientRect();
+          z.classList.toggle("hm-under", !!r.width && !!r.height && panels.some((e) => {
+            if (z.contains(e)) return false; // a panel that lives in the HUD (the big map) doesn't hide itself
+            const p = e.getBoundingClientRect();
+            return r.right > p.left && r.left < p.right && r.bottom > p.top && r.top < p.bottom;
+          }));
+        }
       }
       left.classList.toggle("off", hudFlags.off || hudFlags.selfie || hudFlags.overlay || hidden);
       if (sub.classList.contains("on") && now > subUntil) sub.classList.remove("on");
+      if (lastDeltaAt && now - lastDeltaAt > 2200) { delta.classList.remove("on"); lastDeltaAt = 0; } // also while the HUD is hidden
       if (!net) return;
       reconnect.classList.toggle("on", net.status === "reconnecting");
       objective.classList.toggle("on", !!objText && !hidden);
@@ -549,7 +564,6 @@ function build(ctx: GameCtx) {
       const diff = cashNow - shownCash;
       shownCash = Math.abs(diff) < 1 ? cashNow : shownCash + diff * Math.min(1, dt * 7) + Math.sign(diff);
       setText(cash, formatMoney(shownCash));
-      if (lastDeltaAt && now - lastDeltaAt > 2200) { delta.classList.remove("on"); lastDeltaAt = 0; }
       setText(bank, formatMoney(s.crewBank ?? 0));
       const debtShow = s.debt > 0 ? "" : "none";
       if (debtRow.style.display !== debtShow) debtRow.style.display = debtShow;
