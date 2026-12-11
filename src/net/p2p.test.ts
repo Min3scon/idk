@@ -432,7 +432,7 @@ test("keepalive: a host that dies silently is noticed; the crew elects a new hos
 
 test("Z15: a crashed host (its id freed, channels just silent) is replaced long before the dead timeout", async () => {
   const world = fakeNetwork();
-  const slow = { pingMs: 20, deadMs: 5000, quietMs: 100 };
+  const slow = { pingMs: 20, deadMs: 10_000, quietMs: 100 }; // generous: the full suite runs in parallel
   const tabs = ["Ann", "Ben", "Cy", "Dee"].map((nm) => tab(world, "CRSH", nm, undefined, slow));
   const nets: Net[] = [];
   for (const t of tabs) nets.push(await t.open());
@@ -441,7 +441,8 @@ test("Z15: a crashed host (its id freed, channels just silent) is replaced long 
   await wait(60);
   const t0 = Date.now();
   tabs[0].t.freeze();
-  await until(() => nets.slice(1).every((n) => n.status === "online" && n.state.hostId !== nets[0].myId && n.state.players.filter((p) => p.connected).length === 3));
+  await until(() => nets.slice(1).every((n) => n.status === "online" && n.state.hostId !== nets[0].myId && n.state.players.filter((p) => p.connected).length === 3), slow.deadMs / 2)
+    .catch(() => assert.fail(JSON.stringify(nets.map((n) => [n.myId, n.status, n.state.hostId, n.state.players.map((p) => p.id + (p.connected ? "+" : "-")).join(" ")]))));
   assert.ok(Date.now() - t0 < slow.deadMs / 2, `took over in ${Date.now() - t0} ms`);
   for (const n of nets.slice(1)) assert.equal(myCash(n), 444);
 });

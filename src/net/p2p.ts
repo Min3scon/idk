@@ -561,11 +561,23 @@ export async function connectP2P(
     else early.push(c);
   };
 
-  /** Is the room's id free (its host's tab crashed or closed)? A hung or slow host still holds it (connect times out). */
-  const hostGone = () => transport.connect(peerId).then((c) => (c.close(), false), (e: Error) => {
-    console.info(`p2p: host quiet; asked the matchmaking server: ${e.message}`);
-    return /isn't there/.test(e.message);
-  });
+  /** Is the room's id free (its host's tab crashed or closed), or held by a new host (the room moved on without us)?
+   *  A hung or slow host still holds it (connect times out, or it answers as itself). */
+  const hostGone = () => transport.connect(peerId).then(
+    (c) => new Promise<boolean>((resolve) => {
+      const end = (gone: boolean) => (clearTimeout(t), c.close(), resolve(gone));
+      const t = background(() => end(false), 1500);
+      c.onData((m) => {
+        if (!isP2PInfo(m)) return;
+        if (m.host !== hostPlayer) console.info(`p2p: host quiet; the room moved to ${m.host}`);
+        end(m.host !== hostPlayer);
+      });
+    }),
+    (e: Error) => {
+      console.info(`p2p: host quiet; asked the matchmaking server: ${e.message}`);
+      return /isn't there/.test(e.message);
+    },
+  );
 
   /** Try once to join whoever holds the id. "full" etc. come back as { error }. */
   const tryJoin = () =>
@@ -782,6 +794,7 @@ async function startHost(
   const accept = (c: P2PConn) => {
     let playerId: string | null = null;
     let socketId = randomKey();
+    c.send({ t: "p2p", host: localId } satisfies P2PInfo); // at once too: a quiet-host probe asks who runs the room now
     c.onData((raw) => {
       let msg: ClientMsg;
       try {
