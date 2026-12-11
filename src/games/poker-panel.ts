@@ -114,7 +114,7 @@ export function openPokerPanel(root: HTMLElement, tableId: string, net: Net): ()
       fold.onclick = () => act("fold");
       controls.append(call, fold);
     } else {
-      const msg = t.phase === "ante" ? (me.status === "ante" ? "Ante in, waiting for the deal…" : "") : t.phase === "deciding" ? "Waiting for the others…" : "Showdown!";
+      const msg = t.phase === "ante" ? (me.status === "ante" ? "Ante in, waiting for the deal…" : "") : me.status === "waiting" ? "Hand in progress: you're in on the next one" : t.phase === "deciding" ? "Waiting for the others…" : "Showdown!";
       controls.appendChild(el("div", "pk-hint", msg));
     }
   }
