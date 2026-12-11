@@ -58,6 +58,8 @@ const _a = new Vector3(), _b = new Vector3(), _m = new Vector3(), _o = new Vecto
 const menuPull = camPullSmoother(20, 2);
 /** Awning: 0 rolled up .. 1 out; out at the start, then only after PARK_MS parked with nobody at the wheel. */
 let awning = 1, parkedAt = -Infinity;
+/** Cabin ceiling (rv_interior.py C = 3.05) and the over-cab bunk's underside up front, body frame: the eye stays under. */
+const CEIL_Y = 3.05 - 0.22, BUNK_Y = 2.06 - 0.16, BUNK_Z = 2.42;
 const PARK_MS = 8000;
 
 type Pose = { x: number; z: number; ry: number; speed: number; obj: Object3D };
@@ -315,6 +317,7 @@ function cabinCamera(p: Pose) {
     const fx = -Math.sin(yawL) * Math.cos(pitch), fz = -Math.cos(yawL) * Math.cos(pitch);
     const duck = 0.3 * Math.max(0, Math.min(1, (cabin.z - 1.2) / 0.7)); // ducking under the over-cab bunk up front: the windscreen, not its edge
     _a.set(cabin.x - fx * 0.12, RV_FLOOR + me.y + ctx.myAvatar.height * 0.8 - duck, cabin.z - fz * 0.12);
+    _a.y = Math.min(_a.y, _a.z > BUNK_Z ? BUNK_Y : CEIL_Y); // a jump: the eye stops under the roof (Z15: it went through)
     _b.set(_a.x + fx, _a.y - Math.sin(pitch), _a.z + fz);
     ctx.myAvatar.root.visible = false;
   }
