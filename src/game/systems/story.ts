@@ -118,7 +118,7 @@ function goal(st: StoryPublic) {
   const head = `CHAPTER ${st.ch} · ${st.m + 1}/${c.missions.length}`;
   if (!ms.parts) return setGoal({ n: st.m + 1, of: c.missions.length, head, text: ms.title + prog(ms as Goal, st.count[0] ?? 0, st.need[0] ?? 1), key: ms.key, hint: ms.hint }, false);
   const parts = ms.parts.map((p, i) => { const done = (st.count[i] ?? 0) >= (st.need[i] ?? 1); return `${done ? "✓" : "•"} ${p.role ? p.role[0].toUpperCase() + p.role.slice(1) + ": " : ""}${p.title}${done ? "" : prog(p, st.count[i] ?? 0, st.need[i] ?? 1)}`; });
-  setGoal({ n: st.m + 1, of: c.missions.length, head: head + " · CREW JOB", text: ms.title, key: ms.key, hint: parts.join("   ") }, false);
+  setGoal({ n: st.m + 1, of: c.missions.length, head: head + " · CREW JOB", text: ms.title, key: ms.key, hint: parts.join("\n") }, false);
 }
 
 function setTracked(on: boolean) {

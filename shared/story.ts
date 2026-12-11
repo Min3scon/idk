@@ -6,7 +6,7 @@
 import type { Look } from "./protocol";
 import { HIGH_LIMIT, TABLES, VAULT } from "./layout";
 import { PAD } from "./terrain";
-import { PLACES, RV_SPOT } from "./town";
+import { CASINO_DOOR, PLACES, RV_SPOT } from "./town";
 import { toWorld } from "./rv";
 import { DOORS } from "./interiors/index";
 
@@ -107,7 +107,7 @@ export const CHAPTERS: Chapter[] = [
     ],
   },
   {
-    title: "Fortune Bay", where: "Fortune Bay", scene: "ch2", meet: { ...table("bj-2"), name: "Nana Dot's table in The House" },
+    title: "Fortune Bay", where: "Fortune Bay", scene: "ch2", meet: { x: CASINO_DOOR.x, z: CASINO_DOOR.z + 4, name: "the front door of The House" },
     recap: "In Fortune Bay, Nana Dot from The House took the crew under her wing: customers, a stolen car, a robbed shop, the first chase, and Sal got paid.",
     missions: [
       { id: "nana", title: "Meet Nana Dot at blackjack table 2", key: "E", hint: "In The House: sit down at Nana Dot's blackjack table (E)", ev: "nana", at: table("bj-2"),

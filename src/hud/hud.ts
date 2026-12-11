@@ -404,6 +404,7 @@ function build(ctx: GameCtx) {
       if (g) {
         setText(goalHead, g.head ?? `GOAL ${g.n}/${g.of}`);
         setText(goalKey, g.key);
+        goalKey.style.display = g.key ? "" : "none";
         setText(goalText, g.text);
         setText(goalHint, g.hint);
       }
