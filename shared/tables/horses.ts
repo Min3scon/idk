@@ -184,7 +184,7 @@ export class HorseLogic implements TableLogic {
       this.state.phase = "racing";
       this.state.race = { order, seed, startAt: now, durationMs: HR_RACE_MS };
       this.state.deadline = now + HR_RACE_MS;
-      this.host.feed("And they're off! 🐎", "info");
+      this.host.feed("And they're off! 🐎", "info", true);
       this.send();
     } else if (this.state.phase === "racing") {
       const winner = this.state.race!.order[0];
@@ -199,7 +199,7 @@ export class HorseLogic implements TableLogic {
         this.host.give(pid, amt, `${horse.name} won`);
         if (amt >= BIG) this.host.feed(`${this.host.nameOf(pid)} won ${amt} on ${horse.name}!`, "big");
       }
-      this.host.feed(`${horse.name} wins the race at ×${horse.odds}!`, "win");
+      this.host.feed(`${horse.name} wins the race at ×${horse.odds}!`, "win", true);
       this.state.payouts = payouts;
       this.state.phase = "result";
       this.state.deadline = now + HR_RESULT_MS;

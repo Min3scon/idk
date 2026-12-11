@@ -105,6 +105,11 @@ export class HouseModule implements RoomModule {
   }
   state(full: boolean) { return full ? { house: this.pub() } : {}; }
   private send(ev?: HouseEvent) { this.dirty = false; this.api.send(null, ev ? { t: "house", house: this.pub(), ev } : { t: "house", house: this.pub() }); }
+  /** Ambient casino news (a race, the rocket, the big wheel) for the players on the floor only: everyone else in town
+   *  had it scroll their own news away every 20-30 s (Z18). */
+  floorFeed(text: string, kind: "win" | "big" | "loss" | "info" | "danger") {
+    for (const p of this.api.players()) if (p.connected && !p.realm && inHouse(p.x, p.z)) this.api.send(p.id, { t: "feed", text, kind });
+  }
 
   saveRun() { return { pot: this.pot }; }
   restoreRun(data: unknown) { this.pot = jackpotRestore(data); }
@@ -205,14 +210,14 @@ export class HouseModule implements RoomModule {
     if (r === "pop") {
       const lost = this.rr.bets.filter((b) => !b.cashed);
       if (lost.length) this.react("rocket", false);
-      if (this.rr.pub().crash >= 10) this.api.send(null, { t: "feed", text: `Rocket Rover flew to x${this.rr.pub().crash.toFixed(2)}!`, kind: "big" });
+      if (this.rr.pub().crash >= 10) this.floorFeed(`Rocket Rover flew to x${this.rr.pub().crash.toFixed(2)}!`, "big");
     }
     if (r) this.send();
     const w = this.wofb.tick(now, rng);
     if (w === "open") this.api.send(null, { t: "feed", text: "WHEEL OF FORTUNE BAY is open in The House: bets close in 25 s!", kind: "big" });
     if (w === "land") {
       const c = WOFB_SEGMENTS[this.wofb.seg];
-      this.api.send(null, { t: "feed", text: `The big wheel landed on ${WOFB_COLOURS[c].toUpperCase()}!`, kind: c === 3 ? "big" : "info" });
+      this.floorFeed(`The big wheel landed on ${WOFB_COLOURS[c].toUpperCase()}!`, c === 3 ? "big" : "info");
       const wins = this.wofb.payouts();
       for (const x of wins) {
         this.api.give(x.id, x.win, `Wheel of Fortune Bay (${WOFB_COLOURS[c]})`);

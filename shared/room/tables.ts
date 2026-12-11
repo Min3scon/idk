@@ -64,9 +64,10 @@ export class TablesModule implements RoomModule {
         if (pid && !refund) house()?.paid(pid, spot, amount * m);
       },
       broadcast: (table: Table) => api.send(null, { t: "table", table }),
-      feed: (text, kind) => {
+      feed: (text, kind, floor) => {
         if (npc && text.includes(npc)) { npc = null; return; }
-        api.send(null, { t: "feed", text, kind });
+        if (floor) house()?.floorFeed(text, kind);
+        else api.send(null, { t: "feed", text, kind });
       },
       nameOf: (pid) => (npc = g.nameOf(pid)) ?? api.player(pid)?.name ?? "Someone",
       canBet: () => run().phase === "playing",

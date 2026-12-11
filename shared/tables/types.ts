@@ -13,7 +13,8 @@ export interface TableHost {
   give(playerId: string | null, amount: number, reason: string): void;
   /** Send the table's full state to everyone (call after every change). */
   broadcast(table: Table): void;
-  feed(text: string, kind: "win" | "big" | "loss" | "info" | "danger"): void;
+  /** floor: ambient news (a race starting, its winner) only for players inside The House, not the whole town (Z18). */
+  feed(text: string, kind: "win" | "big" | "loss" | "info" | "danger", floor?: boolean): void;
   nameOf(playerId: string): string;
   /** Bets are only allowed while the run is in phase "playing". */
   canBet(): boolean;
