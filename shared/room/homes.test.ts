@@ -327,3 +327,16 @@ test("walking far sends a fresh state now and then, so the crew's copy of the ru
   const st = s.sent.filter((m) => m.msg.t === "state").map((m) => (m.msg as { state: { saved?: { homes?: { where: Record<string, number[]> } } } }).state.saved?.homes?.where);
   assert.ok(st.some((w) => w && Object.values(w).some((v) => v[0] === RV_SPOT.x + 200)));
 });
+
+test("AC1 stash: the potion stack in your hand goes in, not a junk stack of the same item from the back of the bag", () => {
+  const s = owner();
+  const inv = s.mod<{ add(pid: string, id: string, n: number, data?: Record<string, unknown>): number; count(pid: string, id: string): number }>("inventory");
+  const bag = (inv as unknown as { bags: Map<string, { slots: ({ id: string; n: number; data?: { name?: string } } | null)[] }> }).bags.get(s.ann.id)!;
+  inv.add(s.ann.id, "potion", 2, { name: "Junk", value: 5 });
+  inv.add(s.ann.id, "potion", 2, { name: "Gold", value: 200 });
+  s.ann.send({ t: "inv_move", from: bag.slots.findIndex((x) => x?.data?.name === "Gold"), to: 0 });
+  s.ann.send({ t: "inv_select", slot: 0 });
+  s.ann.send({ t: "home_stash", listing: s.l.id, put: true });
+  assert.deepEqual(s.homes.home(s.l.id)?.items.map((i) => [i.data?.name, i.n]), [["Gold", 2]]);
+  assert.deepEqual(bag.slots.filter((x) => x?.id === "potion").map((x) => [x!.data?.name, x!.n]), [["Junk", 2]], "the junk stays in the bag");
+});
