@@ -112,6 +112,9 @@ export const COP_GAP = 0.9;
  *  one-car roadblocks, so a weak PC isn't drowned in cop cars. */
 export const WANTED_CAPS = { low: false };
 export const LOW_UNITS = 3;
+/** Several wanted players: each gets their own star level's units (GTA), at most MAX_UNITS in all (Q5 #3: the police
+ *  only chased the most wanted, so a 4-star and a 3-star walked off down an open road). */
+export const MAX_UNITS = 8;
 const TICK_MS = 100;
 const SPRAYS = PLACES.filter((p) => p.kind === "spray");
 const ALLEYS = ROADS.filter((r) => /Alley$/.test(r.name));
@@ -153,6 +156,8 @@ interface Heat {
 interface Call { n: Npc; c: Crime; at: number; outfit: string; car: string }
 interface Unit {
   model: CarModel; car: string | null; cops: string[]; foot: boolean; drive: Drive; stuck: number; wx: number; wz: number; leaving: number; fireAt: number;
+  /** The wanted player this unit was sent after (it chases them first). */
+  for?: string;
   /** A roadblock: parked at (x, z) facing traffic coming along (dx, dz), until the target is past or `until`. */
   post?: { x: number; z: number; dx: number; dz: number; until: number };
   /** Driving off the road net (ramming, or on the way back to a road). */
@@ -499,12 +504,26 @@ export class WantedModule implements RoomModule {
   private police(now: number, dt: number) {
     let top: [Player, Heat] | null = null;
     for (const [pid, h] of this.heat) { const p = this.api.player(pid); if (p?.connected && h.stars && (!top || h.stars > top[1].stars)) top = [p, h]; }
-    const force = this.dispatch && top ? FORCE[top[1].stars].slice(0, WANTED_CAPS.low ? LOW_UNITS : undefined) : [];
-    // Units no longer needed head off; missing ones arrive (one every SPAWN_MS).
+    // Every wanted player's units, taken in turns (each one's first car, then each one's second...), most wanted first.
+    const need: { model: CarModel; pid: string; h: Heat }[] = [];
+    let chased = 1;
+    if (this.dispatch) {
+      const wanted: [string, Heat][] = [];
+      for (const [pid, h] of this.heat) if (h.stars && this.api.player(pid)?.connected) wanted.push([pid, h]);
+      wanted.sort((x, y) => y[1].stars - x[1].stars);
+      chased = Math.max(1, Math.min(3, wanted.length)); // several to chase: the cars come faster
+      for (let k = 0; k < FORCE[6].length; k++) for (const [pid, h] of wanted) { const m = FORCE[h.stars][k]; if (m) need.push({ model: m, pid, h }); }
+      need.length = Math.min(need.length, WANTED_CAPS.low ? LOW_UNITS : MAX_UNITS);
+    }
+    // Units no longer needed head off (one after the same player first, else any of the model); missing ones arrive.
     this.slots.clear();
-    const need = [...force];
-    for (const u of this.units) { if (u.post) continue; const i = need.indexOf(u.model); if (i >= 0 && !u.leaving) need.splice(i, 1); else if (!u.leaving) u.leaving = now + 15_000; }
-    if (top && need.length && now - this.lastSpawn > SPAWN_MS) { this.lastSpawn = now; this.spawnUnit(need[0], top[1]); }
+    for (const u of this.units) {
+      if (u.post || u.leaving) continue;
+      let i = need.findIndex((n) => n.model === u.model && n.pid === u.for);
+      if (i < 0) i = need.findIndex((n) => n.model === u.model);
+      if (i >= 0) { u.for = need[i].pid; need.splice(i, 1); } else u.leaving = now + 15_000;
+    }
+    if (need.length && now - this.lastSpawn > SPAWN_MS / chased) { this.lastSpawn = now; this.spawnUnit(need[0].model, need[0].h, need[0].pid); }
     if (top && this.dispatch && top[1].stars >= BLOCK_STARS && now - this.lastBlock > BLOCK_EVERY) this.roadblock(top[0], now);
     this.units = this.units.filter((u) => this.stepUnit(u, now, dt));
     this.spread();
@@ -524,7 +543,7 @@ export class WantedModule implements RoomModule {
     }
   }
 
-  private spawnUnit(model: CarModel, h: Heat) {
+  private spawnUnit(model: CarModel, h: Heat, pid: string) {
     const net = this.roads(), rng = () => this.api.rng(), npcs = this.api.mod<NpcsModule>("npcs"), cars = this.api.mod<CarsModule>("cars");
     if (!npcs || !cars) return;
     for (let k = 0; k < 6; k++) {
@@ -546,7 +565,7 @@ export class WantedModule implements RoomModule {
       }
       const car = cops.length ? cars.spawn(model, model === "truck" ? "#5f7a3a" : carSpec(model)?.colors[0] ?? "#1b0f2e", d.x, d.z, d.ry, "police", cops[0]) : null;
       if (!car) { for (const id of cops) npcs.remove(id); return; }
-      this.units.push({ model, car: car.id, cops, foot: false, drive: d, stuck: 0, wx: h.x, wz: h.z, leaving: 0, fireAt: 0 });
+      this.units.push({ model, car: car.id, cops, foot: false, drive: d, stuck: 0, wx: h.x, wz: h.z, leaving: 0, fireAt: 0, for: pid });
       return;
     }
   }
@@ -637,8 +656,10 @@ export class WantedModule implements RoomModule {
     // Target: the nearest wanted player; seen = chase them, else search round where they were last seen.
     let p: Player | undefined, h: Heat | undefined, best = Infinity;
     const ux = car && !u.foot ? car.x : cops[0].x, uz = car && !u.foot ? car.z : cops[0].z; // on foot: where the cops are (else they idle at a reached waypoint)
-    // NFS Heat's co-op rule: the most-wanted player within DECOY_R (a crewmate can pull them off you), else the nearest.
-    for (const [pid, hh] of this.heat) {
+    // The player it was sent after; else NFS Heat's co-op rule: the most-wanted within DECOY_R, else the nearest.
+    const mine = u.for ? this.api.player(u.for) : undefined, mh = u.for ? this.heat.get(u.for) : undefined;
+    if (mine?.connected && mh?.stars) { p = mine; h = mh; }
+    else for (const [pid, hh] of this.heat) {
       const q = this.api.player(pid);
       if (!q?.connected || !hh.stars) continue;
       const d = Math.hypot(q.x - ux, q.z - uz), score = d <= DECOY_R ? d - hh.stars * 1000 : d;

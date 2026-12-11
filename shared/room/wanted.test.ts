@@ -456,3 +456,23 @@ test("serious crime: the police shoot, but never at a downed player: they walk u
   assert.ok(s.of("busted").some((m) => m.id === s.a), "cuffed where she lay: BUSTED, not wasted");
   assert.ok(!combat.isDowned(s.a) && !s.of("wasted").length);
 });
+
+test("two wanted players far apart: the police split up and chase both, not only the most wanted (Q5 #3)", () => {
+  const s = setup();
+  s.wanted.dispatch = true;
+  s.wanted.set(s.a, 4);
+  s.wanted.set(s.b, 3); // Ben 400 m away
+  s.npc("cop", 30, -512); s.npc("cop", 430, -512); // both kept in sight
+  const W = s.wanted as unknown as { units: { for?: string; car: string | null; cops: string[]; post?: unknown }[] };
+  const cars = s.mod<CarsModule>("cars"), ben = s.players.get(s.b)!;
+  let most = 0, closest = Infinity;
+  for (let i = 0; i < 100 && s.wanted.stars(s.b); i++) {
+    s.advance(200);
+    const units = W.units.filter((u) => !u.post);
+    assert.ok(units.length <= 8, "at most 8 in all");
+    most = Math.max(most, units.filter((u) => u.for === s.b).length);
+    for (const u of units) if (u.for === s.b) for (const id of u.cops) { const n = s.npcs.get(id), c = u.car ? cars.get(u.car) : undefined, at = n && n.anim !== "drive" ? n : c; if (at) closest = Math.min(closest, Math.hypot(at.x - ben.x, at.z - ben.z)); }
+  }
+  assert.ok(most >= 2, `Ben's own units: ${most}`);
+  assert.ok(closest < 5, `Ben's units reached him (${closest.toFixed(1)} m)`);
+});
