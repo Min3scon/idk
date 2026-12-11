@@ -38,7 +38,9 @@ export type InteriorsServerMsg =
   | { t: "interior"; ev: "search"; id: string; by: string; ms: number }
   | { t: "interior"; ev: "looted"; id: string; by: string; amount: number }
   /** A safe being cracked: loud. */
-  | { t: "interior"; ev: "noise"; x: number; z: number };
+  | { t: "interior"; ev: "noise"; x: number; z: number }
+  /** Z19: washed up / unstuck (to you): stand here, however near (a "player" nudge under 4 m is ignored). */
+  | { t: "interior"; ev: "moved"; x: number; z: number; ry: number };
 
 /** Network jitter allowance on a search timer. */
 export const SEARCH_SLACK_MS = 250;
@@ -217,6 +219,7 @@ export class InteriorsModule implements RoomModule {
     this.stranded.delete(p.id);
     Object.assign(p, { x: s.x, z: s.z, ry: s.ry, lastMoveAt: this.api.now() });
     this.api.send(null, { t: "player", player: pub(p) });
+    this.send(p.id, { t: "interior", ev: "moved", x: s.x, z: s.z, ry: s.ry });
     this.api.send(p.id, { t: "feed", text: `Washed up at ${s.name}`, kind: "info" });
   }
 

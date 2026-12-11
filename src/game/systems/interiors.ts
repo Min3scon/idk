@@ -198,6 +198,10 @@ export const interiorsSystem: System = {
       case "noise":
         if (Math.hypot(m.x - me.x, m.z - me.z) < 60) playSound("alarm");
         break;
+      case "moved":
+        blink(() => { me.x = m.x; me.z = m.z; me.vx = me.vz = 0; me.ry = m.ry; ctx.cam.yaw = m.ry + Math.PI; ctx.cam.snap = true; });
+        wetSince = 0;
+        break;
     }
   },
 };
