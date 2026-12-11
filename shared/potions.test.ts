@@ -34,3 +34,51 @@ test("rank: rep thresholds climb, a sale is a point per $10", () => {
   assert.deepEqual([repFor(3), repFor(65), repFor(400)], [1, 7, 40]);
   for (let i = 1; i < RANKS.length; i++) assert.ok(RANKS[i].rep > RANKS[i - 1].rep && RANKS[i].districts >= RANKS[i - 1].districts);
 });
+
+test("EMP2 strength: quality + effects and kicks, capped at quality + 2; Legendary is always the top", async () => {
+  const { potionStrength, fizzLabel } = await import("./potions");
+  assert.equal(potionStrength(0, ["burps"]), 1, "a Flat plain Fizz barely tickles");
+  assert.equal(potionStrength(0, ["burps", "glowing", "zoomies", "floaty", "dragon", "rainbow"]), 2, "Flat caps at 2 however wild");
+  assert.equal(potionStrength(1, ["burps", "zoomies"]), 2);
+  assert.equal(potionStrength(2, ["burps", "glowing", "zoomies", "giggly"]), 4);
+  assert.equal(potionStrength(3, ["burps", "glowing", "zoomies", "floaty", "dragon"]), 5, "a wild Great brew reaches the top");
+  assert.equal(potionStrength(4, ["burps"]), 5, "Legendary always");
+  assert.equal(potionStrength(undefined, ["burps"]), 1, "old bottles count as Fine");
+  assert.equal(fizzLabel(3), "●●●○○ Wonky");
+});
+
+test("EMP2 side effects: picked by the potion's effects, unlocked by strength, the top tier is always the brute", async () => {
+  const { sideEffects } = await import("./potions");
+  assert.deepEqual(sideEffects(1, ["burps"]), ["cherry", "giggles"], "tier 1: red eyes and the giggles from burps");
+  assert.ok(!sideEffects(1, ["zoomies"]).includes("jitters"), "jitters need strength 3");
+  assert.ok(sideEffects(3, ["zoomies"]).includes("jitters"));
+  assert.ok(sideEffects(3, ["toast"]).includes("munchies"));
+  for (let s = 1; s < 5; s++) assert.ok(sideEffects(s + 1, ["glowing"]).length >= sideEffects(s, ["glowing"]).length, "stronger never has fewer");
+  for (const fx of [["burps"], ["floaty", "moonwalk"], ["toast", "grumpy"]] as const) {
+    const top = sideEffects(5, fx);
+    assert.ok(top.includes("brute"), "Legendary / top strength always gives the Knuckle Dragger");
+    assert.ok(!top.includes("noodle"), "brutes don't have noodle legs");
+  }
+  assert.ok(!sideEffects(4, ["floaty"]).includes("brute"));
+});
+
+test("EMP2 dose: stacking lifts the next bottle, past the limit you pass out; it fades over time", async () => {
+  const { stackDose, doseLeft, DOSE } = await import("./potions");
+  assert.deepEqual(stackDose(0, 3), { dose: 3, s: 3, out: false });
+  assert.deepEqual(stackDose(4, 4), { dose: 8, s: 5, out: false }, "two Bonkers back to back make a brute");
+  assert.equal(stackDose(8, 4).out, true, "a third one knocks you out");
+  assert.equal(stackDose(5, 5).out, true, "two Legendaries too");
+  assert.equal(doseLeft({ n: 5, at: 0 }, DOSE.fadeMs * 2), 3);
+  assert.equal(doseLeft({ n: 1, at: 0 }, DOSE.fadeMs * 5), 0);
+  assert.equal(doseLeft(undefined, 0), 0);
+});
+
+test("EMP2 word soup scrambles words but keeps their first and last letters", async () => {
+  const { jumble } = await import("./potions");
+  let seed = 7;
+  const rng = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const out = jumble("Officer this bottle is totally fine", rng).split(" ");
+  assert.ok(out.length >= 6);
+  for (const w of out.slice(0, 6)) assert.ok(/^[A-Za-z]+[a-z?]*$/.test(w));
+  assert.notEqual(out.join(" "), "Officer this bottle is totally fine");
+});

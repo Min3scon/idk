@@ -249,3 +249,12 @@ test("lab helper: hire at Potion Peddler, fund them, they brew the chosen recipe
   const save = s.pots.saveRun!();
   assert.match(JSON.stringify(save), /"float":/, "the helper is saved");
 });
+
+test("EMP2 streetReply: very strong bottles scare the timid, fans of strong brews pay more", () => {
+  const o = { price: 50, value: 50, sample: false, effects: 2 };
+  const r = streetReply({ temper: "chill", cash: 100 }, { ...o, strength: 5 }, false, false, () => 0.5);
+  assert.deepEqual(r, { kind: "refuse", strong: true }, "a chill stranger balks at a Gorilla Grog");
+  assert.equal(streetReply({ temper: "chill", cash: 100 }, { ...o, strength: 3 }, false, false, () => 0).kind, "buy", "3 is fine");
+  assert.equal(streetReply({ temper: "shady", cash: 200 }, { ...o, price: 80, strength: 5 }, false, false, () => 0).kind, "buy", "a shady fan pays 50 x 1.25 x 1.36 for the top tier");
+  assert.equal(streetReply({ temper: "shady", cash: 200 }, { ...o, price: 80, strength: 1 }, false, false, () => 0).kind, "haggle", "not for a weak one");
+});
