@@ -203,7 +203,7 @@ export class PotionsModule implements RoomModule {
     }
     this.emit({ ev: "brew", by: p.id, mixins: mix.length, first: this.stats.brews === 1, firstMix: mix.length > 0 && this.stats.mixes === 1 });
     // H2: home is the safe base; the Rover's fizz can be smelled from the street (light heat)
-    if (at === "rover" && this.api.rng() < ROVER_HEAT) {
+    if (at === "rover" && districtOf(p.x, p.z) !== "desert" && this.api.rng() < ROVER_HEAT) { // no neighbours out in the desert (Z18)
       this.api.mod<WantedModule>("wanted")?.alarm({ kind: "fizz", x: p.x, z: p.z, by: p.id });
       this.api.send(p.id, { t: "feed", text: "A nosy neighbour smelled the fizz from the Rover and called the cops! Brew at home: nobody smells a thing there.", kind: "danger" });
     }
