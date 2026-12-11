@@ -190,7 +190,7 @@ export function openTablePanel(root: HTMLElement, tableId: string, net: Net): ()
   function act(a: string, data: DOMStringMap) {
     const t = table();
     if (a === "close") return close();
-    if (a === "leave") return net.send({ t: "stand" });
+    if (a === "leave") return close(); // closing stands you up (interact.ts); a watch panel would leave you frozen at the table
     if (!t) return;
     if (a === "bjchip") pendingBet = Math.min(cap(), pendingBet + Number(data.v));
     else if (a === "bjclear") pendingBet = 0;
