@@ -68,7 +68,7 @@ const DEFAULT_TIMING: P2PTiming = {
   startupGiveUpMs: 60_000, // PeerJS can keep a dead host's id for a while
   saveMs: 1000,
   pingMs: 2000,
-  deadMs: 10_000,
+  deadMs: 20_000, // slow school laptops can stall ~10 s on load; a closed tab still leaves at once (bye)
 };
 
 /** The bits of Storage we use (sessionStorage in browsers; injectable for tests). */
