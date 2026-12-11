@@ -311,3 +311,5 @@ are always networked. Why: a P2P host is a browser; simulating a full crowd for 
 syncing it would cost the frame rate we need, while everything players actually interact with is
 still the same on every screen. Considered: host-simulates-everything (true sync of every ped,
 heavy), fully local NPCs (friends would see different victims and police).
+- 2026-12-11: casino ambient results (horse race start/finish, Rocket Rover crash point, big wheel landing) go only to players on The House floor; a player's own wins, crew wins, jackpots, events and the wheel's "open for bets" invite still go to everyone.
+- 2026-12-11: brewing in the Rover out in the desert never draws the "nosy neighbour" star (nobody lives out there); in town the 25% roll stays.

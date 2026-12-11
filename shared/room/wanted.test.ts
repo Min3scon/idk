@@ -499,3 +499,17 @@ test("muggings are a star each, two at most; a till robbery is two at once (Q6 R
   s.wanted.alarm({ kind: "rob", x: 400, z: -512, by: s.b, victim: "clerk" });
   assert.equal(s.wanted.stars(s.b), 3, "a till on top: +2");
 });
+
+test("a cruiser that can only get 12-25 m from a robber standing still parks and the cops walk the rest (Z18)", () => {
+  const s = setup();
+  s.wanted.dispatch = true;
+  s.put(s.a, -20, 104); // by the shops next to The House: The Strip passes 20 m away, no road nearer
+  s.npc("cop", -20, 118); // keeps Ann in sight
+  s.wanted.set(s.a, 2);
+  let closest = Infinity;
+  for (let i = 0; i < 600 && s.wanted.stars(s.a); i++) {
+    s.advance(100);
+    for (const n of s.npcs.all()) if (n.kind === "cop" && n.until === Infinity && n.z !== 118) closest = Math.min(closest, Math.hypot(n.x + 20, n.z - 104));
+  }
+  assert.ok(closest < 3, `a cop reached Ann (${closest.toFixed(1)} m)`);
+});

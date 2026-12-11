@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { COP_SPACE, CUFF_R, cuffSpot } from "./cop";
+import { COP_SPACE, CUFF_R, cuffSpot, driveStep, onto, roadNet } from "./cop";
+import { ROADS } from "../town";
 
 test("cuffSpot: slot 0 is in front of the player at CUFF_R; a cop behind walks round, never through them", () => {
   // player at the origin facing +z
@@ -17,4 +18,25 @@ test("cuffSpot: slot 0 is in front of the player at CUFF_R; a cop behind walks r
     x += ((g.x - x) / d) * step; z += ((g.z - z) / d) * step;
   }
   assert.ok(z > 1.2 && Math.abs(x) < 0.3, `ended in front (${x.toFixed(2)}, ${z.toFixed(2)})`);
+});
+
+test("driveStep: a cruiser on a crossing with the target off both roads drives on, never flips between them (Z18)", () => {
+  // The Strip (x 0, along z) x Lucky Lane (z 60, along x): the cruisers parked on that corner for good when the
+  // robber was diagonal from it (-20, 104), turning onto the other road every tick.
+  const net = roadNet(ROADS);
+  for (const seg of [ROADS.findIndex((s) => s.name === "Lucky Lane" && Math.min(s.ax, s.bx) <= 0 && Math.max(s.ax, s.bx) >= 0), ROADS.findIndex((s) => s.name === "The Strip")]) {
+    const d = onto(net, 0, 60);
+    d.seg = seg; d.u = net.segs[seg].az === net.segs[seg].bz ? 0 : 60; d.speed = 7;
+    const start = driveStep(net, d, -20, 104, 34, 1 / 20);
+    for (let i = 0; i < 100; i++) driveStep(net, d, -20, 104, 34, 1 / 20);
+    const left = Math.hypot(-20 - d.x, 104 - d.z);
+    assert.ok(left < start - 20, `seg ${seg}: still ${left.toFixed(1)} m away after 5 s (was ${start.toFixed(1)}) at (${d.x.toFixed(1)}, ${d.z.toFixed(1)})`);
+  }
+});
+
+test("driveStep: a target far down the other road still gets a U-turn back to the crossing (Z18)", () => {
+  const net = roadNet(ROADS), strip = ROADS.findIndex((s) => s.name === "The Strip");
+  const d = onto(net, 0, 61); d.seg = strip; d.u = 61; d.speed = 7;
+  for (let i = 0; i < 200; i++) driveStep(net, d, -200, 104, 34, 1 / 20);
+  assert.ok(d.x < -60, `went west along Lucky Lane, at (${d.x.toFixed(1)}, ${d.z.toFixed(1)})`);
 });

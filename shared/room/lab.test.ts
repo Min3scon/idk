@@ -9,6 +9,7 @@ import { interiorFor, type Interior } from "../interiors";
 import { LAB, LAB_KINDS, labPower, type LabKind } from "../lab";
 import { frontOf, homeSpots, pieceOf } from "../homes";
 import { RV_BREW } from "../rv";
+import { RV_SPOT } from "../town";
 import type { WantedModule } from "./wanted";
 import type { Player, RoomModule } from "./module";
 import type { HomesModule } from "./homes";
@@ -99,7 +100,11 @@ test("home is the safe base: brewing at home never draws the police; brewing in 
   s.ctl.forced = null;
   assert.equal(brewed(s, s.ann.id)?.bottles, 5);
   assert.equal(wanted.stars(s.ann.id), 0, "never at home");
-  Object.assign(s.ben.p, { aboard: { ...RV_BREW, ry: 0 } }); // in the Rover at its brew station (car-local)
+  Object.assign(s.ben.p, { aboard: { ...RV_BREW, ry: 0 }, x: RV_SPOT.x, z: RV_SPOT.z }); // in the Rover at its brew station (car-local)
+  s.ctl.forced = 0;
+  brew(s, s.ben, "Desert Fizz");
+  assert.equal(wanted.stars(s.ben.id), 0, "nobody to smell it out in the desert, the first brew of every run (Z18)");
+  Object.assign(s.ben.p, { x: 0, z: 70 }); // the crew drove it into town
   s.ctl.forced = 0.99;
   brew(s, s.ben, "Rover Fizz");
   assert.equal(wanted.stars(s.ben.id), 0, "a lucky Rover brew");

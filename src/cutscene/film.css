@@ -8,7 +8,7 @@
 .hmf-whip { background: repeating-linear-gradient(90deg, transparent 0 34px, rgba(255, 244, 228, 0.22) 34px 38px, transparent 38px 90px); }
 .hmf-bar { position: absolute; left: 0; right: 0; top: 0; height: 12vh; background: #07040c; }
 /* a story scene owns the screen: the game HUD (a body-level layer above the film) hides until it ends */
-body.hm-film-on .hm, body.hm-film-on .hm *, body.hm-film-on #prompt, body.hm-film-on .ll-combat .xh { visibility: hidden !important; }
+body.hm-film-on .hm, body.hm-film-on .hm *, body.hm-film-on .hm-waypoint, body.hm-film-on #prompt, body.hm-film-on .ll-combat .xh { visibility: hidden !important; }
 .hmf-bar-b { top: auto; bottom: 0; }
 
 .hmf-sub { position: absolute; left: 50%; bottom: 2.6vh; width: min(1100px, 86vw); transform: translateX(-50%); text-align: center;

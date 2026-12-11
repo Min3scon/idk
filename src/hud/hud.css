@@ -105,7 +105,7 @@ body #prompt.on, body #prompt:active { transform: translateX(-50%); }
 .hm-sub.on { opacity: 1; visibility: visible; transform: translateX(-50%); transition: opacity 0.18s ease-out, transform 0.18s ease-out; }
 /* panels open from the bottom and middle: story lines go up top meanwhile, and any HUD zone still over a panel hides
    (hud.ts marks it hm-under; Q5 R2/R18) */
-.hm.panel-open .hm-sub { bottom: auto; top: 64px; }
+.hm.panel-open .hm-sub { bottom: auto; top: 64px; max-width: min(64ch, 56vw, calc(100vw - 2 * (min(340px, 30vw) + 32px))); } /* clear of the feed column (Z18) */
 .hm-under, .hm-under * { visibility: hidden !important; }
 .hm-sub b { color: var(--mustard); font-weight: 900; }
 
@@ -369,8 +369,10 @@ body:has(.tp-panel, .mp-panel, .hp-panel, .pk-panel) .hm-left { top: 64px; botto
   .hm-street { bottom: 116px; }
   .hm-goal { max-width: 300px; }
   .hm-goal div { font-size: var(--t-s); }
-  .hm-sub { font-size: 14px; max-width: 70vw; }
+  .hm-sub { font-size: 14px; width: max-content; max-width: 70vw; } /* left: 50% alone capped it at 50vw: 5 lines (Z18) */
   /* riding in the Rover: the windscreen first (Q7 #8: card, minimap and hotbar covered ~40% of it) */
   .hm.aboard .hm-hotbar { opacity: 0; visibility: hidden; }
   .hm.aboard .hm-goal > span:last-child { display: none; }
+  /* a story line reaches up to the mission card here: its hint line steps aside while one shows (Z18) */
+  .hm:has(.hm-sub.on) .hm-goal > span:last-child { display: none; }
 }
