@@ -420,7 +420,7 @@ export const roverSystem: System = {
     const driver = ctx.net ? ctx.world.vehicles.state(RV_ID)?.driver ?? null : null;
     if (driver || speed > 0.3) parkedAt = now;
     const want = driver ? 0 : now - parkedAt >= PARK_MS ? 1 : awning > 0 && !ctx.net ? 1 : 0;
-    awning = want < awning ? Math.max(0, awning - dt * 2.5) : Math.min(1, awning + dt * 0.8);
+    if (want !== awning) awning = want < awning ? Math.max(0, awning - dt * 2.5) : Math.min(1, awning + dt * 0.8); // settled: no flip-flop (Q4 R20)
     (p.obj.userData.setAwning as ((k: number) => void) | undefined)?.(awning * awning * (3 - 2 * awning));
     (p.obj.userData.setInside as ((on: boolean) => void) | undefined)?.(inside);
 

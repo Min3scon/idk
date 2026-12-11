@@ -126,8 +126,8 @@
   .tp-card { width: 40px; height: 58px; } .tp-rank { font-size: 19px; }
 }
 
-/* Short windows (960x540): a compact panel whose header (Leave / Close) stays pinned while the rest scrolls (Z10) */
-@media (max-height: 640px) {
+/* Short windows (960x540, 1280x720): a compact panel whose header (Leave / Close) stays pinned while the rest scrolls (Z10, Q4 R25) */
+@media (max-height: 800px) {
   .tp-panel { max-height: 64vh; padding: 0 10px 8px; }
   .tp-head { position: sticky; top: 0; z-index: 2; background: var(--felt, #1f6b3a); padding-top: 6px; margin-bottom: 4px; }
   .tp-btn { min-height: 34px; } .tp-btn.tp-big { min-height: 40px; font-size: 17px; }
