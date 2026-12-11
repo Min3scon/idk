@@ -45,6 +45,8 @@ let pick: ReturnType<typeof nearPickup> = null;
 export const interactHooks: { first: { label: string; use(): void } | null } = { first: null };
 /** A crewmate in reach to hand the item in my hand to. */
 let giveTo: { id: string; name: string } | null = null;
+/** I'm looking at that crewmate: giving beats the car behind them (Q6 R9: E put you in their driver's seat). */
+let giveFirst = false;
 /** Cash machines you walk up to (not the bank branches' doors: E there enters the bank). */
 const ATM_SPOTS = PLACES.filter((p) => p.kind === "atm").map((p) => p.door);
 const ATM_REACH = 1.6;
@@ -110,6 +112,20 @@ function findNear() {
   if (!label && pick) label = pick.label;
   if (!label && interactHooks.first && !aboard && !panelTable && !challenge && !closeBoard) label = interactHooks.first.label;
   let fKey = aboard && rv === "drive" && label === RV_LABELS.drive; // the wheel is F only: E there drove off with the crew (Q4 R18)
+  const hands = inv.state.slots[inv.state.selected];
+  let mate: typeof giveTo = null;
+  if (hands && !panelTable && !challenge && !talking) {
+    let bd = GIVE_RANGE - 0.3;
+    for (const p of net.state.players) {
+      const at = p.id !== net.myId && p.connected && !crewDown(p.id) ? ctx.avatarOf(p.id)?.root.position : undefined;
+      const d = at ? Math.hypot(at.x - me.x, at.z - me.z) : Infinity;
+      if (d < bd) { bd = d; mate = p; }
+    }
+  }
+  const mp = mate && ctx.avatarOf(mate.id)?.root.position;
+  giveFirst = !label && !closeBoard && !!mp && (mp.x - me.x) * Math.sin(me.ry) + (mp.z - me.z) * Math.cos(me.ry) > 0.5 * Math.hypot(mp.x - me.x, mp.z - me.z);
+  const giveLabel = mate ? `Give ${giveOne() ? "one " : ""}${ITEMS[hands!.id].name} to ${mate.name}` : ""; // same words for 1 or 10 (Q4 R21)
+  if (giveFirst) label = giveLabel;
   if (!label && nearCar && !closeBoard) {
     fKey = true; // F is the car key everywhere (E works too), so every car prompt shows F
     const st = vehicles.state(nearCar.id);
@@ -122,17 +138,8 @@ function findNear() {
   if (!label && !panelTable && !challenge && nearExtra && !talking) label = nearExtra.label;
   nearTownGag = isIndoors(me.x, me.z) || aboard ? null : townLife.interactables.find((it) => Math.hypot(it.x - me.x, it.z - me.z) <= it.r) ?? null;
   if (!label && !panelTable && !challenge && nearTownGag && !talking) label = nearTownGag.label;
-  giveTo = null;
-  const hands = inv.state.slots[inv.state.selected];
-  if (!label && hands && !panelTable && !challenge && !talking) {
-    let bd = GIVE_RANGE - 0.3;
-    for (const p of net.state.players) {
-      const at = p.id !== net.myId && p.connected && !crewDown(p.id) ? ctx.avatarOf(p.id)?.root.position : undefined;
-      const d = at ? Math.hypot(at.x - me.x, at.z - me.z) : Infinity;
-      if (d < bd) { bd = d; giveTo = p; }
-    }
-    if (giveTo) label = `Give ${giveOne() ? "one " : ""}${ITEMS[hands.id].name} to ${giveTo.name}`; // same words for 1 or 10 (Q4 R21)
-  }
+  giveTo = giveFirst || !label ? mate : null;
+  if (!label && giveTo) label = giveLabel;
   const inCar = !!ctx.myCarId();
   if (inCar) label = ctx.myCarId() === RV_ID ? "Stand up" : "Get out"; // any seat, driver or passenger: F (or E) always gets you out (the Rover's wheel: into its cabin)
   if (talking || ctx.modalOpen || closeBoard) label = "";
@@ -159,6 +166,7 @@ function interact() {
   if (!panelTable && !challenge && useRoverDoor()) return;
   if (!panelTable && !challenge && !modalOpen && !nearTable && !nearBoard && !nearBank && !inShowroom && usePotions()) return; // the prompt's order: a table seat wins (Q4 #4)
   if (roverAboard()) return void (giveTo && !panelTable && !modalOpen && give(giveTo.id));
+  if (giveFirst && giveTo && !panelTable && !modalOpen && !challenge) return give(giveTo.id); // the prompt said Give (before the car)
   if (!nearTable && !nearBoard && !nearBank && inShowroom && !panelTable && !modalOpen && !challenge) return openShowroom();
   if (!nearTable && !nearBoard && !nearBank && !inShowroom && pick && !panelTable && !modalOpen && !challenge) return net.send({ t: "pickup", id: pick.id });
   if (!nearTable && !nearBoard && !nearBank && !inShowroom && !pick && interactHooks.first && !panelTable && !modalOpen && !challenge) return interactHooks.first.use();
