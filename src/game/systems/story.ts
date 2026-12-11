@@ -149,7 +149,7 @@ function onStory() {
   if (st.pending) {
     const meet = `When you're ready: meet at ${meetOf(st)?.name ?? "the marker"}, or phone > Story`;
     if (first && late) queue.push(() => showCard("Previously on House Money", c ? `Chapter ${st.ch}: ${c.title}` : "The finale",
-      [...CHAPTERS.slice(0, st.ch - 1).map((x) => x.recap), `Now: ${meet}.`].join(" "), 9000));
+      [...CHAPTERS.slice(0, st.ch - 1).map((x) => x.recap), `Now: the crew meets at ${meetOf(st)?.name ?? "the marker"} to carry on (or phone > Story).`].join(" "), 9000));
     else if (!first) queue.push(() => showCard(c ? `Chapter ${st.ch} unlocked` : "The finale", c?.title ?? "House Money", meet));
     return;
   }

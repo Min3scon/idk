@@ -108,7 +108,7 @@ export const CHAPTERS: Chapter[] = [
   },
   {
     title: "Fortune Bay", where: "Fortune Bay", scene: "ch2", meet: { x: CASINO_DOOR.x, z: CASINO_DOOR.z + 4, name: "the front door of The House" },
-    recap: "In Fortune Bay, Nana Dot from The House took the crew under her wing: customers, a stolen car, a robbed shop, the first chase, and Sal got paid.",
+    recap: "In Fortune Bay, Nana Dot from The House took the crew under her wing: customers, a stolen car, a robbed till, a picked pocket, the first chase, and Sal got paid.",
     missions: [
       { id: "nana", title: "Meet Nana Dot at blackjack table 2", key: "E", hint: "In The House: sit down at Nana Dot's blackjack table (E)", ev: "nana", at: table("bj-2"),
         from: NANA, text: "You made it! Come and see me at The House. Table two. I'm the one knitting.",
