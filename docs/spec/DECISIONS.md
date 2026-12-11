@@ -3,6 +3,11 @@
 Newest first. Each: what, why, what else was considered. Made overnight on 2026-12-09 while Jack
 slept; he was asked these in chat with these defaults.
 
+## 0032 Camera under roofs, prompt keys, press feedback (ticket Z16)
+- 2026-12-11: overheads (petrol canopy, awnings, porch and pitched roofs, balconies, fire escapes, porticos, casino and dealership door canopies, the bus stop roof, crane boom) are camera boxes hit from any side; a boom that goes in under one keeps only the rise that passes under it, so the camera dips under the canopy (GTA) on foot and in every car instead of rising through or being pulled in. Considered: pulling in along the boom (shortens the view a lot under a 5 m canopy).
+- 2026-12-11: prompts name the key as bound (Settings > Controls), never a hard-coded letter; the car key is F everywhere with E working too.
+- 2026-12-11: a press that waits on the host answers at once on the presser's screen (car enter/exit hides the prompt until the seat changes, leaving a building plays the door act); the host still decides.
+
 ## 0031 Q7 leftovers (ticket Z15)
 - 2026-12-11: traffic never runs over a player standing still: drivers look for players as far ahead as reacting and braking takes at their speed, an angry driver honks longer then goes round (nobody "shoves through" a person), and the 500 ms reaction only applies to someone moving into the road (stepping out in front of a car still gets you hit).
 - 2026-12-11: host crash: a client whose host is silent 4 s checks the WebRTC link and asks the matchmaking server whether the room id is still held; a crashed host is dropped then, a hung one keeps the 20 s grace. A second welcome on the same connection (host move, reconnect) shows no newcomer card, recap or Sal line; only the page's first welcome does (a new joiner or the reloader).
