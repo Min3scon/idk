@@ -3,6 +3,18 @@
 Newest first. Each: what, why, what else was considered. Made overnight on 2026-12-09 while Jack
 slept; he was asked these in chat with these defaults.
 
+## 0027 Q4/Q5 playtest logic (ticket Z11)
+- 2026-12-11: a player's knockout ends in one place (ScuffleModule.wake, which tells every client); busted, wasted and time-up all go through it.
+- 2026-12-11: riding in the walk-in Rover counts as inside a vehicle (inVehicle()): no run-overs, punches, shots, tasers, cuffs or curfew stops reach riders.
+- 2026-12-11: a player keeps their id across a host reload or a rejoin (by player key, like their money).
+- 2026-12-11: ch1's finale zone is Fortune Park's block plus the roads round it, not a radius round its middle; the Fortune Bay banner stays up until chapter 2.
+- 2026-12-11: curfew: nobody is stopped in a car; someone stopped on foot who drives off gets 4 s to pull over. Potions found at a stop are a choice (stay put: a fine and they're kept; E: a bribe and you keep them; run: stars), not a star and an arrest; a weapon is still a star. 3 minutes' grace after the precinct or the hospital lets you out. Considered: no stops at all at night (curfew stops being a threat).
+- 2026-12-11: the arrest fine is 10% of your cash a star, at most 30%; Sal's 06:00 collection never takes a player's last $100 (the shortfall is the usual late fee).
+- 2026-12-11: the police send each wanted player their own star level's units, taken in turns, at most 8 in all (3 on low caps), and each unit chases the player it was sent for (GTA). Considered: one pool chasing the most wanted (two wanted players walked off unchased).
+- 2026-12-11: city customer orders and casino event news wait while the crew is out in the desert.
+- 2026-12-11: E: walking casino staff never take E within 2 m of a table's reach, the police aren't a talk target while you're wanted, and nobody is while you're knocked out.
+- 2026-12-11: every knock-down and WASTED names what did it ("a passing car", "Officer X's pistol"), on the feed, the card and the wallet line.
+
 ## 0026 Leftovers round 2 (ticket Z10)
 - 2026-12-11: backed against a wall on foot, the camera swings along the wall to the side with more room instead of rising over your head and looking straight down (that stays only for a corner with no room either way). Considered: a shorter boom plus hiding your own body (a first-person view in a third-person game).
 - 2026-12-11: a seated NPC gambler never stands up to cheer or slump (there is no seated version of those anims); their line, the show-off line and the high five carry the reaction.
