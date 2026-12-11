@@ -18,6 +18,7 @@ import type { CombatModule } from "./combat";
 import { WEAPON } from "../combat/weapons";
 import { num, quant, validLook, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
 import type { ScuffleModule } from "./scuffle";
+import type { PotionsModule } from "./potions";
 
 export type PromoteReason = "punch" | "shoot" | "talk" | "rob" | "car" | "shove";
 const REASONS: readonly string[] = ["punch", "shoot", "talk", "rob", "car", "shove"];
@@ -166,8 +167,9 @@ export class NpcsModule implements RoomModule {
     const dx = n.x - p.x, dz = n.z - p.z, d = Math.hypot(dx, dz);
     if (d > SHOVE_R) return false;
     const ux = d > 0.01 ? dx / d : Math.sin(p.ry), uz = d > 0.01 ? dz / d : Math.cos(p.ry);
-    if (!this.world.blocked(n.x + ux * 0.7, n.z + uz * 0.7, 0.4)) { n.x += ux * 0.7; n.z += uz * 0.7; }
-    const rng = () => this.api.rng(), r = n.person ? shovedBy(n.person, rng) : "flee";
+    const brute = !!this.api.mod<PotionsModule>("potions")?.brute(p.id), step = brute ? 1.8 : 0.7; // EMP2: a Knuckle Dragger's shove sends them flying
+    if (!this.world.blocked(n.x + ux * step, n.z + uz * step, 0.4)) { n.x += ux * step; n.z += uz * step; }
+    const rng = () => this.api.rng(), r = brute ? "flee" : n.person ? shovedBy(n.person, rng) : "flee";
     if (r === "flee") scare(n, p.x, p.z, now);
     if (r === "shove" && !this.shoveBacks.some((s) => s.id === id)) this.shoveBacks.push({ id, target: p.id, at: now + 450 });
     this.say(id, pick(r === "shove" ? SHOUT.shoveBack : SHOUT.yelp, rng));

@@ -12,6 +12,7 @@ import { START_MAGS, WEAPON, isWeapon } from "../combat/weapons";
 import { quant, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
 import { GIVE_RANGE, PICKUP_RANGE, keyHash } from "./economy";
 import type { CombatModule } from "./combat";
+import type { PotionsModule } from "./potions";
 
 export const SLOTS = HOTBAR + BACKPACK;
 export type Slots = (ItemStack | null)[];
@@ -139,9 +140,9 @@ export class InventoryModule implements RoomModule {
 
   /** Heal by the food's FOOD_HP and say so. false = full health (or downed): nothing eaten. */
   eat(p: Player, id: ItemId): boolean {
-    const n = FOOD_HP[id] ?? 10;
+    const goblin = !!this.api.mod<PotionsModule>("potions")?.munchies(p.id), n = (FOOD_HP[id] ?? 10) * (goblin ? 2 : 1); // EMP2: Snack Goblin
     if (!this.api.mod<CombatModule>("combat")?.heal(p.id, n)) return false;
-    this.api.send(p.id, { t: "feed", text: `Nom! ${ITEMS[id].name} +${n} HP`, kind: "win" });
+    this.api.send(p.id, { t: "feed", text: `${goblin ? "NOM NOM NOM (Snack Goblin)!" : "Nom!"} ${ITEMS[id].name} +${n} HP`, kind: "win" });
     return true;
   }
 

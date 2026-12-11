@@ -12,6 +12,7 @@ import {
   cleanPotionName, fairPrice, hourText, isBase, isEffect, isMixin, likesSample, matches, orderGap, respond, supplyPrice,
   COP_NEAR, DRANK_LINES, RANKS, STREET_LINES, rankOf, repFor, streetReply, DEALER, HELPER, dealerPick, dealerSale, helperCost, stockUp, type Stack, BOTTLES, FANCY_COST, FANCY_PCT, QUALITY, autoName, brewQuality, recipeKey, stars,
   type BaseId, type Customer, type EffectId, type PotionData, type StreetOutcome,
+  BRUTE_LINES, DOSE, FX_MS, STRONG_LINES, TOO_STRONG_LINES, doseLeft, fizzLabel, potionStrength, sideEffects, sideNames, stackDose,
 } from "../potions";
 import { clamp, num, strip, validLook, type Player, type RoomApi, type RoomModule } from "./module";
 import type { Npc } from "../npc/sim";
@@ -42,11 +43,17 @@ export type PotionsClientMsg =
   | { t: "potion_helper"; action: "hire" | "fund" | "recipe" | "take"; amount?: number; name?: string };
 export type PotionsServerMsg =
   | { t: "potion_text"; from: string; text: string }
-  /** Someone drank a potion: everyone plays its effects on them for ms. */
-  | { t: "potion_fx"; id: string; fx: EffectId[]; ms: number }
+  /** Someone drank a potion: everyone plays its effects on them for ms. EMP2: s = strength 1..5 (side effects, the crash
+   *  after); out = they drank one too many and pass out for this many ms (cartoon stars, a headache when they wake). */
+  | { t: "potion_fx"; id: string; fx: EffectId[]; ms: number; s?: number; out?: number }
   | { t: "potion_reply"; order: string; outcome: "accept" | "counter" | "refuse" | "sample" | "meh"; price: number; text: string }
   /** EMP1: a stranger's answer to potion_offer (to the seller; the line is also said out loud for everyone). */
   | { t: "potion_street"; npc: string; outcome: StreetOutcome; price: number; text: string };
+
+/** EMP2: a potion someone is under right now; until = server ms its effect ends (the crash after is client-side). */
+export interface LiveFx { fx: EffectId[]; s: number; until: number }
+/** EMP2: the welcome's extra field: everyone under a potion right now, ms = time left. */
+export type WelcomeFx = { id: string; fx: EffectId[]; s: number; ms: number }[];
 
 /** A crew recipe: effects and who found it first (EMP1: the shared recipe book). */
 export interface Recipe { name: string; base: BaseId; mix: ItemId[]; effects?: EffectId[]; by?: string }
@@ -106,8 +113,12 @@ export class PotionsModule implements RoomModule {
   hooks = { onEvent: (_e: PotionEvent) => {} };
   /** Strangers met on the street: npc id -> won't deal again until, already haggled once. */
   private met = new Map<string, { until: number; countered: boolean }>();
-  /** Bottles being drunk: the effect starts a beat after the drink anim. */
-  private sips: { npc: string; at: number; fx: EffectId[] }[] = [];
+  /** Bottles being drunk: the effect starts a beat after the drink anim (food: a Snack Goblin heads off to eat). */
+  private sips: { npc: string; at: number; fx: EffectId[]; s: number; food?: boolean }[] = [];
+  /** EMP2: who is under a potion now (players and street people; late joiners get these in their welcome). */
+  private live = new Map<string, LiveFx>();
+  /** EMP2: each player's dose (fades; too much and they pass out). */
+  private dose = new Map<string, { n: number; at: number }>();
   private offerAt = new Map<string, number>();
   /** EMP1 empire: hired dealers and the lab helper (crew-wide, saved). */
   dealers: Dealer[] = [];
@@ -218,10 +229,37 @@ export class PotionsModule implements RoomModule {
 
   private drink(p: Player, s: ItemStack) {
     const fx = Array.isArray(s.data?.effects) ? (s.data.effects as unknown[]).filter(isEffect) : [];
-    this.api.send(p.id, { t: "feed", text: `You drink the ${typeof s.data?.name === "string" ? s.data.name : "potion"}: ${fx.length ? effectNames(fx) : "nothing happens"}!`, kind: "info" });
-    if (fx.length) this.api.send(null, { t: "potion_fx", id: p.id, fx, ms: 20_000 });
-    if (fx.length) this.api.mod<LifeModule>("life")?.tipsy.set(p.id, this.api.now() + 20_000); // people notice (talk lines)
+    const name = typeof s.data?.name === "string" ? s.data.name : "potion";
+    if (!fx.length) { this.api.send(p.id, { t: "feed", text: `You drink the ${name}: nothing happens!`, kind: "info" }); return true; }
+    // EMP2: strength, stacking with what's still in you, passing out past the limit
+    const now = this.api.now(), q = Number.isInteger(s.data?.q) ? (s.data!.q as number) : 1;
+    const st = stackDose(doseLeft(this.dose.get(p.id), now), potionStrength(q, fx));
+    if (st.out && !p.inCar && !p.seat && !p.carriedBy && !p.carrying && !p.challenge && p.koUntil <= now) {
+      this.dose.delete(p.id);
+      this.live.delete(p.id);
+      p.koUntil = now + DOSE.outMs; // the scuffle module wakes them (the "wake" message: "You come round with a headache.")
+      this.api.send(null, { t: "potion_fx", id: p.id, fx, ms: 0, s: st.s, out: DOSE.outMs });
+      this.api.send(null, { t: "feed", text: `${p.name} had one fizz too many and passed out!`, kind: "info" });
+      return true;
+    }
+    this.dose.set(p.id, { n: Math.min(st.dose, DOSE.max), at: now });
+    const ms = FX_MS[st.s], side = sideNames(sideEffects(st.s, fx));
+    this.live.set(p.id, { fx, s: st.s, until: now + ms });
+    this.api.send(p.id, { t: "feed", text: `You drink the ${name} (${fizzLabel(st.s)}): ${effectNames(fx)}!${side ? ` Side effects: ${side}.` : ""}`, kind: "info" });
+    this.api.send(null, { t: "potion_fx", id: p.id, fx, ms, s: st.s });
+    this.api.mod<LifeModule>("life")?.tipsy.set(p.id, now + ms); // people notice (talk lines)
     return true;
+  }
+
+  /** EMP2: under a strength-5 potion right now (the Knuckle Dragger: harder punches and shoves). */
+  brute(id: string) { const l = this.live.get(id); return !!l && l.s >= 5 && l.until > this.api.now(); }
+  /** EMP2: has the Snack Goblin right now (food heals double). */
+  munchies(id: string) { const l = this.live.get(id); return !!l && l.until > this.api.now() && sideEffects(l.s, l.fx).includes("munchies"); }
+
+  welcome(): Record<string, unknown> {
+    const now = this.api.now(), potionFx: WelcomeFx = [];
+    for (const [id, l] of this.live) if (l.until > now) potionFx.push({ id, fx: l.fx, s: l.s, ms: l.until - now }); else this.live.delete(id);
+    return potionFx.length ? { potionFx } : {};
   }
 
   // ---------------------------------------------------------------- customers and deals
@@ -250,6 +288,7 @@ export class PotionsModule implements RoomModule {
     if (this.sips.length) this.drinkUp(now);
     if (now - this.lastTick < 1000) return;
     this.lastTick = now;
+    for (const [id, l] of this.live) if (l.until <= now) this.live.delete(id);
     let changed = false;
     for (const o of this.orders.values()) {
       if (now < o.until) continue;
@@ -398,7 +437,8 @@ export class PotionsModule implements RoomModule {
     for (const c of npcs!.all()) if ((c.kind === "cop" || c.kind === "army") && c.mood !== "dead" && c.mood !== "ko" && Math.hypot(c.x - n.x, c.z - n.z) < COP_NEAR) cops = true;
     const q = Number.isInteger(s.data.q) ? (s.data.q as number) : 1; // a better batch fetches more on the street too
     const who = n.person ?? { temper: n.brave ? "brave" : "chill", cash: 40 }, rich = (1 + 0.1 * Math.max(0, DISTRICTS.indexOf(districtOf(n.x, n.z)))) * (1 + 0.08 * (q - 1));
-    const r = streetReply(who, { price, value, sample, effects: effects.length, rich }, cops, !!met?.countered, () => this.api.rng());
+    const strength = potionStrength(q, effects);
+    const r = streetReply(who, { price, value, sample, effects: effects.length, rich, strength }, cops, !!met?.countered, () => this.api.rng());
     if (!n.y) n.ry = Math.atan2(p.x - n.x, p.z - n.z); // they turn to you
     if (r.kind === "haggle") {
       this.met.set(n.id, { until: now + STREET_NO_MS, countered: true });
@@ -410,8 +450,8 @@ export class PotionsModule implements RoomModule {
       if (r.kind === "cops") {
         n.mood = "busy"; n.anim = "phone"; n.until = now + 6000;
         this.api.mod<WantedModule>("wanted")?.alarm({ kind: "fizz", x: p.x, z: p.z, by: p.id });
-      } else if (r.kind === "weird") { n.mood = "busy"; n.anim = "handsUp"; n.until = now + 2500; }
-      return this.street(p, n.id, r.kind, 0, this.pick(STREET_LINES[r.kind]));
+      } else if (r.kind === "weird" || r.strong) { n.mood = "busy"; n.anim = "handsUp"; n.until = now + 2500; }
+      return this.street(p, n.id, r.kind, 0, this.pick(r.strong ? TOO_STRONG_LINES : STREET_LINES[r.kind]));
     }
     // a deal: one bottle out of the hand, the cash in, and they drink it right here
     this.inv().takeHand(p.id, 1);
@@ -421,7 +461,7 @@ export class PotionsModule implements RoomModule {
     }
     n.mood = "busy"; n.anim = "idle"; n.until = now + DRINK_MS;
     this.api.send(null, { t: "act", id: n.id, kind: "drink" });
-    this.sips.push({ npc: n.id, at: now + SIP_MS, fx: effects });
+    this.sips.push({ npc: n.id, at: now + SIP_MS, fx: effects, s: strength });
     this.street(p, n.id, r.kind, price, this.pick(STREET_LINES[r.kind]));
     if (price) this.sold(p, price, true); else this.sampled(p);
     this.befriend(p, n, effects);
@@ -445,10 +485,29 @@ export class PotionsModule implements RoomModule {
       this.sips.splice(i, 1);
       const n = npcs?.get(s.npc);
       if (!n || n.mood !== "busy") continue; // scared off mid-sip
-      if (s.fx.length) this.api.send(null, { t: "potion_fx", id: n.id, fx: s.fx, ms: NPC_FX_MS });
-      n.anim = s.fx.includes("grumpy") || s.fx.includes("sneezy") ? "sad" : "cheer";
-      npcs!.say(n.id, s.fx.length ? this.pick(DRANK_LINES) : "...tastes like pond water.");
+      if (s.food) { this.snackRun(n, now); continue; }
+      if (s.fx.length) {
+        const ms = Math.max(NPC_FX_MS, FX_MS[s.s]); // EMP2: bigger reactions and longer for stronger bottles
+        this.live.set(n.id, { fx: s.fx, s: s.s, until: now + ms });
+        this.api.send(null, { t: "potion_fx", id: n.id, fx: s.fx, ms, s: s.s });
+        if (sideEffects(s.s, s.fx).includes("munchies")) this.sips.push({ npc: n.id, at: now + DRINK_MS - SIP_MS - 400, fx: [], s: s.s, food: true });
+      }
+      n.anim = s.s >= 5 ? "aimMelee" : s.fx.includes("grumpy") || s.fx.includes("sneezy") ? "sad" : "cheer";
+      npcs!.say(n.id, !s.fx.length ? "...tastes like pond water." : this.pick(s.s >= 5 ? BRUTE_LINES : s.s >= 3 ? STRONG_LINES : DRANK_LINES));
     }
+  }
+
+  /** EMP2 Snack Goblin: a street drinker heads for the nearest diner or corner shop (walks up and stares at it). */
+  private snackRun(n: Npc, now: number) {
+    let best: (typeof PLACES)[number] | null = null, bd = 150;
+    for (const pl of PLACES) {
+      if (pl.kind !== "diner" && pl.kind !== "convenience") continue;
+      const d = Math.hypot(pl.door.x - n.x, pl.door.z - n.z);
+      if (d < bd) { bd = d; best = pl; }
+    }
+    this.api.mod<NpcsModule>("npcs")?.say(n.id, best ? `Need... snacks... ${best.name}!` : "Need... snacks... NOW.");
+    if (!best) return;
+    Object.assign(n, { mood: "film", gawk: true, anim: "walk", fromX: best.door.x, fromZ: best.door.z, until: now + 25_000 }); // film + gawk walks over and looks
   }
 
   /** A stranger who liked it saves your number (if their district is open to the crew's rank). */
