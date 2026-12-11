@@ -27,6 +27,10 @@ let shown: string | undefined;
 let shownKey = "";
 /** Joined a story that was already going (no intro film): the recap card instead of chapter 1's. */
 let late = false;
+/** A late joiner's recap card is on its way: it carries CO1's catch-up lines (crew.ts fills `lines`), one card not two (Z10). */
+let lateCard = false;
+export const lateRecapCard = () => lateCard;
+export const recapHooks = { lines: (): string[] => [] };
 let pin: P2 | null = null;
 let pinAt = 0;
 let cutAt = -1, inScene = false;
@@ -50,11 +54,12 @@ function text(who: string, line: string) {
   holdUntil = performance.now() + Math.min(6000, ms);
 }
 
-function showCard(small: string, big: string, body = "", ms = 5200) {
+function showCard(small: string, big: string, body = "", ms = 5200, more: string[] = []) {
   if (!card) { card = document.createElement("div"); card.className = "hm-story-card"; ctx.uiRoot.append(card); }
   card.innerHTML = "";
   const add = (tag: string, t: string) => { const e = document.createElement(tag); e.textContent = t; card!.append(e); };
   add("small", small); add("h2", big); if (body) add("p", body);
+  if (more.length) add("p", more.join(" · "));
   card.classList.add("on");
   cardUntil = performance.now() + ms;
   playSound("bigwin");
@@ -148,15 +153,15 @@ function onStory() {
   repin(st);
   if (st.pending) {
     const meet = `When you're ready: meet at ${meetOf(st)?.name ?? "the marker"}, or phone > Story`;
-    if (first && late) queue.push(() => showCard("Previously on House Money", c ? `Chapter ${st.ch}: ${c.title}` : "The finale",
-      [...CHAPTERS.slice(0, st.ch - 1).map((x) => x.recap), `Now: the crew meets at ${meetOf(st)?.name ?? "the marker"} to carry on (or phone > Story).`].join(" "), 9000));
+    if (first && late) { lateCard = true; queue.push(() => showCard("Previously on House Money", c ? `Chapter ${st.ch}: ${c.title}` : "The finale",
+      [...CHAPTERS.slice(0, st.ch - 1).map((x) => x.recap), `Now: the crew meets at ${meetOf(st)?.name ?? "the marker"} to carry on (or phone > Story).`].join(" "), 9000, recapHooks.lines())); }
     else if (!first) queue.push(() => showCard(c ? `Chapter ${st.ch} unlocked` : "The finale", c?.title ?? "House Money", meet));
     return;
   }
   if (first && late) {
     if (st.ch === 1 && st.m === 0) queue.push(() => text(SAL, "New face. Your crew owes me money and now so do you. Tick tock."));
-    else queue.push(() => showCard("Previously on House Money", st.ch >= FREE_PLAY ? "Free play" : `Chapter ${st.ch}: ${c!.title}`,
-      [...CHAPTERS.slice(0, st.ch - 1).map((x) => x.recap), ...(ms ? [`Now: ${ms.title}.`] : [])].join(" "), 9000));
+    else { lateCard = true; queue.push(() => showCard("Previously on House Money", st.ch >= FREE_PLAY ? "Free play" : `Chapter ${st.ch}: ${c!.title}`,
+      [...CHAPTERS.slice(0, st.ch - 1).map((x) => x.recap), ...(ms ? [`Now: ${ms.title}.`] : [])].join(" "), 9000, recapHooks.lines())); }
   } else if (st.m === 0 && c && (first || was[0] !== st.ch || Number.isNaN(was[2]))) queue.push(() => showCard(`Chapter ${st.ch}`, c.title, `${c.where} · starring ${crewNames()}`));
   if (ms && !(first && late)) queue.push(() => text(ms.from, ms.text));
 }
@@ -215,7 +220,7 @@ export const storySystem: System = {
     });
   },
   onMessage(m) {
-    if (m.t === "welcome") { shown = undefined; shownKey = ""; late = m.state.phase === "playing"; cutAt = m.state.story?.cut?.at ?? -1; queue.length = 0; onStory(); }
+    if (m.t === "welcome") { shown = undefined; shownKey = ""; late = m.state.phase === "playing"; lateCard = false; cutAt = m.state.story?.cut?.at ?? -1; queue.length = 0; onStory(); }
     else if (m.t === "state") { onStory(); onCut(); }
     else if (m.t === "story" && m.ev === "done") {
       feed(`Mission complete: ${m.title}${m.who.length ? ` (${m.who.join(", ")})` : ""}`, "money");

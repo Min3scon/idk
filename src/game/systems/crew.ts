@@ -16,6 +16,7 @@ import type { System } from "../system";
 import { crewDown } from "./combat";
 import { interactHooks } from "./interact";
 import { npcAvatar, npcInSight, npcKind } from "./npcs";
+import { lateRecapCard, recapHooks } from "./story";
 import "./crew.css";
 
 let ctx: GameCtx;
@@ -26,6 +27,8 @@ interface Mark { id: string; by: string; x: number; z: number; target?: string; 
 const marks: Mark[] = [];
 let layer: HTMLElement | null = null;
 const _v = new Vector3(), _d = new Vector3();
+/** Screen x, y of the labels drawn so far this frame (reused): pings on one spot stack instead of overlapping. */
+const placed: number[] = [];
 
 // ---------------------------------------------------------------- pings
 
@@ -101,6 +104,7 @@ function dropMark(i: number) {
 function drawMarks(now: number) {
   if (!marks.length) return;
   const w = innerWidth, h = innerHeight, cam = ctx.camera;
+  let np = 0;
   for (let i = marks.length - 1; i >= 0; i--) {
     const m = marks[i];
     if (now > m.until) { dropMark(i); continue; }
@@ -116,6 +120,11 @@ function drawMarks(now: number) {
     const edge = behind || sx < 30 || sx > w - 30 || sy < 60 || sy > h - 40;
     sx = Math.min(w - 30, Math.max(30, sx));
     sy = Math.min(h - 40, Math.max(60, sy));
+    // a label already drawn here: this one goes on top of it, pin and distance dropped (8 pings on one spot, Z10)
+    let stacked = false;
+    for (let j = 0; j < np; j += 2) if (Math.abs(placed[j] - sx) < 100 && Math.abs(placed[j + 1] - sy) < 38) { sy = placed[j + 1] - 38; stacked = true; j = -2; }
+    placed[np++] = sx; placed[np++] = sy;
+    m.el.classList.toggle("stack", stacked);
     m.el.style.transform = `translate(${sx.toFixed(0)}px, ${sy.toFixed(0)}px)`;
     m.el.classList.toggle("edge", edge);
     m.el.classList.toggle("fade", m.until - now < 1200);
@@ -200,19 +209,26 @@ function updateHelp() {
   }
 }
 
-function catchUp(m: Extract<ServerMsg, { t: "welcome" }>) {
-  const st = m.state;
-  if (st.phase !== "playing") return;
-  const crew = st.players.filter((p) => p.connected && p.id !== m.you);
-  if (!crew.length) return;
+/** Who's here and the money, from the room as it is now ([] alone or not playing). */
+function catchUpLines(): string[] {
+  const st = ctx.net?.state;
+  if (st?.phase !== "playing") return [];
+  const crew = st.players.filter((p) => p.connected && p.id !== ctx.net.myId);
+  if (!crew.length) return [];
   // "right here" from where everyone is drawn now: a rider put back in the van has a stale spot in the welcome
   const here = (id: string) => { const p = ctx.avatarOf(id)?.root.position; return !!p && Math.hypot(p.x - ctx.me.x, p.z - ctx.me.z) < 30; };
-  const near = crew.map((p) => `${p.name}${here(p.id) ? " (right here)" : ""}`);
+  return [`With ${crew.map((p) => `${p.name}${here(p.id) ? " (right here)" : ""}`).join(", ")}`, `Crew bank ${formatMoney(st.crewBank)} · Sal wants ${formatMoney(st.debt)}`];
+}
+
+function catchUp() {
+  if (lateRecapCard()) return; // the story's recap card carries these lines
+  const lines = catchUpLines();
+  if (!lines.length) return;
   const el = document.createElement("div");
   el.className = "crew-card";
   el.innerHTML = `<h3>You're in the crew!</h3><p class="who"></p><p class="money"></p><p class="tips"><kbd>Z</kbd> ping &nbsp; <kbd>B</kbd> emotes &nbsp; work near a crewmate for a <b>crew bonus</b></p>`;
-  (el.querySelector(".who") as HTMLElement).textContent = `With ${near.join(", ")}`;
-  (el.querySelector(".money") as HTMLElement).textContent = `Crew bank ${formatMoney(st.crewBank)} · Sal wants ${formatMoney(st.debt)}`;
+  (el.querySelector(".who") as HTMLElement).textContent = lines[0];
+  (el.querySelector(".money") as HTMLElement).textContent = lines[1];
   document.body.append(el);
   requestAnimationFrame(() => el.classList.add("on"));
   setTimeout(() => { el.classList.remove("on"); setTimeout(() => el.remove(), 600); }, 9000);
@@ -226,7 +242,7 @@ function onMessage(m: ServerMsg) {
   switch (m.t) {
     case "welcome":
       while (marks.length) dropMark(0);
-      if (m.serverTime) setTimeout(() => catchUp(m), 1200); // after the first snapshots (and a ride back into the van)
+      if (m.serverTime) setTimeout(catchUp, 1200); // after the first snapshots (and a ride back into the van)
       return;
     case "mark": return addMark(m);
     case "pose":
@@ -266,6 +282,7 @@ export const crewSystem: System = {
   name: "crew",
   init(c) {
     ctx = c;
+    recapHooks.lines = () => { const l = catchUpLines(); return l.length ? [...l, "Z ping · B emotes"] : l; };
     addEventListener("keydown", (e) => {
       if (wheel?.classList.contains("on") && (e.code === "Escape" || e.code === "KeyB")) { e.stopImmediatePropagation(); closeWheel(); }
     }, true);
