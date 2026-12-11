@@ -1,6 +1,6 @@
 // World: builds the casino, the town and everything in them at boot; ticks every world module after the camera moves.
 
-import { Box3, Frustum, Matrix4, Vector3, type PerspectiveCamera, type Scene } from "three";
+import { Box3, Frustum, Matrix4, Vector3, type Object3D, type PerspectiveCamera, type Scene } from "three";
 import { carSpec } from "../../../shared/cars";
 import { DAY_MINUTES, START_HOUR } from "../../../shared/room/clock";
 import { CASINO_DOOR, CASINO_SHELL, isIndoors, townCollidersNear } from "../../../shared/town";
@@ -18,7 +18,8 @@ import { createProps } from "../../world/props";
 import { createSky } from "../../world/sky";
 import { createInteriorView } from "../../world/interior";
 import { createDoors } from "../../world/doors";
-import { INSIDE_LAYER, tagInterior } from "../../world/inside-layer";
+import { INSIDE_LAYER, cullThroughDoor, seenInside, tagInterior } from "../../world/inside-layer";
+import { eachNpcAvatar } from "./npcs";
 import { createTown } from "../../world/town";
 import { createCasinoExterior } from "../../world/town-exterior";
 import { createTownLife } from "../../world/townlife";
@@ -86,16 +87,24 @@ const _fr = new Frustum(), _pv = new Matrix4();
 const doorBox = new Box3(new Vector3(CASINO_DOOR.x - CASINO_DOOR.halfWidth - 0.5, -0.5, CASINO_DOOR.z - 1), new Vector3(CASINO_DOOR.x + CASINO_DOOR.halfWidth + 0.5, 5, CASINO_DOOR.z + 0.5));
 function cullInterior(cam: PerspectiveCamera, outside: boolean) {
   const p = cam.position, S = CASINO_SHELL;
-  let see = !outside || (film.on && !soft.on) || (p.x > S.minX - 2 && p.x < S.maxX + 2 && p.z > S.minZ - 2 && p.z < S.maxZ + 2);
+  let see = !outside || (film.on && !soft.on) || (p.x > S.minX - 2 && p.x < S.maxX + 2 && p.z > S.minZ - 2 && p.z < S.maxZ + 2), door = false;
   if (!see && p.z > CASINO_DOOR.z - 1 && (!soft.on || p.z < CASINO_DOOR.z + SOFT_DOOR)) {
     cam.updateMatrixWorld();
     _fr.setFromProjectionMatrix(_pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
-    see = _fr.intersectsBox(doorBox);
+    see = door = _fr.intersectsBox(doorBox);
   }
+  // Z13: looking in from the street, only what the door frames is drawn (the casino is ~350k tris behind its facade)
+  cullThroughDoor(door && p.z > CASINO_DOOR.z + 1 ? p : null);
   if (see === seeInside) return;
   seeInside = see;
   if (see) cam.layers.enable(INSIDE_LAYER); else cam.layers.disable(INSIDE_LAYER);
 }
+
+/** NPC gamblers, waiters and walkers inside the casino: drawn only when the camera can see them (inside, or through the door). */
+const hideUnseen = (r: Object3D) => {
+  const q = r.position, S = CASINO_SHELL;
+  r.visible = !(q.x > S.minX && q.x < S.maxX && q.z > S.minZ && q.z < S.maxZ) || seenInside(seeInside, q.x, q.y, q.z);
+};
 
 /** Debug (__ll.setTime): run the day from this hour; no argument goes back to the room clock. */
 export function setTime(hour?: number) {
@@ -177,6 +186,7 @@ export const worldSystem: System = {
       ctx.renderer.compile(ctx.scene, ctx.camera);
     }
     cullInterior(ctx.camera, outside); // after the compile, so interior shaders are ready when the door comes into view
+    eachNpcAvatar(hideUnseen);
     // day and night
     if (forced === null && scale !== 1) forced = roomHour(now);
     const hour = forced === null ? roomHour(now) : (forced = (forced + ((dt * 1000) / dayMs()) * 24 * scale) % 24);

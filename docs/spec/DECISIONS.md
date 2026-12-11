@@ -3,7 +3,7 @@
 Newest first. Each: what, why, what else was considered. Made overnight on 2026-12-09 while Jack
 slept; he was asked these in chat with these defaults.
 
-## 0027 Q4 UI fixes (ticket Z12)
+## 0028 Q4 UI fixes (ticket Z12)
 - 2026-12-11: standing inside the Rover is first person (your own body hidden, crewmates within 1 m hidden); sitting keeps the third-person cab view. Considered: an over-the-shoulder boom (the cab is too narrow, your head still filled the frame).
 - 2026-12-11: only F takes the Rover's wheel; E on the wheel spot does nothing, so "get out" and "take the wheel" never mix. Two players can't share the wheel spot (the later one is pushed aside).
 - 2026-12-11: speech bubbles, emotes and name tags are capped in screen size and kept inside a safe area (10 px sides, 100 px under the top HUD) by a per-draw sprite clamp (src/avatar/screen-clamp.ts); name tags fade by distance to the tag, not the feet.
@@ -11,6 +11,11 @@ slept; he was asked these in chat with these defaults.
 - 2026-12-11: the game keeps running behind Pause; being hurt there shows a red line over the menu instead of pausing the game. The phone and big map never open over Pause.
 - 2026-12-11: the HUD stays the top layer, but any HUD zone that would draw over an open panel hides until it closes (src/hud/hud.ts); short windows get a smaller minimap. Considered: drawing panels above the HUD (they'd cover the money and minimap the deals need, and every panel's z-index would change).
 - 2026-12-11: story scenes and the opening film hide the game HUD; the city is not drawn under the opaque opening card.
+## 0027 Ghost players and draw cost (ticket Z13)
+- 2026-12-11: P2P keepalive: host and clients ping each other every 2 s and drop a channel silent for 10 s (src/net/p2p.ts keepAlive); a closing page sends "bye" so the drop is instant. A dropped player's slot frees at once (Room only counts connected players); a reload within 60 s gets the same player and spot, later the wallet comes back by player key. A client whose host goes silent takes the normal host-migration path. Considered: watching the WebRTC ICE state (PeerJS-only, and a hung tab keeps its ICE alive).
+- 2026-12-11: a full room shows a player card "This crew is full (8/8)" with Try again and Back; the join screen never shows developer wording (npm, server).
+- 2026-12-11: town prop pools stay one InstancedMesh per kind, but chunks hold their instances per 32 m cell and only cells in view (box grown by their biggest instance) or within 8 m of the camera are packed into the buffer; FOR SALE signs are culled one by one. Considered: one InstancedMesh per chunk and kind (hundreds more draw calls), BatchedMesh (needs the kit shader hooks redone).
+- 2026-12-11: the casino is drawn from outside only through its door: every casino-set mesh wholly inside the shell (and *-static merged meshes) is on the inside layer, and from the street a portal frustum through the door opening hides the ones it can't frame; NPC avatars inside the shell follow the same test. Anything new placed inside the shell must be enclosed by town-exterior.ts's walls and roof.
 
 ## 0026 Leftovers round 2 (ticket Z10)
 - 2026-12-11: backed against a wall on foot, the camera swings along the wall to the side with more room instead of rising over your head and looking straight down (that stays only for a corner with no room either way). Considered: a shorter boom plus hiding your own body (a first-person view in a third-person game).
