@@ -45,9 +45,9 @@ let talkId: string | null = null;
 /** "Talk to <name>" when someone networked is right in front of me, else "". */
 export function npcTalkLabel(): string { return talkId ? `Talk to ${views.get(talkId)?.info.name ?? "them"}` : ""; }
 /** The networked person right in front of me (E range), or null (potions: offer them a bottle). */
-export function npcTalkTarget(): { id: string; name: string; kind: string } | null {
+export function npcTalkTarget(): { id: string; name: string; kind: string; x: number; z: number; seated: boolean } | null {
   const v = talkId ? views.get(talkId) : undefined;
-  return v ? { id: talkId!, name: v.info.name, kind: v.info.kind } : null;
+  return v ? { id: talkId!, name: v.info.name, kind: v.info.kind, x: v.lastX, z: v.lastZ, seated: !!v.info.y } : null;
 }
 /** E on them: they stop, face you and answer (host: shared/room/life.ts). true = there was someone. */
 export function talkNpc(): boolean {

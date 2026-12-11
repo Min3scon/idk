@@ -4,6 +4,9 @@
 
 import { ITEMS, type ItemId } from "./items";
 import type { Look } from "./protocol";
+import { CAST } from "./story";
+import { isIndoors } from "./town";
+import { DOORS, ENTER_RANGE } from "./interiors/index";
 
 /** Silly side effects; pct is the value multiplier in percent (Schedule 1: +10..+60, a few duds at 0). */
 export const EFFECTS = {
@@ -357,4 +360,12 @@ export function stockUp(stock: Stack[], data: PotionData, n: number, max: number
   const key = JSON.stringify(data), s = stock.find((x) => JSON.stringify(x.data) === key);
   if (s) s.n += k; else stock.push({ data: { ...data, effects: [...data.effects] }, n: k });
   return n - k;
+}
+
+const CAST_NAMES = new Set(Object.values(CAST).map((c) => c.name));
+/** E with a potion in hand offers it only to ordinary street people: story cast (the twins, Knuckles), anyone seated
+ *  or inside The House (gamblers, staff) and anyone by a building door keep E for their own action (Q4 #4). */
+export function streetBuyer(t: { kind: string; name: string; x: number; z: number; seated: boolean }, me: { x: number; z: number }): boolean {
+  if ((t.kind !== "ped" && t.kind !== "customer") || t.seated || isIndoors(t.x, t.z) || CAST_NAMES.has(t.name)) return false;
+  return !DOORS.some((d) => d && Math.hypot(d.x - me.x, d.z - me.z) < ENTER_RANGE - 0.4);
 }

@@ -4,7 +4,7 @@
 
 import * as THREE from "three";
 import { ITEMS, type ItemId } from "../../../shared/items";
-import { BASES, BATCH, BOTTLES, CAULDRON_COST, EFFECTS, FANCY_COST, FANCY_PCT, MAX_MIX, MIXINS, QUALITY, autoName, brewEffects, brewQuality, effectNames, fairPrice, isPremium, recipeKey, stars, supplyPrice, type BaseId, type EffectId, type PotionData, type StreetOutcome,
+import { streetBuyer, BASES, BATCH, BOTTLES, CAULDRON_COST, EFFECTS, FANCY_COST, FANCY_PCT, MAX_MIX, MIXINS, QUALITY, autoName, brewEffects, brewQuality, effectNames, fairPrice, isPremium, recipeKey, stars, supplyPrice, type BaseId, type EffectId, type PotionData, type StreetOutcome,
   CRASH_MS, DOSE, fizzLabel, potionStrength, sideEffects, sideNames, type SideId } from "../../../shared/potions";
 import type { Avatar } from "../../avatar/avatar";
 import { acheLook, crashLook, lookFor, type PotionLook } from "../../avatar/potion-look";
@@ -59,7 +59,7 @@ const held = () => { const s = inv.state.slots[inv.state.selected]; return s?.id
 const answered = new Map<string, number>();
 function streetTarget() {
   const t = held() ? npcTalkTarget() : null;
-  return t && (t.kind === "ped" || t.kind === "customer") && !orders().some((o) => o.npc === t.id) && !((answered.get(t.id) ?? 0) > performance.now()) ? t : null;
+  return t && streetBuyer(t, ctx.me) && !ctx.nearTalker && !orders().some((o) => o.npc === t.id) && !((answered.get(t.id) ?? 0) > performance.now()) ? t : null;
 }
 
 /** The E prompt for interact.ts ("" = none). */

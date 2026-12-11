@@ -1,7 +1,9 @@
 // EMP1 pure potion rules: quality tiers, the shared auto name, standards and the rank ladder.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { QUALITY, RANKS, autoName, brewEffects, brewQuality, limitPer, qualityK, rankOf, recipeKey, repFor } from "./potions";
+import { QUALITY, RANKS, autoName, brewEffects, brewQuality, limitPer, qualityK, rankOf, recipeKey, repFor, streetBuyer } from "./potions";
+import { CAST } from "./story";
+import { DOORS } from "./interiors/index";
 
 test("quality: the stir gives up to two tiers, lab gear and a premium mix-in add one each, capped at Legendary", () => {
   assert.equal(brewQuality(0, 0, []), 0, "a botched stir in the Rover: Flat");
@@ -82,4 +84,17 @@ test("EMP2 word soup scrambles words but keeps their first and last letters", as
   assert.ok(out.length >= 6);
   for (const w of out.slice(0, 6)) assert.ok(/^[A-Za-z]+[a-z?]*$/.test(w));
   assert.notEqual(out.join(" "), "Officer this bottle is totally fine");
+});
+
+test("E offers a potion only to ordinary street people: story cast, seated gamblers, The House and doors keep E (Q4 #4)", () => {
+  const ped = { kind: "ped", name: "Marge Sprocket", x: -30, z: 62, seated: false }, me = { x: -30, z: 61 };
+  assert.ok(streetBuyer(ped, me), "a stranger on Lucky Lane");
+  assert.ok(streetBuyer({ ...ped, kind: "customer" }, me), "a regular");
+  assert.ok(!streetBuyer({ ...ped, name: CAST.twinA.name }, me), "a Gravel twin: the story sale (talk)");
+  assert.ok(!streetBuyer({ ...ped, name: CAST.knuckles.name }, me), "Knuckles: pay him");
+  assert.ok(!streetBuyer({ ...ped, kind: "cop" }, me), "no cops");
+  assert.ok(!streetBuyer({ ...ped, seated: true }, me), "seated (a gambler, a diner)");
+  assert.ok(!streetBuyer({ ...ped, x: 0, z: 0 }, { x: 0, z: 1 }), "inside The House");
+  const d = DOORS.find((x) => x)!;
+  assert.ok(!streetBuyer({ ...ped, x: d.x + 1, z: d.z }, { x: d.x, z: d.z + 0.5 }), "at a building door: Enter wins");
 });

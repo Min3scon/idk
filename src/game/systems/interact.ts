@@ -157,7 +157,7 @@ function interact() {
   if (ctx.myCarId()) return net.send({ t: "car_exit" });
   if (ctx.talking || ctx.closeBoard) return;
   if (!panelTable && !challenge && useRoverDoor()) return;
-  if (!panelTable && !challenge && !modalOpen && usePotions()) return;
+  if (!panelTable && !challenge && !modalOpen && !nearTable && !nearBoard && !nearBank && !inShowroom && usePotions()) return; // the prompt's order: a table seat wins (Q4 #4)
   if (roverAboard()) return void (giveTo && !panelTable && !modalOpen && give(giveTo.id));
   if (!nearTable && !nearBoard && !nearBank && inShowroom && !panelTable && !modalOpen && !challenge) return openShowroom();
   if (!nearTable && !nearBoard && !nearBank && !inShowroom && pick && !panelTable && !modalOpen && !challenge) return net.send({ t: "pickup", id: pick.id });
