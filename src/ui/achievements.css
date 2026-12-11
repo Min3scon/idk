@@ -96,3 +96,11 @@
 @media (prefers-reduced-motion: reduce) {
   .la-toast, .la-toast.la-out, .la-screen { animation-duration: 0.01s; }
 }
+
+/* 640x360: a narrow toast between the mission card and the money, not over the cash (Z18) */
+@media (max-height: 420px) {
+  .la-toasts { top: 4px; max-width: min(calc(100vw - 20px), 300px); }
+  .la-toast { gap: 8px; padding: 3px 10px; box-shadow: 3px 3px 0 var(--gold); }
+  .la-toast-text, .la-toast-text b, .la-toast-chips { font-size: 12px; line-height: 1.2; }
+  .la-toast-badge { font-size: 10px; padding: 1px 5px; }
+}
