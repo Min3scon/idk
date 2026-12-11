@@ -236,6 +236,10 @@
 
 /* ---------- settings: key bindings, capture modal ---------- */
 .lm-settings { width: min(720px, calc(100vw - 40px)); }
+/* the options scroll, DONE and SEND FEEDBACK stay on screen (at 960x540 DONE sat 80 px under the fold) */
+.lm-settings { display: flex; flex-direction: column; overflow: hidden; }
+.lm-settings .lm-tab-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.lm-settings > .lm-btn { flex-shrink: 0; align-self: flex-start; }
 .lm-tabs { flex-wrap: wrap; }
 .lm-tab { font-size: 14px; padding: 6px 10px; }
 .lm-binds { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 28px; max-height: 46vh; overflow: auto; padding-right: 6px; }
@@ -345,6 +349,8 @@
 /* pause: the title's right-hand panel, with Paused / Crew tabs */
 .hm-pause-wrap { background: rgba(27, 15, 46, 0.4); animation: lm-fade 0.18s ease-out both; }
 .hm-pause .hm-logo { width: 62%; margin-bottom: 10px; }
+/* 960x540: "Leave" ran 40 px off the bottom (Q4 #19); a smaller logo and tighter items */
+@media (max-height: 600px) { .hm-pause { padding-top: 16px; padding-bottom: 12px; } .hm-pause .hm-logo { width: 42%; margin-bottom: 4px; } .hm-pause .hm-item { padding-top: 5px; padding-bottom: 5px; } .hm-pause .hm-item-t { font-size: 24px; } .hm-pause .hm-item-s { font-size: 14px; } .hm-pause .hm-tabs { margin-bottom: 6px; } }
 .hm-tabs { display: flex; gap: 4px; margin: 0 0 12px; border-bottom: 1px solid #33264f; }
 .hm-tab {
   flex: 1; padding: 9px 8px 10px; border: 0; border-bottom: 3px solid transparent; background: none; color: #c9b8e8; cursor: pointer;
