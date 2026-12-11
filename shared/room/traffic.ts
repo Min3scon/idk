@@ -16,7 +16,7 @@ import type { CarsModule } from "./cars";
 import type { CombatModule } from "./combat";
 import type { Crime, NpcsModule } from "./npcs";
 import type { ClientMsg } from "../protocol";
-import { num, quant, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
+import { inVehicle, num, quant, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
 
 export type TrafficServerMsg = { t: "traffic"; ev: "honk"; id: number };
 /** My car hit host traffic car id: the shove it took (m/s). The host checks I'm driving next to it. */
@@ -102,7 +102,7 @@ export class TrafficModule implements RoomModule {
     if (!this.cars.size) return;
     // what's in the road: people on foot (players and NPCs) and the networked cars (crew, stolen, police)
     this.nObs = 0;
-    for (const p of players) if (!p.inCar) this.ob(p.id, p.x, p.z, 0.4, true, true);
+    for (const p of players) if (!inVehicle(p)) this.ob(p.id, p.x, p.z, 0.4, true, true);
     const npcs = this.api.mod<NpcsModule>("npcs");
     if (npcs) for (const n of npcs.all()) if (n.x < 3000) this.ob(n.id, n.x, n.z, 0.35, true, false); // interiors live at x 4000+
     const cars = this.api.mod<CarsModule>("cars");
@@ -128,7 +128,7 @@ export class TrafficModule implements RoomModule {
       return;
     }
     const v = this.api.player(ev.hit);
-    if (v && !v.inCar) this.api.mod<CombatModule>("combat")?.damage(v, Math.max(RUN_OVER_DAMAGE, runOverDamage(c.v, carSpec(c.model)?.mass ?? 1200)), null, "fists", "body", c.fx, c.fz, true);
+    if (v && !inVehicle(v)) this.api.mod<CombatModule>("combat")?.damage(v, Math.max(RUN_OVER_DAMAGE, runOverDamage(c.v, carSpec(c.model)?.mass ?? 1200)), null, "fists", "body", c.fx, c.fz, true);
   }
 
   /** Cars nobody is near go; each player gets up to TRAFFIC_PER_PLAYER around them (2 new ones a second). */

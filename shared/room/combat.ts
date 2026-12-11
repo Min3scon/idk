@@ -14,7 +14,7 @@ import {
 } from "../combat/weapons";
 import { AMMO, type ItemId } from "../items";
 import type { InventoryModule } from "./inventory";
-import { clamp, num, quant, type Player, type RoomApi, type RoomModule } from "./module";
+import { clamp, inVehicle, num, quant, type Player, type RoomApi, type RoomModule } from "./module";
 import type { SettingsModule } from "./settings";
 import type { WantedModule } from "./wanted";
 import type { EconomyModule } from "./economy";
@@ -270,7 +270,7 @@ export class CombatModule implements RoomModule {
     const p = by ? this.api.player(by) ?? null : null;
     this.api.send(null, { t: "boom", by: by ?? "", x: quant(x), y: quant(y), z: quant(z), r });
     for (const v of this.api.players()) {
-      if (!v.connected || v.inCar || (p && v !== p && !ff)) continue;
+      if (!v.connected || inVehicle(v) || (p && v !== p && !ff)) continue;
       const d = Math.hypot(v.x - x, v.z - z);
       if (d > r || segBlocked(x, z, v.x, v.z)) continue;
       const k = d > 0.01 ? 1 / d : 0;
@@ -293,7 +293,7 @@ export class CombatModule implements RoomModule {
   /** The one damage path for players: bullets, swings, blasts and punches (scuffle.ts). */
   damage(v: Player, amount: number, by: Player | null, weapon: WeaponId, part: HitPart = "body", dx = 0, dz = 0, blast = false) {
     const f = this.f.get(v.id);
-    if (!f || f.downedUntil || v.inCar || !(amount > 0)) return; // in a car you are safe (a wreck throws you out before its blast)
+    if (!f || f.downedUntil || inVehicle(v) || !(amount > 0)) return; // in a car you are safe (a wreck throws you out before its blast)
     ({ hp: f.hp, armour: f.armour } = applyDamage(f.hp, f.armour, amount));
     if (f.hp <= 0) {
       f.downedUntil = this.api.now() + DOWNED_MS;

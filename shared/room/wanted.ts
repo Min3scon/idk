@@ -29,7 +29,7 @@ import type { ScuffleModule } from "./scuffle";
 import type { InventoryModule } from "./inventory";
 import { ITEMS, type ItemId } from "../items";
 import type { Crime, CrimeKind, NpcsModule } from "./npcs";
-import { clamp, num, quant, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
+import { clamp, inVehicle, num, quant, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
 import type { ClientMsg } from "../protocol";
 
 export type WantedClientMsg =
@@ -423,7 +423,7 @@ export class WantedModule implements RoomModule {
   private arrest(p: Player, h: Heat, dt: number, now: number) {
     // Police arrest: any star level, unless the crime was serious and you are still up (then they shoot first).
     const down = !!this.api.mod<CombatModule>("combat")?.isDowned(p.id), npcs = this.api.mod<NpcsModule>("npcs");
-    if (!npcs || p.inCar || (h.lethal && !down)) { h.arrest = 0; h.aim = ""; h.cuffing = false; return; }
+    if (!npcs || inVehicle(p) || (h.lethal && !down)) { h.arrest = 0; h.aim = ""; h.cuffing = false; return; }
     const stunned = down || p.koUntil > now;
     // The taser goes off: still in range with a clear line and you're stunned, else a miss.
     if (h.aim && now >= h.fireAt) {
@@ -593,7 +593,7 @@ export class WantedModule implements RoomModule {
     }
     return false;
   }
-  private playerAt(x: number, z: number) { for (const p of this.api.players()) if (p.connected && !p.inCar && Math.hypot(p.x - x, p.z - z) < COP_SPACE) return true; return false; }
+  private playerAt(x: number, z: number) { for (const p of this.api.players()) if (p.connected && !inVehicle(p) && Math.hypot(p.x - x, p.z - z) < COP_SPACE) return true; return false; }
 
   /** Cruisers parked across the road ahead of p's car, a cop behind each. */
   private roadblock(p: Player, now: number) {
@@ -648,7 +648,7 @@ export class WantedModule implements RoomModule {
     if (u.leaving || !p || !h) { if (!u.leaving) u.leaving = now + 15_000; tx = ux + (ux - (p?.x ?? 0)) * 4; tz = uz + (uz - (p?.z ?? 0)) * 4; }
     else if (h.seen) {
       // Chaser + cut-off (Cyberpunk's Pac-Man ghosts): every other unit heads where you'll be, not where you are.
-      const lead = this.units.indexOf(u) % 2 && Math.hypot(p.x - ux, p.z - uz) > 12 ? (p.inCar ? 4 : 2) : 0;
+      const lead = this.units.indexOf(u) % 2 && Math.hypot(p.x - ux, p.z - uz) > 12 ? (inVehicle(p) ? 4 : 2) : 0;
       tx = p.x + h.vx * lead; tz = p.z + h.vz * lead;
     }
     else if (Math.hypot(u.wx - ux, u.wz - uz) < 8 || Math.hypot(u.wx - h.x, u.wz - h.z) > 20 + 15 * h.stars) {
@@ -688,7 +688,7 @@ export class WantedModule implements RoomModule {
       cars.place(car.id, u.drive.x, u.drive.z, u.drive.ry, u.drive.speed);
       for (const n of cops) { n.x = u.drive.x; n.z = u.drive.z; n.ry = u.drive.ry; n.anim = "drive"; }
       u.stuck = u.drive.speed < 0.5 && left > 25 ? u.stuck + dt : 0;
-      const outNow = u.model !== "tank" && !u.leaving && ((chasing && !p!.inCar && left < (Math.hypot(h!.vx, h!.vz) < 1 ? 12 : 25)) || (!chasing && left < 10) || u.stuck > 2);
+      const outNow = u.model !== "tank" && !u.leaving && ((chasing && !inVehicle(p!) && left < (Math.hypot(h!.vx, h!.vz) < 1 ? 12 : 25)) || (!chasing && left < 10) || u.stuck > 2);
       if (outNow) {
         u.foot = true;
         car.driver = null; u.drive.speed = 0;
@@ -702,8 +702,8 @@ export class WantedModule implements RoomModule {
         });
       }
     } else {
-      const backToCar = !!car && (u.leaving || (chasing && !!p!.inCar)) && Math.hypot(car.x - cops[0].x, car.z - cops[0].z) < 40;
-      const onFoot = chasing && !p!.inCar && !backToCar;
+      const backToCar = !!car && (u.leaving || (chasing && inVehicle(p!))) && Math.hypot(car.x - cops[0].x, car.z - cops[0].z) < 40;
+      const onFoot = chasing && !inVehicle(p!) && !backToCar;
       for (const n of cops) {
         if (!up(n)) continue;
         const pd = onFoot ? Math.hypot(p!.x - n.x, p!.z - n.z) : Infinity;

@@ -168,7 +168,7 @@ export class ScuffleModule implements RoomModule {
         const v = typeof msg.target === "string" ? this.api.player(msg.target) : undefined;
         if (!v || v === p || !v.connected) return;
         if (p.seat || p.challenge || p.carrying || p.carriedBy || p.inCar || now - p.lastPunchAt < PUNCH_COOLDOWN_MS) return;
-        if (v.challenge || v.carriedBy || v.inCar || v.koUntil > now || v.immuneUntil > now) return;
+        if (v.challenge || v.carriedBy || v.inCar || !v.aboard !== !p.aboard || v.koUntil > now || v.immuneUntil > now) return; // no punches through the Rover's wall
         const d = Math.hypot(v.x - p.x, v.z - p.z);
         if (d > PUNCH_RANGE) return;
         p.lastPunchAt = now;

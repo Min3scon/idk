@@ -108,6 +108,9 @@ export const moveCredit = (left: number | undefined, top: number, elapsed: numbe
 export const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 /** Snapshot precision: 0.01 m / 0.01 rad. */
 export const quant = (v: number) => Math.round(v * 100) / 100;
+/** Inside a vehicle: a car seat or riding in the walk-in Rover. Riders keep the van's world x/z, but nothing on the
+ *  street reaches them: traffic, punches, shots, tasers and cuffs (Q4 #2, #3). */
+export const inVehicle = (p: Player) => !!(p.inCar || p.aboard);
 
 export const strip = (s: unknown, max: number): string | null => {
   if (typeof s !== "string") return null;

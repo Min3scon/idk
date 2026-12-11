@@ -150,6 +150,9 @@ export class LobbyModule implements RoomModule {
   private move(p: Player, msg: Extract<LobbyClientMsg, { t: "rv_move" }>) {
     const a = p.aboard;
     if (!a || !num(msg.x) || !num(msg.z) || !num(msg.ry)) return;
+    // Moved out by someone else (wasted, busted...): tick() takes them out. Placing them would undo it (Q4 #2: wasted, still seated).
+    const was = this.put.get(p.id);
+    if (!was || Math.hypot(p.x - was.x, p.z - was.z) > 0.01) return;
     const now = this.api.now(), B = RV_SHELL;
     const nx = clamp(msg.x, B.minX, B.maxX), nz = clamp(msg.z, B.minZ, B.maxZ);
     if (Math.hypot(nx - a.x, nz - a.z) > WALK_MAX * (Math.max(now - p.lastMoveAt, 1) / 1000) + 1.5) {
