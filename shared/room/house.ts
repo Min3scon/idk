@@ -6,7 +6,9 @@ import type { Anim, ClientMsg } from "../protocol";
 import { FLOOR, STAGE, TABLES, type TableSpot } from "../layout";
 import { CASINO_DOOR, CASINO_EXIT } from "../town";
 import { ANIM_MS } from "../tables/machines";
-import { canEnterHighLimit, HIGH_LIMIT_CASH, jackpotRestore, jackpotSpin, JACKPOT_SEED, PIT_BAN_MS, pitBanned, pitStrike, RocketRound, WheelEvent, WOFB_COLOURS, WOFB_SEGMENTS, type PitRecord, type RrPublic, type WofbPublic } from "../house";
+import { ropeOpen } from "../story";
+import type { StoryModule } from "./story";
+import { HIGH_LIMIT_CASH, jackpotRestore, jackpotSpin, JACKPOT_SEED, PIT_BAN_MS, pitBanned, pitStrike, RocketRound, WheelEvent, WOFB_COLOURS, WOFB_SEGMENTS, type PitRecord, type RrPublic, type WofbPublic } from "../house";
 import type { Job } from "../npc/life";
 import type { Crime, NpcsModule } from "./npcs";
 import type { LifeModule } from "./life";
@@ -118,9 +120,10 @@ export class HouseModule implements RoomModule {
   restoreRun(data: unknown) { this.pot = jackpotRestore(data); }
 
   // ---------------------------------------------------------------- hooks from the tables module
-  /** The velvet rope: high-limit seats need HIGH_LIMIT_CASH on you. */
+  /** The velvet rope: high-limit seats need HIGH_LIMIT_CASH on you in chapter 4; from chapter 5 the crew's in (shared/story.ts). */
   canSit(p: Player, spot: TableSpot): string | null {
-    if (spot.zone === "high" && !canEnterHighLimit(p.cash)) return `High-limit room: $${HIGH_LIMIT_CASH.toLocaleString("en-US")} cash on you to sit`;
+    const ch = this.api.mod<StoryModule>("story")?.ch ?? 4;
+    if (spot.zone === "high" && !ropeOpen(ch, p.cash, HIGH_LIMIT_CASH)) return `High-limit room: $${HIGH_LIMIT_CASH.toLocaleString("en-US")} cash on you to sit`;
     return null;
   }
 

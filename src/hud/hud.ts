@@ -53,7 +53,7 @@ export const subtitle = (who: string, text: string, ms?: number) => api?.subtitl
 export const setPrompt = (text: string | null, key = "E", progress = -1) => api?.prompt(text, key, progress);
 /** The running job's objective, top-left under the stars (null = no job). */
 export const setObjective = (text: string | null) => api?.objective(text);
-export type Goal = { n: number; of: number; text: string; key: string; hint: string };
+export type Goal = { n: number; of: number; text: string; key: string; hint: string; /** Replaces "GOAL n/of" (the story: "CHAPTER 2 · 3/6"). */ head?: string };
 /** The starter goal panel under the stars (null = all done); done = the last one was just ticked off. */
 export const setGoal = (g: Goal | null, done = false) => api?.goal(g, done);
 /** A money moment big enough to notice: title, signed amount and why (Lucky Penny, the Tax Man...). */
@@ -200,7 +200,9 @@ function build(ctx: GameCtx) {
 
   const view: MapView = { cx: 0, cz: 0, scale: 1.15, yaw: 0 };
 
-  const cops = new Map<string, { x: number; z: number; t: number }>();
+  const cops = new Map<string, { x: number; z: number; ry: number; t: number }>();
+  /** POL4: while the police search for me, their search area (GTA IV's circle) and the cops' view cones. */
+  let search: { x: number; z: number; r: number } | null = null;
   const copIds = new Set<string>();
   let lastRealm: unknown = null;
   let miniAcc = 1, streetAcc = 1, shownCash = NaN, lastDeltaAt = 0, lastKey = "", lastWeapKey = "", lastStars = "";
@@ -251,6 +253,28 @@ function build(ctx: GameCtx) {
     g.scale(view.scale, view.scale);
     g.translate(-view.cx, -view.cz);
     drawWorld(g);
+    if (search && ctx.net) {
+      // the search area, flashing red/blue, and where each cop is looking (stay out of the cones)
+      const flash = Math.floor(now / 400) % 2;
+      g.beginPath();
+      g.arc(search.x, search.z, search.r, 0, Math.PI * 2);
+      g.fillStyle = flash ? "rgba(255,61,127,0.16)" : "rgba(79,125,255,0.16)";
+      g.fill();
+      g.lineWidth = 2.5 / view.scale;
+      g.setLineDash([6 / view.scale, 4 / view.scale]);
+      g.strokeStyle = flash ? "#ff3d7f" : "#4f7dff";
+      g.stroke();
+      g.setLineDash([]);
+      g.fillStyle = "rgba(255,226,92,0.22)";
+      for (const [, c] of cops) {
+        const a = Math.PI / 2 - c.ry;
+        g.beginPath();
+        g.moveTo(c.x, c.z);
+        g.arc(c.x, c.z, 40, a - 1.05, a + 1.05);
+        g.closePath();
+        g.fill();
+      }
+    }
     if (route) {
       g.beginPath();
       route.points.forEach(([x, z], i) => (i ? g.lineTo(x, z) : g.moveTo(x, z)));
@@ -402,8 +426,9 @@ function build(ctx: GameCtx) {
     goal(g: Goal | null, done: boolean) {
       goalOn = !!g;
       if (g) {
-        setText(goalHead, `GOAL ${g.n}/${g.of}`);
+        setText(goalHead, g.head ?? `GOAL ${g.n}/${g.of}`);
         setText(goalKey, g.key);
+        goalKey.style.display = g.key ? "" : "none";
         setText(goalText, g.text);
         setText(goalHint, g.hint);
       }
@@ -453,11 +478,14 @@ function build(ctx: GameCtx) {
         playSound("bigwin");
         announce(["Jackpot, baby!", "Big money!", "The house is weeping!"][Math.floor(Math.random() * 3)]);
       }
+      if (m.t === "wanted" && m.id === net.myId) search = m.searching && m.r && m.cx !== undefined && m.cz !== undefined ? { x: m.cx, z: m.cz, r: m.r } : null;
       if (m.t === "snap" && m.npcs) {
         const t = performance.now();
         for (const n of m.npcs) {
           if (n.full) n.full.kind === "cop" ? copIds.add(n.id) : copIds.delete(n.id);
-          if (copIds.has(n.id)) cops.set(n.id, { x: n.x, z: n.z, t });
+          if (!copIds.has(n.id)) continue;
+          const c = cops.get(n.id);
+          if (c) { c.x = n.x; c.z = n.z; c.ry = n.ry; c.t = t; } else cops.set(n.id, { x: n.x, z: n.z, ry: n.ry, t });
         }
         for (const [id, c] of cops) if (t - c.t > 1500) cops.delete(id);
       } else if (m.t === "wallet" && m.delta) {

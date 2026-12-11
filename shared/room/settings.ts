@@ -2,13 +2,13 @@
 
 import type { ClientMsg, RoomState } from "../protocol";
 import type { Player, RoomApi, RoomModule } from "./module";
-import type { ClockModule } from "./clock";
+import { DAY_MINUTES, type ClockModule } from "./clock";
 
 export type SharkMode = "off" | "chill" | "normal" | "brutal";
 export interface RoomSettings {
   friendlyFire: boolean;
   shark: SharkMode;
-  dayMinutes: 12 | 24 | 48;
+  dayMinutes: 20 | 40 | 60;
   /** Pedestrian and traffic density multipliers. */
   crowd: 0.5 | 1 | 1.5;
   traffic: 0.5 | 1 | 1.5;
@@ -17,11 +17,11 @@ export interface RoomSettings {
 /** Host only; fields left out (or invalid) keep their value. */
 export type SettingsClientMsg = { t: "room_settings"; settings: Partial<RoomSettings> };
 
-export const DEFAULT_SETTINGS: RoomSettings = { friendlyFire: true, shark: "normal", dayMinutes: 24, crowd: 1, traffic: 1 };
+export const DEFAULT_SETTINGS: RoomSettings = { friendlyFire: true, shark: "normal", dayMinutes: DAY_MINUTES, crowd: 1, traffic: 1 };
 const ALLOWED: Record<keyof RoomSettings, readonly unknown[]> = {
   friendlyFire: [true, false],
   shark: ["off", "chill", "normal", "brutal"],
-  dayMinutes: [12, 24, 48],
+  dayMinutes: [20, 40, 60],
   crowd: [0.5, 1, 1.5],
   traffic: [0.5, 1, 1.5],
 };

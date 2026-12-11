@@ -10,6 +10,7 @@ import { setTime, setTimeScale } from "./world";
 import { PANELS, findOverlaps } from "../../hud/layout";
 import { getHud, hudDemo } from "../../hud/hud";
 import { prof, profAdd } from "../prof";
+import { storyJump } from "./story";
 import { roverDebug, roverTo } from "./rover";
 
 /** Median ms per profiled bucket (systems, "js" = all systems + messages, "render", "room" = host tick), biggest first. */
@@ -152,6 +153,8 @@ function installTestHook() {
     hudDemo,
     setTime,
     timeScale: setTimeScale,
+    /** Story (host): story(2) jumps to chapter 2, story(3, 4) to its 5th mission. */
+    story: storyJump,
     // Names older browser checks used.
     me: ctx.me,
     remotes: ctx.remotes,

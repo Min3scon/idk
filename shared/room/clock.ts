@@ -11,7 +11,8 @@ export interface Clock {
   dayMs: number;
 }
 
-export const DAY_MINUTES = 24;
+/** Real minutes per game day: ~19 min of daylight after the opening film, so chapter 1 reaches the city by day (Q3 playtest: 24 felt rushed). */
+export const DAY_MINUTES = 40;
 export const START_HOUR = 8;
 
 /** night: 0 by day (07-19), 1 at night (21-05), linear at dusk and dawn. */
@@ -37,10 +38,10 @@ export class ClockModule implements RoomModule {
     return { clock: { ...this.clock } };
   }
 
-  /** The run starts: set the clock so it reads 07:24 as the opening film hands over (its last hour, 67.6 s in;
+  /** The run starts: set the clock so it reads 07:24 as the opening film hands over (its last hour, 70.0 s in;
    *  src/cutscene/film.ts), so gameplay picks up at the film's dawn. */
   startRun() {
-    const h = 7.4 - (67_600 / this.clock.dayMs) * 24;
+    const h = 7.4 - (70_000 / this.clock.dayMs) * 24;
     this.clock.epoch = this.api.now() - (h / 24) * this.clock.dayMs;
     this.api.sendState();
   }

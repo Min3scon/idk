@@ -30,8 +30,8 @@ import { HouseModule } from "./room/house";
 import { TrafficModule } from "./room/traffic";
 import { CurfewModule } from "./room/curfew";
 import { PotionsModule } from "./room/potions";
+import { StoryModule } from "./room/story";
 import { RobbingModule } from "./room/robbing";
-import { ObjectivesModule } from "./room/objectives";
 
 export { START_CASH, START_DEBT } from "./room/economy";
 export { CHALLENGE_COOLDOWN_MS, MAX_CHALLENGES_PER_ROUND, CHALLENGE_MIN_MS, CHALLENGE_MAX_MS, CHALLENGE_RULES, CHALLENGE_BASE } from "./room/challenges";
@@ -72,6 +72,7 @@ export class Room {
     this.code = o.code;
     this.modules = [
       ...(o.modules ?? []),
+      new StoryModule(), // first: turns away bets over the chapter limit, talks to story characters before life does
       new LobbyModule(),
       new TablesModule(o.createTable),
       new ScuffleModule(),
@@ -93,7 +94,6 @@ export class Room {
       new PotionsModule(),
       new RobbingModule(), // ROB1: after npcs, wanted, inventory and life (hooks, pockets, phone calls)
       new CurfewModule(), // H2: after wanted, inventory and interiors
-      new ObjectivesModule(),
       this.economy,
     ];
     const watchers = this.modules.filter((m) => m.observe);

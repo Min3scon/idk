@@ -24,7 +24,7 @@ import type { ShopsClientMsg, ShopsServerMsg } from "./room/shops";
 import type { InventoryClientMsg, InventoryServerMsg, ItemId } from "./items";
 import type { WantedClientMsg, WantedServerMsg } from "./room/wanted";
 import type { PotionsClientMsg, PotionsPublic, PotionsServerMsg } from "./room/potions";
-import type { ObjectivesServerMsg } from "./room/objectives";
+import type { StoryClientMsg, StoryPublic, StoryServerMsg } from "./room/story";
 import type { HouseClientMsg, HouseServerMsg, HouseState } from "./room/house";
 import type { HomesClientMsg, HomesServerMsg, HomesState } from "./room/homes";
 import type { CurfewServerMsg } from "./room/curfew";
@@ -332,6 +332,10 @@ export interface RoomState {
   house?: HouseState;
   /** Owned homes and the sleep vote (shared/room/homes.ts). */
   homes?: HomesState;
+  /** Story chapter 1-5 (6 = done, free play): other systems gate on it (shared/story.ts). */
+  chapter?: number;
+  /** The crew's place in the story (shared/room/story.ts). */
+  story?: StoryPublic;
 }
 
 // ---- client -> server ----
@@ -353,6 +357,7 @@ export type ClientMsg =
   | CombatClientMsg
   | NpcsClientMsg
   | LifeClientMsg
+  | StoryClientMsg
   | LobbyClientMsg
   | InteriorsClientMsg
   | ShopsClientMsg
@@ -391,8 +396,8 @@ export type ServerMsg =
   | HomesServerMsg
   | PotionsServerMsg
   | CurfewServerMsg
+  | StoryServerMsg
   | RobbingServerMsg
-  | ObjectivesServerMsg
   | LobbyServerMsg;
 
 // ---- punching ----

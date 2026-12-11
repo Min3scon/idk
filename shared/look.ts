@@ -20,7 +20,8 @@ export type TopId = (typeof TOPS)[number];
 export type BottomId = (typeof BOTTOMS)[number];
 export type ShoesId = (typeof SHOES)[number];
 export type GlassesId = (typeof GLASSES)[number];
-export interface LookColors { skin: string; top: string; bottom: string; hair?: string }
+/** hat: paints the hat this colour (police caps; POL4). */
+export interface LookColors { skin: string; top: string; bottom: string; hair?: string; hat?: string }
 
 export const SKINS = [...COLORS, "#f1b98a", "#c98a5e", "#8d5a3b", "#ffd8b8"] as const;
 export const CLOTH_COLORS = ["#ff6b8b", "#3b7dd8", "#ffd23f", "#2fa79b", "#6b3fa0", "#e0772b", "#4a6a9a", "#26346b", "#f4f4f4", "#3a3742", "#8fe0c0", "#d7263d"] as const;
@@ -29,7 +30,7 @@ export const HAIR_COLORS = ["#3b2418", "#1d1a22", "#c9762e", "#f2d27a", "#6b3b22
 /** Every slot filled in: what the avatar actually wears. */
 export interface Outfit {
   body: BodyId; eyes: EyesId; mouth: MouthId; hair: HairId; hat: Look["hat"]; top: TopId; bottom: BottomId;
-  shoes: ShoesId; glasses: GlassesId; skin: string; topColor: string; bottomColor: string; hairColor: string;
+  shoes: ShoesId; glasses: GlassesId; skin: string; topColor: string; bottomColor: string; hairColor: string; hatColor: string;
 }
 
 const OLD_OUTFITS: Record<Look["outfit"], [TopId, BottomId, string, string]> = {
@@ -61,8 +62,8 @@ export function normalizeLook(l: unknown): Look | null {
   }
   if (o.colors !== undefined) {
     const c = o.colors as Record<string, unknown> | null;
-    if (!c || typeof c !== "object" || !isHex(c.skin) || !isHex(c.top) || !isHex(c.bottom) || (c.hair !== undefined && !isHex(c.hair))) return null;
-    out.colors = { skin: c.skin, top: c.top, bottom: c.bottom, ...(c.hair !== undefined ? { hair: c.hair } : {}) };
+    if (!c || typeof c !== "object" || !isHex(c.skin) || !isHex(c.top) || !isHex(c.bottom) || (c.hair !== undefined && !isHex(c.hair)) || (c.hat !== undefined && !isHex(c.hat))) return null;
+    out.colors = { skin: c.skin, top: c.top, bottom: c.bottom, ...(c.hair !== undefined ? { hair: c.hair } : {}), ...(c.hat !== undefined ? { hat: c.hat } : {}) };
   }
   return out as unknown as Look;
 }
@@ -80,7 +81,7 @@ export function resolveLook(l: Look): Outfit {
     body: l.body ?? "bean", eyes: l.eyes ?? "shiny", mouth: l.mouth ?? "grin", hair: l.hair ?? "messy", hat: l.hat,
     top: l.top ?? top, bottom: l.bottom ?? bottom, shoes: l.shoes ?? "sneakers", glasses: l.glasses ?? OLD_GLASSES[l.accessory] ?? "none",
     skin: l.colors?.skin ?? l.color, topColor: l.colors?.top ?? topColor, bottomColor: l.colors?.bottom ?? bottomColor,
-    hairColor: l.colors?.hair ?? HAIR_COLORS[hash(l.color) % 6],
+    hairColor: l.colors?.hair ?? HAIR_COLORS[hash(l.color) % 6], hatColor: l.colors?.hat ?? "",
   };
 }
 

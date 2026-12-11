@@ -21,6 +21,9 @@
 
 .hmf-lower { position: absolute; left: 5vw; bottom: calc(12vh + 5vh); transform: translateX(-130%); transition: transform 0.5s cubic-bezier(0.2, 1.3, 0.4, 1); }
 .hmf-lower.on { transform: none; }
+.hmf-lower.r { left: auto; right: 5vw; text-align: right; transform: translateX(130%); } /* on Sal's half of the call */
+.hmf-lower.r.on { transform: none; }
+.hmf-lower.r b { margin-left: auto; }
 .hmf-lower b { display: block; width: max-content; padding: 2px 18px 6px; background: #1b0f2e; color: #f2b632; transform: rotate(-3deg);
   font: 400 clamp(30px, 4.2vw, 62px) "Bowlby One", Impact, sans-serif; box-shadow: 6px 6px 0 #ff5fa8; }
 .hmf-lower span { display: inline-block; margin: 12px 0 0 22px; padding: 4px 12px; background: #fff1d6; color: #1b0f2e; font: 800 clamp(13px, 1.3vw, 18px) "Nunito", sans-serif; }
@@ -42,3 +45,24 @@
 .hmf-skip kbd { font: inherit; color: #fff1d6; }
 .hmf-skip i { width: 18px; height: 18px; border-radius: 50%; background: conic-gradient(#f2b632 calc(var(--p, 0) * 1turn), rgba(255, 241, 214, 0.22) 0); }
 @media (prefers-reduced-motion: reduce) { .hmf-title.on, .hmf-lower { transition: none; } .hmf-split i { animation: none; } }
+
+/* ST1: the story's chapter card and the finale's credits (src/cutscene/scenes.ts) */
+.hmf-chapter { position: absolute; left: 6vw; bottom: 16vh; opacity: 0; transform: translateX(-40px); transition: opacity 0.4s, transform 0.5s cubic-bezier(0.2, 1.3, 0.4, 1); }
+.hmf-chapter.on { opacity: 1; transform: none; }
+.hmf-chapter small { display: block; width: max-content; padding: 2px 12px; background: #ff5fa8; color: #1b0f2e; font: 400 clamp(14px, 1.6vw, 22px) "Bowlby One", Impact, sans-serif; letter-spacing: 0.18em; text-transform: uppercase; transform: rotate(-3deg); }
+.hmf-chapter h2 { margin: 8px 0 0; font: 400 clamp(40px, 6vw, 92px)/0.95 "Bowlby One", Impact, sans-serif; color: #f2b632; text-transform: uppercase;
+  text-shadow: 0 0.06em 0 #1b0f2e, 0.04em 0.09em 0 #ff5fa8, 0 0 40px rgba(10, 4, 20, 0.6); }
+.hmf-credits { position: absolute; inset: 12vh 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 3.2vh; opacity: 0;
+  transform: translateY(calc(62vh - var(--k, 0) * 120vh)); transition: opacity 0.6s; text-align: center; }
+.hmf-credits.on { opacity: 1; }
+.hmf-credits p { margin: 0; font: 800 clamp(16px, 2vw, 28px) "Nunito", sans-serif; color: #fff1d6; text-shadow: 0 2px 0 #1b0f2e, 0 0 18px #1b0f2e; }
+.hmf-credits p:first-child { font: 400 clamp(48px, 8vw, 120px)/0.9 "Bowlby One", Impact, sans-serif; color: #f2b632; transform: rotate(-4deg); text-shadow: 0 0.06em 0 #1b0f2e, 0.05em 0.1em 0 #ff5fa8; }
+.hmf-credits p:last-child { color: #8fe0c0; }
+/* the story's recap / chapter card over gameplay (src/game/systems/story.ts) */
+.hm-story-card { position: fixed; left: 50%; top: 18vh; z-index: 60; transform: translate(-50%, -20px); opacity: 0; pointer-events: none; text-align: center; width: min(720px, 90vw);
+  color: #fff1d6; font-family: "Nunito", sans-serif; transition: opacity 0.35s, transform 0.45s cubic-bezier(0.2, 1.3, 0.4, 1); }
+.hm-story-card.on { opacity: 1; transform: translate(-50%, 0); }
+.hm-story-card small { display: inline-block; padding: 2px 12px; background: #ff5fa8; color: #1b0f2e; font: 400 clamp(13px, 1.4vw, 18px) "Bowlby One", Impact, sans-serif; letter-spacing: 0.18em; text-transform: uppercase; transform: rotate(-2deg); }
+.hm-story-card h2 { margin: 6px 0 0; font: 400 clamp(34px, 4.6vw, 64px)/1 "Bowlby One", Impact, sans-serif; color: #f2b632; text-transform: uppercase; text-shadow: 0 0.06em 0 #1b0f2e, 0.04em 0.09em 0 #ff5fa8; }
+.hm-story-card p { margin: 10px auto 0; max-width: 620px; padding: 8px 14px; background: rgba(27, 15, 46, 0.82); border-radius: 10px; font-weight: 700; font-size: clamp(13px, 1.3vw, 17px); line-height: 1.35; }
+@media (prefers-reduced-motion: reduce) { .hmf-chapter, .hm-story-card { transition: opacity 0.2s; transform: none; } .hmf-credits { transition: none; } }

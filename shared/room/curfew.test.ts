@@ -82,7 +82,7 @@ test("indoors (your home or any building) and in the daytime, nobody stops you",
   assert.equal(d.curfew.status(d.ben.id).stop, null);
 });
 
-test("lots of potions in public near a cop draws light heat, at any hour; a few don't", () => {
+test("lots of potions in public near a cop: a stop and a pat-down first (never an instant star), at any hour; a few don't", () => {
   const s = night(12), npcs = s.mod<NpcsModule>("npcs");
   npcs.spawn("cop", s.ben.p.x + 3, s.ben.p.z);
   s.inv.add(s.ben.id, "potion", 4, { name: "Burp", base: "fizz", effects: [], value: 30 });
@@ -90,5 +90,8 @@ test("lots of potions in public near a cop draws light heat, at any hour; a few 
   assert.equal(s.wanted.stars(s.ben.id), 0);
   s.inv.add(s.ben.id, "potion", 8, { name: "Burp", base: "fizz", effects: [], value: 30 });
   s.advance(2000);
-  assert.equal(s.wanted.stars(s.ben.id), 1);
+  assert.equal(s.wanted.stars(s.ben.id), 0, "stopped first, not starred");
+  assert.equal(s.curfew.status(s.ben.id).stop, "ask");
+  s.advance(6000);
+  assert.equal(s.wanted.stars(s.ben.id), 1, "the pat-down finds them");
 });

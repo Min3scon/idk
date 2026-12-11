@@ -3,7 +3,7 @@
 Newest first. Each: what, why, what else was considered. Made overnight on 2026-12-09 while Jack
 slept; he was asked these in chat with these defaults.
 
-## 0019 Potion strength and side effects (ticket EMP2)
+## 0021 Potion strength and side effects (ticket EMP2)
 
 - 2026-12-10: strength 1-5 (Tickly, Zingy, Wonky, Bonkers, Gorilla Grog) = floor(1 + 0.75 x quality + 0.5 per extra effect + 0.5 x kick), kick: zoomies/dragon/floaty/rainbow 1, toast/moonwalk/glowing 0.5; capped at quality + 2; Legendary is always 5. Shown as fizz bubbles (●●●○○ Wonky) on the bottle tooltip, the brew preview ("Fizz: 2 to 4"), the street offer and deal buttons. No skulls.
 - 2026-12-10: twelve made-up side effects, unlocked by strength and brought on by the bottle's effects: Cherry Peepers (red eyes, no blood), Giggle Loop, Swamp Brow (sweat drops), Eyelid Disco (twitch), Jelly Fingers (aim sway for players), Noodle Legs (stumble), Spin Cycle (the drinker's screen sways; reduce-motion calms it), Word Soup (jumbled speech bubbles), Rattlebones (jitters), Snack Goblin (food heals double; NPCs walk to the nearest diner), The Copper Creeps (fake siren and cop lights only the drinker sees), Knuckle Dragger (the brute). Every strength has a floor so stronger always looks worse; at most 2/3/4/6/6 at once, wildest first.
@@ -12,6 +12,23 @@ slept; he was asked these in chat with these defaults.
 - 2026-12-10: overdoing it: each bottle adds its strength to a dose that fades a point every 20 s; each 3 points still in you lift the next bottle a tier; past 9 you pass out for 12 s (cartoon stars, PASSED OUT, no damage, no death) and wake with a 15 s headache wobble. Not while driving, carried, carrying or in a challenge.
 - 2026-12-10: street buyers: shady and brave strangers are fans (keener, pay up to +36% at strength 5); anyone else may refuse strength 4+ (30%/60%: "That bottle is SMOKING. No way."). Buyers who drink a strong one hulk out too.
 - 2026-12-10: a (re)joining client sends potion_sync and the host replays live potions to it. Considered a welcome field, but the first welcome is rebuilt client-side from net.state, so module fields never reach the systems.
+
+## 0020 The story: chapters, crew jobs, never mandatory (ticket ST1, docs/spec/story.md)
+- 2026-12-10: one story per crew, run by the host (shared/room/story.ts, data in shared/story.ts), saved with the run; `chapter` is in the room state. Chapter gating owns only the table limits ($25/$50/$250/$1,000/none) and the high-limit room (closed before ch4, $50,000 cash in ch4, open from ch5). Nothing else is ever locked.
+- 2026-12-10: the story is the expected path, never mandatory (Jack: "like GTA or Schedule 1"): missions wait, no forced police tip-off, chapter scenes wait until most of the crew meets at the chapter's spot or votes to watch; the goal panel and pin can be untracked in phone > Story.
+- 2026-12-10: crew jobs (Jack: co-op must be "really a thing"): a mission can have `parts` with a `role` (seller, driver, brewer, buyer, muscle, high roller) done at the same time by different players; counts scale with crew size; the done line names who did a part. CO1 can hang pings and teamwork bonuses on `role`.
+- 2026-12-10: a game day is 40 real minutes (was 24); reaching Fortune Bay after 16:00 sleeps the crew to 08:00, so the city starts in daylight. Old saves with dayMinutes 24 load as 40 (settings allow 20/40/60).
+- 2026-12-10: avatar glasses sit at the eye style's height (the kit's glasses were modelled for one eye height).
+- 2026-12-11: (found in ST1's 4-player run) P2P messages over 2500 chars go as ordered parts: PeerJS's JSON channel errors at 16,300 bytes, which dropped players 3+ (a joiner's first snapshot of a busy street is ~21 KB). A channel error now also closes it, so the far side reconnects instead of staying "online" to nobody.
+
+## 0019 Police that are fun to run from (ticket POL4, Jack's class playtest + Q3 #3, #9, #16)
+- 2026-12-10: cops never stand in a player: every police NPC on foot is pushed out to 1.1 m of any player each tick, chasing cops take fanned-out slots in front of you and walk round you, cop cars brake for anyone on foot within 7 m ahead, cops get out of cars on a clear side. Measured: 3-minute 3-star two-player chase, closest cop 0.73 m (was 0.37 m).
+- 2026-12-10: arrests are telegraphed: cuffing needs a cop standing within 1.6 m for 2.5 s, after a shout and a "BEING CUFFED! RUN!" HUD line; from 2 stars a cop within 5 m shouts "Taser!" and aims 1.2 s before the zap (2.2 s stun, then a 0.9 s cuff if a cop reaches you). Never shooting downed players and arrest-not-kill (C3) stay.
+- 2026-12-10: standing next to a wanted crewmate gives no stars; riding in their car does, and you're told. Police go after the most-wanted player within 60 m (a friend can play decoy).
+- 2026-12-10: GTA IV search circle (20 + 15 x stars m) round where they last saw you, on the minimap with each cop's view cone; outside it the search runs twice as fast. Searching cops see in a 120 degree cone (or 8 m all round) and need 0.7 s to react; chasing cops see all round.
+- 2026-12-10: fewer, smarter cops: 1 cruiser at 1 star, 2 at 2-3, then SWAT; one new unit per 4 s, spawned 100+ m away out of every player's sight; every other unit cuts you off where you're heading. Cruisers chase at 80% of their VEH3 top speed at 1-2 stars and flat out (34 m/s) from 3. So 1-2 stars are escapable on foot, 3+ want a car or a hiding spot.
+- 2026-12-10: busted = a fine of 30% of the cash on you (banks are safe), the police keep potions and valuables you carry (weapons, food and the rest stay); you're let out side by side on the station steps facing the street. The card says the fine and what they kept.
+- 2026-12-10: police wear navy caps (LookColors.hat paints a hat). The radio names the street and your clothes or car, and says when a cruiser is stolen. Curfew stops walk up in front of you; potions clinking near a cop mean a stop and pat-down, never an instant star.
 
 ## 0018 Street robbing: pickpocketing, mugging, looting the knocked out (ticket ROB1, Jack's class playtest)
 

@@ -9,6 +9,7 @@ import {
   TorusGeometry, type Material,
 } from "three";
 import { toon } from "../world/materials";
+import { createCat, type Cat } from "./cat";
 
 /** Where the set stands in the world: off the island, past every realm (interiors sit at x 3800+). */
 export const SET = { x: -6000, z: -6000 };
@@ -114,6 +115,8 @@ export interface CasinoSet {
   pile: Group;
   /** Sal's own pile in the booth (the crew's chips, later). */
   salPile: Group;
+  /** Mr. Whiskers on the sofa beside Sal. */
+  cat: Cat;
   dispose(): void;
 }
 
@@ -195,7 +198,7 @@ export function createCasinoSet(): CasinoSet {
   const handle2 = handle.clone(); handle2.rotation.y = Math.PI / 2;
   wheel.add(disc, cone, handle, handle2);
   root.add(wheel);
-  const ball = mesh(new SphereGeometry(0.03, 12, 8), basic(0xfffdf4));
+  const ball = mesh(new SphereGeometry(0.017, 12, 8), basic(0xfffdf4));
 
   // ---- chips: one instanced cylinder per pile, stacked in towers of red, black, gold and teal
   const chipGeo = own(new CylinderGeometry(0.055, 0.055, 0.022, 14));
@@ -228,13 +231,20 @@ export function createCasinoSet(): CasinoSet {
   salPile.position.set(0.72, 0.42, -0.1); // the crew's chips, piled on the sofa beside him
   salPile.visible = false;
   sofa.add(salPile);
+  // Mr. Whiskers curled up on Sal's other side: the cat whose name tag says OWNER (the story's villain, docs/spec/story.md)
+  const cat = createCat();
+  cat.root.position.set(-0.92, 0.42, -0.05);
+  cat.root.rotation.y = 0.25; // lies along the seat, head by Sal, face to the table
+  cat.root.scale.setScalar(0.8);
+  sofa.add(cat.root);
 
   return {
-    root, wheel, ball, pile: crewPile, salPile,
+    root, wheel, ball, pile: crewPile, salPile, cat,
     dispose() {
       root.removeFromParent();
       for (const x of owned) x.dispose();
       for (const m of [bodies, screens, bulbs]) m.dispose();
+      cat.dispose();
     },
   };
 }
