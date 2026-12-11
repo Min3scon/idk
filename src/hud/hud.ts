@@ -9,7 +9,7 @@ import { WEAPON, type WeaponId } from "../../shared/combat/weapons";
 import { timeOfDay } from "../../shared/room/clock";
 import { nearestHighway } from "../../shared/terrain";
 import { PLACES, RV_SPOT, districtOf, isIndoors, nearestRoad } from "../../shared/town";
-import { street as outside } from "../../shared/interiors";
+import { slotOf, street as outside } from "../../shared/interiors";
 import { roverAboard } from "../game/systems/rover";
 import type { ServerMsg } from "../../shared/protocol";
 import type { GameCtx } from "../game/context";
@@ -333,7 +333,7 @@ function build(ctx: GameCtx) {
       }
       for (const [id, r] of ctx.remotes) {
         const p = net.state.players.find((q) => q.id === id);
-        const w = outside(r.avatar.root.position.x, r.avatar.root.position.z), s = at(w.x, w.z, true); // inside: at their building's door
+        const w = p && slotOf(p.x, p.z) >= 0 ? outside(p.x, p.z) : r.avatar.root.position, s = at(w.x, w.z, true); // inside (their avatar may be out of view): at their door
         if (!s || !p) continue;
         g.beginPath();
         g.arc(s[0], s[1], 5.5, 0, Math.PI * 2);

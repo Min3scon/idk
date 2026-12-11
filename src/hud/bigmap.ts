@@ -2,7 +2,7 @@
 // icon: that place's door), right click to clear it. Redrawn only when something changes.
 
 import { PLACES, ROADS, RV_SPOT, TOWN_BOUNDS as B, type PlaceKind } from "../../shared/town";
-import { street } from "../../shared/interiors";
+import { slotOf, street } from "../../shared/interiors";
 import type { GameCtx } from "../game/context";
 import { getRoute, getWaypoint, hudFlags, setWaypoint } from "./hud";
 import { BLIP, GUN_BLIP, HOME_BG, ICON, drawBlip, homeBlips, svgIcon } from "./icons";
@@ -130,7 +130,7 @@ export function createBigMap(ctx: GameCtx, onClose: () => void) {
     for (const [id, r] of ctx.remotes) {
       const p = ctx.net?.state.players.find((q) => q.id === id);
       if (!p) continue;
-      const w = street(r.avatar.root.position.x, r.avatar.root.position.z), [x, y] = toScreen(w.x, w.z); // inside: their door
+      const w = slotOf(p.x, p.z) >= 0 ? street(p.x, p.z) : r.avatar.root.position, [x, y] = toScreen(w.x, w.z); // inside: their door
       g.beginPath(); g.arc(x, y, 6, 0, Math.PI * 2); g.fillStyle = p.look.color; g.fill();
       g.lineWidth = 2; g.strokeStyle = "#fff1d6"; g.stroke();
       label(p.name, x, y - 15, "800 12px Nunito, sans-serif", "#fff1d6");
