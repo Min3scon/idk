@@ -13,6 +13,7 @@ import type { WantedModule } from "./wanted";
 import type { PotionsModule } from "./potions";
 import type { RobbingModule } from "./robbing";
 import { timeOfDay, type ClockModule } from "./clock";
+import { SHARK_OFFICE } from "./economy";
 
 const look: Look = { color: "#5ad1ff", hat: "cap", outfit: "tee", accessory: "none" };
 
@@ -150,9 +151,18 @@ test("a chapter's scene waits until most of the crew meets at its spot or votes 
   assert.equal(s.room.fullState().story!.cut!.votes, 1);
   s.room.handle(b, { t: "story_skip", on: true });
   assert.equal(s.room.fullState().story!.cut, null);
-  // and a scene nobody skips ends on its own
+  // and a scene nobody skips ends on its own (paying Sal at the office names who paid)
   s.room.handle(a, { t: "story_jump", ch: 2, m: 4 });
-  s.story().hit("pay_sal", 5000);
+  const eco = s.mod<EconomyModule>("economy");
+  s.advance(1100);
+  for (const [who, x] of [[a, 1], [b, -1]] as const) Object.assign(s.p(who), { x: SHARK_OFFICE.x + x, z: SHARK_OFFICE.z, cash: 600, realm: null });
+  s.room.handle(a, { t: "pay_debt", amount: 500 });
+  s.room.handle(b, { t: "pay_debt", amount: 500 });
+  assert.ok(eco.debt > 0);
+  s.advance(1100);
+  const done = [...s.sent].reverse().find((x) => x.msg.t === "story" && x.msg.ev === "done")!.msg as { title: string; who: string[] };
+  assert.match(done.title, /Pay Sal/);
+  assert.deepEqual([...done.who].sort(), ["a", "b"]);
   s.room.handle(a, { t: "story_watch", on: true });
   s.room.handle(b, { t: "story_watch", on: true });
   assert.equal(s.room.fullState().story!.cut!.id, "ch3");

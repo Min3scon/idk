@@ -72,6 +72,8 @@ export class StoryModule implements RoomModule {
   private cast = new Map<string, CastId>();
   private counted = new Set<string>();
   private lastDebt = -1;
+  /** Who paid Sal since the last poll (the done line names them). */
+  private payers = new Set<string>();
   /** The mission (ch.m) whose characters are out; "" after a restore, so the next tick puts them back. */
   private castFor = "";
   private nextPoll = 0;
@@ -200,6 +202,7 @@ export class StoryModule implements RoomModule {
       return false;
     }
     if (msg.t === "npc_talk") return this.talk(p, msg.id);
+    if (msg.t === "pay_debt") this.payers.add(p.id); // the economy takes it from here
     switch (msg.t) {
       case "story_act": this.act(p, msg.id); return true;
       case "story_skip": this.vote(p, msg.on === true); return true;
@@ -368,8 +371,13 @@ export class StoryModule implements RoomModule {
   /** Money off the debt counts for "pay Sal": the office, the crew bank's wire, a collection. */
   private payments() {
     const eco = this.api.mod<EconomyModule>("economy");
-    if (eco && this.lastDebt >= 0 && eco.debt < this.lastDebt) this.hit("pay_sal", this.lastDebt - eco.debt);
+    if (eco && this.lastDebt >= 0 && eco.debt < this.lastDebt) {
+      const [first, ...more] = this.payers;
+      for (const id of more) { const q = this.api.player(id); if (q && this.wants("pay_sal")) this.who.add(q.name); }
+      this.hit("pay_sal", this.lastDebt - eco.debt, first);
+    }
     if (eco) this.lastDebt = eco.debt;
+    this.payers.clear();
   }
 
   /** Missions you can see from the room's state rather than an event. */
