@@ -152,8 +152,9 @@ export const CHAPTERS: Chapter[] = [
         from: NANA, text: "Now the good stuff: one mix-in is a drink, two is a personality. And bigger batches, dears: my old cauldron is for sale. Cash only, $750." },
       { id: "regulars", title: "Keep the regulars happy", key: "P", hint: "Customers text you (P). Sell to them, or to anyone on the street (E)", ev: "sell", n: 5, scale: true, at: "order",
         from: NANA, text: "Word's getting round. Don't keep them waiting." },
-      { id: "dealer", title: "Hire your first dealer", key: "P", hint: "Phone (P) > Fizz Biz > Hire a dealer ($500), then hand them some bottles", ev: "hire",
-        from: NANA, text: "You can't be on every corner, dears. Hire a dealer: they sell to your regulars while you sleep. I put a word in for you." },
+      { id: "dealer", title: "Hire your first dealer", key: "P", hint: "Phone (P) > Fizz Biz > Hire a dealer ($500)", ev: "hire",
+        from: NANA, text: "You can't be on every corner, dears. Hire a dealer: they sell to your regulars while you sleep. I put a word in for you.",
+        done: [NANA, "Now walk some bottles over to them, dears. No stock, no sales."] },
     ],
   },
   {
