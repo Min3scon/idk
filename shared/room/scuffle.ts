@@ -10,6 +10,7 @@ import type { TablesModule } from "./tables";
 import type { CombatModule } from "./combat";
 import { WEAPON } from "../combat/weapons";
 import { NPC_PUNCH, type NpcsModule } from "./npcs";
+import type { PotionsModule } from "./potions";
 
 export type ScuffleClientMsg =
   /** Punch another player standing in reach. Server checks range, cooldown and knock-out rules. */
@@ -146,7 +147,7 @@ export class ScuffleModule implements RoomModule {
           if (!n || p.seat || p.challenge || p.carrying || p.carriedBy || p.inCar || now - p.lastPunchAt < PUNCH_COOLDOWN_MS) return;
           if (Math.hypot(n.x - p.x, n.z - p.z) > PUNCH_RANGE + 1.5) return;
           p.lastPunchAt = now;
-          npcs.damage(n.id, NPC_PUNCH, p.id, "punch", { x: n.x - p.x, z: n.z - p.z });
+          npcs.damage(n.id, NPC_PUNCH * (this.brute(p) ? 2 : 1), p.id, "punch", { x: n.x - p.x, z: n.z - p.z }); // EMP2: a Knuckle Dragger hits twice as hard
           return;
         }
         if (typeof msg.target === "string" && msg.target.startsWith("npc:")) {
@@ -173,7 +174,8 @@ export class ScuffleModule implements RoomModule {
         p.lastPunchAt = now;
         if (now - v.lastHitAt > PUNCH_REGEN_MS) v.hp = PUNCH_HP;
         v.lastHitAt = now;
-        v.hp--;
+        const brute = this.brute(p);
+        v.hp -= brute ? 2 : 1;
         const ko = v.hp <= 0;
         // Punching a carrier makes them drop whoever they're holding.
         this.putDown(v, false);
@@ -182,14 +184,17 @@ export class ScuffleModule implements RoomModule {
           v.hp = PUNCH_HP;
           v.koUntil = now + KO_MS;
         }
-        const k = d > 0.01 ? 1 / d : 0;
-        this.api.mod<CombatModule>("combat")?.damage(v, WEAPON.fists.damage, p, "fists", "body", (v.x - p.x) * k, (v.z - p.z) * k);
-        this.api.send(null, { t: "punch", by: p.id, target: v.id, hp: ko ? 0 : v.hp, ko, koUntil: v.koUntil, dx: (v.x - p.x) * k, dz: (v.z - p.z) * k });
+        const k = d > 0.01 ? 1 / d : 0, kb = brute ? 1.8 * k : k; // a brute's punch knocks you further (the victim's client reads dx/dz)
+        this.api.mod<CombatModule>("combat")?.damage(v, WEAPON.fists.damage * (brute ? 2 : 1), p, "fists", "body", (v.x - p.x) * k, (v.z - p.z) * k);
+        this.api.send(null, { t: "punch", by: p.id, target: v.id, hp: ko ? 0 : v.hp, ko, koUntil: v.koUntil, dx: (v.x - p.x) * kb, dz: (v.z - p.z) * kb });
         if (ko) this.api.send(null, { t: "feed", text: `${p.name} knocked out ${v.name}!`, kind: "info" });
         return;
       }
     }
   }
+
+  /** EMP2: p is a Knuckle Dragger right now (the strongest potions): harder punches. */
+  private brute(p: Player) { return !!this.api.mod<PotionsModule>("potions")?.brute(p.id); }
 
   tick(now: number) {
     for (const p of this.api.players()) {

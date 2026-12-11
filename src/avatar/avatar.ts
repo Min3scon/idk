@@ -735,7 +735,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
   const tmp = new Float32Array(P.N);
   const pose = new Float32Array(P.N);
   let t = Math.random() * 10;
-  const potion = createPotionLook({ body, headG, eyes, skin: () => skin });
+  const potion = createPotionLook({ body, torsoG, headG, armL, armR, eyes, skin: () => skin });
   let phase = 0;
   const pup = new Float32Array(4); // x,y,vx,vy
   let lastBodyY = 0;
@@ -1057,7 +1057,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     body.rotation.set(pose[P.BodyRX], pose[P.BodyRY], pose[P.BodyRZ] - lean);
     const sq = Math.max(0.6, pose[P.Squash] + stretch + sqOff);
     body.scale.set(1 / Math.sqrt(sq), sq, 1 / Math.sqrt(sq));
-    potion.apply(t, speed);
+    potion.apply(t, speed, pose); // potion side effects edit the arm, leg, head and lid channels read below
     pose[P.ArmLZ] += air * 0.9;
     pose[P.ArmRZ] -= air * 0.9;
     pose[P.LegL] += -air * 0.5;
@@ -1270,7 +1270,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
 
   function say(text: string) {
     const { ctx, canvas, tex, sprite } = bub;
-    let s = text.trim().replace(/\s+/g, " ");
+    let s = potion.talk(text).trim().replace(/\s+/g, " "); // EMP2 Word Soup scrambles it
     if (s.length > 60) s = s.slice(0, 59) + "…";
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.font = "bold 40px system-ui, sans-serif";

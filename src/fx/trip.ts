@@ -2,7 +2,7 @@
 // tripAt() is pure (tested); renderTrip() draws the frame through one fullscreen pass only while a trip is on
 // (on low quality it falls back to a free CSS roll/zoom of the canvas). Goofy and cartoony, never anything else.
 import { Mesh, OrthographicCamera, PlaneGeometry, Scene, ShaderMaterial, Vector2, Vector3, WebGLRenderTarget, HalfFloatType, type Camera, type WebGLRenderer } from "three";
-import type { EffectId } from "../../shared/potions";
+import type { EffectId, SideId } from "../../shared/potions";
 
 export interface Trip {
   /** UV jelly-wave amplitude */ wobble: number;
@@ -19,8 +19,9 @@ export interface Trip {
 }
 export const SOBER: Trip = { wobble: 0, roll: 0, hue: 0, sat: 1, tint: [1, 1, 1], fisheye: 0, double: 0, lines: 0, slow: 1, steer: 0, pitch: 1 };
 
-/** The trip for `fx` at clock `t` (s), `age` s after drinking with `left` s to go: fades in over 1 s, out over the last 2. */
-export function tripAt(fx: readonly EffectId[], t: number, age: number, left: number): Trip {
+/** The trip for `fx` at clock `t` (s), `age` s after drinking with `left` s to go: fades in over 1 s, out over the last 2.
+ *  EMP2 side effects: Spin Cycle sways the screen (gently), Noodle Legs drift your steps, the brute sees red. */
+export function tripAt(fx: readonly EffectId[], t: number, age: number, left: number, side: readonly SideId[] = []): Trip {
   const k = Math.max(0, Math.min(1, age, left / 2));
   if (!fx.length || k === 0) return SOBER;
   const r = { ...SOBER, tint: [1, 1, 1] as [number, number, number] };
@@ -41,12 +42,26 @@ export function tripAt(fx: readonly EffectId[], t: number, age: number, left: nu
   if (has("dragon")) { tint(1.45, 0.75, 0.5); r.wobble += 0.01; } // heat haze
   if (has("grumpy")) { r.sat *= 0.25; r.pitch *= 0.88; }
   if (has("sneezy")) { r.double += 0.012 + 0.02 * Math.max(0, 1 - ((t * 1000) % 2400) / 400); r.roll += 0.02 * Math.sin(t * 3); }
+  const sd = (s: SideId) => side.includes(s);
+  if (sd("dizzy")) { r.roll += 0.06 * Math.sin(t * 0.8); r.wobble += 0.006; r.double += 0.008; } // a slow, gentle sway
+  if (sd("noodle")) r.steer += 0.28 * Math.sin(t * 0.7) * Math.sin(t * 1.9); // your legs wander off course
+  if (sd("jitters")) r.wobble += 0.004;
+  if (sd("brute")) { tint(1.3, 0.82, 0.82); r.sat *= 1.25; r.fisheye += 0.25; r.pitch *= 0.8; } // seeing red, everything sounds lower
   const lerp = (a: number, b: number) => a + (b - a) * k;
   return {
     wobble: r.wobble * k, roll: r.roll * k, hue: r.hue * k, sat: lerp(1, r.sat), tint: [lerp(1, r.tint[0]), lerp(1, r.tint[1]), lerp(1, r.tint[2])],
     fisheye: Math.min(1, r.fisheye) * k, double: Math.min(0.04, r.double) * k, lines: Math.min(1, r.lines) * k,
     slow: lerp(1, r.slow), steer: r.steer * k, pitch: lerp(1, r.pitch),
   };
+}
+
+/** EMP2: the comedown after a strong potion (k = 0.6 headache, 0.7 crash, 1 the brute's big crash): grey, dim, slow,
+ *  everything sounds sleepy. Same fades as tripAt. */
+export function crashTripAt(t: number, age: number, left: number, k: number): Trip {
+  const f = Math.max(0, Math.min(1, age, left / 2)) * k;
+  if (f === 0) return SOBER;
+  const dim = 1 - 0.22 * f;
+  return { ...SOBER, sat: 1 - 0.6 * f, tint: [dim, dim, dim + 0.05 * f], wobble: 0.003 * f, roll: 0.025 * f * Math.sin(t * 0.6), double: 0.006 * f, slow: 1 - 0.35 * f, pitch: 1 - 0.15 * f };
 }
 
 // ---------------------------------------------------------------- drawing
@@ -79,20 +94,22 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
-let trip: Trip = SOBER, lite = false, rt: WebGLRenderTarget | null = null, quad: Mesh<PlaneGeometry, ShaderMaterial> | null = null, css = "";
+let trip: Trip = SOBER, lite = false, calmSetting = false, rt: WebGLRenderTarget | null = null, quad: Mesh<PlaneGeometry, ShaderMaterial> | null = null, css = "";
 const quadScene = new Scene(), quadCam = new OrthographicCamera(-1, 1, 1, -1, 0, 1), size = new Vector2();
 const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** Set this frame's trip (SOBER = off). `low` = low quality: only the free CSS roll/zoom. */
-export function setTrip(t: Trip, low: boolean) {
+/** Set this frame's trip (SOBER = off). `low` = low quality: only the free CSS roll/zoom. `calm` = the game's Reduce
+ *  motion setting (the OS setting counts too). */
+export function setTrip(t: Trip, low: boolean, calm = false) {
   trip = t;
   lite = low;
+  calmSetting = calm;
 }
 
 /** Draw the frame: straight to the screen when sober, else through the trip pass (or the CSS fallback). */
 export function renderTrip(renderer: WebGLRenderer, scene: Scene, camera: Camera) {
   const on = trip !== SOBER;
-  const calm = reduced() ? 0.3 : 1; // reduced motion: keep the colours, tone down the movement
+  const calm = calmSetting || reduced() ? 0.3 : 1; // reduced motion: keep the colours, tone down the movement
   const canvas = renderer.domElement;
   const want = on && lite ? `rotate(${(trip.roll * calm).toFixed(4)}rad) scale(${(1 + trip.fisheye * 0.12 * calm + Math.abs(trip.roll)).toFixed(4)})` : "";
   if (want !== css) canvas.style.transform = css = want;

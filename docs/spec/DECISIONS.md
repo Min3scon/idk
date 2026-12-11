@@ -3,6 +3,16 @@
 Newest first. Each: what, why, what else was considered. Made overnight on 2026-12-09 while Jack
 slept; he was asked these in chat with these defaults.
 
+## 0023 Potion strength and side effects (ticket EMP2)
+
+- 2026-12-10: strength 1-5 (Tickly, Zingy, Wonky, Bonkers, Gorilla Grog) = floor(1 + 0.75 x quality + 0.5 per extra effect + 0.5 x kick), kick: zoomies/dragon/floaty/rainbow 1, toast/moonwalk/glowing 0.5; capped at quality + 2; Legendary is always 5. Shown as fizz bubbles (●●●○○ Wonky) on the bottle tooltip, the brew preview ("Fizz: 2 to 4"), the street offer and deal buttons. No skulls.
+- 2026-12-10: twelve made-up side effects, unlocked by strength and brought on by the bottle's effects: Cherry Peepers (red eyes, no blood), Giggle Loop, Swamp Brow (sweat drops), Eyelid Disco (twitch), Jelly Fingers (aim sway for players), Noodle Legs (stumble), Spin Cycle (the drinker's screen sways; reduce-motion calms it), Word Soup (jumbled speech bubbles), Rattlebones (jitters), Snack Goblin (food heals double; NPCs walk to the nearest diner), The Copper Creeps (fake siren and cop lights only the drinker sees), Knuckle Dragger (the brute). Every strength has a floor so stronger always looks worse; at most 2/3/4/6/6 at once, wildest first.
+- 2026-12-10: durations 20/25/32/40/45 s by strength; strength 3+ then crashes (sleepy droop, low jump) for 12/16/24 s, the brute's crash is a big flop.
+- 2026-12-10: strength 5 is always the Knuckle Dragger: bulked hunched torso, small head, long arms hanging to the ground, gorilla walk, grunts, stomps shake the drinker's camera. Punches do double (2 hits, double health damage, 1.8x knockback), shoves throw players and NPCs flat (NPCs always flee). Pose offsets on existing bones only, shared drop material; the software tier skips the sweat drops.
+- 2026-12-10: overdoing it: each bottle adds its strength to a dose that fades a point every 20 s; each 3 points still in you lift the next bottle a tier; past 9 you pass out for 12 s (cartoon stars, PASSED OUT, no damage, no death) and wake with a 15 s headache wobble. Not while driving, carried, carrying or in a challenge.
+- 2026-12-10: street buyers: shady and brave strangers are fans (keener, pay up to +36% at strength 5); anyone else may refuse strength 4+ (30%/60%: "That bottle is SMOKING. No way."). Buyers who drink a strong one hulk out too.
+- 2026-12-10: a (re)joining client sends potion_sync and the host replays live potions to it. Considered a welcome field, but the first welcome is rebuilt client-side from net.state, so module fields never reach the systems.
+
 ## 0022 Anti-cheat: the host trusts no joiner (ticket AC1, attack tests in shared/room/anticheat.test.ts)
 - 2026-12-11: the P2P host's browser runs the room, so a host can always cheat its own game (edit memory, its save). Everyone else is closed: every ClientMsg handler checks amounts (whole, positive, capped by what you have), range to the ATM/shop/table/NPC, ownership of items, cooldowns, and the host decides hits.
 - 2026-12-11: debug cheats (__ll.give, stars, story, teleport) keep working on the live site for the host of a room or solo (?debug=1 on the host page); the host refuses them from joiners, even joiners with ?debug=1. Read-only __ll helpers stay for everyone.

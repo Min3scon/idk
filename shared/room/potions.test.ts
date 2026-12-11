@@ -255,3 +255,87 @@ test("potion names are school-safe; innocent words that contain rude ones are fi
   for (const bad of ["Fuuuck Fizz", "sh1t juice", "Weed Pop", "big ASS soda", "C0caine"]) assert.equal(cleanPotionName(bad), undefined, bad);
   for (const ok of ["Grape Fizz", "Nightcap", "Class Act", "Crackle Pop", "Heroine Brew", "As Good As Gold"]) assert.equal(cleanPotionName(ok), ok, ok);
 });
+
+// ---------------------------------------------------------------- EMP2 side effects
+const BRUTE_POT: PotionData = { name: "Gorilla Grog", base: "glimmer", effects: ["glowing", "zoomies", "floaty"], value: 90, q: 4 };
+const MILD_POT: PotionData = { name: "Tickle Pop", base: "fizz", effects: ["burps"], value: 30, q: 0 };
+
+function drinkSetup(pot: PotionData, n = 3) {
+  const s = setup();
+  s.put(s.a, 10, 10);
+  s.put(s.b, 11, 10);
+  s.inv.add(s.a, "potion", n, { ...pot });
+  s.hold(s.a, pot.name);
+  const drink = () => s.send(s.a, { t: "inv_use", slot: s.bag(s.a).selected });
+  const fxs = () => s.of("potion_fx").filter((m) => m.id === s.a);
+  return { ...s, drink, fxs };
+}
+
+test("EMP2: a drink carries its strength to everyone; Legendary makes a Knuckle Dragger who punches twice as hard", () => {
+  const s = drinkSetup(BRUTE_POT);
+  s.drink();
+  const f = s.fxs().pop()!;
+  assert.equal(f.s, 5, "Legendary is the top strength");
+  assert.ok(f.ms >= 40_000, "and lasts longest");
+  assert.match(s.of("feed", s.a).pop()!.text, /Gorilla Grog.*Knuckle Dragger/);
+  assert.equal(s.pots.brute(s.a), true);
+  // a brute's punch takes two hits off (PUNCH_HP 3: knocked out in two)
+  s.send(s.a, { t: "punch", target: s.b } as ClientMsg);
+  s.advance(2000);
+  s.send(s.a, { t: "punch", target: s.b } as ClientMsg);
+  assert.ok(s.pl(s.b).koUntil > s.now(), "knocked out by the second brute punch");
+  s.advance(50_000);
+  assert.equal(s.pots.brute(s.a), false, "wears off");
+});
+
+test("EMP2: weak bottles stay weak and short", () => {
+  const s = drinkSetup(MILD_POT);
+  s.drink();
+  const f = s.fxs().pop()!;
+  assert.equal(f.s, 1);
+  assert.equal(f.ms, 20_000);
+  assert.equal(s.pots.brute(s.a), false);
+});
+
+test("EMP2: drinking strong ones back to back stacks, then you pass out (no damage) and wake with a headache", () => {
+  const s = drinkSetup(BRUTE_POT);
+  const health = () => s.mod<{ f: Map<string, { hp: number }> }>("combat").f.get(s.a)!.hp, hp = health();
+  s.drink();
+  s.advance(1000);
+  s.drink();
+  const out = s.fxs().pop()!;
+  assert.ok(out.out && out.out > 0, "the second Gorilla Grog knocks you out");
+  assert.ok(s.pl(s.a).koUntil > s.now());
+  assert.equal(s.pots.brute(s.a), false, "a passed-out brute isn't punching anyone");
+  assert.match(s.of("feed").pop()!.text, /Ann.*passed out/);
+  s.advance(13_000);
+  assert.ok(s.of("wake").some((w) => w.id === s.a), "they come round");
+  assert.equal(health(), hp, "no damage");
+  s.drink();
+  assert.equal(s.fxs().pop()!.out, undefined, "the dose was slept off");
+});
+
+test("EMP2: a (re)joined client asks who's under a potion and gets each one replayed with the time left", () => {
+  const s = drinkSetup(MILD_POT);
+  s.drink();
+  s.advance(5000);
+  s.send(s.b, { t: "potion_sync" });
+  const f = s.of("potion_fx", s.b).filter((m) => m.sync);
+  assert.equal(f.length, 1);
+  assert.equal(f[0].id, s.a);
+  assert.ok(f[0].ms <= 15_000 && f[0].ms > 10_000);
+  s.advance(20_000);
+  s.send(s.b, { t: "potion_sync" });
+  assert.equal(s.of("potion_fx", s.b).filter((m) => m.sync).length, 1, "worn off: nothing more to replay");
+});
+
+test("EMP2: the Snack Goblin heals double from food", () => {
+  const s = drinkSetup({ name: "Toasty Pop", base: "fizz", effects: ["burps", "toast", "zoomies"], value: 50, q: 2 });
+  s.drink();
+  assert.equal(s.pots.munchies(s.a), true);
+  (s.mod<{ f: Map<string, { hp: number }> }>("combat").f.get(s.a)!).hp = 10; // hurt
+  s.give(s.a, { burger: 1 });
+  const slot = s.bag(s.a).slots.findIndex((x) => x?.id === "burger");
+  s.send(s.a, { t: "inv_use", slot });
+  assert.match(s.of("feed", s.a).pop()!.text, /Snack Goblin.*Burger \+\d+ HP/);
+});
