@@ -71,3 +71,5 @@ body.hm-film-on .hm, body.hm-film-on .hm *, body.hm-film-on #prompt, body.hm-fil
 /* 960 px wide: story card lines clear the goal card and feed column on the left (Z10) */
 @media (max-width: 1100px) { .hm-story-card { width: max(300px, calc(100vw - 640px)); } .hm-story-card h2 { font-size: 30px; } } /* max: at 640 wide it was 0 px, one word a line */
 @media (max-height: 600px) { .hm-story-card { top: 64px; } .hm-story-card h2 { font-size: 24px; } .hm-story-card p { margin-top: 6px; padding: 5px 10px; } }
+/* 640x360: the centred card ran under the goal card on the left; it goes right, under the cash, for its 5 s */
+@media (max-height: 420px) { .hm-story-card { left: auto; right: 10px; top: 96px; width: 300px; transform: translateY(-20px); } .hm-story-card.on { transform: none; } }

@@ -113,7 +113,7 @@ function build(ctx: GameCtx) {
   const goalText = el("b", "", goalRow);
   const goalHint = el("span", "", goal);
   let goalOn = false;
-  let panelCheckAt = 0;
+  let panelCheckAt = 0, goalBottom = -1;
   // top centre: money moments (Lucky Penny, the Tax Man)
   const moment = el("div", "hm-moment", world);
   moment.dataset.zone = "moment";
@@ -519,6 +519,11 @@ function build(ctx: GameCtx) {
       root.classList.toggle("aboard", roverAboard());
       if (now > panelCheckAt) { // the hotbar is the bottom layer: hidden under any open panel or menu (the backpack keeps it)
         panelCheckAt = now + 200;
+        // the feed's top stops under the goal card, however many lines its title and hint wrap to (Q7: ch4 at 960x540)
+        const gb = goal.classList.contains("on") ? Math.round(goal.getBoundingClientRect().bottom) : 60;
+        if (gb !== goalBottom) { goalBottom = gb; root.style.setProperty("--goal-b", `${gb}px`); }
+        const feedTop = left.getBoundingClientRect().top - 1; // a line cut by the feed's top hides whole, not half a line
+        for (const d of feedBox.children) (d as HTMLElement).style.visibility = d.getBoundingClientRect().top < feedTop ? "hidden" : "";
         let open = ctx.modalOpen || !!ctx.closeBoard || !!ctx.panelTable || !!ctx.talking;
         // visibility and opacity count: the homes panel sits in the page, hidden, from the start (it kept this on)
         const shown = (e: HTMLElement) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true });

@@ -296,7 +296,7 @@ body { --prompt-y: calc(clamp(46px, 3.4vw, 66px) + 54px); }
 
 /* left column above the minimap + street name: feed then chat, clipped so it never reaches the goal card or the stars */
 .hm-left {
-  position: absolute; left: 20px; bottom: 278px; width: min(340px, 30vw); max-height: calc(100vh - 278px - 190px); overflow: hidden; /* 190: clear of the chapter goal card top left */
+  position: absolute; left: 20px; bottom: 278px; width: min(340px, 30vw); max-height: calc(100vh - 278px - var(--goal-b, 190px) - 8px); overflow: hidden; /* --goal-b: the goal card's bottom (hud.ts), so the feed never runs under it */
   display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; transition: opacity 0.2s ease-out;
 }
 .hm-left.off { opacity: 0; visibility: hidden; }
@@ -360,7 +360,8 @@ body:has(.tp-panel, .mp-panel, .hp-panel, .pk-panel) .hm-left { top: 64px; botto
   .hm-mapbox { left: 12px; bottom: 12px; }
   .hm-street { left: 12px; bottom: 150px; }
   .hm-street b { font-size: var(--t-s); }
-  .hm-left { left: 12px; bottom: 196px; max-height: calc(100vh - 196px - 150px); }
+  .hm-left { left: 12px; bottom: 196px; max-height: calc(100vh - 196px - var(--goal-b, 150px) - 8px); }
+  .hm-goal div { font-size: 18px; } /* "Chapter 4: Mindset Fizz" on one line in the 288 px card at 960x540 (Q7) */
 }
 /* 640x360: smaller still, and a wider, smaller-type mission card that stays one short block above the street name */
 @media (max-height: 420px) {
