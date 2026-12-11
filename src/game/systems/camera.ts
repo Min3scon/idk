@@ -7,7 +7,7 @@ import { groundY } from "../../../shared/terrain";
 import { isIndoors } from "../../../shared/town";
 import { chaseCamera, resetChaseCamera } from "../../vehicles/camera";
 import { applyAimCamera } from "../../combat/aim";
-import { camPullSmoother, cameraCollide, collideBoxes, collideCircles } from "../../world/camera-collide";
+import { camPullSmoother, cameraCollide, collideBoxes, collideCircles, overheadDip } from "../../world/camera-collide";
 import { roverAboard, roverSolids } from "./rover";
 import { peopleNear } from "./npcs";
 import type { GameCtx } from "../context";
@@ -20,6 +20,8 @@ const camPos = new Vector3();
 const pulled = new Vector3();
 /** Outdoors the camera boom is pulled in front of buildings: fast in, slow back out. */
 const smoothPull = camPullSmoother();
+/** Under a canopy, awning or balcony the boom dips under it (fast in, eases back up): the share of its rise kept. */
+const smoothDip = camPullSmoother();
 
 /** The Rover's body near you, refilled each frame (no allocation): the boom stops at its side instead of inside it. */
 const rv = Array.from({ length: 6 }, () => ({ x: 0, z: 0, r: 0 }));
@@ -54,6 +56,8 @@ function collide(head: Vector3, pos: Vector3, dt: number, onFoot = false) {
   nRv = 0;
   nCars = 0;
   if (onFoot) { roverSolids(head.x, head.z, addRv); ctx.world.vehicles.solids(head.x, head.z, 6, addCar, "rv"); } // not from a seat: the chase camera would hit the van it follows
+  const dip = smoothDip(overheadDip(head, pos), dt);
+  if (dip < 1 && pos.y > head.y) pos.y = head.y + (pos.y - head.y) * dip;
   const k = keep(head, pos, onFoot);
   const len = head.distanceTo(pos), hx = pos.x - head.x, hz = pos.z - head.z, hl = Math.hypot(hx, hz);
   // backed against a wall on foot: the boom swings along it (to the side with more room, else the way it already
@@ -81,7 +85,7 @@ const _up = new Vector3();
 let seatTurn = 0;
 /** Smoothed framing for big action moments (smash, safe, carjack...): pull in, drop, swing to a 3/4 view. */
 let frame = 0;
-const ROOM = { ...FLOOR, top: 5.6 };
+const ROOM = { ...FLOOR, top: 5.2 }; // casino.ts ceiling at 6 with coffer beams down to 5.7: the lens stays under them
 const ARENA_BOX = { minX: ARENA.minX - 5, maxX: ARENA.maxX + 5, minZ: ARENA.minZ - 5, maxZ: ARENA.maxZ + 5, top: 30 };
 const OPEN_SKY = { minX: -1e4, maxX: 1e4, minZ: -1e4, maxZ: 1e4, top: 1e4 };
 
