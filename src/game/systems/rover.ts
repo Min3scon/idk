@@ -7,11 +7,11 @@
 import "../../ui/waypoint.css";
 import { ConeGeometry, CylinderGeometry, Group, Mesh, PointLight, Quaternion, SphereGeometry, BoxGeometry, Vector3, type Object3D } from "three";
 import type { Collider } from "../../../shared/colliders";
-import { RV_CABIN, RV_CABIN_SOLIDS, RV_ENTER_MAX_SPEED, RV_FLOOR, RV_ID, besideDoor, cabinAction, canReachWheel, doorAction, toLocal, toWorld } from "../../../shared/rv";
+import { RV_BEHIND_WHEEL, RV_CABIN, RV_CABIN_SOLIDS, RV_ENTER_MAX_SPEED, RV_FLOOR, RV_ID, besideDoor, cabinAction, canReachWheel, doorAction, toLocal, toWorld } from "../../../shared/rv";
 import { CITY_BOUNDS, RV_SPOT } from "../../../shared/town";
 import { sfxBus } from "../../ui/sounds";
 import { RV_PASSENGER_SEAT, RV_SIT_Y, createRvMesh, type RvMesh } from "../../vehicles/rv-mesh";
-import { camPullSmoother, cameraCollide, collideBoxes } from "../../world/camera-collide";
+import { camPullSmoother, cameraCollide } from "../../world/camera-collide";
 import { glow, toon } from "../../world/materials";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
@@ -53,14 +53,7 @@ const bodyQuat = new Quaternion(), _bp = new Vector3(), _bs = new Vector3(), _yq
 let ryGiven = NaN;
 /** The Rover's heading last frame: the camera turns with the van. */
 let lastRvRy = NaN;
-/** Inside camera: boom length (pulls in at once, eases back out). */
-let cabD = 1.6;
-/** Camera walls inside: the shell (minus a margin) and the door-side counters/fridge (up to the ceiling). */
-const CAB_BOX = { minX: -1.05, maxX: 1.05, minZ: -3.75, maxZ: 2.4, top: 2.85 };
-/** The walkway between the kitchen counter (x < -0.7) and the booth and sofa (x > 0.64). */
-const AISLE = { minX: -0.55, maxX: 0.45 };
-const CAB_WALLS = RV_CABIN_SOLIDS.filter((c) => c.kind === "box") as { minX: number; maxX: number; minZ: number; maxZ: number }[];
-const _a = new Vector3(), _b = new Vector3(), _c = new Vector3(), _m = new Vector3(), _o = new Vector3();
+const _a = new Vector3(), _b = new Vector3(), _m = new Vector3(), _o = new Vector3();
 /** The title orbit eases in front of a rock and back out (camera-collide). */
 const menuPull = camPullSmoother(20, 2);
 /** Awning: 0 rolled up .. 1 out; out at the start, then only after PARK_MS parked with nobody at the wheel. */
@@ -95,10 +88,11 @@ export function roverAction(): "enter" | "exit" | "jump" | "drive" | "sit" | "st
   return p ? doorAction(p, ctx.me.x, ctx.me.z) : null;
 }
 
-/** E at the Rover: step in or out at the door, take the wheel, sit up front or stand up. */
+/** E at the Rover: step in or out at the door, sit up front or stand up. Never the wheel: that is F, inside and out,
+ *  so E by the wheel can't drive the crew off when you meant to get out (Q4 R18). */
 export function useRoverDoor(): boolean {
   const a = roverAction();
-  if (!a || ctx.modalOpen || (a === "drive" && !cabin)) return false; // outside, the driver's door is the car prompt (F)
+  if (!a || ctx.modalOpen || a === "drive") return false;
   if (a === "sit" || a === "stand") {
     sitting = a === "sit";
     if (!sitting && cabin) Object.assign(cabin, { x: -0.45, z: 1.95 }); // back on your feet beside the seat
@@ -107,7 +101,6 @@ export function useRoverDoor(): boolean {
     ctx.me.vx = ctx.me.vz = 0;
     return true;
   }
-  if (a === "drive") return roverWheel();
   ctx.net.send({ t: "rv_door", in: a === "enter" });
   doorUntil = performance.now() + 1200;
   creak();
@@ -163,6 +156,17 @@ export function cabinWalk(dt: number, ix: number, iy: number) {
     Object.assign(cabin, { x: RV_PASSENGER_SEAT.x, z: RV_PASSENGER_SEAT.z, ry: 0 });
     me.speed = me.vx = me.vz = 0;
   } else {
+    // crewmates in here: nobody stands inside anybody (0.4 m apart, so you still squeeze past in the narrow aisle), and
+    // the spot behind the wheel is taken while someone stands on it (Q4 R18: two players merged on it)
+    for (const [id, r] of ctx.remotes) {
+      const b = r.buf[r.buf.length - 1];
+      if (!b || b[4] !== 1 || r.anim === "sit") continue;
+      const dx = cabin.x - b[1], dz = cabin.z - b[2], d = Math.hypot(dx, dz);
+      const min = Math.hypot(b[1] - RV_BEHIND_WHEEL.x, b[2] - RV_BEHIND_WHEEL.z) < 0.4 ? 0.75 : 0.4;
+      if (d >= min || (d < 1e-3 && id < ctx.net.myId)) continue; // on the very same spot only the lower id steps aside (else both step back together, forever)
+      cabin.x = b[1] + (d > 1e-3 ? dx / d : 0) * min;
+      cabin.z = b[2] + (d > 1e-3 ? dz / d : -1) * min; // same spot: step back down the aisle
+    }
     // into the scratch space, one step of the usual controller (walls = the aisle, solids = the counters), back
     const vx = me.vx, vz = me.vz;
     me.realm = CABIN_REALM;
@@ -290,7 +294,7 @@ function buildCamp(): Group {
 /** Inside the Rover: a tight over-shoulder boom in the van's frame, held inside its walls and above the counters,
  *  so it rides along with every bump and turn; sitting up front, a look out of the windscreen. Crew right in front
  *  of the lens are hidden rather than filling the screen. */
-function cabinCamera(dt: number, p: Pose) {
+function cabinCamera(p: Pose) {
   const { camera, cam, me } = ctx;
   if (!cabin || !body) return;
   const yawL = cam.yaw - p.ry;
@@ -304,25 +308,15 @@ function cabinCamera(dt: number, p: Pose) {
     _b.set(_a.x - Math.sin(yl) * Math.cos(pitch), _a.y - Math.sin(pitch), _a.z - Math.cos(yl) * Math.cos(pitch));
     ctx.myAvatar.root.visible = false;
   } else {
-    const pitch = Math.max(0.08, Math.min(cam.pitch, 0.8));
-    const ox = Math.sin(yawL) * Math.cos(pitch), oy = Math.sin(pitch), oz = Math.cos(yawL) * Math.cos(pitch);
-    // over the right shoulder: the pivot shifts to the screen's right, so you stand left of centre
-    const B = CAB_BOX, sh = 0.32;
-    _t.set(cabin.x + Math.cos(yawL) * sh, RV_FLOOR + 1.5 + me.y * 0.6, cabin.z - Math.sin(yawL) * sh);
-    _t.x = Math.max(AISLE.minX, Math.min(AISLE.maxX, _t.x)); // the pivot stays over the aisle: the boom runs down it, not into the counters
-    let d = Math.min(cam.dist, 2.6);
-    if (ox > 0) d = Math.min(d, (B.maxX - _t.x) / ox);
-    if (ox < 0) d = Math.min(d, (B.minX - _t.x) / ox);
-    if (oz > 0) d = Math.min(d, (B.maxZ - _t.z) / oz);
-    if (oz < 0) d = Math.min(d, (B.minZ - _t.z) / oz);
-    if (oy > 0) d = Math.min(d, (B.top - _t.y) / oy);
-    _c.set(_t.x + ox * d, _t.y + oy * d, _t.z + oz * d);
-    d *= collideBoxes(_t, _c, _c, CAB_WALLS, B.top + 1, 0.12);
-    d = Math.max(0.35, d);
-    cabD = d < cabD ? d : cabD + (d - cabD) * Math.min(1, dt * 3); // pull in at once, ease back out
-    _a.set(_t.x + ox * cabD, _t.y + oy * cabD, _t.z + oz * cabD);
-    _b.set(_t.x, _t.y + 0.1, _t.z);
-    ctx.myAvatar.root.visible = cabD > 0.75; // boom squeezed into a corner: hide yourself rather than fill the screen
+    // standing: your own eyes (GTA-style interior view), your body hidden. The over-shoulder boom had your head and
+    // cap over a third to half of the aisle, the cab and the cauldron (Q4 R11/R18); the eye stays inside your own
+    // collision circle, so it never pokes through a wall or the counters
+    const pitch = Math.max(-0.3, Math.min(cam.pitch - 0.35, 0.6));
+    const fx = -Math.sin(yawL) * Math.cos(pitch), fz = -Math.cos(yawL) * Math.cos(pitch);
+    const duck = 0.3 * Math.max(0, Math.min(1, (cabin.z - 1.2) / 0.7)); // ducking under the over-cab bunk up front: the windscreen, not its edge
+    _a.set(cabin.x - fx * 0.12, RV_FLOOR + me.y + ctx.myAvatar.height * 0.8 - duck, cabin.z - fz * 0.12);
+    _b.set(_a.x + fx, _a.y - Math.sin(pitch), _a.z + fz);
+    ctx.myAvatar.root.visible = false;
   }
   _a.applyMatrix4(body.matrixWorld);
   _b.applyMatrix4(body.matrixWorld);
@@ -332,7 +326,7 @@ function cabinCamera(dt: number, p: Pose) {
   // name tags in here, they're right beside you
   for (const r of ctx.remotes.values()) {
     const at = r.avatar.root.position;
-    r.avatar.root.visible = Math.hypot(at.x - _a.x, at.y + 1.2 - _a.y, at.z - _a.z) > 0.75;
+    r.avatar.root.visible = Math.hypot(at.x - _a.x, at.y + 1.2 - _a.y, at.z - _a.z) > 1.0;
     r.plate.sprite.visible = false;
   }
 }
@@ -492,7 +486,7 @@ export const roverSystem: System = {
     if (view) menuCamera(p, t);
     else {
       look.yaw = look.pitch = 0;
-      if (inside) cabinCamera(dt, p);
+      if (inside) cabinCamera(p);
     }
     if (blendT < 1) {
       blendT = Math.min(1, blendT + dt / blendDur);
@@ -554,7 +548,6 @@ export const roverSystem: System = {
         if (fresh) {
           sitting = false;
           ryGiven = NaN;
-          cabD = 0.6;
           if (!ctx.myCarId()) { me.jump(); dip(); } // up the step and in (from the wheel the car change dips)
           if (p) cam.yaw = p.ry + Math.PI; // from behind you down the aisle, looking up front at the cab and the road
           cam.pitch = 0.3;
