@@ -59,6 +59,9 @@ export interface P2PTiming {
   pingMs: number;
   /** ...and drops a channel that has been silent this long (see keepAlive). */
   deadMs: number;
+  /** A client whose host has been silent this long asks the matchmaking server if the host is still there: a crashed
+   *  tab's id is gone at once, so the crew takes over in seconds instead of waiting deadMs (Z15). */
+  quietMs: number;
 }
 const DEFAULT_TIMING: P2PTiming = {
   connectTimeoutMs: CONNECT_TIMEOUT_MS,
@@ -69,6 +72,7 @@ const DEFAULT_TIMING: P2PTiming = {
   saveMs: 1000,
   pingMs: 2000,
   deadMs: 20_000, // slow school laptops can stall ~10 s on load; a closed tab still leaves at once (bye)
+  quietMs: 4000,
 };
 
 /** The bits of Storage we use (sessionStorage in browsers; injectable for tests). */
@@ -100,6 +104,8 @@ export interface P2PConn {
   /** Called once when the channel closes or fails. */
   onClose(cb: () => void): void;
   close(): void;
+  /** The link itself is down (WebRTC ICE disconnected/failed): a crashed tab's is within seconds, a hung tab's is not. */
+  linkDown?(): boolean;
 }
 
 export interface P2PTransport {
@@ -148,9 +154,11 @@ const isCtl = (d: unknown, c: { t: string }) => !!d && typeof d === "object" && 
 /** PeerJS often never fires "close" when the far tab closes or crashes, so the host kept a ghost player holding a
  *  slot for good. Both ends ping every pingMs and close a channel that stays silent for deadMs (the host frees the
  *  slot; a client looks for the room again, which elects a new host). A closing page sends "bye" so the far end
- *  doesn't have to wait. Pings and byes never reach the room. */
-export function keepAlive(c: P2PConn, pingMs: number, deadMs: number): P2PConn {
-  let seen = Date.now(), ticked = seen;
+ *  doesn't have to wait. Pings and byes never reach the room. quiet: silent for quiet.ms and the link is down (a crashed
+ *  tab; a hung one keeps its WebRTC link up), or quiet.gone() says the far end is gone for good (a crashed host's id is
+ *  free again): close now rather than after deadMs. */
+export function keepAlive(c: P2PConn, pingMs: number, deadMs: number, quiet?: { ms: number; gone: () => Promise<boolean> }): P2PConn {
+  let seen = Date.now(), ticked = seen, asking = false;
   const cbs: ((d: unknown) => void)[] = [];
   const bye = () => c.send(BYE);
   const iv = setInterval(() => {
@@ -158,8 +166,13 @@ export function keepAlive(c: P2PConn, pingMs: number, deadMs: number): P2PConn {
     // Our own tab was stalled (busy main thread, throttled timers): don't blame the far end for that silence.
     if (now - ticked > pingMs * 2) seen = now;
     ticked = now;
-    if (now - seen > deadMs) c.close();
-    else c.send(PING);
+    if (now - seen > deadMs) return c.close();
+    c.send(PING);
+    if (!quiet || now - seen < quiet.ms) return;
+    if (c.linkDown?.()) return c.close();
+    if (asking) return;
+    asking = true;
+    quiet.gone().then((gone) => { asking = false; if (gone && Date.now() - seen >= quiet.ms) c.close(); }, () => { asking = false; });
   }, pingMs);
   (iv as unknown as { unref?(): void }).unref?.(); // Node (tests): don't keep the process alive
   globalThis.addEventListener?.("pagehide", bye);
@@ -172,7 +185,7 @@ export function keepAlive(c: P2PConn, pingMs: number, deadMs: number): P2PConn {
     if (isCtl(d, BYE)) c.close();
     else if (!isCtl(d, PING)) for (const f of cbs) f(d);
   });
-  return { send: (d) => c.send(d), onData: (cb) => void cbs.push(cb), onClose: (cb) => c.onClose(cb), close: () => c.close() };
+  return { send: (d) => c.send(d), onData: (cb) => void cbs.push(cb), onClose: (cb) => c.onClose(cb), close: () => c.close(), linkDown: () => !!c.linkDown?.() };
 }
 
 /** The real transport: PeerJS (loaded on demand so the main bundle doesn't pay for it). */
@@ -208,6 +221,7 @@ export async function peerjsTransport(): Promise<P2PTransport> {
         c.close();
         fire();
       },
+      linkDown: () => ["disconnected", "failed", "closed"].includes((c as { peerConnection?: RTCPeerConnection }).peerConnection?.iceConnectionState ?? ""),
     };
   };
 
@@ -396,7 +410,7 @@ function makeNet() {
         if (!st) return;
         for (const s of msg.players) {
           const p = st.players.find((q) => q.id === s.id);
-          if (p) Object.assign(p, { x: s.x, z: s.z, ry: s.ry, anim: s.anim });
+          if (p) Object.assign(p, { x: s.x, z: s.z, ry: s.ry, anim: s.anim, rv: s.rv }); // rv: car-local in the Rover (migrate.ts)
         }
         return;
       }
@@ -547,6 +561,24 @@ export async function connectP2P(
     else early.push(c);
   };
 
+  /** Is the room's id free (its host's tab crashed or closed), or held by a new host (the room moved on without us)?
+   *  A hung or slow host still holds it (connect times out, or it answers as itself). */
+  const hostGone = () => transport.connect(peerId).then(
+    (c) => new Promise<boolean>((resolve) => {
+      const end = (gone: boolean) => (clearTimeout(t), c.close(), resolve(gone));
+      const t = background(() => end(false), 1500);
+      c.onData((m) => {
+        if (!isP2PInfo(m)) return;
+        if (m.host !== hostPlayer) console.info(`p2p: host quiet; the room moved to ${m.host}`);
+        end(m.host !== hostPlayer);
+      });
+    }),
+    (e: Error) => {
+      console.info(`p2p: host quiet; asked the matchmaking server: ${e.message}`);
+      return /isn't there/.test(e.message);
+    },
+  );
+
   /** Try once to join whoever holds the id. "full" etc. come back as { error }. */
   const tryJoin = () =>
     new Promise<"joined" | "none" | { error: string }>((resolve) => {
@@ -563,7 +595,7 @@ export async function connectP2P(
       transport.connect(peerId).then(
         (raw) => {
           if (done) return raw.close();
-          const ch = keepAlive(raw, tm.pingMs, tm.deadMs);
+          const ch = keepAlive(raw, tm.pingMs, tm.deadMs, { ms: tm.quietMs, gone: hostGone });
           c = ch;
           let welcomed = false;
           let closed = false;
@@ -762,6 +794,7 @@ async function startHost(
   const accept = (c: P2PConn) => {
     let playerId: string | null = null;
     let socketId = randomKey();
+    c.send({ t: "p2p", host: localId } satisfies P2PInfo); // at once too: a quiet-host probe asks who runs the room now
     c.onData((raw) => {
       let msg: ClientMsg;
       try {

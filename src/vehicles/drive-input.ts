@@ -21,10 +21,15 @@ export function readDrive(input: ActionMap): DriveInput {
   out.throttle = clamp(fwd - back + external.throttle);
   out.steer = clamp(right - left + external.steer);
   out.brake = input.down("handbrake") || external.brake;
+  if (stopping) { out.throttle = 0; out.brake = true; } // E/F at the Rover's wheel while moving: stop, then stand up
   out.honk = input.pressed("horn") || honkQueued;
   honkQueued = false;
   return out;
 }
+
+let stopping = false;
+/** The Rover's wheel: brake to a stop whatever the keys say (on), or hand the keys back (off). */
+export function brakeToStop(on: boolean): void { stopping = on; }
 
 /** For on-screen controls (phone): set analogue values; reset to 0 on release. */
 export function setExternalDrive(throttle: number, steer: number, brake: boolean): void {

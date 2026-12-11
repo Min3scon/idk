@@ -27,6 +27,8 @@ let shown: string | undefined;
 let shownKey = "";
 /** Joined a story that was already going (no intro film): the recap card instead of chapter 1's. */
 let late = false;
+/** The connection whose welcome we last took in (a second welcome on it is a host move, not a join). */
+let welcomedOn: unknown = null;
 /** A late joiner's recap card is on its way: it carries CO1's catch-up lines (crew.ts fills `lines`), one card not two (Z10). */
 let lateCard = false;
 export const lateRecapCard = () => lateCard;
@@ -220,7 +222,13 @@ export const storySystem: System = {
     });
   },
   onMessage(m) {
-    if (m.t === "welcome") { shown = undefined; shownKey = ""; late = m.state.phase === "playing"; lateCard = false; cutAt = m.state.story?.cut?.at ?? -1; queue.length = 0; onStory(); }
+    if (m.t === "welcome") {
+      // A second welcome on the same connection is a host move or reconnect: the crew was here all along, so no
+      // newcomer cards or lines (Z15); only this page's first welcome (a new joiner or a reload) is "late".
+      if (welcomedOn !== ctx.net) { welcomedOn = ctx.net; shown = undefined; shownKey = ""; late = m.state.phase === "playing"; lateCard = false; queue.length = 0; }
+      cutAt = m.state.story?.cut?.at ?? -1;
+      onStory();
+    }
     else if (m.t === "state") { onStory(); onCut(); }
     else if (m.t === "story" && m.ev === "done") {
       feed(`Mission complete: ${m.title}${m.who.length ? ` (${m.who.join(", ")})` : ""}`, "money");

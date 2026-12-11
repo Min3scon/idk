@@ -155,12 +155,11 @@ export function provoked(p: Person, kind: CrimeKind, count: number, rng: () => n
   return "flee";
 }
 
-export const HONK_S = 1.2, AROUND_S = 3.5, PUSH_S = 5;
-/** A driver stuck behind someone standing in the road for stuckS seconds. */
-export function blockedDriver(t: Temper, stuckS: number): "wait" | "honk" | "around" | "push" {
+export const HONK_S = 1.2, AROUND_S = 3.5, ANGRY_AROUND_S = 5;
+/** A driver stuck behind someone standing in the road for stuckS seconds. Nobody drives through a person (Z15). */
+export function blockedDriver(t: Temper, stuckS: number): "wait" | "honk" | "around" {
   if (stuckS < HONK_S) return "wait";
-  if (t === "grumpy" || t === "shady") return stuckS < PUSH_S ? "honk" : "push";
-  return stuckS < AROUND_S ? "honk" : "around";
+  return stuckS < (t === "grumpy" || t === "shady" ? ANGRY_AROUND_S : AROUND_S) ? "honk" : "around";
 }
 
 // Talk lines (what people say when you talk to them) live in ./talk.ts; shouts stay here.

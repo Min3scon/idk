@@ -40,12 +40,15 @@ export const besideDoor = (rv: RvPose, k = 0) => toWorld(rv, OUTSIDE.x - (k > 2 
 /** Where you stand to take the wheel. */
 export const driverDoor = (rv: RvPose) => toWorld(rv, DRIVER_DOOR.x, DRIVER_DOOR.z);
 
-/** What E does beside the parked Rover: go inside at the side door, take the wheel at the driver's door. */
-export function doorAction(rv: RvPose & { speed: number }, x: number, z: number): "enter" | "drive" | null {
+/** Reach (m) round the van's shell from which E walks you in: a car's E reach (cars.ts CAR_ENTER_RANGE 3.2) and a bit. */
+const BESIDE = 3.4;
+/** What E does beside the parked Rover: anywhere within a car's reach of it (a crowd at the door pushes people out of
+ *  the doorway), it walks you in at the side door. E never takes the wheel: F does (Z15, Q7 #3). */
+export function doorAction(rv: RvPose & { speed: number }, x: number, z: number): "enter" | null {
   if (Math.abs(rv.speed) > RV_ENTER_MAX_SPEED) return null;
   const l = toLocal(rv, x, z);
   if (Math.hypot(l.x - OUTSIDE.x, l.z - OUTSIDE.z) <= 1.4) return "enter";
-  return Math.hypot(l.x - DRIVER_DOOR.x, l.z - DRIVER_DOOR.z) <= 1.4 ? "drive" : null;
+  return Math.abs(l.x) <= RV_SHELL.maxX + BESIDE && l.z >= RV_SHELL.minZ - BESIDE && l.z <= RV_SHELL.maxZ + BESIDE ? "enter" : null;
 }
 
 /** Host rule for getting a seat: only while it is (nearly) stopped. */

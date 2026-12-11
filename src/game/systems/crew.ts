@@ -198,6 +198,8 @@ function openWheel() {
 // ---------------------------------------------------------------- help up, catch-up card
 
 let helpId: string | null = null;
+/** The connection whose welcome we last took in (story.ts keeps the same). */
+let welcomedOn: unknown = null;
 function updateHelp() {
   helpId = null;
   const c = ctx, now = c.net.serverNow();
@@ -246,7 +248,10 @@ function onMessage(m: ServerMsg) {
   switch (m.t) {
     case "welcome":
       while (marks.length) dropMark(0);
-      if (m.serverTime) setTimeout(catchUp, 1200); // after the first snapshots (and a ride back into the van)
+      // After the first snapshots (and a ride back into the van). Only on this connection's first welcome: a second one
+      // is a host move or reconnect, and the crew was here all along (Z15).
+      if (m.serverTime && welcomedOn !== ctx.net) setTimeout(catchUp, 1200);
+      welcomedOn = ctx.net;
       return;
     case "mark": return addMark(m);
     case "pose":
