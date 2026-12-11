@@ -198,3 +198,15 @@ test("the only rider in the Rover drops: out of the van, not left frozen aboard"
   assert.ok(s.of("rv_door").some((m) => m.id === b && !m.in), "everyone is told he's out");
   void a;
 });
+
+test("a late joiner lands beside a crewmate on foot, never in the car the host is driving (Z18)", () => {
+  const s = setup();
+  const a = s.join("Ann");
+  s.mod<EconomyModule>("economy").phase = "playing";
+  Object.assign(s.pl(a), { x: 85, z: 63.5, ry: Math.PI / 2, inCar: "c2" }); // Ann in a stolen car on Lucky Lane
+  const b = s.join("Ben");
+  assert.ok(Math.hypot(s.pl(b).x - 85, s.pl(b).z - 63.5) >= 3, `Ben clear of Ann's car: ${s.pl(b).x.toFixed(1)},${s.pl(b).z.toFixed(1)}`);
+  Object.assign(s.pl(b), { x: 120, z: 75, ry: 0 }); // Ben walks off down the pavement
+  const c = s.join("Cal");
+  assert.ok(Math.hypot(s.pl(c).x - 120, s.pl(c).z - 75) < 2, `Cal next to Ben on foot: ${s.pl(c).x.toFixed(1)},${s.pl(c).z.toFixed(1)}`);
+});
