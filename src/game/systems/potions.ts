@@ -4,11 +4,12 @@
 
 import * as THREE from "three";
 import { ITEMS, type ItemId } from "../../../shared/items";
-import { BASES, BATCH, BOTTLES, CAULDRON_COST, EFFECTS, FANCY_COST, FANCY_PCT, MAX_MIX, MIXINS, QUALITY, autoName, brewEffects, brewQuality, effectNames, fairPrice, isPremium, recipeKey, stars, supplyPrice, type BaseId, type EffectId, type PotionData, type StreetOutcome } from "../../../shared/potions";
+import { BASES, BATCH, BOTTLES, CAULDRON_COST, EFFECTS, FANCY_COST, FANCY_PCT, MAX_MIX, MIXINS, QUALITY, autoName, brewEffects, brewQuality, effectNames, fairPrice, isPremium, recipeKey, stars, supplyPrice, type BaseId, type EffectId, type PotionData, type StreetOutcome,
+  CRASH_MS, DOSE, fizzLabel, potionStrength, sideEffects, sideNames, type SideId } from "../../../shared/potions";
 import type { Avatar } from "../../avatar/avatar";
 import type { PotionLook } from "../../avatar/potion-look";
 import { npcAvatar, npcTalkTarget } from "./npcs";
-import { DEAL_R, type Order } from "../../../shared/room/potions";
+import { DEAL_R, type Order, type WelcomeFx } from "../../../shared/room/potions";
 import { RV_BREW, RV_BREW_R } from "../../../shared/rv";
 import { cabinPose } from "./rover";
 import { inv } from "../../hud/inventory";
@@ -19,7 +20,11 @@ import type { System } from "../system";
 import { brewingHook } from "./homes";
 import { isLab, labPower } from "../../../shared/lab";
 import { doAct } from "./acts";
-import { SOBER, setTrip, tripAt } from "../../fx/trip";
+import { SOBER, crashTripAt, setTrip, tripAt } from "../../fx/trip";
+import { playSample } from "../../audio/samples";
+import { startSiren } from "../../vehicles/sound";
+import { groundY } from "../../../shared/terrain";
+import { koLabel } from "./combat";
 import { setWorldRate } from "../../audio/samples";
 
 let ctx: GameCtx;
@@ -158,13 +163,15 @@ function brewPanel(el: HTMLElement) {
     mix.forEach((id, i) => button(pot, ITEMS[id].name, () => { mix.splice(i, 1); draw(); }, "#ffe9a8"));
     const fx = brewEffects(base, mix), bottles = BATCH[ctx.net.state.potions?.cauldron ?? 0] + lab.bottles;
     const known = recipes.find((r) => recipeKey(r.base, r.mix) === recipeKey(base, mix)), auto = known?.name ?? autoName(base, mix, fx);
-    const qLo = brewQuality(lab.minQ, gear, mix), qHi = brewQuality(1, gear, mix);
+    const qLo = brewQuality(lab.minQ, gear, mix), qHi = brewQuality(1, gear, mix), sLo = potionStrength(qLo, fx), sHi = potionStrength(qHi, fx);
     const value = Math.round(fairPrice(base, fx) * (1 + lab.value + (fancy ? FANCY_PCT / 100 : 0)));
     const r = row(el, "");
     r.innerHTML = `<b style="font:900 17px 'Bowlby One',system-ui">${esc(auto)}</b>${!known && mix.length ? ` <span style="background:#ff4f8b;color:#fff;border-radius:4px;padding:1px 6px;font-size:11px">NEW RECIPE</span>` : ""}<br>` +
       `<b>Effects:</b> ${effectNames(fx)}<br><small>${fx.map((e) => `${EFFECTS[e].name} +${EFFECTS[e].pct}%`).join(" · ")}</small><br>` +
       `<b>Fair price:</b> ${money(value)} a bottle - ${bottles}+ bottles${lab.bottles || lab.value ? " (home lab)" : ""}<br>` +
-      `<b>Quality:</b> ${QUALITY[qLo]}${qHi > qLo ? ` to ${QUALITY[qHi]}` : ""} ${stars(qHi)} <small>(stir well; home lab gear and ★ mix-ins add a tier; picky regulars pay more for better)</small>`;
+      `<b>Quality:</b> ${QUALITY[qLo]}${qHi > qLo ? ` to ${QUALITY[qHi]}` : ""} ${stars(qHi)} <small>(stir well; home lab gear and ★ mix-ins add a tier; picky regulars pay more for better)</small><br>` +
+      `<b>Fizz:</b> <span style="color:#ff4f8b;letter-spacing:1px">${fizzLabel(sLo)}</span>${sHi > sLo ? ` to <span style="color:#ff4f8b;letter-spacing:1px">${fizzLabel(sHi)}</span>` : ""}` +
+      ` <small>(stronger with quality and more or wilder effects)</small><br><small><b>Side effects:</b> ${sideNames(sideEffects(sHi, fx)) || "red eyes, that's all"}</small>`;
     if (recipes.length) {
       const rb = row(el, "CREW RECIPE BOOK");
       for (const rc of recipes) button(rb, `${esc(rc.name)} <small>${rc.effects ? effectNames(rc.effects) : ""}${rc.by ? ` · ${esc(rc.by)}` : ""}</small>`, () => { base = rc.base; mix = [...rc.mix]; name = rc.name; draw(); }, "#fff");
@@ -232,7 +239,7 @@ function dealPanel(el: HTMLElement, o: Order) {
     const list = row(el, "");
     for (const { s, i } of potionsInHotbar()) {
       const d = s!.data as PotionData;
-      button(list, `${esc(d.name)} x${s!.n} <small>${money(d.value)}${d.q !== undefined ? " " + stars(d.q) : ""}</small>`, () => { ctx.net.send({ t: "inv_select", slot: i }); setTimeout(draw, 250); }, i === inv.state.selected ? "#2bb3a3" : "#fff");
+      button(list, `${esc(d.name)} x${s!.n} <small>${money(d.value)}${d.q !== undefined ? " " + stars(d.q) : ""} ${fizzLabel(potionStrength(d.q, d.effects))}</small>`, () => { ctx.net.send({ t: "inv_select", slot: i }); setTimeout(draw, 250); }, i === inv.state.selected ? "#2bb3a3" : "#fff");
     }
     if (!list.childElementCount) list.textContent = "No potions in your hotbar. Brew some in the Rover.";
     const hand = inv.state.slots[inv.state.selected], d = hand?.id === "potion" ? (hand.data as PotionData) : null;
@@ -274,7 +281,7 @@ function streetPanel(el: HTMLElement, t: { id: string; name: string }) {
     const info = row(el, "");
     if (!d) info.textContent = "Hold a potion (1-8) to offer it.";
     else if (!done) {
-      info.innerHTML = `<b>${esc(d.name)}</b>: ${effectNames(d.effects)}. Fair price <b>${money(d.value)}</b>.<br><small>Strangers pay about fair: shady types more, grumpy ones less. Nobody likes a seller with cops around.</small>`;
+      info.innerHTML = `<b>${esc(d.name)}</b>: ${effectNames(d.effects)}. Fair price <b>${money(d.value)}</b>. Fizz ${fizzLabel(potionStrength(d.q, d.effects))}<br><small>Strangers pay about fair: shady types more, grumpy ones less. Shady and brave ones pay extra for strong fizz; the rest may balk at 4+. Nobody likes a seller with cops around.</small>`;
       const act = row(el, "");
       button(act, "Free sample", () => offer(0, true), "#c48bff");
       const input = document.createElement("input");
@@ -320,14 +327,28 @@ function updateWaypoint() {
 }
 
 // ---------------------------------------------------------------- drinking: goofy effects on the drinker, seen by everyone (potion_fx)
-/** Each beat (round robin over the brew's effects) the drinker shows one: an emoji and a line. */
+/** Each beat (round robin over the brew's effects and side effects) the drinker shows one: an emoji and a line. */
 const BEAT: Record<EffectId, [string, string]> = {
   bouncy: ["🦘", "boing!"], glowing: ["✨", "I'm glowing!"], giggly: ["😂", "hehehehe"], squeaky: ["🐭", "*squeak squeak*"], hiccups: ["😳", "hic!"],
   burps: ["✨", "*BURP*"], moonwalk: ["🕺", "hee-hee!"], zoomies: ["💨", "nyoooom!"], cold_feet: ["🥶", "brrr, my toes!"], toast: ["🍞", "...is that toast?"],
   rainbow: ["🌈", "fabulous."], floaty: ["🎈", "wheee!"], dragon: ["🔥", "RAWR!"], grumpy: ["😠", "hmph."], sneezy: ["🤧", "ACHOO!"],
 };
-interface Drunk { fx: EffectId[]; start: number; until: number; next: number; beat: number; look: PotionLook; av: Avatar | null; glow?: THREE.Sprite }
+/** EMP2: side-effect beats (Word Soup scrambles every line), the brute's grunts, the crash's yawns, the headache. */
+const SIDE_BEAT: Partial<Record<SideId, [string, string]>> = {
+  giggles: ["🤭", "hehe... HAHAHA... hic!"], sweat: ["💦", "Is it hot or is it me?"], twitch: ["😜", "My eyelid's doing the cha-cha."],
+  shaky: ["🥴", "Why are my hands wobbling?!"], noodle: ["🥴", "My legs are spaghetti."], dizzy: ["😵", "The world's on a spin cycle!"],
+  jumble: ["🤪", "Words are hard today."], jitters: ["⚡", "CAN'T. STAND. STILL."], munchies: ["🍔", "Need... snacks... NOW."],
+  creeps: ["👀", "Did anyone else hear a siren?!"],
+};
+const BRUTE_BEATS: [string, string][] = [["🦍", "HRRRNGH!"], ["💪", "SMASH TIME."], ["😤", "*GRUNT*"], ["🦍", "ME LIFT CAR."]];
+const CRASH_BEATS: [string, string][] = [["🥱", "*yaaawn*"], ["😴", "five more minutes..."], ["🥱", "so... sleepy..."]];
+const ACHE_BEATS: [string, string][] = [["🤕", "Ow. My everything."], ["🤕", "Who turned the sun up?"]];
+/** on = under the potion, crash = the sleepy comedown (strength 3+), ache = waking up after passing out. */
+type Phase = "on" | "crash" | "ache";
+interface Drunk { fx: EffectId[]; s: number; side: SideId[]; phase: Phase; beats: [string, string][]; start: number; until: number; next: number; beat: number; look: PotionLook; av: Avatar | null; glow?: THREE.Sprite; creep: number; stomp: number }
 const drunk = new Map<string, Drunk>();
+/** Players who passed out (they get the headache when they wake). */
+const passedOut = new Set<string>();
 let glowMat: THREE.SpriteMaterial | null = null;
 function glow() {
   if (glowMat) return glowMat;
@@ -342,22 +363,31 @@ function glow() {
 }
 /** A player's or a street person's avatar (whoever drank it). */
 const avatarFor = (id: string) => ctx.avatarOf(id) ?? npcAvatar(id) ?? null;
+/** EMP2: someone in the Knuckle Dragger state right now (acts.ts: their shoves send you flying). */
+export const bruteOf = (id: string) => { const d = drunk.get(id); return !!d && d.phase === "on" && d.s >= 5; };
 
-/** How a brew shows on whoever drank it: red eyes unless an effect has its own, plus each effect's goofy look. */
-export function lookFor(fx: readonly EffectId[], mine: boolean): PotionLook {
-  const has = (e: EffectId) => fx.includes(e);
+/** How a brew shows on whoever drank it: red eyes unless an effect has its own, each effect's goofy look, and (EMP2) its
+ *  side effects, bigger the stronger it is. */
+export function lookFor(fx: readonly EffectId[], mine: boolean, s = 1, side: readonly SideId[] = sideEffects(s, fx)): PotionLook {
+  const has = (e: EffectId) => fx.includes(e), on = (id: SideId) => (side.includes(id) ? 0.4 + 0.12 * s : 0);
+  const brute = side.includes("brute");
   return {
-    eyes: has("glowing") ? "glow" : has("giggly") || has("floaty") || has("moonwalk") || has("squeaky") ? "spiral" : "red",
+    eyes: brute ? "red" : has("glowing") ? "glow" : has("giggly") || has("floaty") || has("moonwalk") || has("squeaky") ? "spiral" : "red",
     head: has("squeaky") ? 0.7 : has("toast") ? 1.35 : 1,
     tint: has("glowing") ? 0xfff0a0 : has("cold_feet") ? 0x9fd8ff : has("dragon") ? 0xff9a8a : has("grumpy") ? 0xb8d08a : null,
     rainbow: has("rainbow"),
-    float: has("floaty") ? 0.45 : 0,
-    bounce: has("bouncy") && !mine ? 0.45 : 0, // my own bounces are real jumps
-    wobble: has("giggly") || has("hiccups") ? 0.16 : 0.07,
+    float: has("floaty") && !brute ? 0.45 : 0, // a brute keeps its knuckles on the ground
+    bounce: has("bouncy") && !mine && !brute ? 0.45 : 0, // my own bounces are real jumps
+    wobble: (has("giggly") || has("hiccups") ? 0.16 : 0.07) * (side.includes("noodle") ? 1.5 : 1),
     shiver: has("cold_feet") ? 0.03 : 0,
     moon: has("moonwalk"),
+    sweat: on("sweat"), twitch: on("twitch"), shake: on("shaky"), jitter: on("jitters") * (brute ? 0.4 : 1), dizzy: on("dizzy"), stumble: on("noodle"),
+    brute: brute ? 1 : 0, jumble: side.includes("jumble"), cheap: !!ctx?.software,
   };
 }
+/** The crash (strength 3+, the brute's is big) and the headache after passing out. */
+const crashLook = (big: boolean): PotionLook => ({ eyes: null, head: 1, tint: null, rainbow: false, float: 0, bounce: 0, wobble: big ? 0.09 : 0.05, shiver: 0, moon: false, droop: big ? 1 : 0.7, brute: 0, cheap: !!ctx?.software });
+const acheLook = (): PotionLook => ({ eyes: "spiral", head: 1, tint: null, rainbow: false, float: 0, bounce: 0, wobble: 0.12, shiver: 0, moon: false, dizzy: 0.5, droop: 0.4, cheap: !!ctx?.software });
 
 function sober(id: string, d: Drunk) {
   drunk.delete(id);
@@ -366,9 +396,53 @@ function sober(id: string, d: Drunk) {
   if (id === ctx.net?.myId) { ctx.me.fx = { jump: 1, gravity: 1, run: false }; setTrip(SOBER, false); setWorldRate(1); }
 }
 
+/** The effect ran out: strength 3+ crashes (sleepy and slow; the brute deflates onto the pavement first). */
+function crash(id: string, d: Drunk, now: number): boolean {
+  if (d.phase !== "on" || !CRASH_MS[d.s]) return false;
+  const big = d.s >= 5, mine = id === ctx.net?.myId;
+  Object.assign(d, { phase: "crash", beats: CRASH_BEATS, beat: 0, start: now, until: now + CRASH_MS[d.s], next: now + 700, look: crashLook(big) });
+  d.av?.setPotion?.(d.look);
+  d.glow?.removeFromParent();
+  d.glow = undefined;
+  if (big && d.av) { d.av.flop(); d.av.emote("😵"); playSample("thud", { dist: distTo(d.av) }); }
+  if (mine) { ctx.me.fx = { jump: 0.7, gravity: 1, run: false }; setWorldRate(1); ctx.toast(big ? "The Gorilla Grog wears off. You feel like a deflated bouncy castle." : "You crash. So... sleepy..."); }
+  return true;
+}
+const distTo = (av: Avatar) => Math.hypot(av.root.position.x - ctx.me.x, av.root.position.z - ctx.me.z);
+
+// EMP2 The Copper Creeps: the drinker hears a siren that isn't there and sees police lights that vanish.
+let creepLight: THREE.Sprite | null = null, creepSiren: { setVolume(v: number): void; stop(): void } | null = null, creepUntil = 0;
+function creeps(now: number) {
+  if (!creepLight) {
+    creepLight = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow().map, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+    creepLight.scale.setScalar(5);
+  }
+  const a = ctx.cam.yaw + Math.PI + (Math.random() < 0.5 ? 1 : -1) * (0.5 + Math.random() * 0.6), r = 18 + Math.random() * 10; // off to one side, ahead
+  creepLight.position.set(ctx.me.x + Math.sin(a) * r, groundY(ctx.me.x, ctx.me.z) + 1.4, ctx.me.z + Math.cos(a) * r);
+  ctx.scene.add(creepLight);
+  creepSiren?.stop();
+  creepSiren = startSiren("police");
+  creepSiren?.setVolume(0.55);
+  creepUntil = now + 2800;
+}
+function creepsFx(now: number) {
+  if (!creepUntil) return;
+  if (now > creepUntil) {
+    creepUntil = 0;
+    creepLight?.removeFromParent();
+    creepSiren?.stop();
+    creepSiren = null;
+    ctx.myAvatar.say("...huh. Nobody there.");
+    return;
+  }
+  const red = Math.floor(now / 160) % 2 === 0;
+  (creepLight!.material as THREE.SpriteMaterial).color.setHex(red ? 0xff2a4a : 0x2a6aff);
+}
+
+let swayY = 0, swayP = 0;
 function drinkFx(now: number) {
   for (const [id, d] of drunk) {
-    if (now > d.until) { sober(id, d); continue; }
+    if (now > d.until && !crash(id, d, now)) { sober(id, d); continue; }
     const av = avatarFor(id), mine = id === ctx.net?.myId;
     if (av !== d.av) { d.av?.setPotion?.(null); d.av = av; av?.setPotion?.(d.look); } // NPC avatars are pooled: re-apply when one comes into view
     if (d.glow) d.glow.visible = !!av;
@@ -376,33 +450,83 @@ function drinkFx(now: number) {
     const r = av.root, t = now / 1000;
     if (d.glow) { d.glow.position.set(r.position.x, r.position.y + 1, r.position.z); d.glow.scale.setScalar(2.4 + Math.sin(t * 4) * 0.3); }
     if (mine) {
-      const tp = tripAt(d.fx, t, (now - d.start) / 1000, (d.until - now) / 1000);
-      setTrip(tp, ctx.lowPower || ctx.software || ctx.settings.quality === "low");
+      const age = (now - d.start) / 1000, left = (d.until - now) / 1000;
+      const tp = d.phase === "on" ? tripAt(d.fx, t, age, left, d.side) : crashTripAt(t, age, left, d.phase === "ache" ? 0.6 : d.s >= 5 ? 1 : 0.7);
+      setTrip(tp, ctx.lowPower || ctx.software || ctx.settings.quality === "low", ctx.settings.reduceMotion);
       setWorldRate(tp.pitch);
       ctx.me.fx.time = tp.slow;
       ctx.me.fx.steer = tp.steer;
+      if (d.phase === "on") {
+        // Jelly Fingers: the aim drifts (a smooth sway you correct for; half with reduced motion)
+        const k = (d.look.shake ?? 0) * (ctx.settings.reduceMotion ? 0.5 : 1);
+        const y = k * (0.035 * Math.sin(t * 1.7) + 0.015 * Math.sin(t * 4.3)), p = k * (0.025 * Math.sin(t * 2.3 + 1) + 0.01 * Math.sin(t * 5.1));
+        if (k && ctx.combat.aim) { ctx.cam.yaw += y - swayY; ctx.cam.pitch += p - swayP; }
+        swayY = y; swayP = p;
+        if (d.side.includes("creeps") && now > d.creep) { d.creep = now + 9000 + Math.random() * 6000; creeps(now); }
+        if (d.s >= 5 && ctx.me.speed > 1.5 && now > d.stomp) { d.stomp = now + 520; ctx.juice.shake(0.12, 0.12); } // heavy brute footfalls
+      }
     }
     if (now < d.next) continue;
-    d.next = now + 2400;
-    const e = d.fx[d.beat++ % d.fx.length];
-    av.emote(BEAT[e][0]);
-    av.say(BEAT[e][1]);
+    d.next = now + (d.phase === "on" ? Math.max(1400, 2600 - d.s * 220) : 2600); // stronger = chattier
+    const i = d.beat++ % d.beats.length, [emo, line] = d.beats[i];
+    av.emote(emo);
+    av.say(line);
+    const e = d.phase === "on" && d.beats !== BRUTE_BEATS ? d.fx[i] ?? null : null; // the effect beats come first
     if (e === "burps" || e === "glowing" || e === "rainbow") ctx.world.effects.confetti(r.position.clone().setY(r.position.y + 1.8)); // sparkles
     if (mine && (e === "bouncy" || e === "hiccups")) ctx.me.jump();
     if (mine && e === "sneezy") { ctx.me.vx -= Math.sin(ctx.me.ry) * 5; ctx.me.vz -= Math.cos(ctx.me.ry) * 5; }
   }
+  if (creepUntil) creepsFx(now);
 }
 
-function onDrink(m: { id: string; fx: EffectId[]; ms: number }) {
+/** The beats for a brew: its effects' first, then its side effects (the brute only grunts). */
+function beatsFor(fx: readonly EffectId[], side: readonly SideId[]): [string, string][] {
+  if (side.includes("brute")) return BRUTE_BEATS;
+  const out = fx.map((e) => BEAT[e]);
+  for (const s of side) { const b = SIDE_BEAT[s]; if (b) out.push(b); }
+  return out;
+}
+
+function onDrink(m: { id: string; fx: EffectId[]; ms: number; s?: number; out?: number }) {
   const old = drunk.get(m.id);
   if (old) sober(m.id, old);
-  const now = performance.now(), mine = m.id === ctx.net?.myId;
-  const d: Drunk = { fx: m.fx, start: now, until: now + Math.min(m.ms, 60_000), next: now + 900, beat: 0, look: lookFor(m.fx, mine), av: null };
-  if (m.fx.includes("glowing")) { d.glow = new THREE.Sprite(glow()); ctx.scene.add(d.glow); }
-  if (mine) ctx.me.fx = { jump: m.fx.includes("bouncy") ? 1.6 : 1, gravity: m.fx.includes("floaty") ? 0.3 : 1, run: m.fx.includes("zoomies") };
-  drunk.set(m.id, d);
+  const now = performance.now(), mine = m.id === ctx.net?.myId, s = Math.max(1, Math.min(5, m.s ?? 1));
   const at = avatarFor(m.id)?.root.position;
-  if (at) ctx.world.effects.confetti(at.clone().setY(at.y + 1.9)); // the kick-in sparkle
+  if (m.out) return passOut(m.id, m.out, at);
+  const side = sideEffects(s, m.fx);
+  const d: Drunk = { fx: m.fx, s, side, phase: "on", beats: beatsFor(m.fx, side), start: now, until: now + Math.min(m.ms, 60_000), next: now + 900, beat: 0, look: lookFor(m.fx, mine, s, side), av: null, creep: now + 4000, stomp: 0 };
+  if (m.fx.includes("glowing")) { d.glow = new THREE.Sprite(glow()); ctx.scene.add(d.glow); }
+  if (mine) ctx.me.fx = { jump: s >= 5 ? 1.25 : m.fx.includes("bouncy") ? 1.6 : 1, gravity: m.fx.includes("floaty") && s < 5 ? 0.3 : 1, run: m.fx.includes("zoomies") };
+  drunk.set(m.id, d);
+  if (!at) return;
+  ctx.world.effects.confetti(at.clone().setY(at.y + 1.9)); // the kick-in sparkle
+  if (s >= 5) { // the hulk-out: a heavy thump everyone nearby hears, a shake for the drinker
+    playSample("punch_heavy", { dist: Math.hypot(at.x - ctx.me.x, at.z - ctx.me.z) });
+    if (mine) ctx.juice.shake(0.4, 0.4);
+  }
+}
+
+/** Drank one too many: flat out with cartoon stars (the host wakes them; no damage), a headache after. */
+function passOut(id: string, ms: number, at: THREE.Vector3 | undefined) {
+  const until = ctx.net.serverNow() + ms;
+  passedOut.add(id);
+  if (id === ctx.net.myId) {
+    ctx.myKoUntil = until;
+    ctx.myAvatar.setKO(true);
+    koLabel.text = "PASSED OUT";
+    if (ctx.panelClose) ctx.panelClose();
+    if (ctx.talking) ctx.talking.close();
+  } else {
+    const r = ctx.remotes.get(id);
+    if (r) { r.koUntil = until; r.avatar.setKO(true); }
+  }
+  if (at && Math.hypot(at.x - ctx.me.x, at.z - ctx.me.z) < 30) playSound("ko");
+}
+function onWake(id: string) {
+  if (!passedOut.delete(id)) return;
+  const now = performance.now();
+  drunk.set(id, { fx: [], s: 1, side: [], phase: "ache", beats: ACHE_BEATS, start: now, until: now + DOSE.headacheMs, next: now + 600, beat: 0, look: acheLook(), av: null, creep: Infinity, stomp: 0 });
+  if (id === ctx.net.myId) ctx.me.fx = { jump: 0.7, gravity: 1, run: false };
 }
 
 export const potionsSystem: System = {
@@ -410,12 +534,16 @@ export const potionsSystem: System = {
   init(c) { ctx = c; brewingHook.open = (l) => { const kinds = ctx.net.state.homes?.owned[l.id]?.furn.map((f) => f.kind) ?? []; lab = labPower(kinds); gear = new Set(kinds.filter(isLab)).size; open(brewPanel); }; }, // a home's brewing corner works like the Rover's
   update(_dt, now) {
     if (Math.floor(now / 250) !== Math.floor((now - 17) / 250)) updateWaypoint();
-    if (drunk.size) drinkFx(now);
+    if (drunk.size || creepUntil) drinkFx(now);
   },
   onMessage(m) {
     if (m.t === "potion_text") phone.messages.push({ from: m.from, text: m.text, kind: "customer" });
     else if (m.t === "potion_fx") onDrink(m);
-    else if (m.t === "welcome") for (const [id, d] of drunk) sober(id, d);
+    else if (m.t === "welcome") {
+      for (const [id, d] of drunk) sober(id, d);
+      passedOut.clear();
+      for (const f of (m as { potionFx?: WelcomeFx }).potionFx ?? []) onDrink(f); // EMP2: late joiners and reloads see who's under a potion
+    } else if (m.t === "wake") onWake(m.id);
     else if (m.t === "potion_reply") { if (onReply) onReply(m.outcome, m.price, m.text); else ctx.toast(m.text); }
     else if (m.t === "potion_street") { if (m.outcome !== "haggle") answered.set(m.npc, performance.now() + 90_000); if (onStreet) onStreet(m.outcome, m.price, m.text); else ctx.toast(m.text); }
   },

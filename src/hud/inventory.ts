@@ -10,6 +10,7 @@ import type { ServerMsg } from "../../shared/protocol";
 import type { GameCtx } from "../game/context";
 import { playSound } from "../ui/sounds";
 import { formatMoney } from "./format";
+import { fizzLabel, isEffect, potionStrength } from "../../shared/potions";
 import { ITEM_ICON, WEAPON_ICON, svgIcon } from "./icons";
 import { applyLocal, type InvState } from "./invmock";
 
@@ -137,6 +138,7 @@ export function createInventory(ctx: GameCtx, world: HTMLElement, root: HTMLElem
     el("b", "", tip, nameOf(it));
     el("span", "", tip, [KIND_LABEL[d.kind], it.n > 1 ? `${it.n} of ${d.stack}` : "", d.value ? `worth ${formatMoney(d.value * it.n)}` : ""].filter(Boolean).join(" · "));
     if (fx) el("small", "", tip, fx);
+    if (it.id === "potion" && Array.isArray(it.data?.effects)) el("small", "", tip, "Fizz " + fizzLabel(potionStrength(it.data.q as number | undefined, (it.data.effects as unknown[]).filter(isEffect)))); // EMP2 strength
     const r = c.getBoundingClientRect();
     tip.style.left = `${r.left + r.width / 2}px`;
     tip.style.top = `${r.top - 10}px`;

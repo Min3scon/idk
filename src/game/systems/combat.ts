@@ -547,6 +547,7 @@ function onWake(m: Extract<ServerMsg, { t: "wake" }>) {
     me.z = m.z;
     me.vx = me.vz = 0;
     koOverlay.style.display = "none";
+    koLabel.text = "KNOCKED OUT";
     ctx.toast("You come round with a headache.");
     return;
   }
@@ -557,11 +558,14 @@ function onWake(m: Extract<ServerMsg, { t: "wake" }>) {
   r.buf = [[net.serverNow(), m.x, m.z, Math.PI]];
 }
 
+/** The KO screen's title (EMP2: "PASSED OUT" after one potion too many; back to the default on waking). */
+export const koLabel = { text: "KNOCKED OUT" };
+
 function updateKO() {
   if (!ctx.knockedOut()) return;
   const left = Math.max(0, Math.ceil((ctx.myKoUntil - ctx.net.serverNow()) / 1000));
   koOverlay.style.display = "grid";
-  koOverlay.innerHTML = `<div>KNOCKED OUT<div style="font:800 18px Nunito,system-ui,sans-serif;margin-top:8px;text-shadow:2px 2px 0 #1b0f2e">Coming round in ${left}…</div></div>`;
+  koOverlay.innerHTML = `<div>${koLabel.text}<div style="font:800 18px Nunito,system-ui,sans-serif;margin-top:8px;text-shadow:2px 2px 0 #1b0f2e">Coming round in ${left}…</div></div>`;
 }
 
 export const combatSystem: System = {
