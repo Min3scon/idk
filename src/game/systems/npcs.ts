@@ -75,6 +75,11 @@ export function npcToRob(x: number, z: number, fx: number, fz: number, r: number
 const robT = { id: "", name: "", kind: "", ko: false };
 /** Z13: every NPC avatar in the scene (world.ts hides the ones inside the casino the camera can't see). */
 export function eachNpcAvatar(f: (root: Object3D) => void) { for (const v of views.values()) if (v.av) f(v.av.root); }
+/** A cop or soldier on their feet within r of (x, z): the host's street buyers won't buy then (shared COP_NEAR). */
+export function copNear(x: number, z: number, r: number): boolean {
+  for (const v of views.values()) if ((v.info.kind === "cop" || v.info.kind === "army") && v.info.mood !== "ko" && v.info.mood !== "dead" && Math.hypot(v.lastX - x, v.lastZ - z) < r) return true;
+  return false;
+}
 /** A networked NPC's kind ("ped", "cop"...), if I have them. */
 export const npcKind = (id: string) => views.get(id)?.info.kind;
 const pos = { x: 0, z: 0, ry: 0 };

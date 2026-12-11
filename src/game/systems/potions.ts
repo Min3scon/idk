@@ -4,11 +4,11 @@
 
 import * as THREE from "three";
 import { ITEMS, type ItemId } from "../../../shared/items";
-import { streetBuyer, BASES, BATCH, BOTTLES, CAULDRON_COST, EFFECTS, FANCY_COST, FANCY_PCT, MAX_MIX, MIXINS, QUALITY, autoName, brewEffects, brewQuality, effectNames, fairPrice, isPremium, recipeKey, stars, supplyPrice, type BaseId, type EffectId, type PotionData, type StreetOutcome,
+import { COP_NEAR, streetBuyer, BASES, BATCH, BOTTLES, CAULDRON_COST, EFFECTS, FANCY_COST, FANCY_PCT, MAX_MIX, MIXINS, QUALITY, autoName, brewEffects, brewQuality, effectNames, fairPrice, isPremium, recipeKey, stars, supplyPrice, type BaseId, type EffectId, type PotionData, type StreetOutcome,
   CRASH_MS, DOSE, fizzLabel, potionStrength, sideEffects, sideNames, type SideId } from "../../../shared/potions";
 import type { Avatar } from "../../avatar/avatar";
 import { acheLook, crashLook, lookFor, type PotionLook } from "../../avatar/potion-look";
-import { npcAvatar, npcTalkTarget } from "./npcs";
+import { copNear, npcAvatar, npcTalkTarget } from "./npcs";
 import { DEAL_R, type Order } from "../../../shared/room/potions";
 import { RV_BREW, RV_BREW_R } from "../../../shared/rv";
 import { cabinPose } from "./rover";
@@ -59,7 +59,7 @@ const held = () => { const s = inv.state.slots[inv.state.selected]; return s?.id
 const answered = new Map<string, number>();
 function streetTarget() {
   const t = held() ? npcTalkTarget() : null;
-  return t && streetBuyer(t, ctx.me) && !ctx.nearTalker && !orders().some((o) => o.npc === t.id) && !((answered.get(t.id) ?? 0) > performance.now()) ? t : null;
+  return t && streetBuyer(t) && !ctx.nearTalker && !orders().some((o) => o.npc === t.id) && !((answered.get(t.id) ?? 0) > performance.now()) ? t : null;
 }
 
 /** The E prompt for interact.ts ("" = none). */
@@ -71,7 +71,8 @@ export function potionLabel(): string {
   const dl = dealerLabel();
   if (dl) return dl;
   const t = streetTarget();
-  return t ? `Offer ${held()!.name} to ${t.name}` : "";
+  if (!t) return "";
+  return `Offer ${held()!.name} to ${t.name}${copNear(t.x, t.z, COP_NEAR) ? " (cop nearby: no sale)" : ""}`; // Q6 R1: the host's cop veto, said up front
 }
 
 /** E: open the brew station, the deal or a street offer. true = handled. */
@@ -278,7 +279,7 @@ function dealPanel(el: HTMLElement, o: Order) {
 // ---------------------------------------------------------------- street offers (EMP1)
 
 /** Offer the potion in hand to a stranger: a free sample or a price; they buy, haggle once, or say no (host decides). */
-function streetPanel(el: HTMLElement, t: { id: string; name: string }) {
+function streetPanel(el: HTMLElement, t: { id: string; name: string; x: number; z: number }) {
   let note = "", counter = 0, done = false;
   const offer = (price: number, sample: boolean) => ctx.net.send({ t: "potion_offer", npc: t.id, price, sample });
   const draw = () => {
@@ -288,7 +289,7 @@ function streetPanel(el: HTMLElement, t: { id: string; name: string }) {
     const info = row(el, "");
     if (!d) info.textContent = "Hold a potion (1-8) to offer it.";
     else if (!done) {
-      info.innerHTML = `<b>${esc(d.name)}</b>: ${effectNames(d.effects)}. Fair price <b>${money(d.value)}</b>. Fizz ${fizzLabel(potionStrength(d.q, d.effects))}<br><small>Strangers pay about fair: shady types more, grumpy ones less. Shady and brave ones pay extra for strong fizz; the rest may balk at 4+. Nobody likes a seller with cops around.</small>`;
+      info.innerHTML = `<b>${esc(d.name)}</b>: ${effectNames(d.effects)}. Fair price <b>${money(d.value)}</b>. Fizz ${fizzLabel(potionStrength(d.q, d.effects))}<br><small>Strangers pay about fair: shady types more, grumpy ones less. Shady and brave ones pay extra for strong fizz; the rest may balk at 4+. Nobody likes a seller with cops around.</small>${copNear(t.x, t.z, COP_NEAR) ? `<br><b style="color:#e0443e">A cop is nearby: nobody buys with the police watching.</b>` : ""}`;
       const act = row(el, "");
       button(act, "Free sample", () => offer(0, true), "#c48bff");
       const input = document.createElement("input");

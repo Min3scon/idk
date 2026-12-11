@@ -64,7 +64,7 @@ test("streetReply: tempers, samples, haggling once, broke strangers and cops", (
   assert.equal(streetReply({ temper: "chill", cash: 100 }, { ...o, price: 200 }, false, false, yes).kind, "refuse", "way over walks");
   assert.equal(streetReply({ temper: "chill", cash: 0 }, { ...o, value: 120, price: 120 }, false, false, yes).kind, "broke");
   assert.equal(streetReply({ temper: "nervous", cash: 100 }, o, true, false, yes).kind, "cops", "cops near: the jumpy ones threaten to call them");
-  assert.equal(streetReply({ temper: "chatty", cash: 100 }, o, true, false, yes).kind, "refuse");
+  assert.deepEqual(streetReply({ temper: "chatty", cash: 100 }, o, true, false, yes), { kind: "refuse", cop: true }, "the rest say no because of the cop (Q6 R1)");
 });
 
 test("selling on the street: they drink it on the spot, everyone sees the effect, the seller gets the cash and rep", () => {
@@ -129,6 +129,17 @@ test("cops nearby: a nervous stranger threatens to call them and the seller gets
   assert.equal(s.inv.count(s.a, "potion"), 5, "no sale");
   assert.equal(s.pots.rep, 0);
   assert.ok(s.of("npc", null).some((m) => m.ev === "say" && m.id === n.id));
+});
+
+test("cops nearby: a calm stranger says no and names the cop, so it isn't bad luck (Q6 R1)", () => {
+  const s = setup();
+  const n = s.stranger("chill");
+  const cop = s.npcs.spawn("cop", X + 10, Z)!;
+  s.ctl.forced = 0;
+  const r = s.offer(n.id, 40);
+  assert.equal(r.outcome, "refuse");
+  assert.ok(cop.name && r.text.includes(cop.name), `${cop.name}: ${r.text}`);
+  assert.equal(s.inv.count(s.a, "potion"), 5, "no sale");
 });
 
 test("rank: rep opens ranks with a crew-wide feed line and a story event", () => {
