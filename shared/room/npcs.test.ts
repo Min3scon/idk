@@ -5,6 +5,7 @@ import type { ClientMsg, Look, ServerMsg } from "../protocol";
 import { NPC_CAP, OUCH, PROMOTE_RANGE, type NpcsModule } from "./npcs";
 import { townBlocked } from "../town";
 import { interiorFor } from "../interiors";
+import { STREET_KO_MS } from "../robbing";
 
 const look: Look = { color: "#5ad1ff", hat: "cap", outfit: "tee", accessory: "none" };
 const join = (name: string, key: string): Extract<ClientMsg, { t: "join" }> => ({ t: "join", room: "ABCD", name, look, level: 1, key });
@@ -61,7 +62,7 @@ test("punches through the scuffle module knock a networked NPC out, and they get
   for (let i = 0; i < 4; i++) { Object.assign(s.players.get(s.a)!, { x: n.x - 1, z: n.z }); s.room.handle(s.a, { t: "punch", target: n.id }); s.advance(700); }
   assert.equal(s.ev("ko").length, 1);
   assert.equal(n.mood === "ko" || s.ev("wake").length === 1, true);
-  s.advance(7000);
+  s.advance(STREET_KO_MS + 500); // a passer-by sleeps longer since ROB1 (time to go through their pockets)
   assert.equal(s.ev("wake").length, 1);
   assert.notEqual(n.mood, "ko");
 });

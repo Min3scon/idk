@@ -33,6 +33,7 @@ import { pickupsSystem } from "./systems/pickups";
 import { cutsceneSplitSystem, cutsceneSystem } from "./systems/cutscene";
 import { potionsSystem } from "./systems/potions";
 import { storySystem } from "./systems/story";
+import { robbingSystem } from "./systems/robbing";
 
 /** Run order each frame. Movement owners (challenges, vehicles, players) before the camera; world modules after it. */
 export const SYSTEMS: System[] = [
@@ -50,7 +51,8 @@ export const SYSTEMS: System[] = [
   interactSystem,
   curfewSystem, // H2: HUD curfew tag + stop banner
   homesSystem, // before interiors: the FOR SALE sign takes E at a door that's for sale
-  storySystem, // ST1: after homes (it offers E through interactHooks.first when homes doesn't), the goal panel, scenes
+  robbingSystem, // after homes (it clears interactHooks.first each frame): "Pickpocket" / "Search pockets" take it when free
+  storySystem, // ST1: after homes and robbing (it offers E through interactHooks.first when they don't), the goal panel, scenes
   shopsSystem, // before interiors: at a staffed counter, E is "Shop" / "Rob", not "Empty the till"
   interiorsSystem,
   tablesSystem,
@@ -68,7 +70,7 @@ export const SYSTEMS: System[] = [
 ];
 
 /** Server messages fanned out to every system. */
-const MESSAGES: ServerMsg["t"][] = ["welcome", "rv_door", "join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error", "punch", "wake", "event", "grab", "release", "interact", "car", "car_promoted", "car_fx", "honk", "npc", "panic", "traffic", "shot", "hurt", "boom", "revived", "wasted", "held", "arsenal", "interior", "feed", "hand_over", "debt_cleared", "wanted", "busted", "escaped", "radio", "inventory", "act", "house", "shop", "potion_text", "potion_reply", "potion_fx", "potion_street", "home", "story", "curfew"];
+const MESSAGES: ServerMsg["t"][] = ["welcome", "rv_door", "join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error", "punch", "wake", "event", "grab", "release", "interact", "car", "car_promoted", "car_fx", "honk", "npc", "panic", "traffic", "shot", "hurt", "boom", "revived", "wasted", "held", "arsenal", "interior", "feed", "hand_over", "debt_cleared", "wanted", "busted", "escaped", "radio", "inventory", "act", "house", "shop", "potion_text", "potion_reply", "potion_fx", "potion_street", "home", "story", "curfew", "rob"];
 
 function modeOf(ctx: GameCtx): Mode {
   if (!ctx.net) return "menu";
@@ -82,7 +84,9 @@ export function startGame(ctx: GameCtx): void {
   for (const s of SYSTEMS) s.init?.(ctx);
   const fanOut = (m: ServerMsg) => {
     const t = prof && performance.now();
-    for (const s of SYSTEMS) s.onMessage?.(m);
+    for (const s of SYSTEMS) {
+      try { s.onMessage?.(m); } catch (e) { console.error(`[${s.name}] ${m.t} failed`, e); } // one broken handler must not kill the rest (or the net.on subscriptions after a welcome)
+    }
     if (prof) msgMs += performance.now() - t!;
   };
   let msgMs = 0;

@@ -7,7 +7,7 @@
 
 import { CLOTH_COLORS, outfitSignature } from "../look";
 import { DOORS, SLOT_X0, slotOf } from "../interiors";
-import { RV_ROOM } from "../rv";
+import { RV_ID } from "../rv";
 import { radioLine, type RadioEv } from "../npc/radio";
 
 /** A spot inside an interior (its building's slot far off the map) is that building's front door to the police. */
@@ -49,6 +49,7 @@ export const CRIMES: Record<CrimeKind, { w: number; cap: number }> = {
   punch: { w: 40, cap: 2 }, car_alarm: { w: 40, cap: 2 }, trespass: { w: 40, cap: 1 }, car: { w: 60, cap: 3 },
   car_theft: { w: 100, cap: 3 }, carjack: { w: 100, cap: 3 }, burglary: { w: 100, cap: 3 },
   shoot: { w: 100, cap: 3 }, bullet: { w: 100, cap: 4 }, explosion: { w: 100, cap: 4 }, rob: { w: 200, cap: 4 },
+  pickpocket: { w: 100, cap: 2 }, // ROB1: a caught pinch, a robbed sleeper, a victim who spots you again
   // H2: fizz = brewing in the Rover / clinking with lots of potions (light heat); curfew = contraband found in a
   // curfew search; flee = running from a curfew stop
   fizz: { w: 100, cap: 1 }, curfew: { w: 100, cap: 2 }, flee: { w: 200, cap: 2 },
@@ -99,7 +100,7 @@ const inLot = (p: (typeof PLACES)[number], x: number, z: number) => Math.abs(p.l
 /** A hiding spot at (x, z) ("" = none): an alley, a gas station's car wash, or inside the Rover. Police there only make
  *  you out up close (SIGHT_CHANGED), the helicopter not at all, and the search runs twice as fast. */
 export function hideSpot(x: number, z: number, realm: unknown): string {
-  if (realm === RV_ROOM) return "the Rover";
+  if (realm === RV_ID) return "the Rover";
   if (realm) return "";
   for (const r of ALLEYS) if (x >= Math.min(r.ax, r.bx) - r.width / 2 && x <= Math.max(r.ax, r.bx) + r.width / 2 && z >= Math.min(r.az, r.bz) - r.width / 2 && z <= Math.max(r.az, r.bz) + r.width / 2) return "an alley";
   return WASHES.some((p) => inLot(p, x, z)) ? "the car wash" : "";
@@ -292,7 +293,7 @@ export class WantedModule implements RoomModule {
     for (const [pid, h] of this.heat) {
       const p = this.api.player(pid);
       if (!p || !h.stars) continue;
-      h.hide = hideSpot(p.x, p.z, p.realm);
+      h.hide = hideSpot(p.x, p.z, p.aboard ? RV_ID : p.realm);
       h.seen = p.connected && this.sees(p, h);
       if (h.seen) this.spot(p, h);
       wanted.push([p, h]);
@@ -484,7 +485,7 @@ export class WantedModule implements RoomModule {
     const npcs = this.api.mod<NpcsModule>("npcs"), cars = this.api.mod<CarsModule>("cars");
     if (!npcs || !cars) return false;
     let car = u.car ? cars.get(u.car) : undefined;
-    if (!car || car.wreck || car.hp === 0) { car = undefined; u.car = null; u.foot = true; }
+    if (!car || car.wreck || car.hp === 0 || car.owner !== "police") { car = undefined; u.car = null; u.foot = true; } // gone, burnt or stolen (VEH3)
     const cops: Npc[] = [];
     for (const id of u.cops) { const n = npcs.get(id); if (n && n.mood !== "dead") cops.push(n); }
     u.cops = cops.map((n) => n.id);

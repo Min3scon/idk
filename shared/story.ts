@@ -12,7 +12,7 @@ import { DOORS } from "./interiors/index";
 
 export type StoryEv =
   | "brew" | "drink" | "camper" | "knuckles" | "rover_city"
-  | "nana" | "sell" | "steal" | "rob" | "escape" | "pay_sal"
+  | "nana" | "sell" | "steal" | "rob" | "pinch" | "escape" | "pay_sal"
   | "own_home" | "lab_gear" | "mix" | "cauldron" | "hire"
   | "ko_coach" | "loot_stash" | "ko_chad" | "chad_talk"
   | "rope" | "sit_high" | "vault" | "cat";
@@ -119,8 +119,12 @@ export const CHAPTERS: Chapter[] = [
           { id: "wheels", role: "driver", title: "Steal a faster car", key: "F", hint: "Walk up to any car and hold F", ev: "steal" },
         ],
         from: NANA, text: "I gave your number to some friends, and you can't do deliveries in a house on wheels. Some of you sell, one of you borrows a car. Permanently." },
-      { id: "rob", title: "Rob a shop", key: "E", hint: "Hold a weapon at a shop's till and press E (gun shop on the map: M)", ev: "rob", at: "shop",
-        from: SAL, text: "Interest went up. Don't ask why. Need quick cash? The corner shops keep it in the till." },
+      { id: "cash", title: "Quick cash", key: "", hint: "Split up: a robber hits a shop's till, a pickpocket works the street",
+        parts: [
+          { id: "rob", role: "robber", title: "Rob a shop", key: "E", hint: "Hold a weapon at a shop's till and press E (gun shop on the map: M)", ev: "rob", at: "shop" },
+          { id: "pinch", role: "pickpocket", title: "Pick a stranger's pocket", key: "C", hint: "Hold C to sneak up behind a stranger, then press E", ev: "pinch" },
+        ],
+        from: SAL, text: "Interest went up. Don't ask why. Need quick cash? The corner shops keep it in the till, and the tourists keep it in their back pockets." },
       { id: "cops", title: "Lose the cops", key: "", hint: "Once you have a wanted star (a robbery will do it): break their line of sight, hide, wait for the stars to go", ev: "escape",
         from: NANA, text: "Every crew gets chased sooner or later, dears. When the police come, break their line of sight, hide, wait it out.",
         done: [NANA, "That's my crew. Nobody catches a Dot."] },

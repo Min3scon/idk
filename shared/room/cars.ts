@@ -5,11 +5,11 @@
 import type { CarOwner, CarState, ClientMsg, Look, RoomState } from "../protocol";
 import { TOWN_BOUNDS, DEALERSHIP, nearestRoad } from "../town";
 import { RUN_OVER_MIN, carHits, runOverDamage } from "../cars";
-import { AMBIENT_MODELS, CAR_CAP, CAR_ENTER_RANGE, CAR_RESALE, MAX_CAR_SPEED, MAX_CARS, carExitSpot, carSpec, type CarModel } from "../cars";
+import { AMBIENT_MODELS, CAR_CAP, CAR_ENTER_RANGE, CAR_RESALE, CRASH_DAMAGE, MAX_CAR_SPEED, MAX_CARS, carExitSpot, carSpec, type CarModel } from "../cars";
 import { CAR_HP } from "../combat/weapons";
 import { clamp, num, pub, quant, validLook, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
 import type { EconomyModule } from "./economy";
-import { RV_COLOR, RV_ID, RV_RESPAWN_MS, RV_STANDING, canBoard } from "../rv";
+import { RV_COLOR, RV_ID, RV_RESPAWN_MS, canBoard } from "../rv";
 import { RV_SPOT } from "../town";
 import type { NpcsModule } from "./npcs";
 import type { CombatModule } from "./combat";
@@ -26,8 +26,9 @@ export type CarsClientMsg =
   /** Get into a car in reach (driver seat if free, else a passenger seat). */
   | { t: "car_enter"; car: string }
   | { t: "car_exit" }
+  | { t: "car_siren"; on: boolean }
   /** Driver only: the car's new position (instead of "move" while driving). speed in m/s. */
-  | { t: "car_move"; x: number; z: number; ry: number; speed: number }
+  | { t: "car_move"; x: number; z: number; ry: number; speed: number; /** driver's performance.now() when the car was there */ at?: number }
   /** Driver only: impact energy (kJ) my car took since the last report. */
   | { t: "car_crash"; kj: number }
   /** Driver only: my car hit this player / networked NPC (the host checks speed and reach, then hurts and flings them). */
@@ -56,7 +57,7 @@ export const KEEP_MS = 120_000;
 /** What a carjacked driver shouts once they hit the tarmac. */
 const JACKED = ["Hey! That's MY car!", "I just had that car cleaned!", "Give me back my ride!", "Not my car! Not again!"];
 /** On fire this long, then it explodes; the wreck stays WRECK_MS. */
-export const BURN_MS = 4000;
+export const BURN_MS = 6000;
 export const WRECK_MS = 60_000;
 export const BOOM_R = 7;
 export const BOOM_DAMAGE = 90;
@@ -64,18 +65,21 @@ export const ALARM_MS = 20_000;
 export const ALARM_ODDS = 1; // C3: a smashed window always sets the alarm off (playtest: stealing felt silent)
 /** Slack for a moving car (it rolls on a little after you grabbed it on your screen). */
 const PROMOTE_SLACK = 3;
-const MSGS = new Set<string>(["buy_car", "sell_car", "car_enter", "car_exit", "car_move", "car_crash", "car_hit", "car_promote", "honk", "car_deliver"]);
+const MSGS = new Set<string>(["buy_car", "sell_car", "car_enter", "car_exit", "car_move", "car_crash", "car_hit", "car_promote", "honk", "car_deliver", "car_siren"]);
 /** Phone: what the mechanic charges (cash) to bring a parked crew car to the road next to you. */
 export const MECHANIC_FEE = 50;
 
 /** bought: from the dealership (saved with the run; garage cars go home with the house instead). */
-type Car = CarState & { speed: number; lastMoveAt: number; seenAt: number; burnAt: number; wreckAt: number; crashAt: number; bought?: boolean };
+type Car = CarState & { speed: number; lastMoveAt: number; seenAt: number; burnAt: number; wreckAt: number; crashAt: number; bought?: boolean;
+  /** Room time the car was at x/z (VEH3: snapshots carry it so watchers space samples right); off/offBy/offAt map the driver's clock to it. */
+  at?: number; off?: number; offBy?: string; offAt?: number };
 
 export function carPub(c: CarState): CarState {
   const o: CarState = { id: c.id, model: c.model, color: c.color, x: c.x, z: c.z, ry: c.ry, driver: c.driver, passengers: [...c.passengers] };
   if (c.owner && c.owner !== "crew") o.owner = c.owner;
   if (c.hp !== undefined && c.hp < CAR_HP) o.hp = Math.ceil(c.hp);
   if (c.wreck) o.wreck = true;
+  if (c.siren) o.siren = true;
   if (c.locked) o.locked = true;
   if (c.smashed) o.smashed = true;
   if (c.alarm) o.alarm = c.alarm;
@@ -183,7 +187,7 @@ export class CarsModule implements RoomModule {
     const speed = Math.abs(car.speed), spec = carSpec(car.model);
     if (!spec || speed < RUN_OVER_MIN) return false;
     const t = kind === "player" ? this.api.player(id) : kind === "npc" ? this.api.mod<NpcsModule>("npcs")?.get(id) : undefined;
-    if (!t || (kind === "player" && (id === p.id || (t as Player).inCar))) return false;
+    if (!t || (kind === "player" && (id === p.id || (t as Player).inCar || (t as Player).aboard))) return false; // aboard: riding inside the Rover
     if (!carHits(car.x, car.z, car.ry, spec.length, spec.width, t.x, t.z, 0.45 + 2 + speed * 0.25)) return false;
     const now = this.api.now();
     if (now - (this.hitAt.get(id) ?? 0) < 800) return false;
@@ -208,7 +212,7 @@ export class CarsModule implements RoomModule {
   snapshot(me: Player, out: SnapshotBuilder) {
     out.cars = [...this.cars.values()]
       .filter((c) => Math.hypot(c.x - me.x, c.z - me.z) <= CAR_VIEW)
-      .map((c) => ({ id: c.id, x: quant(c.x), z: quant(c.z), ry: quant(c.ry), speed: c.speed }));
+      .map((c) => ({ id: c.id, x: quant(c.x), z: quant(c.z), ry: quant(c.ry), speed: c.speed, at: Math.round(c.at ?? c.lastMoveAt) }));
   }
 
   /** New run: everyone out, every car gone. */
@@ -245,7 +249,7 @@ export class CarsModule implements RoomModule {
   /** Host-driven cars move here (snapshots carry it). */
   place(id: string, x: number, z: number, ry: number, speed: number) {
     const c = this.cars.get(id);
-    if (c) { c.x = x; c.z = z; c.ry = ry; c.speed = speed; }
+    if (c) { c.x = x; c.z = z; c.ry = ry; c.speed = speed; c.at = this.api.now(); }
   }
   /** Tell everyone about a car whose driver / paint the host changed. */
   changed(id: string) { const c = this.cars.get(id); if (c) this.api.send(null, { t: "car", car: carPub(c) }); }
@@ -303,6 +307,7 @@ export class CarsModule implements RoomModule {
     if (car.driver === p.id) {
       car.driver = null;
       car.speed = 0;
+      delete car.siren;
     } else {
       seat = car.passengers.indexOf(p.id) + 1;
       car.passengers = car.passengers.filter((id) => id !== p.id);
@@ -313,6 +318,18 @@ export class CarsModule implements RoomModule {
     p.lastMoveAt = this.api.now();
     p.anim = "idle";
     this.api.send(null, { t: "car", car: carPub(car) });
+    this.api.send(null, { t: "player", player: pub(p) });
+  }
+
+  /** The Rover's driver stands up into its cabin (the lobby module has put them there): the seat empties, the van stops. */
+  standUp(p: Player) {
+    const rv = this.rv();
+    if (rv.driver !== p.id) return;
+    rv.driver = null;
+    rv.speed = 0;
+    p.inCar = null;
+    p.anim = "idle";
+    this.api.send(null, { t: "car", car: carPub(rv) });
     this.api.send(null, { t: "player", player: pub(p) });
   }
 
@@ -437,8 +454,24 @@ export class CarsModule implements RoomModule {
         // Measured to the car's footprint (long cars can be entered from the side), plus jitter slack.
         if (Math.hypot(car.x - p.x, car.z - p.z) > CAR_ENTER_RANGE + spec.length / 2 + 1) return err("Walk up to the car");
         if (car.id === RV_ID && !canBoard(car)) return err("Wait till it stops");
+        // A cop at the wheel (VEH3): pull them out if the cruiser has (nearly) stopped and take it.
+        const cop = car.driver?.startsWith("n:") ? car.driver : null;
+        if (cop && Math.abs(car.speed) > 4) return err("It's moving too fast");
+        if (cop) {
+          const n = this.api.mod<NpcsModule>("npcs")?.get(cop), out = carExitSpot(car, spec, 0);
+          if (n) { n.x = out.x; n.z = out.z; n.anim = "idle"; }
+          car.driver = null;
+          this.api.send(null, { t: "car_fx", car: car.id, fx: "jack" });
+        }
+        // Taking a police car (from its cop, a roadblock or the station) is a crime the police see at once;
+        // it's a stolen world car from now on, so the police unit lets go of it (wanted.ts).
+        if (!car.driver && car.owner === "police") {
+          car.owner = "world";
+          delete car.siren;
+          this.api.mod<WantedModule>("wanted")?.alarm({ kind: "carjack", x: car.x, z: car.z, by: p.id, victim: "cop" });
+        }
         if (!car.driver) car.driver = p.id;
-        else if (car.passengers.length < spec.seats - 1 + (car.id === RV_ID ? RV_STANDING : 0)) car.passengers.push(p.id);
+        else if (car.id !== RV_ID && car.passengers.length < spec.seats - 1) car.passengers.push(p.id); // the Rover: walk in (lobby.ts)
         else return err("Car's full");
         p.inCar = car.id;
         p.x = car.x;
@@ -459,7 +492,14 @@ export class CarsModule implements RoomModule {
         car.crashAt = now;
         // kJ -> hp the way the client sim counts wreckage (kJ / spec.hp of the whole bar); one report takes at most 35%.
         const spec = carSpec(car.model)!;
-        this.damage(car.id, Math.min(CAR_HP * 0.35, (msg.kj / spec.hp) * CAR_HP), null);
+        this.damage(car.id, Math.min(CAR_HP * 0.3, ((msg.kj * CRASH_DAMAGE) / spec.hp) * CAR_HP), null);
+        return;
+      }
+      case "car_siren": {
+        const car = p.inCar ? this.cars.get(p.inCar) : undefined;
+        if (!car || car.driver !== p.id || carSpec(car.model)?.class !== "emergency") return;
+        if (msg.on) car.siren = true; else delete car.siren;
+        this.changed(car.id);
         return;
       }
       case "car_move": {
@@ -479,6 +519,14 @@ export class CarsModule implements RoomModule {
         car.ry = msg.ry % (Math.PI * 2);
         car.speed = num(msg.speed) ? clamp(msg.speed, -MAX_CAR_SPEED, MAX_CAR_SPEED) : 0;
         car.lastMoveAt = now;
+        // When the driver's car was there, in room time: their clock plus the smallest lag seen so far (may creep up
+        // 2 ms/s for clock drift), so a late packet reads as late, not as a car that slowed down and caught up.
+        if (num(msg.at)) {
+          const lag = now - msg.at;
+          car.off = car.offBy === p.id && car.off !== undefined ? Math.min(car.off + (now - car.offAt!) * 0.002, lag) : lag;
+          car.offBy = p.id; car.offAt = now;
+          car.at = Math.min(now, msg.at + car.off);
+        } else car.at = now;
         for (const id of [car.driver, ...car.passengers]) {
           const q = id ? this.api.player(id) : undefined;
           if (q) { q.x = nx; q.z = nz; q.lastMoveAt = now; }

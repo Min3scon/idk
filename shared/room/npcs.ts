@@ -44,7 +44,7 @@ export type NpcsServerMsg =
 
 /** One NPC in a snapshot (quantised); `full` the first time this player sees it. */
 export interface NpcSnap { id: string; x: number; z: number; ry: number; anim: Anim; full?: NpcState; /** Seat / bed height when not 0. */ y?: number }
-export type CrimeKind = DamageKind | "rob" | "shoot" | "car_theft" | "carjack" | "car_alarm" | "burglary" | "trespass" | "fizz" | "curfew" | "flee";
+export type CrimeKind = DamageKind | "rob" | "pickpocket" | "shoot" | "car_theft" | "carjack" | "car_alarm" | "burglary" | "trespass" | "fizz" | "curfew" | "flee";
 /** A crime by player `by` at (x, z). victim = the kind of NPC hurt (dead: killed). */
 export interface Crime { kind: CrimeKind; x: number; z: number; by: string; victim?: NpcKind; dead?: boolean; /** The NPC it was done to (provoked, not a witness). */ vid?: string }
 

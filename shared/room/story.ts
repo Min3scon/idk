@@ -19,6 +19,7 @@ import type { InventoryModule } from "./inventory";
 import type { CarsModule } from "./cars";
 import type { HomesModule } from "./homes";
 import type { PotionEvent, PotionsModule } from "./potions";
+import type { RobbingModule } from "./robbing";
 import type { InteriorsModule } from "./interiors";
 import type { NpcsModule } from "./npcs";
 import type { WantedModule } from "./wanted";
@@ -80,6 +81,9 @@ export class StoryModule implements RoomModule {
     // EMP1's potion events (DECISIONS 0015): chain whatever hook was there before.
     const pm = api.mod<PotionsModule>("potions");
     if (pm) { const prev = pm.hooks.onEvent; pm.hooks.onEvent = (e) => { prev(e); this.potion(e); }; }
+    // ROB1's street robbing (DECISIONS 0018): a pinched pocket counts.
+    const rm = api.mod<RobbingModule>("robbing");
+    if (rm) { const prev = rm.hooks.onEvent; rm.hooks.onEvent = (e) => { prev(e); if (e.ev === "pinch") this.hit("pinch", 1, e.by); }; }
   }
 
   private potion(e: PotionEvent) {

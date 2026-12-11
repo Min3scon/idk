@@ -31,6 +31,7 @@ import { TrafficModule } from "./room/traffic";
 import { CurfewModule } from "./room/curfew";
 import { PotionsModule } from "./room/potions";
 import { StoryModule } from "./room/story";
+import { RobbingModule } from "./room/robbing";
 
 export { START_CASH, START_DEBT } from "./room/economy";
 export { CHALLENGE_COOLDOWN_MS, MAX_CHALLENGES_PER_ROUND, CHALLENGE_MIN_MS, CHALLENGE_MAX_MS, CHALLENGE_RULES, CHALLENGE_BASE } from "./room/challenges";
@@ -91,6 +92,7 @@ export class Room {
       new HouseModule(),
       new TrafficModule(),
       new PotionsModule(),
+      new RobbingModule(), // ROB1: after npcs, wanted, inventory and life (hooks, pockets, phone calls)
       new CurfewModule(), // H2: after wanted, inventory and interiors
       this.economy,
     ];
@@ -257,7 +259,7 @@ export class Room {
     if (!num(msg.x) || !num(msg.z) || !num(msg.ry)) return;
     // Anti-cheat: seated players are placed by the server; the arena is only reachable during a
     // challenge; and nobody may move faster than the game allows (no speed hacks or teleports).
-    if (p.seat || p.carriedBy || p.inCar) return;
+    if (p.seat || p.carriedBy || p.inCar || p.aboard) return; // aboard: rv_move (car-local) instead, shared/room/lobby.ts
     const inArena = !!p.challenge;
     const b = inArena ? ARENA : p.realm ?? TOWN_BOUNDS;
     const nx = clamp(msg.x, b.minX, b.maxX);

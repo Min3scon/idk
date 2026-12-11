@@ -11,6 +11,7 @@ import type { InventoryModule } from "./inventory";
 import type { NpcsModule } from "./npcs";
 import type { WantedModule } from "./wanted";
 import type { PotionsModule } from "./potions";
+import type { RobbingModule } from "./robbing";
 import { timeOfDay, type ClockModule } from "./clock";
 
 const look: Look = { color: "#5ad1ff", hat: "cap", outfit: "tee", accessory: "none" };
@@ -224,6 +225,17 @@ test("the heist: cracking the vault clears the debt, pays out and brings the pol
   assert.deepEqual(s.at(), [6, 0]);
   s.advance(1100);
   assert.equal(s.room.fullState().story!.cut!.id, "end");
+});
+
+test("ROB1 hooks: quick cash is a shop robbery plus a pinched pocket", () => {
+  const s = setup();
+  const a = s.join("a"), b = s.join("b");
+  s.start(a);
+  s.room.handle(a, { t: "story_jump", ch: 2, m: 2 });
+  s.mod<RobbingModule>("robbing").hooks.onEvent({ ev: "pinch", by: b, npc: "npc-1", loot: { kind: "cash", cash: 12 } as never, first: true });
+  assert.deepEqual(s.story().count, [0, 1]);
+  s.api().send(null, { t: "shop", ev: "robbed", building: 1, by: a, clerk: "npc-2", cash: 300 });
+  assert.deepEqual(s.at(), [2, 3]);
 });
 
 test("progress is saved and restored; junk is clamped", () => {

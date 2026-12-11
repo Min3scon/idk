@@ -30,7 +30,7 @@ function runOvers(dt: number) {
   if (sp < RUN_OVER_MIN) return;
   pose.x = car.x; pose.z = car.z; pose.ry = car.ry; pose.len = spec.length; pose.wid = spec.width;
   const now = performance.now();
-  for (const [id, r] of ctx.remotes) if (touches(r.avatar.root.position.x, r.avatar.root.position.z)) hit("player", id, now);
+  for (const [id, r] of ctx.remotes) if (r.buf[r.buf.length - 1]?.[4] !== 1 && touches(r.avatar.root.position.x, r.avatar.root.position.z)) hit("player", id, now); // not the crew riding inside the Rover
   for (let i = npcsTouching(touches, touchedNpcs) - 1; i >= 0; i--) hit("npc", touchedNpcs[i], now);
   if ((pedT -= dt) <= 0 && bumpPed(car.x, car.z, spec.length / 2 + 0.5, touches)) pedT = 0.3;
 }
@@ -69,6 +69,8 @@ export const vehiclesSystem: System = {
     else if (m.t === "shot") ctx.world.townLife.traffic.panic(m.ox, m.oz, 35);
     else if (m.t === "boom") ctx.world.townLife.traffic.panic(m.x, m.z, 50);
     else if (m.t === "snap" && m.cars) vehicles.snap(m.serverTime, m.cars);
-    else if (m.t === "welcome") for (const c of m.state.cars ?? []) vehicles.apply(c);
+    // full car list (welcome, run state): add any car this client missed, drop ones the host no longer has
+    else if (m.t === "welcome") vehicles.sync(m.state.cars ?? []);
+    else if (m.t === "state" && m.state.cars) vehicles.sync(m.state.cars);
   },
 };

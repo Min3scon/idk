@@ -60,7 +60,7 @@ paying Sal at his office.
 |---|---|---|---|
 | 1 | Meet Nana Dot at blackjack table 2 | The House | Nana: "Table two. I'm the one knitting." In person: "Old Town is thirsty and I'm too old to carry crates. You brew, I'll make introductions." |
 | 2 | **Crew job: get the business going.** Seller: sell potions in the city (3, scaled). Driver: steal a faster car. | Old Town, any street | Nana: "I gave your number to some friends, and you can't do deliveries in a house on wheels. Some of you sell, one of you borrows a car. Permanently." |
-| 3 | Rob a shop | a corner shop | Sal: "Interest went up. Don't ask why. You need quick cash: the corner shops keep it in the till." |
+| 3 | **Crew job: quick cash.** Robber: rob a shop's till. Pickpocket: pick a stranger's pocket (ROB1). | a corner shop, any street | Sal: "Interest went up. Don't ask why. Need quick cash? The corner shops keep it in the till, and the tourists keep it in their back pockets." |
 | 4 | Lose the cops | wherever they find you | Nana: "Every crew gets chased sooner or later, dears. When the police come, break their line of sight, hide, wait it out." (It waits for the crew's own chase: a robbery usually starts one. Nobody gets a star forced on them.) |
 | 5 | Pay Sal $1,000 at his office | Sal's office | Sal: "Come and see me. Bring $1,000. I've missed your faces." |
 
@@ -125,7 +125,7 @@ the table limits are gone, and the crew keeps playing.
   table limits and the high-limit room (Jack's choice). The goal panel and the GPS pin are a suggestion: phone >
   Story turns tracking off (saved per player) and back on, points the GPS at the story, or votes to watch a scene.
 - **Crew jobs.** One mission per chapter after the first is a crew job: parts different players do at the same time
-  (one sells while one steals a car; one brews while one buys the cauldron; muscle fights while sellers sell; a
+  (one sells while one steals a car; one robs a till while one picks pockets; one brews while one buys the cauldron; muscle fights while sellers sell; a
   driver steals the getaway car while a high roller keeps Velours busy). Every part has a `role` label for the HUD
   and for CO1's later teamwork bonuses; anyone can still do any part, and solo you do them in turn. Counts scale
   with the crew (x 0.6 + 0.1 x players). The goal panel lists the parts with a tick each; MISSION COMPLETE names

@@ -2,7 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ambienceMix, distGain, engineRate, pickVariant, surfaceAt } from "./logic";
 import { ROADS, isIndoors } from "../../shared/town";
-import { RV_ROOM } from "../../shared/rv";
 
 test("pickVariant never repeats the last one and stays in range", () => {
   for (let n = 2; n <= 5; n++) for (let last = -1; last < n; last++) for (let r = 0; r < 1; r += 0.05) {
@@ -36,7 +35,7 @@ test("footstep surface from where you stand: sand, road, grass, floors inside, m
   assert.equal(surfaceAt(300, -800, null), "grass", "the hills");
   assert.ok(isIndoors(0, -20));
   assert.equal(surfaceAt(0, -20, null), "carpet", "the casino floor");
-  assert.equal(surfaceAt((RV_ROOM.minX + RV_ROOM.maxX) / 2, (RV_ROOM.minZ + RV_ROOM.maxZ) / 2, null), "metal", "inside the Rover");
+  assert.equal(surfaceAt(0, 0, "rover"), "metal", "walking inside the Rover");
   assert.equal(surfaceAt(4100, 4100, "shop"), "tile");
   assert.equal(surfaceAt(4100, 4100, "hospital"), "tile");
   assert.equal(surfaceAt(4100, 4100, "house"), "wood");

@@ -47,8 +47,32 @@ test("pull-in is fast, easing back out is slow", () => {
 test("collideCircles: a pillar between you and the camera pulls it in front; one you stand in or the boom passes over doesn't", () => {
   const out = { x: 0, y: 0, z: 0 };
   const k = collideCircles({ x: 0, y: 1.5, z: 0 }, { x: 0, y: 1.5, z: 10 }, out, [{ x: 0, z: 5, r: 1 }], 6);
-  assert.ok(Math.abs(out.z - (5 - 1 - 0.3)) < 1e-6 && Math.abs(k - 0.37) < 1e-6);
+  assert.ok(Math.abs(out.z - (5 - 1 - 0.45)) < 1e-6 && Math.abs(k - 0.355) < 1e-6);
   assert.equal(collideCircles({ x: 0, y: 1.5, z: 0 }, { x: 0, y: 1.5, z: 10 }, out, [{ x: 0, z: 0, r: 1 }], 6), 1);
   assert.equal(collideCircles({ x: 0, y: 4, z: 0 }, { x: 0, y: 4, z: 10 }, out, [{ x: 0, z: 5, r: 1 }], 3), 1);
   assert.equal(collideCircles({ x: 0, y: 1.5, z: 0 }, { x: 0, y: 1.5, z: 10 }, out, [{ x: 0, z: 5, r: 1 }], 6, 0), 1);
+});
+
+test("hugging a wall (inside its padding) the camera still stops at the wall, never behind it", () => {
+  const target = { x: wall.x + fx * 0.3, y: 2, z: wall.z + fz * 0.3 };
+  const desired = { x: wall.x - fx * 4, y: 3, z: wall.z - fz * 4 };
+  const out = { x: 0, y: 0, z: 0 };
+  assert.ok(cameraCollide(target, desired, out) < 0.1);
+  assert.ok((out.x - wall.x) * fx + (out.z - wall.z) * fz >= -1e-6, "not inside the building");
+});
+
+test("props: a boom through a lamp head or a tree canopy is pulled in front of it; under a canopy the boom stops below it", async () => {
+  const { TOWN_PROPS } = await import("../../shared/town");
+  const out = { x: 0, y: 0, z: 0 };
+  const lamp = TOWN_PROPS.find((p) => p.kind === "lamp")!;
+  // a boom at head height that sweeps round the pole at 5 m: one of the eight directions passes through the head
+  let hit = 0;
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2, from = { x: lamp.x + Math.sin(a) * 4, y: 5.1, z: lamp.z + Math.cos(a) * 4 };
+    if (cameraCollide(from, { x: lamp.x - Math.sin(a) * 4, y: 5.1, z: lamp.z - Math.cos(a) * 4 }, out) < 0.6) hit++;
+  }
+  assert.ok(hit >= 1, `lamp hits ${hit}`);
+  const tree = TOWN_PROPS.find((p) => p.kind === "tree")!;
+  const k = cameraCollide({ x: tree.x, y: 1.5, z: tree.z + 0.6 }, { x: tree.x, y: 6.5 * tree.s, z: tree.z + 0.6 }, out);
+  assert.ok(k < 0.3 && out.y < 1.8 * tree.s, `under the canopy: kept ${k.toFixed(2)}, y ${out.y.toFixed(2)}`);
 });
