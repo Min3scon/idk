@@ -297,8 +297,9 @@ function cabinCamera(dt: number, p: Pose) {
     // look out of the windscreen from the seat, free to glance about (kept within a half turn of straight ahead)
     const off = Math.atan2(Math.sin(yawL - Math.PI), Math.cos(yawL - Math.PI)), lim = 1.4;
     if (Math.abs(off) > lim) cam.yaw -= (off - Math.sign(off) * lim);
-    const yl = cam.yaw - p.ry, pitch = Math.max(-0.3, Math.min(cam.pitch - 0.25, 0.4)), s = RV_PASSENGER_SEAT;
-    _a.set(s.x, RV_SIT_Y + 1.3, s.z - 0.05);
+    // eye leaned forward and level: the windscreen fills the view, not the dark dashboard (Z10)
+    const yl = cam.yaw - p.ry, pitch = Math.max(-0.3, Math.min(cam.pitch - 0.35, 0.4)), s = RV_PASSENGER_SEAT;
+    _a.set(s.x, RV_SIT_Y + 1.35, s.z + 0.3);
     _b.set(_a.x - Math.sin(yl) * Math.cos(pitch), _a.y - Math.sin(pitch), _a.z - Math.cos(yl) * Math.cos(pitch));
     ctx.myAvatar.root.visible = false;
   } else {
@@ -559,8 +560,9 @@ export const roverSystem: System = {
       leaveCabin();
       me.x = m.x; me.z = m.z; me.vx = me.vz = 0; me.ry = m.ry;
       // Outside you face away from the van, so a camera behind you would sit in its body (Q1 bug 2): it stands out in
-      // front, a little to the side, looking back at you and the door.
-      cam.yaw = m.ry + 0.6;
+      // front, a little to the side, looking back at you and the door; towards the van's back, so a van you jumped
+      // out of drives away from the lens, never through it (Z10)
+      cam.yaw = m.ry - 0.6;
       cam.pitch = Math.max(cam.pitch, 0.2);
       cam.snap = true;
       dip();
