@@ -4,7 +4,8 @@
 // to the crew instead of at a Rover parked kilometres away. Host rules only; the client is src/game/systems/crew.ts.
 
 import { BODY_EMOTES, type ClientMsg, type EmoteId, type ServerMsg } from "../protocol";
-import { RV_IN } from "../rv";
+import { RV_IN, RV_SHELL } from "../rv";
+import { TOWN_BOUNDS } from "../town";
 import { num, quant, strip, type Player, type RoomApi, type RoomModule } from "./module";
 import type { CarsModule } from "./cars";
 import type { CombatModule } from "./combat";
@@ -26,6 +27,8 @@ export const HIGH_FIVE_R = 4, HIGH_FIVE_MS = 2500;
 export const HELP_R = 2.2;
 /** A late joiner lands beside a crewmate when the crew is this far from the Rover. */
 export const FAR_FROM_RV = 60;
+/** A host move's "where everyone was" is used only this soon after it was taken (ms). */
+export const BACK_MS = 120_000;
 
 /** The bonus for the earner and the cut for each lookout (0 with nobody near). */
 export function crewCut(cash: number, near: number): { bonus: number; cut: number } {
@@ -65,6 +68,11 @@ export class CrewModule implements RoomModule {
   private fresh = new Set<string>();
   /** Dropped (disconnected) while riding in the Rover. */
   private riders = new Set<string>();
+  /** Host moved (Z15): where each player was a moment before (the old host's last snapshot, by id): a world spot, or
+   *  car-local in the Rover (rv). They come back exactly there, inside or outside it. */
+  private back = new Map<string, { x: number; z: number; rv: boolean }>();
+  /** Riders to put back at their own spot in the cabin (else RV_IN). */
+  private cabinAt = new Map<string, { x: number; z: number; ry: number }>();
 
   init(api: RoomApi) {
     this.api = api;
@@ -122,6 +130,13 @@ export class CrewModule implements RoomModule {
     if (this.api.mod<EconomyModule>("economy")?.phase !== "playing") return;
     const rv = this.api.mod<CarsModule>("cars")?.rv();
     if (!rv) return;
+    const b = this.back.get(p.id);
+    if (b) { // a host move: the crew was here all along, so the spot beats the line-up, home and save spots (homes.ts)
+      this.back.delete(p.id);
+      if (!b.rv) Object.assign(p, { x: b.x, z: b.z, lastMoveAt: this.api.now() });
+      else if (!rv.wreck) { Object.assign(p, { x: rv.x, z: rv.z }); this.cabinAt.set(p.id, { x: b.x, z: b.z, ry: 0 }); this.toBoard.push(p.id); }
+      return;
+    }
     const mates = [...this.api.players()].filter((q) => q.connected && q !== p);
     if (!mates.length) return;
     if (Math.hypot(p.x - rv.x, p.z - rv.z) > 15) return; // homes put them back where they were (a reload / new host)
@@ -134,6 +149,19 @@ export class CrewModule implements RoomModule {
     p.z = q.z + Math.cos(side) * 1.4 * (n % 2 ? 1 : -1);
     p.ry = q.ry;
     p.lastMoveAt = this.api.now();
+  }
+
+  /** Untrusted (a crewmate's snapshot, src/net/migrate.ts takeSnapshot): { at: { id: [x, z, rv] }, t }. Only a fresh
+   *  one counts (a "Continue crew" save days later puts nobody back on old spots). */
+  restoreRun(data: unknown) {
+    const d = data as { at?: unknown; t?: unknown } | null;
+    if (!d || typeof d !== "object" || !num(d.t) || Math.abs(this.api.now() - d.t) > BACK_MS || !d.at || typeof d.at !== "object") return;
+    const W = TOWN_BOUNDS, S = RV_SHELL;
+    for (const [id, v] of Object.entries(d.at).slice(0, 16)) {
+      if (!/^p\d{1,6}$/.test(id) || !Array.isArray(v) || !num(v[0]) || !num(v[1])) continue;
+      const rv = v[2] === 1, B = rv ? S : W;
+      this.back.set(id, { x: Math.max(B.minX, Math.min(B.maxX, v[0])), z: Math.max(B.minZ, Math.min(B.maxZ, v[1])), rv });
+    }
   }
 
   /** Someone is at the Rover's wheel: a (re)joiner belongs inside it, not on the road it left. */
@@ -155,8 +183,9 @@ export class CrewModule implements RoomModule {
     if (this.toBoard.length) {
       const lobby = this.api.mod<LobbyModule>("lobby");
       for (const id of this.toBoard.splice(0)) {
-        const p = this.api.player(id);
-        if (p?.connected && !p.inCar) lobby.board(p, RV_IN);
+        const p = this.api.player(id), at = this.cabinAt.get(id) ?? RV_IN;
+        this.cabinAt.delete(id);
+        if (p?.connected && !p.inCar) lobby.board(p, at);
       }
     }
     for (const [id, at] of this.hand) if (now - at > HIGH_FIVE_MS) this.hand.delete(id);

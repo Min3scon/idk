@@ -35,6 +35,11 @@ export interface RunSnapshot {
 /** Snapshots older than this are ignored (e.g. the tab comes back to the code much later). */
 export const SNAPSHOT_MAX_AGE_MS = 10 * 60_000;
 
+const r2 = (v: number) => Math.round(v * 100) / 100;
+/** Connected players' spots by id: [x, z, 1 = car-local inside the Rover]. */
+const spots = (st: RoomState) =>
+  Object.fromEntries(st.players.filter((p) => p.connected).map((p) => [p.id, [r2(p.x), r2(p.z), (p as { rv?: 1 }).rv ? 1 : 0]]));
+
 export function takeSnapshot(st: RoomState, serverNow: number, localNow: number): RunSnapshot {
   return {
     v: 1,
@@ -50,8 +55,9 @@ export function takeSnapshot(st: RoomState, serverNow: number, localNow: number)
     endReason: st.endReason,
     savings: typeof (st as { savings?: unknown }).savings === "number" ? (st as { savings: number }).savings : 0,
     savedAt: localNow,
-    // The clock's saved game time is as old as the last state message: take it fresh from serverNow.
-    ...(st.saved ? { modules: { ...st.saved, ...(st.clock ? { clock: { elapsed: serverNow - st.clock.epoch, dayMs: st.clock.dayMs } } : {}) } } : {}),
+    // The clock's saved game time is as old as the last state message: take it fresh from serverNow. So are the
+    // module saves' spots: crew.at is where everyone is now (snapshots), in the Rover (rv 1, car-local) or out (Z15).
+    ...(st.saved ? { modules: { ...st.saved, crew: { at: spots(st), t: serverNow }, ...(st.clock ? { clock: { elapsed: serverNow - st.clock.epoch, dayMs: st.clock.dayMs } } : {}) } } : {}),
   };
 }
 

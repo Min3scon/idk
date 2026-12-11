@@ -404,7 +404,7 @@ function makeNet() {
         if (!st) return;
         for (const s of msg.players) {
           const p = st.players.find((q) => q.id === s.id);
-          if (p) Object.assign(p, { x: s.x, z: s.z, ry: s.ry, anim: s.anim });
+          if (p) Object.assign(p, { x: s.x, z: s.z, ry: s.ry, anim: s.anim, rv: s.rv }); // rv: car-local in the Rover (migrate.ts)
         }
         return;
       }
