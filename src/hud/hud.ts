@@ -524,6 +524,7 @@ function build(ctx: GameCtx) {
       }
       left.classList.toggle("off", hudFlags.off || hudFlags.selfie || hudFlags.overlay || hidden);
       if (sub.classList.contains("on") && now > subUntil) sub.classList.remove("on");
+      if (lastDeltaAt && now - lastDeltaAt > 2200) { delta.classList.remove("on"); lastDeltaAt = 0; } // also while the HUD is hidden
       if (!net) return;
       reconnect.classList.toggle("on", net.status === "reconnecting");
       objective.classList.toggle("on", !!objText && !hidden);
@@ -549,7 +550,6 @@ function build(ctx: GameCtx) {
       const diff = cashNow - shownCash;
       shownCash = Math.abs(diff) < 1 ? cashNow : shownCash + diff * Math.min(1, dt * 7) + Math.sign(diff);
       setText(cash, formatMoney(shownCash));
-      if (lastDeltaAt && now - lastDeltaAt > 2200) { delta.classList.remove("on"); lastDeltaAt = 0; }
       setText(bank, formatMoney(s.crewBank ?? 0));
       const debtShow = s.debt > 0 ? "" : "none";
       if (debtRow.style.display !== debtShow) debtRow.style.display = debtShow;

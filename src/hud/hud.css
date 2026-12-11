@@ -34,8 +34,8 @@
 .hm-stars.search svg.on { animation: hm-flash 0.6s steps(2, jump-none) infinite; }
 @keyframes hm-flash { from { color: var(--mustard); } to { color: var(--cream); } }
 .hm-cash { font: 400 var(--t-l)/1.05 var(--display, "Bowlby One", sans-serif); color: var(--mustard); display: flex; align-items: baseline; gap: 10px; }
-.hm-delta { font: 900 var(--t-s)/1 var(--body); opacity: 0; transition: opacity 0.2s ease-out; }
-.hm-delta.on { opacity: 1; transition: none; }
+.hm-delta { font: 900 var(--t-s)/1 var(--body); opacity: 0; visibility: hidden; transition: opacity 0.2s ease-out, visibility 0.2s; } /* hidden, not just see-through: "-$248" stayed in the page text for hours (Q4 R27) */
+.hm-delta.on { opacity: 1; visibility: visible; transition: none; }
 .hm-delta.up { color: var(--mint); }
 .hm-delta.down { color: var(--pink); }
 .hm-line { font-size: var(--t-s); display: flex; gap: 6px; }
