@@ -3,6 +3,14 @@
 Newest first. Each: what, why, what else was considered. Made overnight on 2026-12-09 while Jack
 slept; he was asked these in chat with these defaults.
 
+## 0030 Q7 leftovers (ticket Z15)
+- 2026-12-11: traffic never runs over a player standing still: drivers look for players as far ahead as reacting and braking takes at their speed, an angry driver honks longer then goes round (nobody "shoves through" a person), and the 500 ms reaction only applies to someone moving into the road (stepping out in front of a car still gets you hit).
+- 2026-12-11: host crash: a client whose host is silent 4 s checks the WebRTC link and asks the matchmaking server whether the room id is still held; a crashed host is dropped then, a hung one keeps the 20 s grace. A second welcome on the same connection (host move, reconnect) shows no newcomer card, recap or Sal line; only the page's first welcome does (a new joiner or the reloader).
+- 2026-12-11: after a host move everyone goes back to exactly where they were (from the live snapshots, in the Rover or out), not their home, the line-up or the save's spot.
+- 2026-12-11: E anywhere beside the parked Rover walks you in; E never takes its wheel (F does).
+- 2026-12-11: first person in the Rover hides crewmates within 1.6 m of the lens; on foot, a crewmate the camera is inside is hidden that frame, and stepping out into the crew pitches the camera over their heads.
+- 2026-12-11: stars set by the debug cheat pay no getaway bonus.
+
 ## 0029 Q4/Q5 playtest logic (ticket Z11)
 - 2026-12-11: a player's knockout ends in one place (ScuffleModule.wake, which tells every client); busted, wasted and time-up all go through it.
 - 2026-12-11: riding in the walk-in Rover counts as inside a vehicle (inVehicle()): no run-overs, punches, shots, tasers, cuffs or curfew stops reach riders.
