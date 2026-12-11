@@ -425,3 +425,20 @@ test("a crew stepping out of the Rover together lands side by side, not on one p
   for (const p of at) assert.ok(clearOfRv(s.rv(), p.x, p.z), "clear of the van");
   for (let i = 0; i < at.length; i++) for (let j = i + 1; j < at.length; j++) assert.ok(Math.hypot(at[i].x - at[j].x, at[i].z - at[j].z) >= 0.8, `${i} and ${j} apart`);
 });
+
+test("reload: a car a crewmate was driving (stolen, even a cop car) comes back parked where they left it (Z18)", () => {
+  const s = setup();
+  const a = s.room.join("s", join("Al"))!;
+  s.room.handle(a, { t: "start" });
+  const cars = (s.room as unknown as { modules: { name: string; spawn?(m: string, c: string, x: number, z: number, ry: number, o: string, d: string | null): unknown }[] }).modules.find((m) => m.name === "cars")!;
+  cars.spawn!("police", carSpec("police")!.colors[0], 100, 60, 0.5, "world", a);
+  cars.spawn!("sedan", "#ffffff", 120, 60, 0, "world", null); // nobody's: it goes with the traffic
+  const r = setup();
+  r.room.restoreRun(JSON.parse(JSON.stringify(s.room.save())));
+  const back = r.room.fullState().cars.filter((c) => c.id !== RV_ID);
+  assert.deepEqual(back.map((c) => [c.model, c.x, c.z, c.driver ?? null, c.owner]), [["police", 100, 60, null, "world"]]);
+  const j = setup();
+  j.room.restoreRun({ cars: { driven: [{ model: "rv", x: 0, z: 0, ry: 0 }, { model: "nope", x: 0, z: 0, ry: 0 }, ...Array.from({ length: 30 }, () => ({ model: "sedan", x: 1e9, z: 0, ry: 0 }))] } });
+  const js = j.room.fullState().cars.filter((c) => c.id !== RV_ID);
+  assert.ok(js.length > 0 && js.length < 30 && js.every((c) => c.model === "sedan" && c.x <= TOWN_BOUNDS.maxX), "junk dropped, capped, in bounds");
+});

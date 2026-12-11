@@ -128,12 +128,14 @@ export class CarsModule implements RoomModule {
   /** Reload / host migration: the Rover where the crew left it (heading, hp, wreck) and the dealership cars. */
   saveRun() {
     const keep = (c: Car) => ({ model: c.model, color: c.color, x: c.x, z: c.z, ry: c.ry, hp: c.hp, wreck: !!c.wreck });
-    return { rv: keep(this.rv()), bought: [...this.cars.values()].filter((c) => c.bought).map(keep) };
+    const all = [...this.cars.values()];
+    // driven: a crewmate's stolen car (a cop car too) comes back parked where they left it, not gone (Z18)
+    return { rv: keep(this.rv()), bought: all.filter((c) => c.bought).map(keep), driven: all.filter((c) => !c.bought && c.id !== RV_ID && c.driver && !c.driver.startsWith("n:")).map(keep) };
   }
 
   /** Untrusted (sessionStorage / a crewmate's save): bad numbers, unknown or unbuyable models are dropped. Nobody is in a car after. */
   restoreRun(data: unknown) {
-    const d = (data && typeof data === "object" ? data : {}) as { rv?: unknown; bought?: unknown };
+    const d = (data && typeof data === "object" ? data : {}) as { rv?: unknown; bought?: unknown; driven?: unknown };
     const now = this.api.now(), B = TOWN_BOUNDS;
     const put = (car: Car, v: unknown, maxHp: number) => {
       const o = v as Partial<Record<keyof CarState, unknown>> | null;
@@ -150,6 +152,14 @@ export class CarsModule implements RoomModule {
       const car = this.add({ model: spec.model, color: spec.colors.includes(color) ? color : spec.colors[0], x: 0, z: 0, ry: 0, driver: null, passengers: [], owner: "crew", bought: true, speed: 0, lastMoveAt: now });
       if (!put(car, v, CAR_HP)) this.cars.delete(car.id);
       else if (!car.wreck && car.hp === CAR_HP) delete car.hp; // as bought: a full bar
+    }
+    for (const v of Array.isArray(d.driven) ? d.driven.slice(0, MAX_CARS) : []) {
+      const spec = carSpec(String((v as { model?: unknown } | null)?.model));
+      if (!spec || spec.model === "rv" || this.cars.size >= MAX_CARS) continue;
+      const color = String((v as { color?: unknown }).color);
+      const car = this.add({ model: spec.model, color: spec.colors.includes(color) ? color : spec.colors[0], x: 0, z: 0, ry: 0, driver: null, passengers: [], owner: "world", speed: 0, lastMoveAt: now });
+      if (!put(car, v, spec.hp)) this.cars.delete(car.id);
+      else if (!car.wreck && car.hp === spec.hp) delete car.hp;
     }
   }
 
