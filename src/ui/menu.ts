@@ -277,7 +277,7 @@ const ACTION_LABELS: Record<Action, string> = {
   moveForward: "Move forward", moveBack: "Move back", moveLeft: "Move left", moveRight: "Move right", sprint: "Sprint", jump: "Jump",
   interact: "Interact", enterVehicle: "Enter / exit vehicle", attack: "Attack", aim: "Aim", reload: "Reload", backpack: "Backpack",
   emoteWheel: "Emote wheel", map: "Map", phone: "Phone", horn: "Horn", handbrake: "Handbrake", handsUp: "Hands up", lookBehind: "Look behind",
-  chat: "Chat", pause: "Pause", grab: "Pick up / throw", shove: "Shove", sneak: "Sneak (pickpocket)",
+  chat: "Chat", pause: "Pause", grab: "Pick up / throw", shove: "Shove", sneak: "Sneak (pickpocket)", ping: "Ping for the crew",
 };
 
 export function openSettings(root: HTMLElement, opts: { onClose(): void }): Close {

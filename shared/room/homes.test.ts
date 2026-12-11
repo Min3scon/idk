@@ -309,7 +309,8 @@ test("a reload or a new host puts you outside your home, else where you last sto
   const ann = t.join("Ann", "a"), ben = t.join("Ben", "b"), cat = t.join("Cat", "c");
   assert.ok(Math.hypot(ann.p.x - s.l.door.x, ann.p.z - s.l.door.z) < 4, "Ann at her front door");
   assert.deepEqual([ben.p.x, ben.p.z], [RV_SPOT.x + 60, RV_SPOT.z + 20]);
-  assert.ok(Math.hypot(cat.p.x - RV_SPOT.x, cat.p.z - RV_SPOT.z) < 30, "Cat at the camp");
+  // CO1: Cat has no saved spot and nobody is at the camp (Ben is 63 m off it): she lands beside the host instead
+  assert.ok(Math.hypot(cat.p.x - ann.p.x, cat.p.z - ann.p.z) < 3, "Cat with the crew");
   // junk in the save is ignored
   const j = setup();
   j.room.restoreRun({ economy: { phase: "playing" }, homes: { where: { x: ["a", 1], y: [1e9, 0] } } });

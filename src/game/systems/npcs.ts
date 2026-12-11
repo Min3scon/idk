@@ -111,6 +111,20 @@ export function npcOnRay(ox: number, oz: number, dx: number, dz: number, maxT: n
   return found ? ray : null;
 }
 
+/** CO1 pings: the networked NPC nearest the camera's line (o + t*dir, dir unit) within maxD m: about 3 degrees, or
+ *  0.8 m off the line up close; aimed at the chest. */
+export function npcInSight(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxD: number): string | null {
+  let best: string | null = null, bestOff = Infinity;
+  for (const [id, v] of views) {
+    if (!v.av || v.info.mood === "dead") continue;
+    const p = v.av.root.position, x = p.x - ox, y = p.y + 1.1 - oy, z = p.z - oz, t = x * dx + y * dy + z * dz;
+    if (t < 1 || t > maxD) continue;
+    const off = Math.hypot(x - dx * t, y - dy * t, z - dz * t) / Math.max(0.8, t * 0.05);
+    if (off < 1 && off < bestOff) { bestOff = off; best = id; }
+  }
+  return best;
+}
+
 export interface NpcTarget { id: string | null; local: number; d: number; dx: number; dz: number }
 const tgt: NpcTarget = { id: null, local: -1, d: 0, dx: 0, dz: 0 };
 const inFront = (dx: number, dz: number, d: number, fx: number, fz: number) => d <= 0.9 || (dx * fx + dz * fz) / d >= 0.2;

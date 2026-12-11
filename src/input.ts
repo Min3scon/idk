@@ -8,7 +8,7 @@ const RADIUS = 56;
 /** Everything gameplay asks the controls for. "move" is the four move* actions, read with axis(). */
 export const ACTIONS = [
   "moveForward", "moveBack", "moveLeft", "moveRight", "sprint", "jump", "interact", "enterVehicle", "attack", "aim",
-  "reload", "backpack", "emoteWheel", "map", "phone", "horn", "handbrake", "handsUp", "lookBehind", "chat", "pause", "grab", "shove", "sneak",
+  "reload", "backpack", "emoteWheel", "map", "phone", "horn", "handbrake", "handsUp", "lookBehind", "chat", "pause", "grab", "shove", "sneak", "ping",
 ] as const;
 export type Action = (typeof ACTIONS)[number];
 export type Bindings = Record<Action, string[]>;
@@ -39,6 +39,7 @@ export const DEFAULT_BINDINGS: Bindings = {
   grab: ["KeyG"],
   shove: ["KeyV"],
   sneak: ["KeyC"], // ROB1: tiptoe up behind someone to pick their pockets
+  ping: ["KeyZ", "Mouse1"], // CO1: mark a spot, a cop, a customer or a car for the crew (middle mouse too)
 };
 
 /** Held keys -> actions. DOM-free so it runs under node:test; Input feeds it real events. */

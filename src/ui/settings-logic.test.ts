@@ -17,7 +17,7 @@ test("a second slot can be added to an action with one key", () => {
 
 test("conflicts name the other actions already on that key", () => {
   assert.deepEqual(conflicts(DEFAULT_BINDINGS, "sprint", "KeyE"), ["interact"]);
-  assert.deepEqual(conflicts(DEFAULT_BINDINGS, "sprint", "KeyZ"), []);
+  assert.deepEqual(conflicts(DEFAULT_BINDINGS, "sprint", "KeyN"), []); // Z is ping (CO1)
   assert.deepEqual(conflicts(DEFAULT_BINDINGS, "sprint", "ShiftLeft"), [], "own key is no conflict");
 });
 
