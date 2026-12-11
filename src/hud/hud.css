@@ -274,9 +274,9 @@ body { --prompt-y: calc(clamp(46px, 3.4vw, 66px) + 54px); }
 .hm-health.low .fill { animation: hm-low 1s ease-in-out infinite; }
 @keyframes hm-low { 50% { background: #ff7a7a; } }
 
-/* left column above the minimap + street name: feed then chat, clipped so it never reaches the stars */
+/* left column above the minimap + street name: feed then chat, clipped so it never reaches the goal card or the stars */
 .hm-left {
-  position: absolute; left: 20px; bottom: 278px; width: min(340px, 30vw); max-height: calc(100vh - 278px - 110px); overflow: hidden;
+  position: absolute; left: 20px; bottom: 278px; width: min(340px, 30vw); max-height: calc(100vh - 278px - 190px); overflow: hidden; /* 190: clear of the chapter goal card top left */
   display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; transition: opacity 0.2s ease-out;
 }
 .hm-left.off { opacity: 0; visibility: hidden; }
