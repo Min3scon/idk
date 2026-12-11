@@ -3,6 +3,7 @@
 // and poof away after 8 s (no blood). Punching an ambient pedestrian promotes them (npc_promote); "panic"
 // makes my local crowd run. combat.ts asks npcTarget() / punchNpc() when throwing a punch.
 
+import type { Object3D } from "three";
 import type { Anim, Look, ServerMsg } from "../../../shared/protocol";
 import { rayCircle } from "../../../shared/combat/weapons";
 import type { NpcState } from "../../../shared/npc/sim";
@@ -72,6 +73,8 @@ export function npcToRob(x: number, z: number, fx: number, fz: number, r: number
   return found ? robT : null;
 }
 const robT = { id: "", name: "", kind: "", ko: false };
+/** Z13: every NPC avatar in the scene (world.ts hides the ones inside the casino the camera can't see). */
+export function eachNpcAvatar(f: (root: Object3D) => void) { for (const v of views.values()) if (v.av) f(v.av.root); }
 /** A networked NPC's kind ("ped", "cop"...), if I have them. */
 export const npcKind = (id: string) => views.get(id)?.info.kind;
 const pos = { x: 0, z: 0, ry: 0 };

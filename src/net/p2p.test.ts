@@ -1,7 +1,7 @@
 // P2P host/client logic over an in-memory transport (no WebRTC): two Nets must share one Room.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { connectP2P, joiner, PEER_PREFIX, splitMessage, type KV, type P2PConn, type P2PTransport } from "./p2p";
+import { connectP2P, joiner, PEER_PREFIX, splitMessage, type KV, type P2PConn, type P2PTiming, type P2PTransport } from "./p2p";
 import type { Room } from "../../shared/room";
 import type { Look } from "../../shared/protocol";
 import type { Net } from "./types";
@@ -17,16 +17,17 @@ async function until(f: () => boolean, ms = 2000) {
 }
 
 /** A fake signalling "server": ids -> listeners. Channels deliver JSON copies asynchronously, in order. */
+type FakeConn = P2PConn & { freeze(): void };
 function fakeNetwork() {
-  const listeners = new Map<string, (c: P2PConn) => void>();
+  const listeners = new Map<string, (c: FakeConn) => void>();
   const held = new Set<string>();
   /** Every successful claim of an id, in order (to check there was never more than one room). */
   const claims: string[] = [];
-  const pair = (): [P2PConn, P2PConn] => {
+  const pair = () => {
     const mk = () => ({ data: [] as ((d: unknown) => void)[], close: [] as (() => void)[], closed: false });
     const a = mk();
     const b = mk();
-    const end = (me: ReturnType<typeof mk>, other: ReturnType<typeof mk>): P2PConn => ({
+    const end = (me: ReturnType<typeof mk>, other: ReturnType<typeof mk>): FakeConn => ({
       send: (d) => {
         if (me.closed) return;
         const copy = JSON.parse(JSON.stringify(d));
@@ -35,19 +36,23 @@ function fakeNetwork() {
       onData: (cb) => void me.data.push(cb),
       onClose: (cb) => void me.close.push(cb),
       close: () => {
+        if (me.closed) return; // closed, or frozen: a dead tab can't tell anyone
         for (const s of [me, other]) {
           if (s.closed) continue;
           s.closed = true;
           setTimeout(() => s.close.forEach((f) => f()), 0);
         }
       },
+      // The tab vanished without a close event (crash, killed browser): nothing in or out, nobody told.
+      freeze: () => void (me.closed = true),
     });
-    return [end(a, b), end(b, a)];
+    return [end(a, b), end(b, a)] as const;
   };
-  /** One browser tab. kill() = the tab closes; holdMs = PeerJS keeps its id reserved that long afterwards. */
-  const transport = (): P2PTransport & { kill(holdMs?: number): void } => {
+  /** One browser tab. kill() = the tab closes; holdMs = PeerJS keeps its id reserved that long afterwards.
+   *  freeze() = the tab dies and its channels just go silent (no close event on the other end). */
+  const transport = (): P2PTransport & { kill(holdMs?: number): void; freeze(): void } => {
     const mine: string[] = [];
-    const open: P2PConn[] = [];
+    const open: FakeConn[] = [];
     let dead = false;
     const gone = () => new Error("tab closed");
     return {
@@ -79,6 +84,11 @@ function fakeNetwork() {
           }
         }
         for (const c of open) c.close();
+      },
+      freeze() {
+        dead = true;
+        for (const id of mine) listeners.delete(id);
+        for (const c of open) c.freeze();
       },
     };
   };
@@ -163,7 +173,7 @@ const tabStorage = (): KV => {
 };
 
 /** A tab: its own transport (= one page load) and its own sessionStorage. */
-function tab(world: ReturnType<typeof fakeNetwork>, code: string, name: string, storage = tabStorage(), timing: Partial<typeof fast> = {}) {
+function tab(world: ReturnType<typeof fakeNetwork>, code: string, name: string, storage = tabStorage(), timing: Partial<P2PTiming> = {}) {
   const t = world.transport();
   const modes: string[] = [];
   let room: Room | null = null;
@@ -376,6 +386,48 @@ test("money survives: both tabs reload at once, and an old host who left comes b
   const back = await tab(world, "BTH1", host === A2 ? "Alice" : "Bob", host.storage).open();
   await oneRoom([otherNet, back], 2);
   assert.deepEqual([myCash(back), myCash(otherNet)], host === A2 ? [887, 987] : [987, 887]);
+});
+
+// ---- keepalive (PeerJS often fires no "close" when a tab closes or crashes) ----
+
+const hb = { pingMs: 20, deadMs: 200 };
+
+test("keepalive: a tab that dies silently is dropped and its slot frees for a new friend; quiet players stay in", async () => {
+  const world = fakeNetwork();
+  const ts = Array.from({ length: 8 }, () => world.transport());
+  const nets: Net[] = [];
+  for (const t of ts) nets.push(await connectP2P("GHST", profile("P" + nets.length), { transport: t, timing: hb }));
+  await until(() => nets.every((n) => n.state.players.filter((p) => p.connected).length === 8));
+  await wait(3 * hb.deadMs); // nobody sends game messages: the pings alone keep everyone in
+  assert.ok(nets.every((n) => n.state.players.length === 8 && n.state.players.every((p) => p.connected)));
+
+  const t0 = Date.now(), gone = nets[7].myId;
+  ts[7].freeze();
+  await until(() => nets.slice(0, 7).every((n) => n.state.players.find((p) => p.id === gone)?.connected === false));
+  assert.ok(Date.now() - t0 >= hb.deadMs - hb.pingMs, "not dropped before the timeout");
+  const late = await connectP2P("GHST", profile("Late"), { transport: world.transport(), timing: hb });
+  await until(() => nets[0].state.players.some((p) => p.id === late.myId && p.connected));
+  assert.equal(nets[0].state.players.filter((p) => p.connected).length, 8);
+});
+
+test("keepalive: a host that dies silently is noticed; the crew elects a new host and keeps the run", async () => {
+  const world = fakeNetwork();
+  const tabs = ["Ann", "Ben", "Cy"].map((nm) => tab(world, "SILT", nm, undefined, hb));
+  const nets: Net[] = [];
+  for (const t of tabs) nets.push(await t.open());
+  const [a, b, c] = nets;
+  await oneRoom(nets, 3);
+  await startRunWithMoney(tabs[0], a, [b, c], 555);
+  await wait(60);
+
+  tabs[0].t.freeze();
+  await until(() => b.status === "reconnecting" || tabs[1].modes.includes("p2p-host"));
+  await oneRoom([b, c], 2);
+  assert.equal(b.state.hostId, b.myId);
+  for (const n of [b, c]) {
+    assert.equal(myCash(n), 555);
+    assert.equal(n.state.phase, "playing");
+  }
 });
 
 test("messages over PeerJS's 16 KB JSON limit go in parts and come back whole; small ones go as they are", () => {

@@ -70,10 +70,10 @@ body:has(.tp-panel, .mp-panel, .hp-panel, .pk-panel, .ll-screen) #jump { display
 
 #challenge-hud { position: fixed; inset: 0; pointer-events: none; display: none; z-index: 6; }
 #challenge-hud.on { display: block; }
-.ll-offline { max-width: 520px; font: 700 17px/1.5 var(--body); color: var(--ink); background: var(--cream); padding: 22px 26px; border: var(--line); border-radius: 6px; box-shadow: 6px 6px 0 var(--ink); }
+.ll-offline { max-width: min(520px, calc(100vw - 32px)); text-shadow: none; font: 700 17px/1.5 var(--body); color: var(--ink); background: var(--cream); padding: 22px 26px; border: var(--line); border-radius: 6px; box-shadow: 6px 6px 0 var(--ink); }
 .ll-offline b { font: 400 24px var(--display); color: var(--burgundy); }
 .ll-offline code { background: var(--paper); border: 2px solid var(--ink); padding: 0 6px; border-radius: 3px; }
-.ll-offline button { margin-top: 14px; min-height: 48px; font: 400 18px var(--display); padding: 10px 22px; border-radius: 6px; border: var(--line); background: var(--mustard); color: var(--ink); cursor: pointer; box-shadow: var(--drop); }
+.ll-offline button { margin: 14px 10px 0 0; min-height: 48px; font: 400 18px var(--display); padding: 10px 22px; border-radius: 6px; border: var(--line); background: var(--mustard); color: var(--ink); cursor: pointer; box-shadow: var(--drop); }
 
 /* Challenge text: inline-styled in src/challenges/common.ts, so we override here. Bar sits under the wallet sign. */
 #challenge-hud > div { font-family: var(--body) !important; text-shadow: 2px 2px 0 var(--ink), -1px -1px 0 var(--ink), 1px -1px 0 var(--ink), -1px 1px 0 var(--ink) !important; }
