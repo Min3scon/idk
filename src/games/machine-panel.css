@@ -101,3 +101,10 @@
 .mp-cup.mp-lift { transform: translateY(-26px) rotate(-8deg); }
 .mp-ball { position: absolute; left: 22px; bottom: 2px; width: 20px; height: 20px; border-radius: 50%; background: #e8202f; border: 3px solid var(--ink); opacity: 0; }
 .mp-ball.mp-show { opacity: 1; }
+
+/* Short windows (960x540): taller box, smaller chips and Spin so the Spin button shows without scrolling (Z10) */
+@media (max-height: 640px) {
+  .mp-panel { max-height: 66vh; }
+  .mp-status { min-height: 24px; margin: 2px 0; } .mp-stage { min-height: 80px; } .mp-row { margin-top: 5px; }
+  .mp-chip { width: 42px; height: 42px; } .mp-big { font-size: 18px; min-height: 44px; }
+}
