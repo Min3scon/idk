@@ -60,12 +60,37 @@ test("someone standing in the road: the driver stops, honks, then goes round the
   assert.ok(!evs.some((e) => typeof e === "object"), "never hit them");
 });
 
-test("an angry driver honks, then shoves through and runs you over", () => {
+test("an angry driver leans on the horn longer, then goes round: never runs you over", () => {
   const g = straight(), c = car("grumpy");
   placeCar(c, g, 0, 0, 10);
-  const evs = drive(c, g, 12, { obs: [{ id: "p1", x: -3, z: 40, r: 0.4, person: true, player: true }] });
-  const hit = evs.findIndex((e) => !!e && typeof e === "object" && e.hit === "p1");
-  assert.ok(evs.indexOf("honk") >= 0 && evs.indexOf("push") > evs.indexOf("honk") && hit > evs.indexOf("push"), JSON.stringify(evs));
+  const evs = drive(c, g, 16, { obs: [{ id: "p1", x: -3, z: 40, r: 0.4, person: true, player: true }] });
+  assert.ok(evs.filter((e) => e === "honk").length >= 2 && evs.indexOf("around") > evs.indexOf("honk"), JSON.stringify(evs));
+  assert.ok(!evs.some((e) => typeof e === "object"), "never hit them");
+  assert.ok(c.z > 45, `went past, z ${c.z}`);
+});
+
+test("Z15: a player standing still in the lane is never run over, however fast the car comes (Q5 #9)", () => {
+  for (const [vmax, panic] of [[13, false], [13, true], [8, true]] as const) {
+    const g = straight(), c = makeCar(1, "sedan", "#fff", { look, name: "Gary", person: { job: "office", temper: "chill", armed: false, cash: 10 } }, vmax);
+    placeCar(c, g, 0, 0, 10);
+    drive(c, g, 5); // up to speed, well short of them
+    if (panic) c.panicUntil = 1e9; // gunfire nearby: flooring it
+    const me: Obstacle = { id: "p1", x: -3, z: c.z + 60, r: 0.4, person: true, player: true };
+    const evs = drive(c, g, 8, { obs: [me], t0: 5000 });
+    assert.ok(!evs.some((e) => typeof e === "object"), `vmax ${vmax} panic ${panic}: no hit ${JSON.stringify(evs)}`);
+    assert.ok(c.z < me.z, `stopped short, z ${c.z}`);
+  }
+});
+
+test("Z15: a player standing just round a corner is not run over by a turning car", () => {
+  const g = buildRoadGraph([{ ax: 0, az: -100, bx: 0, bz: 0, width: 12 }, { ax: 0, az: 0, bx: 100, bz: 0, width: 12 }]);
+  for (const sx of [3, 5, 7, 9, 12]) for (const sz of [-3, 3]) {
+    const c = makeCar(1, "sedan", "#fff", { look, name: "Gary", person: { job: "office", temper: "chill", armed: false, cash: 10 } }, 13);
+    placeCar(c, g, 0, g.nodes[g.edges[0].a].z < -50 ? 0 : 1, 30);
+    const me: Obstacle = { id: "p1", x: sx, z: sz, r: 0.4, person: true, player: true }; // in a lane just past the corner
+    const evs = drive(c, g, 14, { obs: [me] });
+    assert.ok(!evs.some((e) => typeof e === "object"), `at ${sx},${sz}: no hit ${JSON.stringify(evs)}`);
+  }
 });
 
 test("a crash knocks a traffic car off its lane; after the daze it eases back and drives on", () => {
@@ -96,7 +121,7 @@ test("V2: stepping out right in front of a moving car gets you run over; standin
   const g = straight(), c = car();
   placeCar(c, g, 0, 0, 10);
   drive(c, g, 5); // cruising at ~10 m/s up the right lane (x = -3)
-  const me: Obstacle = { id: "p1", x: -3, z: c.z + 6, r: 0.4, person: true, player: true };
+  const me: Obstacle = { id: "p1", x: -3, z: c.z + 6, r: 0.4, person: true, player: true, moving: true };
   const evs = drive(c, g, 2, { obs: [me], t0: 5000 });
   assert.ok(evs.some((e) => typeof e === "object" && e?.hit === "p1"), `hit: ${JSON.stringify(evs)}`);
   assert.equal(evs.filter((e) => typeof e === "object").length, 1, "once, not every tick");

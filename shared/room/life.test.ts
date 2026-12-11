@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { Room } from "../room";
 import type { ClientMsg, Look, ServerMsg } from "../protocol";
 import { LIFE_R, PEDS_PER_PLAYER, type LifeModule } from "./life";
-import { sMax } from "../npc/traffic";
+import { lane, sMax } from "../npc/traffic";
 import { TRAFFIC_PER_PLAYER, TRAFFIC_R, type TrafficModule } from "./traffic";
 import type { NpcsModule } from "./npcs";
 import type { CombatModule } from "./combat";
@@ -70,6 +70,22 @@ test("traffic stays near players, drives the lanes and honks at someone standing
   Object.assign(me, { x: c.x + c.fx * 9, z: c.z + c.fz * 9 }); // step into its lane
   s.advance(4000);
   assert.ok(s.sent.some((m) => m.to === s.a && m.msg.t === "traffic" && m.msg.ev === "honk" && m.msg.id === c.id), "honked at me");
+});
+
+test("Z15: four players standing still in the lanes for 90 s: cars stop, honk and go round, nobody is run over (Q5 #9)", () => {
+  const s = setup();
+  const combat = (s.room as unknown as { modules: { name: string }[] }).modules.find((m) => m.name === "combat") as CombatModule;
+  const real = combat.damage.bind(combat);
+  let hits = 0;
+  combat.damage = ((...a: Parameters<CombatModule["damage"]>) => { hits++; return real(...a); }) as CombatModule["damage"];
+  const g = s.traffic.g, mid = (e: number) => ({ x: (g.nodes[g.edges[e].a].x + g.nodes[g.edges[e].b].x) / 2, z: (g.nodes[g.edges[e].a].z + g.nodes[g.edges[e].b].z) / 2 });
+  const e = g.edges.map((_, i) => i).filter((i) => g.edges[i].len > 60).sort((p, q) => Math.hypot(mid(p).x - 300, mid(p).z - 300) - Math.hypot(mid(q).x - 300, mid(q).z - 300))[0];
+  const ids = [s.a, s.room.join("s2", join("Ben", "kb"))!, s.room.join("s3", join("Cat", "kc"))!, s.room.join("s4", join("Dan", "kd"))!];
+  const at = [[0, 0.5], [1, 0.5], [0, 0.75], [1, 0.25]] as const; // both lanes, two spots each
+  ids.forEach((id, i) => { const L = lane(g, e, at[i][0], g.edges[e].len * at[i][1]); Object.assign(s.players.get(id)!, { x: L.x, z: L.z }); });
+  s.advance(90_000);
+  assert.equal(hits, 0, "nobody standing still got hit");
+  assert.ok(s.sent.some((m) => m.msg.t === "traffic" && m.msg.ev === "honk"), "they honked");
 });
 
 test("carjacking a traffic car pulls out its real driver, who reacts and remembers you", () => {

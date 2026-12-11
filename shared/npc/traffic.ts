@@ -1,9 +1,10 @@
 // Traffic drivers (ticket N2), pure: the host runs these at 10 Hz (shared/room/traffic.ts) so every player sees
 // the same cars. Drivers keep to the right-hand lane, ease off before junctions, stop for red lights on the room
 // clock, indicate before they turn, queue behind cars, and when a person stands in front of them: wait, honk, then
-// go round through the other lane (an angry driver shoves through instead and runs you over; life.blockedDriver).
-// A player who steps out in front of a moving car is run over: drivers take REACT_MS to see you, and a car going
-// RUN_OVER_MIN+ whose front reaches you knocks you down (the host's combat hurts and ragdolls you on every screen).
+// go round through the other lane (an angry driver honks longer first; life.blockedDriver). Nobody drives through a
+// person. A player who steps out in front of a moving car is run over: drivers take REACT_MS to see someone moving
+// into the road, and a car going RUN_OVER_MIN+ whose front reaches you knocks you down (the host's combat hurts and
+// ragdolls you on every screen). Someone standing still is seen at once, far enough ahead to stop for (Z15).
 
 import { carSpec, RUN_OVER_MIN, type CarModel } from "../cars";
 import type { Look } from "../protocol";
@@ -35,17 +36,22 @@ export interface TCar {
   straight: boolean;
   /** When a player first stood in my path (0 = nobody), and when I last ran someone over. */
   sawAt: number; hitAt: number;
-  brake: boolean; stuck: number; honkAt: number; panicUntil: number; pushUntil: number; ghostUntil: number;
+  brake: boolean; stuck: number; honkAt: number; panicUntil: number; ghostUntil: number;
   /** Knocked by a crash: slides with (kvx, kvz) m/s until knockUntil, then eases back onto its lane. */
   knockUntil: number; kvx: number; kvz: number;
 }
 /** Something in the road: a person (player or pedestrian) or a car that isn't traffic. */
-export interface Obstacle { id: string; x: number; z: number; r: number; person: boolean; /** a player (only players get shoved / run over) */ player?: boolean }
-export type CarEvent = "honk" | "around" | "push" | { hit: string } | null;
+export interface Obstacle {
+  id: string; x: number; z: number; r: number; person: boolean;
+  /** a player (only players get run over); moving = walked or ran in the last moment (stepping out, not standing) */
+  player?: boolean; moving?: boolean;
+}
+export type CarEvent = "honk" | "around" | { hit: string } | null;
 
-export const PUSH_SPEED = 4;
-/** How long (ms) a driver takes to brake for a player in the road: step out closer than that and you're hit. */
+/** How long (ms) a driver takes to brake for a player moving into the road: step out closer than that and you're hit. */
 export const REACT_MS = 500;
+/** Braking (m/s²) drivers plan their stop with (they can brake at 9). */
+const PLAN_DECEL = 7;
 /** Mid-turn the heading sweeps over the corner's pavement: only people this close (m) ahead count. */
 const TURN_LOOK = 7;
 const LOOK = 16, lp = { x: 0, z: 0, fx: 0, fz: 0 };
@@ -67,7 +73,7 @@ export function makeCar(id: number, model: CarModel, color: string, driver: Driv
   return {
     id, model, color, len: carSpec(model)?.length ?? 4.2, driver, edge: 0, dir: 0, s: 0, turning: false, tu: 0, tLen: 1, nEdge: 0, nDir: 0,
     p0x: 0, p0z: 0, c1x: 0, c1z: 0, c2x: 0, c2z: 0, p1x: 0, p1z: 0, x: 0, z: 0, fx: 0, fz: 1, v: 0, vmax,
-    off: 0, offT: 0, aroundUntil: 0, next: -1, ind: 0, straight: false, sawAt: 0, hitAt: 0, brake: false, stuck: 0, honkAt: 0, panicUntil: 0, pushUntil: 0, ghostUntil: 0, knockUntil: 0, kvx: 0, kvz: 0,
+    off: 0, offT: 0, aroundUntil: 0, next: -1, ind: 0, straight: false, sawAt: 0, hitAt: 0, brake: false, stuck: 0, honkAt: 0, panicUntil: 0, ghostUntil: 0, knockUntil: 0, kvx: 0, kvz: 0,
   };
 }
 
@@ -127,7 +133,7 @@ function knocked(c: TCar, g: RoadGraph, dt: number, now: number) {
 /** One driver step. stage = lightStage(room clock). Returns what the host should broadcast or apply. */
 export function stepCar(c: TCar, g: RoadGraph, lights: Int16Array, stage: number, cars: Iterable<TCar>, obs: readonly Obstacle[], dt: number, now: number, rng: () => number): CarEvent {
   if (c.knockUntil > 0) { knocked(c, g, dt, now); return null; }
-  const panicking = now < c.panicUntil, pushing = now < c.pushUntil;
+  const panicking = now < c.panicUntil;
   const rx = -c.fz, rz = c.fx;
   let free = 1e9, person: Obstacle | null = null, ev: CarEvent = null;
   if (now >= c.ghostUntil) {
@@ -143,16 +149,17 @@ export function stepCar(c: TCar, g: RoadGraph, lights: Int16Array, stage: number
     }
   }
   let sawPlayer = false;
+  // players are looked for as far ahead as seeing, reacting and stopping takes at this speed
+  const far = LOOK + c.v * (REACT_MS / 1000 + c.v / (2 * PLAN_DECEL));
   for (const o of obs) {
-    const dx = o.x - c.x, dz = o.z - c.z;
-    if (dx > LOOK || dx < -LOOK || dz > LOOK || dz < -LOOK) continue;
+    const dx = o.x - c.x, dz = o.z - c.z, L = o.player ? far : LOOK;
+    if (dx > L || dx < -L || dz > L || dz < -L) continue;
     const al = dx * c.fx + dz * c.fz, lat = dx * rx + dz * rz, w = 1.1 + o.r;
     if (al <= 0 || lat > w || lat < -w || (c.turning && !c.straight && al > TURN_LOOK)) continue;
     const gap = al - c.len * 0.5 - 0.4 - o.r;
     // my front reached a player: run over (0.3 m slack: the host sees players a little late)
     if (o.player && c.v >= RUN_OVER_MIN && gap < -0.1 && Math.abs(lat) < (carSpec(c.model)?.width ?? 1.9) * 0.5 + o.r && now >= c.hitAt) { ev = { hit: o.id }; c.hitAt = now + 1000; }
-    if (pushing && o.person) { if (o.player && gap < 0.3 && c.v > 1) { ev = { hit: o.id }; c.pushUntil = 0; c.stuck = 0; } continue; } // shoving through
-    if (o.player) { sawPlayer = true; c.sawAt ||= now; if (now - c.sawAt < REACT_MS) continue; } // not seen you yet
+    if (o.player && o.moving) { sawPlayer = true; c.sawAt ||= now; if (now - c.sawAt < REACT_MS) continue; } // not seen you step out yet
     if (gap < free) { free = gap; person = o.person ? o : null; }
   }
   if (!sawPlayer) c.sawAt = 0;
@@ -168,8 +175,7 @@ export function stepCar(c: TCar, g: RoadGraph, lights: Int16Array, stage: number
     }
   }
   if (panicking) target = c.vmax * 1.8;
-  if (pushing) target = Math.min(target, PUSH_SPEED);
-  if (free < 1e8) target = Math.min(target, Math.max(0, (free - 1.8) * 1.4));
+  if (free < 1e8) target = Math.min(target, Math.max(0, (free - 1.8) * 1.4), Math.sqrt(2 * PLAN_DECEL * Math.max(0, free - 1.8)));
   const prevV = c.v;
   c.v = target > c.v ? Math.min(target, c.v + (panicking ? 7 : 3.2) * dt) : Math.max(target, c.v - 9 * dt);
   c.brake = c.v < prevV - 1e-4 || (c.v < 0.2 && target < 0.2);
@@ -180,7 +186,6 @@ export function stepCar(c: TCar, g: RoadGraph, lights: Int16Array, stage: number
       const a = blockedDriver(person.player ? c.driver.person.temper : "chill", c.stuck); // nobody shoves through a pedestrian NPC
       if (a === "honk" && now >= c.honkAt) { c.honkAt = now + 1500 + rng() * 1000; ev = "honk"; }
       else if (a === "around" && !c.turning && c.offT === 0) { c.offT = -g.edges[c.edge].width * 0.5; c.aroundUntil = now + 6000; ev = "around"; }
-      else if (a === "push") { c.pushUntil = now + 4000; c.stuck = 0; ev = "push"; }
     } else if (c.stuck > 1.5 && now >= c.honkAt) { c.honkAt = now + 3000 + rng() * 3000; ev = "honk"; }
     // behind a parked or crashed car: pull out round it first; squeezing through is the last resort below
     if (!person && c.stuck > 3 && !c.turning && c.offT === 0) { c.offT = -g.edges[c.edge].width * 0.5; c.aroundUntil = now + 6000; ev ??= "around"; }
@@ -211,5 +216,5 @@ export function stepCar(c: TCar, g: RoadGraph, lights: Int16Array, stage: number
   return ev;
 }
 
-/** Snapshot flags: 1 braking, 2 indicating left, 4 indicating right, 8 shoving through (angry). */
-export const carFlags = (c: TCar, now: number) => (c.brake ? 1 : 0) | (c.ind < 0 ? 2 : c.ind > 0 ? 4 : 0) | (now < c.pushUntil ? 8 : 0);
+/** Snapshot flags: 1 braking, 2 indicating left, 4 indicating right. */
+export const carFlags = (c: TCar) => (c.brake ? 1 : 0) | (c.ind < 0 ? 2 : c.ind > 0 ? 4 : 0);
