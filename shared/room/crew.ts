@@ -6,6 +6,7 @@
 import { BODY_EMOTES, type ClientMsg, type EmoteId, type ServerMsg } from "../protocol";
 import { RV_IN, RV_SHELL } from "../rv";
 import { TOWN_BOUNDS } from "../town";
+import { street } from "../interiors";
 import { num, quant, strip, type Player, type RoomApi, type RoomModule } from "./module";
 import type { CarsModule } from "./cars";
 import type { CombatModule } from "./combat";
@@ -161,8 +162,10 @@ export class CrewModule implements RoomModule {
     const W = TOWN_BOUNDS, S = RV_SHELL;
     for (const [id, v] of Object.entries(d.at).slice(0, 16)) {
       if (!/^p\d{1,6}$/.test(id) || !Array.isArray(v) || !num(v[0]) || !num(v[1])) continue;
-      const rv = v[2] === 1, B = rv ? S : W;
-      this.back.set(id, { x: Math.max(B.minX, Math.min(B.maxX, v[0])), z: Math.max(B.minZ, Math.min(B.maxZ, v[1])), rv });
+      // Z19: inside a building is its front door (a new host knows nothing of who was inside); clamping the far-off
+      // interior slot into the world put them out at sea behind the water walls.
+      const rv = v[2] === 1, B = rv ? S : W, at = rv ? { x: v[0], z: v[1] } : street(v[0], v[1]);
+      this.back.set(id, { x: Math.max(B.minX, Math.min(B.maxX, at.x)), z: Math.max(B.minZ, Math.min(B.maxZ, at.z)), rv });
     }
   }
 

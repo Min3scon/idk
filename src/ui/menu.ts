@@ -600,6 +600,8 @@ export interface PauseOpts {
   onSettings(): void;
   onAchievements(): void;
   onInvite(): void;
+  /** Z19: the host puts you on the nearest street (cooldown and wanted checks are the host's). */
+  onUnstuck(): void;
   onLeave(): void;
   onHover?(): void;
   roomCode: string;
@@ -644,6 +646,7 @@ export function openPauseMenu(root: HTMLElement, opts: PauseOpts): Close {
     item("Settings", "Controls, graphics, sound.", () => opts.onSettings(), opts.onHover),
     item("Achievements", "What you've pulled off so far.", () => opts.onAchievements(), opts.onHover),
     item("Send feedback", "Tell us what to fix or add.", () => openFeedbackBox(root), opts.onHover),
+    item("Stuck? Get unstuck", "Back to the nearest street. Once a minute, not with the cops on you.", () => opts.onUnstuck(), opts.onHover),
     leave,
   );
   const list = h("ul", "hm-crew");

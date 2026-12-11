@@ -9,6 +9,7 @@ import { WEAPON, type WeaponId } from "../../shared/combat/weapons";
 import { timeOfDay } from "../../shared/room/clock";
 import { nearestHighway } from "../../shared/terrain";
 import { PLACES, RV_SPOT, districtOf, isIndoors, nearestRoad } from "../../shared/town";
+import { slotOf, street as outside } from "../../shared/interiors";
 import { roverAboard } from "../game/systems/rover";
 import type { ServerMsg } from "../../shared/protocol";
 import type { GameCtx } from "../game/context";
@@ -332,7 +333,7 @@ function build(ctx: GameCtx) {
       }
       for (const [id, r] of ctx.remotes) {
         const p = net.state.players.find((q) => q.id === id);
-        const s = at(r.avatar.root.position.x, r.avatar.root.position.z, true);
+        const w = p && slotOf(p.x, p.z) >= 0 ? outside(p.x, p.z) : r.avatar.root.position, s = at(w.x, w.z, true); // inside (their avatar may be out of view): at their door
         if (!s || !p) continue;
         g.beginPath();
         g.arc(s[0], s[1], 5.5, 0, Math.PI * 2);
@@ -407,7 +408,8 @@ function build(ctx: GameCtx) {
   let arrivedKey = "", arrivedAt = 0;
   function updateRoute(now: number) {
     if (!waypoint) { route = null; return; }
-    const d = Math.hypot(waypoint.x - ctx.me.x, waypoint.z - ctx.me.z);
+    const me = outside(ctx.me.x, ctx.me.z); // inside a building: from its door
+    const d = Math.hypot(waypoint.x - me.x, waypoint.z - me.z);
     if (d < 14) {
       // missions re-pin the same spot every frame while you stand there: say it once per spot
       const key = `${Math.round(waypoint.x)},${Math.round(waypoint.z)}`;
@@ -419,9 +421,9 @@ function build(ctx: GameCtx) {
     if (route && now - routeAt < 1200) return;
     routeAt = now;
     graph ??= roadGraph();
-    const r = findRoute(graph, ctx.me.x, ctx.me.z, waypoint.x, waypoint.z);
+    const r = findRoute(graph, me.x, me.z, waypoint.x, waypoint.z);
     // GPS line: from me to the road, the route, then off the road to the pin
-    route = r ? { points: [[ctx.me.x, ctx.me.z], ...r.points, [waypoint.x, waypoint.z]], length: r.length } : null;
+    route = r ? { points: [[me.x, me.z], ...r.points, [waypoint.x, waypoint.z]], length: r.length } : null;
   }
 
   return {
@@ -644,8 +646,9 @@ function build(ctx: GameCtx) {
       }
 
       // minimap at 15 Hz, zoomed out while driving
-      view.cx = ctx.me.x;
-      view.cz = ctx.me.z;
+      const mid = outside(ctx.me.x, ctx.me.z); // Z19: inside a building the map shows you at its door, not its far-off slot
+      view.cx = mid.x;
+      view.cz = mid.z;
       view.yaw = ctx.cam.yaw;
       view.scale += ((driving ? 0.62 : 1.15) - view.scale) * Math.min(1, dt * 2);
       if ((miniAcc += dt) >= 1 / 15) {

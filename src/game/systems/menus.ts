@@ -166,6 +166,7 @@ function togglePause() {
       openAchievements(ctx.uiRoot, ctx.ach, () => back?.focus());
     },
     onInvite: () => void invite(),
+    onUnstuck: () => { ctx.net.send({ t: "unstuck" }); resume(); },
     onLeave: leave,
   });
 }

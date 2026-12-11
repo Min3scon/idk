@@ -6,15 +6,11 @@
 // stars while police are looking. Units (a car + its cops) come by star level; road following in shared/npc/cop.ts.
 
 import { CLOTH_COLORS, outfitSignature } from "../look";
-import { DOORS, SLOT_X0, slotOf } from "../interiors";
+import { street } from "../interiors";
 import { RV_ID } from "../rv";
 import { radioLine, type RadioEv } from "../npc/radio";
 
-/** A spot inside an interior (its building's slot far off the map) is that building's front door to the police. */
-export function street(x: number, z: number): { x: number; z: number } {
-  const d = x >= SLOT_X0 - 32 ? DOORS[slotOf(x, z)] : null;
-  return d ? { x: d.x, z: d.z } : { x, z };
-}
+export { street };
 import { PLACES, ROADS, onRoad, townBlocked } from "../town";
 import { carExitSpot, carSpec, type CarModel } from "../cars";
 import { COP_SPACE, chaseStep, copLook, cuffSpot, driveStep, onto, roadAhead, roadNet, type Drive, type RoadNet } from "../npc/cop";

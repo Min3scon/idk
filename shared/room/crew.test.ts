@@ -7,6 +7,8 @@ import type { Player, RoomApi, RoomModule } from "./module";
 import type { EconomyModule } from "./economy";
 import type { PotionsModule } from "./potions";
 import { CREW_R, HIGH_FIVE_MS, crewCut } from "./crew";
+import { DOORS, interiorFor } from "../interiors";
+import { offLand } from "../town";
 
 const look: Look = { color: "#5ad1ff", hat: "cap", outfit: "tee", accessory: "none" };
 
@@ -183,6 +185,21 @@ test("Z15: after a host move everyone is back on their own spot: on the street s
       assert.ok(Math.hypot(n.pl(d).x - (rv.x - 200), n.pl(d).z - (rv.z + 40)) < 0.01, "Dan on his spot across town");
     } else assert.ok(!n.pl(c).aboard && Math.hypot(n.pl(b).x - nrv.x, n.pl(b).z - nrv.z) < 15, `${label}: the usual line-up`);
   }
+});
+
+test("Z19: inside a building at a host move: back at its front door, not out at sea", () => {
+  const s = setup();
+  const [a, b] = ["Ann", "Ben"].map((n) => s.join(n));
+  s.mod<EconomyModule>("economy").phase = "playing";
+  const i = DOORS.findIndex((d) => d), it = interiorFor(i);
+  const n = setup();
+  n.room.restoreRun({ ...s.room.save(), crew: { at: { [b]: [it.exit.x, it.exit.z, 0] }, t: n.now() } });
+  assert.equal(n.join("Ben"), b);
+  n.advance(200);
+  const p = n.pl(b);
+  assert.ok(Math.hypot(p.x - DOORS[i]!.x, p.z - DOORS[i]!.z) < 0.01, `at the door, not ${p.x},${p.z}`);
+  assert.ok(!offLand(p.x, p.z) && !p.realm);
+  void a;
 });
 
 test("the only rider in the Rover drops: out of the van, not left frozen aboard", () => {
