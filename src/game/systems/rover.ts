@@ -24,6 +24,7 @@ let menuRv: RvMesh | null = null;
 let lamp: PointLight, fire: PointLight, flame: Mesh, camp: Group;
 let speed = 0, lastX = NaN, lastZ = NaN, doorOpen = 0, doorUntil = 0, doorAsk = 0;
 let lastCar: string | null = null, lastPhase = "", lastView = true, blendT = 1, blendDur = 0.5;
+let clouds: Object3D | undefined;
 const look = { yaw: 0, pitch: 0, drag: false, x: 0, y: 0 };
 /** Crew members walking out of the door in the lobby: id -> start (ms). */
 const hops = new Map<string, number>();
@@ -433,6 +434,9 @@ export const roverSystem: System = {
     if (view) setTime(MENU_HOUR);
     else if (lastView) setTime(); // back to the room clock, however you left the title (a friend joining mid-run skips the lobby)
     lastView = view;
+    // title and lobby: no clouds (the low golden-hour orbit showed a lone orange puff at the top of the sky, Q3 #22)
+    const cl = (clouds ??= ctx.scene.getObjectByName("sky-clouds"));
+    if (cl) cl.visible = !view;
     const phase = ctx.net?.state.phase ?? "menu";
     if (lastPhase === "lobby" && phase !== "lobby") {
       blend(0.9); // swoop from the orbit down behind your gambler
