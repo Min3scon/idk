@@ -40,8 +40,9 @@ export const hudSystem: System = {
   },
   update(dt, now) {
     if (ctx.net && ctx.mode !== "menu") {
-      if (ctx.input.pressed("phone") && !map.open) ph.toggle();
-      if (ctx.input.pressed("map")) map.open ? map.hide() : (ph.close(), map.show());
+      // never over the pause menu or another modal (Q4 R41: phone and pause both open); Esc closes the phone first
+      if (ctx.input.pressed("phone") && !map.open && (ph.open || !ctx.modalOpen)) ph.toggle();
+      if (ctx.input.pressed("map") && (map.open || ph.open || !ctx.modalOpen)) map.open ? map.hide() : (ph.close(), map.show());
     }
     ph.update();
     if (wasSelfie && !hudFlags.selfie) {
