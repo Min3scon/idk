@@ -61,6 +61,8 @@ export class CrewModule implements RoomModule {
   private toBoard: string[] = [];
   /** Joined this moment (onJoin runs before welcome): not a reconnect. */
   private fresh = new Set<string>();
+  /** Dropped (disconnected) while riding in the Rover. */
+  private riders = new Set<string>();
 
   init(api: RoomApi) {
     this.api = api;
@@ -108,6 +110,7 @@ export class CrewModule implements RoomModule {
   onLeave(p: Player) {
     this.lastPing.delete(p.id);
     this.hand.delete(p.id);
+    if (p.aboard) this.riders.add(p.id); // the lobby drops them out of the van on its next tick
   }
 
   /** Mid-run newcomers land next to the crew when the crew is out in the world away from the Rover (the lobby module
@@ -136,9 +139,11 @@ export class CrewModule implements RoomModule {
     return !!rv?.driver && !rv.wreck && this.api.mod<EconomyModule>("economy")?.phase === "playing";
   }
 
-  /** Called for joins and reconnects alike; a reconnect (no onJoin) while the van rolls is put back aboard. */
+  /** Called for joins and reconnects alike; someone who dropped while riding in the Rover (a reconnect: no onJoin) is
+   *  put back aboard while it still has a driver. Anyone else reappears where they were. */
   welcome(p: Player) {
-    if (!this.fresh.delete(p.id) && !p.inCar && !p.aboard && !p.realm && this.rolling()) this.toBoard.push(p.id);
+    const rode = this.riders.delete(p.id);
+    if (!this.fresh.delete(p.id) && rode && !p.inCar && !p.aboard && !p.realm && this.rolling()) this.toBoard.push(p.id);
     return {};
   }
 

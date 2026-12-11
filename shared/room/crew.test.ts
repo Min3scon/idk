@@ -143,8 +143,19 @@ test("with someone at the Rover's wheel, a late joiner and a reconnecting rider 
   s.advance(100);
   assert.ok(s.pl(c).aboard, "Cal joined into the rolling van");
   assert.ok(s.of("rv_door").some((m) => m.id === c && m.in), "everyone is told");
-  s.room.disconnect(b);
-  s.join("Ben"); // same key: a reconnect
+  const lobby = s.mod<{ board(p: Player, at: { x: number; z: number; ry: number }): void }>("lobby");
+  const d = s.join("Dee");
   s.advance(100);
-  assert.ok(s.pl(b).aboard, "Ben is back inside");
+  Object.assign(s.pl(d), { aboard: null, x: s.pl(d).x + 40 }); // Dee stepped out and stays behind
+  lobby.board(s.pl(b), { x: -0.75, z: 1.35, ry: 0 });
+  s.advance(100);
+  s.room.disconnect(b);
+  s.room.disconnect(d);
+  s.advance(200); // the van drops the gone rider
+  assert.equal(s.pl(b).aboard, null);
+  s.join("Ben"); // same key: a reconnect
+  s.join("Dee");
+  s.advance(100);
+  assert.ok(s.pl(b).aboard, "Ben was riding: back inside");
+  assert.equal(s.pl(d).aboard, null, "Dee wasn't: she reappears where she was");
 });
