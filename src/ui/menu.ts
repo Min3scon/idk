@@ -49,7 +49,73 @@ function navKeys(scope: HTMLElement, e: KeyboardEvent, axis: "y" | "x" = "y"): b
 
 /** The GitHub feedback form (.github/ISSUE_TEMPLATE/feedback.yml). */
 export const FEEDBACK_URL = "https://github.com/Min3scon/idk/issues/new?template=feedback.yml";
-const openFeedback = () => void window.open(FEEDBACK_URL, "_blank", "noopener");
+
+/** The GitHub issue form with the box's text filled in (issue forms take a field's id as a query parameter). */
+export function feedbackUrl(happened: string, change: string, name: string): string {
+  const q = (k: string, v: string) => (v ? `&${k}=${encodeURIComponent(v)}` : "");
+  return FEEDBACK_URL + q("title", `[Feedback]${name ? ` from ${name}` : ""} ${change || happened}`.slice(0, 80)) + q("happened", happened) + q("improve", change) + q("name", name);
+}
+
+/** The same text for the clipboard (sent nowhere: the player pastes it to Jack). */
+export const feedbackText = (happened: string, change: string, name: string) =>
+  `House Money feedback${name ? ` from ${name}` : ""}\n\nWhat happened:\n${happened || "-"}\n\nWhat I'd change:\n${change || "-"}\n`;
+
+/** In-game feedback box (Q4 R40: the GitHub form needs a GitHub login, which school players don't have): two
+ *  questions and an optional name, then "Send on GitHub" (the form, prefilled) or "Copy text" (to paste to Jack). */
+export function openFeedbackBox(root: HTMLElement): Close {
+  const el = h("div", "lm-screen lm-dim");
+  const card = h("div", "lm-card lm-feedback");
+  card.setAttribute("role", "dialog");
+  card.setAttribute("aria-label", "Send feedback");
+  const field = (label: string, input: HTMLInputElement | HTMLTextAreaElement) => {
+    const l = h("label", "lm-fb-field");
+    l.append(h("span", "", label), input);
+    return l;
+  };
+  const area = (ph: string) => { const t = document.createElement("textarea"); t.rows = 3; t.maxLength = 1500; t.placeholder = ph; return t; };
+  const happened = area("I was in the Rover and...");
+  const change = area("Make the cops...");
+  const name = document.createElement("input");
+  name.maxLength = 30;
+  name.placeholder = "Leave blank to stay anonymous";
+  const status = h("div", "lm-fb-status");
+  status.setAttribute("aria-live", "polite");
+  const vals = () => [happened.value.trim(), change.value.trim(), name.value.trim()] as const;
+  const empty = () => { const [a, b] = vals(); if (a || b) return false; status.textContent = "Write something first."; return true; };
+  const github = button("SEND ON GITHUB", "lm-primary", () => {
+    if (empty()) return;
+    window.open(feedbackUrl(...vals()), "_blank", "noopener");
+    status.textContent = "Opened GitHub in a new tab (it asks you to sign in).";
+  });
+  const copy = button("COPY TEXT", "lm-primary", () => {
+    if (empty()) return;
+    navigator.clipboard.writeText(feedbackText(...vals())).then(
+      () => { status.textContent = "Copied, paste it to Jack"; },
+      () => { status.textContent = "Couldn't copy here: select the text and copy it yourself."; },
+    );
+  });
+  let close: Close = () => undefined;
+  const back = button("BACK", "lm-done", () => close());
+  const row = h("div", "lm-fb-row");
+  row.append(github, copy);
+  card.append(h("div", "lm-card-title", "SEND FEEDBACK"), field("What happened?", happened), field("What would you change?", change), field("Your name (optional)", name), row, status, back);
+  el.appendChild(card);
+  el.addEventListener("pointerdown", (e) => { if (e.target === el) close(); });
+  const unmount = mount(root, el);
+  happened.focus();
+  const onKey = (e: KeyboardEvent) => {
+    if (!isTop(el) || e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    close();
+  };
+  addEventListener("keydown", onKey, true);
+  close = () => {
+    removeEventListener("keydown", onKey, true);
+    unmount();
+  };
+  return close;
+}
 
 function button(label: string, cls: string, onClick: () => void, onHover?: () => void): HTMLButtonElement {
   const b = h("button", "lm-btn lm-nav " + cls, label);
@@ -297,8 +363,8 @@ export function openSettings(root: HTMLElement, opts: { onClose(): void }): Clos
   tabs.setAttribute("role", "tablist");
   const body = h("div", "lm-tab-body");
   const done = button("DONE", "lm-primary lm-done", () => opts.onClose());
-  const feedback = button("SEND FEEDBACK", "lm-reset", openFeedback);
-  feedback.title = "Opens a short form on GitHub";
+  const feedback = button("SEND FEEDBACK", "lm-reset", () => openFeedbackBox(root));
+  feedback.title = "A short form: send it on GitHub or copy it for Jack";
   card.append(title, tabs, body, feedback, done);
   el.appendChild(card);
   el.addEventListener("pointerdown", (e) => {
@@ -572,7 +638,7 @@ export function openPauseMenu(root: HTMLElement, opts: PauseOpts): Close {
     item("Resume", "Back into it.", () => opts.onResume(), opts.onHover),
     item("Settings", "Controls, graphics, sound.", () => opts.onSettings(), opts.onHover),
     item("Achievements", "What you've pulled off so far.", () => opts.onAchievements(), opts.onHover),
-    item("Send feedback", "Tell us what to fix or add. Opens a short form.", openFeedback, opts.onHover),
+    item("Send feedback", "Tell us what to fix or add.", () => openFeedbackBox(root), opts.onHover),
     leave,
   );
   const list = h("ul", "hm-crew");

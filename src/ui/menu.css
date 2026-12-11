@@ -178,6 +178,15 @@
 
 /* credits */
 .lm-credits { width: min(460px, calc(100vw - 40px)); }
+/* in-game feedback box */
+.lm-feedback { width: min(520px, calc(100vw - 40px)); display: flex; flex-direction: column; gap: 8px; }
+.lm-fb-field { display: flex; flex-direction: column; gap: 4px; font-weight: 800; font-size: 15px; }
+.lm-fb-field textarea, .lm-fb-field input { font: 600 15px/1.35 var(--body); color: #1b0f2e; background: #fff8ea; border: 2px solid #1b0f2e; border-radius: 8px; padding: 6px 8px; resize: vertical; min-height: 0; }
+.lm-fb-row { display: flex; gap: 10px; flex-wrap: wrap; }
+.lm-fb-row .lm-btn.lm-primary { flex: 1; font-size: 20px; min-width: 160px; }
+.lm-fb-status { min-height: 1.3em; font-weight: 800; color: #f2b632; }
+.lm-feedback .lm-done { margin-top: 4px; }
+@media (max-height: 560px) { .lm-fb-field textarea { height: 3.6em; } .lm-feedback { gap: 4px; } }
 .lm-credit-list { display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; margin: 4px 0 16px; }
 .lm-credit-list dt { font-family: var(--display); font-size: 13px; letter-spacing: 0.5px; color: var(--burgundy); padding-top: 2px; }
 .lm-credit-list dd { margin: 0; font-size: 16px; }

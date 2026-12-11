@@ -6,6 +6,15 @@ body:
   - type: markdown
     attributes:
       value: Thanks for playing! Anything helps, even one line.
+  - type: input
+    id: name
+    attributes:
+      label: Your name (optional)
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+      description: Filled in from the game's feedback box, if you came from there.
   - type: dropdown
     id: rating
     attributes:
