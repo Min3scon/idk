@@ -271,7 +271,8 @@ export interface PokerTable {
   dealerQualifies: boolean | null;
 }
 
-export type Table = BlackjackTable | RouletteTable | MachineTable | HorseTable | PokerTable;
+/** npcs (CAS2): the NPC gamblers sitting at the table, id -> name (shared/tables/gamblers.ts). */
+export type Table = (BlackjackTable | RouletteTable | MachineTable | HorseTable | PokerTable) & { npcs?: Record<string, string> };
 
 // ---- challenges: played in the arena, simulated in the player's browser, reward paid by the server ----
 
