@@ -122,7 +122,11 @@ function drawMarks(now: number) {
     sy = Math.min(h - 40, Math.max(60, sy));
     // a label already drawn here: this one goes on top of it, pin and distance dropped (8 pings on one spot, Z10)
     let stacked = false;
-    for (let j = 0; j < np; j += 2) if (Math.abs(placed[j] - sx) < 100 && Math.abs(placed[j + 1] - sy) < 38) { sy = placed[j + 1] - 38; stacked = true; j = -2; }
+    const sy0 = sy;
+    for (let j = 0; j < np; j += 2) if (Math.abs(placed[j] - sx) < 100 && Math.abs(placed[j + 1] - sy) < 38) {
+      sy = placed[j + 1] - 38; stacked = true; j = -2;
+      if (sy < 40) { sx += 104; sy = sy0; } // up to the top of the screen: a new column beside it
+    }
     placed[np++] = sx; placed[np++] = sy;
     m.el.classList.toggle("stack", stacked);
     m.el.style.transform = `translate(${sx.toFixed(0)}px, ${sy.toFixed(0)}px)`;
