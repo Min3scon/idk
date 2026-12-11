@@ -8,7 +8,7 @@ import { onRoad, townBlocked } from "../town";
 import { interiorFor, slotOf } from "../interiors";
 import { overlaps } from "../colliders";
 import { carjacked, hurt, makeNpc, npcName, provoke, react, scare, stepNpc, type DamageKind, type Npc, type NpcKind, type NpcState, type NpcWorld } from "../npc/sim";
-import { SHOUT, shovedBy } from "../npc/life";
+import { SHOUT, seeded, shovedBy } from "../npc/life";
 import { randomLook } from "../look";
 import { CAST } from "../story";
 import { districtOf } from "../town";
@@ -131,7 +131,7 @@ export class NpcsModule implements RoomModule {
     let name = o.name ?? npcName(rng);
     // A stranger's name is unique among the people around, so "Offer ... to Shirley Bloop" means one person (Q6 R7).
     // Story cast keep theirs (the three Momentum Coaches are meant to match).
-    if (kind === "ped" && !CAST_NAMES.has(name)) for (let i = 0; i < 12 && this.nameNear(name, x, z); i++) name = npcName(rng);
+    if (kind === "ped" && !CAST_NAMES.has(name)) { const r = seeded(k * 7919 + 1); for (let i = 0; i < 12 && this.nameNear(name, x, z); i++) name = npcName(r); } // own rng: the room's sequence stays the same
     const n = makeNpc(`n:${k}`, kind, x, z, o.ry ?? 0, o.look ?? randomLook(rng), name, rng) as HostNpc;
     n.seenAt = now; n.k = k;
     n.until = now + 500 + rng() * 2000;
