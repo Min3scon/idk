@@ -3,6 +3,12 @@
 Newest first. Each: what, why, what else was considered. Made overnight on 2026-12-09 while Jack
 slept; he was asked these in chat with these defaults.
 
+## 0023 Leftover polish (ticket Z9)
+- 2026-12-11: casino panels show the chapter's table limit (shared/story.ts maxBet): chips over it are disabled and every bet is clamped to it, so no bet bounces off the host's "Table limit" error. Considered: bigger chips with a toast (that was the bug).
+- 2026-12-11: E on a crewmate gives ONE of what you hold (ammo: the stack); press again for more. Considered: an amount picker (more UI than it's worth).
+- 2026-12-11: going broke is a 3 s red pulse, not a red screen edge that stays on (Sal's 06:00 collection leaves everyone broke every morning). The loud music still follows being broke.
+- 2026-12-11: Leave table closes the table panel (watching is only for a full table), and Escape closes an open board (the brew station) before it can open Pause.
+
 ## 0022 Anti-cheat: the host trusts no joiner (ticket AC1, attack tests in shared/room/anticheat.test.ts)
 - 2026-12-11: the P2P host's browser runs the room, so a host can always cheat its own game (edit memory, its save). Everyone else is closed: every ClientMsg handler checks amounts (whole, positive, capped by what you have), range to the ATM/shop/table/NPC, ownership of items, cooldowns, and the host decides hits.
 - 2026-12-11: debug cheats (__ll.give, stars, story, teleport) keep working on the live site for the host of a room or solo (?debug=1 on the host page); the host refuses them from joiners, even joiners with ?debug=1. Read-only __ll helpers stay for everyone.
