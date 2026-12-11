@@ -93,7 +93,7 @@ export class Gamblers {
       if (!g.then || g.scared) continue;
       const n = npcs?.get(g.id);
       if (!n) continue;
-      let step = WALK * dt;
+      let step = (g.animUntil === Infinity ? WALK * 2.2 : WALK) * dt; // hurrying over to a big win
       while (step > 0 && g.k < g.path.length) {
         const tx = g.path[g.k], tz = g.path[g.k + 1], dx = tx - n.x, dz = tz - n.z, d = Math.hypot(dx, dz);
         if (d <= step) { n.x = tx; n.z = tz; step -= d; g.k += 2; continue; }
@@ -362,7 +362,7 @@ export class Gamblers {
         if (g.table !== spotId) continue;
         if (!spoke) { spoke = true; this.say(g, spotId, pick(SHOW_OFF, this.rng)); }
         if (by && this.rng() < 0.4) { this.api.send(null, { t: "high_five", a: g.id, b: by }); by = null; }
-      } else if (g.role === "watcher" && !g.sat && d < 40) {
+      } else if (g.role === "watcher" && !g.sat && d < 32) {
         const r = railAt(spot, k++);
         g.table = spotId;
         g.animUntil = Infinity; // cheer once they get there (arrive)
