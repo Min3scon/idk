@@ -21,7 +21,7 @@ export const PING_GAP_MS = 400, PING_LIFE_MS = 9000, PING_RANGE = 260;
  *  for up to MAX_LOOKOUTS of them (new money, nobody's share is taken). */
 export const CREW_R = 15, CREW_PCT = 0.1, LOOKOUT_PCT = 0.1, MAX_LOOKOUTS = 3;
 /** High five: two crewmates within HIGH_FIVE_R m both press it within HIGH_FIVE_MS. */
-export const HIGH_FIVE_R = 3, HIGH_FIVE_MS = 2500;
+export const HIGH_FIVE_R = 4, HIGH_FIVE_MS = 2500;
 /** Helping up a tased / knocked-out crewmate: you must be this close. */
 export const HELP_R = 2.2;
 /** A late joiner lands beside a crewmate when the crew is this far from the Rover. */

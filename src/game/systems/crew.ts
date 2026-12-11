@@ -153,24 +153,26 @@ function openWheel() {
     wheel.className = "crew-wheel";
     const ring = document.createElement("div");
     ring.className = "crew-ring";
-    const items: { label: string; cls: string; go(): void }[] = [
+    type Slot = { label: string; cls: string; go(): void };
+    const outer: Slot[] = [
       { label: "High five!", cls: "hi", go: () => ctx.net.send({ t: "high_five" }) },
       ...WHEEL.map((e) => ({ label: e.label, cls: "em", go: () => crewPose(e.id) })),
-      ...LINES.map((l) => ({ label: `"${l}"`, cls: "say", go: () => ctx.net.send({ t: "chat", text: l }) })),
     ];
-    items.forEach((it, i) => {
-      const a = (i / items.length) * Math.PI * 2 - Math.PI / 2, b = document.createElement("button");
+    const inner: Slot[] = LINES.map((l) => ({ label: `"${l}"`, cls: "say", go: () => ctx.net.send({ t: "chat", text: l }) }));
+    // emotes round the rim, quick lines on an inner ring (one ring of 15 overlapped)
+    for (const [slots, r] of [[outer, 41], [inner, 21]] as const) slots.forEach((it, i) => {
+      const a = (i / slots.length) * Math.PI * 2 - Math.PI / 2, b = document.createElement("button");
       b.className = `crew-slot ${it.cls}`;
       b.textContent = it.label;
-      b.style.left = `${(50 + Math.cos(a) * 41).toFixed(1)}%`;
-      b.style.top = `${(50 + Math.sin(a) * 41).toFixed(1)}%`;
+      b.style.left = `${(50 + Math.cos(a) * r).toFixed(1)}%`;
+      b.style.top = `${(50 + Math.sin(a) * r).toFixed(1)}%`;
       b.onclick = () => { it.go(); playSound("click"); closeWheel(); };
       ring.append(b);
     });
-    const mid = document.createElement("div");
-    mid.className = "crew-mid";
-    mid.innerHTML = "<b>Crew</b><small>B or Esc to close<br>Z: ping</small>";
-    ring.append(mid);
+    const hint = document.createElement("div");
+    hint.className = "crew-mid";
+    hint.innerHTML = "<small><kbd>B</kbd> close<br><kbd>Z</kbd> ping</small>";
+    ring.append(hint);
     wheel.append(ring);
     wheel.onclick = (e) => { if (e.target === wheel) closeWheel(); };
     document.body.append(wheel);
@@ -274,6 +276,13 @@ export const crewSystem: System = {
     if (c.input.pressed("emoteWheel") && !c.modalOpen && !c.talking && !c.challenge && !c.myCarId() && !c.knockedOut()) openWheel();
     updateHelp();
     drawMarks(now);
+    // A crewmate right by the lens had a name tag filling the screen (crowding round): fade it under 3.5 m.
+    const cp = c.camera.position;
+    for (const r of c.remotes.values()) {
+      const d = cp.distanceTo(r.avatar.root.position), m = r.plate.sprite.material;
+      const o = Math.min(1, Math.max(0, (d - 2) / 1.5));
+      if (m.opacity !== o) m.opacity = o;
+    }
   },
   onMessage,
 };

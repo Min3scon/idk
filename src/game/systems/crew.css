@@ -23,16 +23,16 @@
 
 .crew-wheel { position: fixed; inset: 0; z-index: 40; display: none; background: #1b0f2e55; }
 .crew-wheel.on { display: block; }
-.crew-ring { position: absolute; left: 50%; top: 50%; width: 460px; height: 460px; margin: -230px 0 0 -230px; border-radius: 50%; background: #1b0f2ecc; border: 3px solid #fff1d6; box-shadow: 0 6px 0 #000a; animation: crew-pop .18s ease-out; }
+.crew-ring { position: absolute; left: 50%; top: 50%; width: min(520px, 94vh); height: min(520px, 94vh); margin: calc(min(520px, 94vh) / -2) 0 0 calc(min(520px, 94vh) / -2); border-radius: 50%; background: #1b0f2ecc; border: 3px solid #fff1d6; box-shadow: 0 6px 0 #000a; animation: crew-pop .18s ease-out; }
 .crew-slot {
   position: absolute; transform: translate(-50%, -50%); min-width: 86px; padding: 6px 8px; border-radius: 10px; cursor: pointer;
   font: 800 12px Nunito, sans-serif; color: #1b0f2e; background: #fff1d6; border: 2px solid #1b0f2e; box-shadow: 0 3px 0 #000a;
 }
 .crew-slot:hover { transform: translate(-50%, -50%) scale(1.1); }
 .crew-slot.hi { background: #f2b632; font-size: 13px; }
-.crew-slot.say { background: #9fe3ff; }
-.crew-mid { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; color: #fff1d6; font: 800 11px Nunito, sans-serif; }
-.crew-mid b { display: block; font: 400 22px 'Bowlby One', sans-serif; }
+.crew-slot.say { background: #9fe3ff; min-width: 0; padding: 5px 7px; font-size: 11px; white-space: nowrap; }
+.crew-mid { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); line-height: 2; text-align: center; color: #fff1d6; font: 800 11px Nunito, sans-serif; }
+.crew-mid kbd { font: 800 11px Nunito, sans-serif; padding: 1px 5px; border-radius: 4px; border: 2px solid #fff1d6; }
 
 .crew-card {
   position: fixed; left: 50%; top: 18vh; z-index: 36; width: 380px; margin-left: -190px; padding: 12px 18px; border-radius: 14px;
