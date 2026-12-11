@@ -15,12 +15,12 @@ import type { GameCtx } from "../context";
 import type { System } from "../system";
 import { crewDown } from "./combat";
 import { interactHooks } from "./interact";
-import { npcAvatar, npcKind, npcOnRay } from "./npcs";
+import { npcAvatar, npcInSight, npcKind } from "./npcs";
 import "./crew.css";
 
 let ctx: GameCtx;
 const COLOR: Record<PingKind, string> = { here: "#f2b632", go: "#3fd07a", cop: "#4f7dff", person: "#ff8a3d", car: "#2bb3a3", shop: "#c77dff", danger: "#ff3d7f", loot: "#ffe25c" };
-const WORD: Record<PingKind, string> = { here: "Here", go: "Go here", cop: "Cop!", person: "Them", car: "Car", shop: "Shop", danger: "Danger!", loot: "Loot" };
+const WORD: Record<PingKind, string> = { here: "Here", go: "Go here", cop: "Cop!", person: "Target", car: "Car", shop: "Shop", danger: "Danger!", loot: "Loot" };
 
 interface Mark { id: string; by: string; x: number; z: number; target?: string; until: number; el: HTMLElement; dist: HTMLElement; map: { x: number; z: number; color: string } }
 const marks: Mark[] = [];
@@ -39,12 +39,12 @@ function aimPing(): { x: number; z: number; kind: PingKind; label: string; targe
   let t = _d.y < -0.02 ? (o.y - gy) / -_d.y : 150 / flat;
   t = Math.min(t, 150 / flat);
   let dist = Math.max(6, t * flat);
-  const hit = npcOnRay(o.x, o.z, fx, fz, dist + 2);
+  const hit = npcInSight(o.x, o.y, o.z, _d.x, _d.y, _d.z, Math.min(90, dist / flat + 25)); // just past the ground spot still counts
   if (hit) {
-    const kind = npcKind(hit.id), av = npcAvatar(hit.id), p = av?.root.position;
+    const kind = npcKind(hit), av = npcAvatar(hit), p = av?.root.position;
     if (p) {
       const cop = kind === "cop" || kind === "army";
-      return { x: p.x, z: p.z, kind: cop ? "cop" : "person", label: cop ? "Cop!" : kind === "customer" ? "Customer" : "Them", target: hit.id };
+      return { x: p.x, z: p.z, kind: cop ? "cop" : "person", label: cop ? "Cop!" : kind === "customer" ? "Customer" : "Target", target: hit };
     }
   }
   // crew / world cars on the line
