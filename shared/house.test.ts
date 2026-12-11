@@ -63,14 +63,14 @@ test("Rocket Rover: cashing out at a fixed target returns 96% over many rounds",
 import { HIGH_LIMIT_CASH, canEnterHighLimit, inHighLimit, HIGH_LIMIT, JACKPOT_SEED, jackpotSpin, jackpotRestore, pitStrike, pitBanned, PIT_BAN_MS, PIT_WINDOW_MS, type PitRecord } from "./house";
 
 test("progressive jackpot: every slots spin grows the shared pot by 3% of the bet", () => {
-  assert.deepEqual(jackpotSpin(25_000, 100, 0.5), { pot: 25_003, win: 0 });
-  assert.deepEqual(jackpotSpin(30_000, 1_000, 0.5), { pot: 30_030, win: 0 });
+  assert.deepEqual(jackpotSpin(25_000, 100, 0.5), { pot: 25_001, win: 0 });
+  assert.deepEqual(jackpotSpin(30_000, 1_000, 0.5), { pot: 30_010, win: 0 });
 });
 
 test("progressive jackpot: a hit pays the pot (a $100+ spin takes all of it, smaller spins a share) and reseeds", () => {
-  assert.deepEqual(jackpotSpin(40_000, 100, 0), { pot: JACKPOT_SEED, win: 40_003 });
-  assert.deepEqual(jackpotSpin(100_000, 50, 0), { pot: 50_001.5, win: 50_000 }, "half the pot for a $50 spin; the rest stays");
-  assert.deepEqual(jackpotSpin(26_000, 10, 0), { pot: JACKPOT_SEED, win: 2_600 }, "the house tops it back up to the seed");
+  assert.deepEqual(jackpotSpin(40_000, 100, 0), { pot: JACKPOT_SEED, win: 40_001 });
+  assert.deepEqual(jackpotSpin(100_000, 50, 0), { pot: 50_000.5, win: 50_000 }, "half the pot for a $50 spin; the rest stays");
+  assert.deepEqual(jackpotSpin(10_500, 10, 0), { pot: JACKPOT_SEED, win: 1_050 }, "the house tops it back up to the seed");
 });
 
 test("progressive jackpot: restored from a save, junk falls back to the seed", () => {

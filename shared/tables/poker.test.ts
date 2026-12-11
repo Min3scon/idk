@@ -99,12 +99,12 @@ test("dealer doesn't qualify: ante pays 1:1, call pushes", () => {
   assert.equal(r.money(), 10_000 - 50 + 100);
 });
 
-test("player beats a qualifying dealer: flush ante pays 3:1, call 1:1", () => {
+test("player beats a qualifying dealer: flush ante pays 2:1, call 1:1", () => {
   const r = round("Ah 3h", "2c 3c", "9h 7h 4h Jd 4c", "Kd Ks");
   assert.equal(r.t.dealerQualifies, true);
   assert.equal(r.t.dealerHand, "Two Pair");
   assert.equal(r.t.seats[0].hand, "Flush");
-  assert.equal(r.t.seats[0].payout, 100 * 4 + 200 * 2);
+  assert.equal(r.t.seats[0].payout, 100 * 3 + 200 * 2);
   r.advance(6_001);
   assert.equal(r.t.phase, "ante");
   assert.equal(r.t.seats[0].status, "waiting");

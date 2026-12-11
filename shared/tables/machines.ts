@@ -6,7 +6,7 @@ import { CRASH_MAX, CRASH_MIN, CUPS_SWAPS, PLINKO_ROWS, PLINKO_SLOTS, WHEEL_SEGM
 import type { TableSpot } from "../layout";
 import type { TableHost, TableLogic } from "./types";
 
-/** Reel weights per symbol (🍒 🍋 🔔 🍀 ⭐ 💎 7), same on all three reels. RTP 95.28% (see test). */
+/** Reel weights per symbol (🍒 🍋 🔔 🍀 ⭐ 💎 7), same on all three reels. Base RTP 90.9%, ~93% with the progressive jackpot (odds.test.ts). */
 export const SLOT_WEIGHTS = [11, 6, 5, 4, 3, 2, 1] as const;
 /** Three-of-a-kind multipliers per symbol index. */
 export const SLOT_TRIPLES = [4, 5, 8, 10, 15, 25, 50] as const;
@@ -57,7 +57,7 @@ function shuffle<T>(a: T[], rng: () => number): T[] {
 export function slotsPayout(reels: readonly number[]): number {
   if (reels[0] === reels[1] && reels[1] === reels[2]) return SLOT_TRIPLES[reels[0]] ?? 0;
   const cherries = reels.filter((r) => r === 0).length;
-  return cherries === 2 ? 2 : cherries === 1 ? 0.5 : 0;
+  return cherries === 2 ? 2 : cherries === 1 ? 0.4 : 0;
 }
 
 /** Win probability of a high-low guess from `card` (1..13); the next card is uniform 1..13, tie loses. */
@@ -250,7 +250,7 @@ export function createMachine(spot: TableSpot, host: TableHost): TableLogic {
         host.give(playerId, amount, "refund");
         return res;
       }
-      const payout = Math.round(amount * res.mult);
+      const payout = Math.floor(amount * res.mult); // the house rounds down
       if (payout > 0) host.give(playerId, payout, name[game]);
       if (res.detail.game === "highlow") state.card = res.detail.to;
       state.last = { playerId, amount, payout, detail: res.detail, at: now };
