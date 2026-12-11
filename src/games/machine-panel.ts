@@ -4,6 +4,7 @@ import type { MachineGame, MachineTable } from "../../shared/protocol";
 import { CRASH_MAX, CRASH_MIN, PLINKO_ROWS, PLINKO_SLOTS, SLOT_SYMBOLS, WHEEL_SEGMENTS } from "../../shared/protocol";
 import { ANIM_MS, COINFLIP_MULT, CRASH_EDGE, crashFlightMs, crashShown, CUPS_MULT, diceMultiplier, diceWinChance, highLowMultiplier, MIN_BET, PUSHER_PRIZES, SCRATCH_PAYS, SCRATCH_SYMBOLS } from "../../shared/tables/machines";
 import type { Net } from "../net/types";
+import { maxBet } from "../../shared/story";
 
 const CHIPS = [10, 50, 100, 250, 500];
 const TITLES: Record<MachineGame, string> = { slots: "Lucky Slots", coinflip: "Coin Flip", wheel: "Prize Wheel", highlow: "High-Low", dice: "Lucky Dice", plinko: "Plonko", crash: "Rocket Cashout", cups: "Shell Shuffle", pusher: "Coin Pusher", scratch: "Scratch Cards" };
@@ -31,6 +32,8 @@ export function openMachinePanel(root: HTMLElement, tableId: string, net: Net): 
   const chips = $(".mp-chips"), controls = $(".mp-controls"), toast = $(".mp-toast");
 
   let bet = 10;
+  /** Biggest bet: my cash, or the chapter's table limit (shared/story.ts). */
+  const cap = () => Math.min(Math.floor(net.state.money), maxBet(net.state.chapter ?? 1));
   let over = 7;
   let target = 2;
   let seenAt = -1;
@@ -58,7 +61,7 @@ export function openMachinePanel(root: HTMLElement, tableId: string, net: Net): 
 
   function play(choice?: string | number) {
     if (!canPlay()) return;
-    const amount = Math.max(MIN_BET, Math.min(bet, Math.floor(net.state.money)));
+    const amount = Math.max(MIN_BET, Math.min(bet, cap()));
     net.send({ t: "play", table: tableId, amount, choice });
   }
 
@@ -184,7 +187,7 @@ export function openMachinePanel(root: HTMLElement, tableId: string, net: Net): 
     const mine = who === net.myId;
     chips.style.display = controls.style.display = mine ? "" : "none";
     if (mine) {
-      const max = Math.floor(net.state.money);
+      const max = cap();
       chips.innerHTML = `<span class="mp-lbl">Bet</span>` + CHIPS.map((c) => `<button class="mp-chip${c === bet ? " mp-on" : ""}" data-act="chip" data-v="${c}"${c > max ? " disabled" : ""}>${c}</button>`).join("");
       controls.innerHTML = controlsHtml(t);
     }

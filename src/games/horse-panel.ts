@@ -3,6 +3,7 @@ import "./horse-panel.css";
 import type { HorseTable } from "../../shared/protocol";
 import { horsePositions, HORSE_FINISH, HR_MIN_BET } from "../../shared/tables/horses";
 import type { Net } from "../net/types";
+import { maxBet } from "../../shared/story";
 
 const CHIPS = [10, 50, 100, 250, 500];
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -38,6 +39,8 @@ export function openHorsePanel(root: HTMLElement, tableId: string, net: Net): ()
 
   let selHorse = -1;
   let chip = 50;
+  /** Biggest bet: my cash, or the chapter's table limit (shared/story.ts). */
+  const cap = () => Math.min(Math.floor(net.state.money), maxBet(net.state.chapter ?? 1));
   let toastTimer = 0;
   let lastKey = "";
   const lanes: HTMLElement[] = [];
@@ -75,14 +78,14 @@ export function openHorsePanel(root: HTMLElement, tableId: string, net: Net): ()
         <span class="hp-tot">${totals[i] ? `$${fmt(totals[i])}` : ""}${myTotals[i] ? `<b> (you ${fmt(myTotals[i])})</b>` : ""}</span>
       </button>`)
       .join("");
-    const max = Math.max(HR_MIN_BET, net.state.money);
+    const max = Math.max(HR_MIN_BET, cap());
     chipBtns.forEach((b) => {
       const v = Number(b.dataset.chip);
       b.classList.toggle("hp-sel", v === chip);
       b.disabled = !canBet || v > max;
     });
     betBtn.disabled = !canBet || selHorse < 0 || net.state.money < HR_MIN_BET;
-    betBtn.textContent = hasBet && t.phase === "betting" ? "Bet placed. Wait for the race" : selHorse >= 0 ? `BET ${fmt(Math.min(chip, net.state.money))} on #${selHorse + 1}` : "Pick a pony first";
+    betBtn.textContent = hasBet && t.phase === "betting" ? "Bet placed. Wait for the race" : selHorse >= 0 ? `BET ${fmt(Math.min(chip, cap()))} on #${selHorse + 1}` : "Pick a pony first";
     $(".hp-controls").classList.toggle("hp-hidden", !seated);
 
     status.textContent = !playing ? "Run not active" : !seated ? "Spectating – sit at the counter to bet" : t.phase === "betting" ? (hasBet ? "Bet locked in. Race starts soon." : "Bets open. Pick a pony.") : t.phase === "racing" ? "And they're off!" : "Photo finish!";
@@ -128,7 +131,7 @@ export function openHorsePanel(root: HTMLElement, tableId: string, net: Net): ()
     if (target.dataset.horse) selHorse = Number(target.dataset.horse);
     else if (target.dataset.chip) chip = Number(target.dataset.chip);
     else if (target.dataset.act === "bet" && selHorse >= 0) {
-      const amount = Math.max(HR_MIN_BET, Math.min(chip, Math.floor(net.state.money)));
+      const amount = Math.max(HR_MIN_BET, Math.min(chip, cap()));
       net.send({ t: "horse_bet", table: tableId, horse: selHorse, amount });
     }
     render();

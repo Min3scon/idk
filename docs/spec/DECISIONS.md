@@ -3,6 +3,12 @@
 Newest first. Each: what, why, what else was considered. Made overnight on 2026-12-09 while Jack
 slept; he was asked these in chat with these defaults.
 
+## 0024 Leftover polish (ticket Z9)
+- 2026-12-11: casino panels show the chapter's table limit (shared/story.ts maxBet): chips over it are disabled and every bet is clamped to it, so no bet bounces off the host's "Table limit" error. Considered: bigger chips with a toast (that was the bug).
+- 2026-12-11: E on a crewmate gives ONE of what you hold (ammo: the stack); press again for more. Considered: an amount picker (more UI than it's worth).
+- 2026-12-11: going broke is a 3 s red pulse, not a red screen edge that stays on (Sal's 06:00 collection leaves everyone broke every morning). The loud music still follows being broke.
+- 2026-12-11: Leave table closes the table panel (watching is only for a full table), and Escape closes an open board (the brew station) before it can open Pause.
+
 ## 0023 Potion strength and side effects (ticket EMP2)
 
 - 2026-12-10: strength 1-5 (Tickly, Zingy, Wonky, Bonkers, Gorilla Grog) = floor(1 + 0.75 x quality + 0.5 per extra effect + 0.5 x kick), kick: zoomies/dragon/floaty/rainbow 1, toast/moonwalk/glowing 0.5; capped at quality + 2; Legendary is always 5. Shown as fizz bubbles (●●●○○ Wonky) on the bottle tooltip, the brew preview ("Fizz: 2 to 4"), the street offer and deal buttons. No skulls.

@@ -458,6 +458,7 @@ export function createTraffic(graph: RoadGraph, count: number, rand: () => numbe
     unhold(i) { cars[i].held = false; },
     release(i) {
       const c = cars[i];
+      if (!c) return; // car_promoted for a local car this screen no longer has (ST1: "reading 'parked'" console error)
       if (c.parked && c.spot >= 0) { spotGone[c.spot] = 1; spotOwner[c.spot] = -1; c.spot = -1; }
       c.gone = true; c.held = false; c.x = c.z = 1e6;
       if (c.tid >= 0) { slotOf.delete(c.tid); c.tid = -1; }

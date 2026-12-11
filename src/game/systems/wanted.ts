@@ -44,11 +44,11 @@ function makeHeli(): Group {
   return g;
 }
 
-/** A police radio line as a subtitle above the hotbar, for about 4.5 s. */
+/** A police radio line for about 4.5 s, above the key prompt and the subtitle line (it sat on top of "F Get out"). */
 function radio(text: string) {
   if (!radioEl) {
     radioEl = document.createElement("div");
-    radioEl.style.cssText = "position:fixed;left:50%;bottom:118px;transform:translateX(-50%);z-index:31;pointer-events:none;max-width:70vw;padding:6px 14px;border-radius:10px;background:#1b0f2e;border:2px solid #3f7bff;color:#9fe8ff;font:700 15px system-ui,sans-serif;text-align:center;transition:opacity .4s";
+    radioEl.style.cssText = "position:fixed;left:50%;bottom:calc(var(--prompt-y, 108px) + 100px);transform:translateX(-50%);z-index:31;pointer-events:none;max-width:70vw;padding:6px 14px;border-radius:10px;background:#1b0f2e;border:2px solid #3f7bff;color:#9fe8ff;font:700 15px system-ui,sans-serif;text-align:center;transition:opacity .4s";
     document.body.append(radioEl);
   }
   radioEl.textContent = `POLICE RADIO: ${text}`;

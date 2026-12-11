@@ -130,7 +130,7 @@ function findNear() {
       const d = at ? Math.hypot(at.x - me.x, at.z - me.z) : Infinity;
       if (d < bd) { bd = d; giveTo = p; }
     }
-    if (giveTo) label = `Give ${ITEMS[hands.id].name} to ${giveTo.name}`;
+    if (giveTo) label = `Give ${giveOne() && hands.n > 1 ? "one " : ""}${ITEMS[hands.id].name} to ${giveTo.name}`;
   }
   const inCar = !!ctx.myCarId();
   if (inCar) label = ctx.myCarId() === RV_ID ? "Stand up" : "Get out"; // any seat, driver or passenger: F (or E) always gets you out (the Rover's wheel: into its cabin)
@@ -147,13 +147,17 @@ function findNear() {
   } else promptBtn.classList.remove("on");
 }
 
+/** E hands a crewmate one of what you hold (press again for more); ammo goes as the whole stack. */
+const giveOne = () => { const s = inv.state.slots[inv.state.selected]; return !!s && ITEMS[s.id].kind !== "ammo"; };
+const give = (to: string) => ctx.net.send({ t: "inv_give", to, slot: inv.state.selected, ...(giveOne() ? { n: 1 } : {}) });
+
 function interact() {
   const { net, nearTable, panelTable, modalOpen, challenge } = ctx;
   if (ctx.myCarId()) return net.send({ t: "car_exit" });
   if (ctx.talking || ctx.closeBoard) return;
   if (!panelTable && !challenge && useRoverDoor()) return;
   if (!panelTable && !challenge && !modalOpen && usePotions()) return;
-  if (roverAboard()) return void (giveTo && !panelTable && !modalOpen && net.send({ t: "inv_give", to: giveTo.id, slot: inv.state.selected }));
+  if (roverAboard()) return void (giveTo && !panelTable && !modalOpen && give(giveTo.id));
   if (!nearTable && !nearBoard && !nearBank && inShowroom && !panelTable && !modalOpen && !challenge) return openShowroom();
   if (!nearTable && !nearBoard && !nearBank && !inShowroom && pick && !panelTable && !modalOpen && !challenge) return net.send({ t: "pickup", id: pick.id });
   if (!nearTable && !nearBoard && !nearBank && !inShowroom && !pick && interactHooks.first && !panelTable && !modalOpen && !challenge) return interactHooks.first.use();
@@ -168,7 +172,7 @@ function interact() {
   if (!nearTable && ctx.nearTalker && !panelTable && !modalOpen && !challenge) return talkTo(ctx.nearTalker);
   if (!nearTable && !panelTable && !modalOpen && !challenge && !atCounter() && talkNpc()) return;
   if (!nearTable && !nearBoard && !nearBank && nearExtra && !panelTable && !modalOpen && !challenge) return net.send({ t: "interact", id: nearExtra.id });
-  if (!nearTable && !nearBoard && !nearBank && !nearExtra && !nearTownGag && !nearCar && !ctx.nearTalker && giveTo && !panelTable && !modalOpen && !challenge) return net.send({ t: "inv_give", to: giveTo.id, slot: inv.state.selected });
+  if (!nearTable && !nearBoard && !nearBank && !nearExtra && !nearTownGag && !nearCar && !ctx.nearTalker && giveTo && !panelTable && !modalOpen && !challenge) return give(giveTo.id);
   if (panelTable || modalOpen || challenge || !nearTable || net.state.phase === "gameover") return;
   const id = nearTable.id;
   net.send({ t: "sit", table: id }); // server says "Table full: you can watch" if there's no seat
