@@ -209,7 +209,7 @@ export function createStoryScene(id: SceneId, d: SceneDeps) {
   const FADE: Keys = [[0, 1], [0.6, 0, "out"], [L - 0.7, 0], [L, 1, "in"]];
   const BARS: Keys = [[0, 12], [L - 3.4, 12], [L - 2.6, 0]];
 
-  const frame = { focus: { x: 0, z: 0, indoors: false, warm: false }, hour: 12 as number | null, split: 0, realVisible: false };
+  const frame = { focus: { x: 0, z: 0, indoors: false, warm: false }, hour: 12 as number | null, split: 0, realVisible: false, covered: false };
   let lastShot = -1;
   return {
     len: L,

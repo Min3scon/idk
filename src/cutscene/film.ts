@@ -102,6 +102,8 @@ export interface FilmFrame {
   split: number;
   /** The players, the real Rover and their name plates show again (the last shot lands on them). */
   realVisible: boolean;
+  /** A full-screen opaque card (the black under "FORTUNE BAY") hides the 3D view: no need to draw it. */
+  covered?: boolean;
 }
 
 export function createFilm(d: FilmDeps) {
@@ -527,6 +529,7 @@ export function createFilm(d: FilmDeps) {
       frame.hour = t >= T.home ? null : track(HOUR, t) % 24;
       frame.split = track(SPLIT, t);
       frame.realVisible = t >= T.home;
+      frame.covered = track(FADE, t) >= 0.999;
       overlay(t, c.blur, player.hold);
       return state;
     },
