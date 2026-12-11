@@ -153,7 +153,7 @@ export function openTablePanel(root: HTMLElement, tableId: string, net: Net): ()
     const seated = mySeat(t) >= 0;
     (el.querySelector(".tp-leave") as HTMLButtonElement).style.display = seated ? "" : "none";
     const phaseName = t.kind === "blackjack" ? { betting: "Place your bets", playing: "Playing", dealer: "Dealer's turn", payout: "Payout" }[t.phase] : { betting: "Place your bets", spinning: "No more bets!", result: "Result" }[t.phase];
-    title.innerHTML = `<span class="tp-game">${t.kind === "blackjack" ? "Blackjack" : "Roulette"}</span><span class="tp-phase">${phaseName}</span><span class="tp-wallet">Pot $${fmt(net.state.money)}</span>`;
+    title.innerHTML = `<span class="tp-game">${t.kind === "blackjack" ? "Blackjack" : "Roulette"}</span><span class="tp-phase">${phaseName}</span><span class="tp-wallet">Cash ${fmt(net.state.money)}</span>`;
     if (pendingBet > cap()) pendingBet = Math.max(0, cap());
     if (t.kind === "blackjack") renderBlackjack(t);
     else renderRoulette(t);
