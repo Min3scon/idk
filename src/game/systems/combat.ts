@@ -290,6 +290,10 @@ function onWelcome(m: Extract<ServerMsg, { t: "welcome" }>) {
   ctx.myAvatar.setHeld(null);
   downed.clear();
   myDownedUntil = 0;
+  // A (new) host's word on my knockout: a wake that got lost in a host move must not leave me frozen (Q4 #1).
+  ctx.myKoUntil = m.state.players.find((p) => p.id === m.you)?.koUntil ?? 0;
+  ctx.myAvatar.setKO(ctx.myKoUntil > 0);
+  if (!ctx.myKoUntil) koOverlay.style.display = "none";
   const c = m.state.combat;
   if (c) {
     for (const [id, w] of Object.entries(c.held)) ctx.avatarOf(id)?.setHeld(heldItem(w));
@@ -551,7 +555,8 @@ function onWake(m: Extract<ServerMsg, { t: "wake" }>) {
     me.vx = me.vz = 0;
     koOverlay.style.display = "none";
     koLabel.text = "KNOCKED OUT";
-    ctx.toast("You come round with a headache.");
+    if (!tased) ctx.toast("You come round with a headache.");
+    tased = false;
     return;
   }
   const r = ctx.remotes.get(m.id);

@@ -419,6 +419,12 @@ test("police arrest rather than kill: a 4-star robber is tased and cuffed (BUSTE
   s.advance(1200);
   assert.ok(s.of("busted").some((m) => m.id === s.a), "busted");
   assert.equal(s.of("shot").length, 0, "nobody fired");
+  // Q4 #1: cuffed while tased, every client is told the stun is over (a "wake" at the station), or the KO screen sticks.
+  const at = s.sent.findIndex(({ msg }) => msg.t === "busted"), b = s.sent[at].msg as Extract<ServerMsg, { t: "busted" }>;
+  const wake = s.sent.findIndex(({ msg }) => msg.t === "wake" && msg.id === s.a);
+  assert.ok(wake >= 0 && wake < at, "a wake goes out with the arrest");
+  const w = s.sent[wake].msg as Extract<ServerMsg, { t: "wake" }>;
+  assert.deepEqual([w.x, w.z, ann.koUntil], [b.x, b.z, 0], "awake on the station steps");
 });
 
 test("serious crime: the police shoot, but never at a downed player: they walk up and cuff them", () => {

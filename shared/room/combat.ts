@@ -21,6 +21,7 @@ import type { EconomyModule } from "./economy";
 import type { TablesModule } from "./tables";
 import type { CarsModule } from "./cars";
 import type { NpcsModule } from "./npcs";
+import type { ScuffleModule } from "./scuffle";
 
 export type HitPart = "head" | "body";
 
@@ -348,6 +349,7 @@ export class CombatModule implements RoomModule {
     p.z = best.z;
     p.lastMoveAt = now;
     p.anim = "idle";
+    if (p.koUntil) this.api.mod<ScuffleModule>("scuffle")?.wake(p); // knocked out as well: wake at the hospital
     this.api.send(null, { t: "wasted", id: p.id, x: p.x, z: p.z });
     this.api.send(null, { t: "feed", text: `${p.name} got WASTED (mostly just embarrassed)`, kind: "danger" });
   }
