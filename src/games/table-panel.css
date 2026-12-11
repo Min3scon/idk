@@ -125,3 +125,16 @@
   .tp-rl { flex-direction: column; } .tp-rl-side { width: auto; }
   .tp-card { width: 40px; height: 58px; } .tp-rank { font-size: 19px; }
 }
+
+/* Short windows (960x540): a compact panel whose header (Leave / Close) stays pinned while the rest scrolls (Z10) */
+@media (max-height: 640px) {
+  .tp-panel { max-height: 64vh; padding: 0 10px 8px; }
+  .tp-head { position: sticky; top: 0; z-index: 2; background: var(--felt, #1f6b3a); padding-top: 6px; margin-bottom: 4px; }
+  .tp-btn { min-height: 34px; } .tp-btn.tp-big { min-height: 40px; font-size: 17px; }
+  .tp-chip { width: 40px; height: 40px; font-size: 13px; }
+  .tp-row { margin-top: 5px; }
+  .tp-hand { min-height: 60px; } .tp-card { width: 40px; height: 58px; } .tp-rank, .tp-suit { font-size: 18px; }
+  .tp-seat { min-height: 88px; padding: 4px 6px; } .tp-seats { margin-top: 5px; }
+  .tp-grid { grid-template-rows: repeat(3, 34px); } .tp-cell { min-height: 32px; font-size: 14px; } .tp-zero { width: 36px; }
+  .tp-resultbox { min-height: 48px; } .tp-result { width: 46px; height: 46px; font-size: 20px; }
+}
