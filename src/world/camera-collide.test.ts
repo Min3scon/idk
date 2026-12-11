@@ -76,3 +76,9 @@ test("props: a boom through a lamp head or a tree canopy is pulled in front of i
   const k = cameraCollide({ x: tree.x, y: 1.5, z: tree.z + 0.6 }, { x: tree.x, y: 6.5 * tree.s, z: tree.z + 0.6 }, out);
   assert.ok(k < 0.3 && out.y < 1.8 * tree.s, `under the canopy: kept ${k.toFixed(2)}, y ${out.y.toFixed(2)}`);
 });
+
+test("The House's neon arch: a boom through its leg stops in front of it, one under it passes", () => {
+  const out = { x: 0, y: 0, z: 0 };
+  assert.ok(cameraCollide({ x: 3.95, y: 1.6, z: 29 }, { x: 3.95, y: 2.5, z: 34 }, out) < 0.4); // through the leg
+  assert.equal(cameraCollide({ x: 0, y: 1.6, z: 29 }, { x: 0, y: 2.5, z: 34 }, out), 1); // under the top of the arch
+});

@@ -4,6 +4,7 @@
 // cylinders over a height band, built once from TOWN_PROPS (RV3, Q3 bug 5).
 import { ROADS, TOWN_BUILDINGS, TOWN_COLLIDERS, TOWN_PROPS, townCollidersNear } from "../../shared/town";
 import type { Collider } from "../../shared/colliders";
+import { FLOOR } from "../../shared/layout";
 
 export interface V3 { x: number; y: number; z: number }
 
@@ -74,6 +75,13 @@ const obKey = (gx: number, gz: number) => (gx + 4096) * 8192 + gz + 4096;
       case "umbrella": add(x, z, 1.4, 2.1, 2.7); break;
       default: break;
     }
+  }
+  // The House's neon arch over the red carpet (house-floor.ts: a half ring of radius ~4 round x 0, in the x-y plane
+  // at z FLOOR.maxZ + 9), as 12 pieces: the lens stops in front of it after a respawn at the door (ST1 q-21)
+  for (let i = 0; i < 12; i++) {
+    const a0 = (i / 12) * Math.PI, a1 = ((i + 1) / 12) * Math.PI, R = 3.95;
+    const x0 = Math.cos(a0) * R, x1 = Math.cos(a1) * R, y0 = Math.sin(a0) * R, y1 = Math.sin(a1) * R;
+    add((x0 + x1) / 2, FLOOR.maxZ + 9, Math.abs(x1 - x0) / 2 + 0.2, Math.min(y0, y1) - 0.2, Math.max(y0, y1) + 0.2);
   }
 }
 
