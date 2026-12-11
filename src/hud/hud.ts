@@ -36,6 +36,8 @@ let waypoint: { x: number; z: number } | null = null;
 let route: Route | null = null;
 let routeAt = 0;
 let graph: RoadGraph | null = null;
+/** CO1: crew pings on the minimap (src/game/systems/crew.ts keeps this list). */
+export const mapMarks: { x: number; z: number; color: string }[] = [];
 export const getWaypoint = () => waypoint;
 export const getRoute = () => route;
 export function setWaypoint(p: { x: number; z: number } | null) {
@@ -346,6 +348,10 @@ function build(ctx: GameCtx) {
     if (waypoint) {
       const s = at(waypoint.x, waypoint.z, true);
       if (s) drawBlip(g, s[0], s[1], 9, ICON.pin, "#fff1d6", "#ff3d7f");
+    }
+    for (const m of mapMarks) {
+      const s = at(m.x, m.z, true);
+      if (s) drawBlip(g, s[0], s[1], 8, ICON.pin, m.color, "#1b0f2e");
     }
     // me: chevron pointing where I face
     const [fx, fy] = project({ cx: 0, cz: 0, scale: 1, yaw: view.yaw }, Math.sin(ctx.me.ry), Math.cos(ctx.me.ry));

@@ -405,6 +405,7 @@ export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings
   function pose(id: EmoteId) {
     ctx.myAvatar.playEmote(id);
     ctx.reactUntil = performance.now() + (BODY_EMOTES.find((e) => e.id === id)?.loop ? 6000 : 2500);
+    ctx.net?.send({ t: "pose", pose: id }); // CO1: the crew sees the pose too (group photos)
   }
 
   function snap() {

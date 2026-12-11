@@ -33,6 +33,7 @@ import { pickupsSystem } from "./systems/pickups";
 import { cutsceneSplitSystem, cutsceneSystem } from "./systems/cutscene";
 import { potionsSystem } from "./systems/potions";
 import { robbingSystem } from "./systems/robbing";
+import { crewSystem } from "./systems/crew";
 import { objectivesSystem } from "./systems/objectives";
 
 /** Run order each frame. Movement owners (challenges, vehicles, players) before the camera; world modules after it. */
@@ -53,6 +54,7 @@ export const SYSTEMS: System[] = [
   curfewSystem, // H2: HUD curfew tag + stop banner
   homesSystem, // before interiors: the FOR SALE sign takes E at a door that's for sale
   robbingSystem, // after homes (it clears interactHooks.first each frame): "Pickpocket" / "Search pockets" take it when free
+  crewSystem, // CO1: after robbing (it clears interactHooks.first): "Help Ben up" takes it when free; pings, emote wheel
   shopsSystem, // before interiors: at a staffed counter, E is "Shop" / "Rob", not "Empty the till"
   interiorsSystem,
   tablesSystem,
@@ -70,7 +72,7 @@ export const SYSTEMS: System[] = [
 ];
 
 /** Server messages fanned out to every system. */
-const MESSAGES: ServerMsg["t"][] = ["welcome", "rv_door", "join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error", "punch", "wake", "event", "grab", "release", "interact", "car", "car_promoted", "car_fx", "honk", "npc", "panic", "traffic", "shot", "hurt", "boom", "revived", "wasted", "held", "arsenal", "interior", "feed", "hand_over", "debt_cleared", "wanted", "busted", "escaped", "radio", "inventory", "act", "house", "shop", "potion_text", "potion_reply", "potion_fx", "potion_street", "home", "objective", "curfew", "rob"];
+const MESSAGES: ServerMsg["t"][] = ["welcome", "rv_door", "join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error", "punch", "wake", "event", "grab", "release", "interact", "car", "car_promoted", "car_fx", "honk", "npc", "panic", "traffic", "shot", "hurt", "boom", "revived", "wasted", "held", "arsenal", "interior", "feed", "hand_over", "debt_cleared", "wanted", "busted", "escaped", "radio", "inventory", "act", "house", "shop", "potion_text", "potion_reply", "potion_fx", "potion_street", "home", "objective", "curfew", "rob", "mark", "pose", "high_five", "crew_bonus", "helped_up"];
 
 function modeOf(ctx: GameCtx): Mode {
   if (!ctx.net) return "menu";

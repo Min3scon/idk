@@ -32,6 +32,7 @@ import { CurfewModule } from "./room/curfew";
 import { PotionsModule } from "./room/potions";
 import { RobbingModule } from "./room/robbing";
 import { ObjectivesModule } from "./room/objectives";
+import { CrewModule } from "./room/crew";
 
 export { START_CASH, START_DEBT } from "./room/economy";
 export { CHALLENGE_COOLDOWN_MS, MAX_CHALLENGES_PER_ROUND, CHALLENGE_MIN_MS, CHALLENGE_MAX_MS, CHALLENGE_RULES, CHALLENGE_BASE } from "./room/challenges";
@@ -94,6 +95,7 @@ export class Room {
       new RobbingModule(), // ROB1: after npcs, wanted, inventory and life (hooks, pockets, phone calls)
       new CurfewModule(), // H2: after wanted, inventory and interiors
       new ObjectivesModule(),
+      new CrewModule(), // CO1: after potions, robbing and shops (crew bonus hooks), lobby (late joiners)
       this.economy,
     ];
     const watchers = this.modules.filter((m) => m.observe);

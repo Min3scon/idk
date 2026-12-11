@@ -1,0 +1,45 @@
+/* CO1 crew: ping markers over the world, the emote wheel, the catch-up card. Ink plates like the rest of the HUD (U1). */
+.crew-marks { position: fixed; inset: 0; pointer-events: none; z-index: 30; }
+.crew-mark {
+  position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 1px;
+  margin: -46px 0 0 -60px; width: 120px; font: 800 11px Nunito, sans-serif; color: #fff1d6; text-align: center;
+  animation: crew-pop .25s ease-out; transition: opacity .4s;
+}
+.crew-mark b {
+  font: 400 14px 'Bowlby One', sans-serif; padding: 2px 9px; border-radius: 9px; background: var(--c); color: #1b0f2e;
+  border: 2px solid #1b0f2e; box-shadow: 0 3px 0 #0008; white-space: nowrap; max-width: 150px; overflow: hidden; text-overflow: ellipsis;
+}
+.crew-mark span, .crew-mark small { text-shadow: 0 1px 0 #1b0f2e, 0 0 3px #1b0f2e; }
+.crew-mark i {
+  width: 14px; height: 14px; margin-top: 2px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg);
+  background: var(--c); border: 2px solid #1b0f2e;
+}
+.crew-mark.edge { opacity: .8; }
+.crew-mark.edge i { display: none; }
+.crew-mark.fade { opacity: 0; }
+.crew-mark.k-cop b, .crew-mark.k-danger b { animation: crew-blink .5s steps(2) infinite; }
+@keyframes crew-pop { from { transform: scale(1.6); opacity: 0; } }
+@keyframes crew-blink { 50% { filter: brightness(1.5); } }
+
+.crew-wheel { position: fixed; inset: 0; z-index: 40; display: none; background: #1b0f2e55; }
+.crew-wheel.on { display: block; }
+.crew-ring { position: absolute; left: 50%; top: 50%; width: 460px; height: 460px; margin: -230px 0 0 -230px; border-radius: 50%; background: #1b0f2ecc; border: 3px solid #fff1d6; box-shadow: 0 6px 0 #000a; animation: crew-pop .18s ease-out; }
+.crew-slot {
+  position: absolute; transform: translate(-50%, -50%); min-width: 86px; padding: 6px 8px; border-radius: 10px; cursor: pointer;
+  font: 800 12px Nunito, sans-serif; color: #1b0f2e; background: #fff1d6; border: 2px solid #1b0f2e; box-shadow: 0 3px 0 #000a;
+}
+.crew-slot:hover { transform: translate(-50%, -50%) scale(1.1); }
+.crew-slot.hi { background: #f2b632; font-size: 13px; }
+.crew-slot.say { background: #9fe3ff; }
+.crew-mid { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; color: #fff1d6; font: 800 11px Nunito, sans-serif; }
+.crew-mid b { display: block; font: 400 22px 'Bowlby One', sans-serif; }
+
+.crew-card {
+  position: fixed; left: 50%; top: 18vh; z-index: 36; width: 380px; margin-left: -190px; padding: 12px 18px; border-radius: 14px;
+  background: #1b0f2ee6; border: 3px solid #f2b632; box-shadow: 0 6px 0 #000a; color: #fff1d6; text-align: center;
+  font: 800 13px Nunito, sans-serif; pointer-events: none; opacity: 0; transform: translateY(-12px); transition: opacity .4s, transform .4s;
+}
+.crew-card.on { opacity: 1; transform: none; }
+.crew-card h3 { margin: 0 0 4px; font: 400 20px 'Bowlby One', sans-serif; color: #f2b632; }
+.crew-card p { margin: 4px 0; }
+.crew-card kbd { font: 800 11px Nunito, sans-serif; padding: 1px 5px; border-radius: 4px; border: 2px solid #fff1d6; }

@@ -114,7 +114,7 @@ export class LobbyModule implements RoomModule {
   }
 
   /** In the Rover at car-local `at`: placed in the world at the van, told (everyone, so they draw you inside). */
-  private board(p: Player, at: { x: number; z: number; ry: number }) {
+  board(p: Player, at: { x: number; z: number; ry: number }) {
     p.aboard = { x: at.x, z: at.z, ry: at.ry };
     p.lastMoveAt = this.api.now();
     this.place(p);
