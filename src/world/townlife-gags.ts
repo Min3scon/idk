@@ -7,6 +7,7 @@ import { PALETTE as P, canvasTex, glow, toon } from "./materials";
 import { addAt, lines, merged, type Parts } from "./townlife-geo";
 import { flat, type ModelName } from "../assets/models";
 import type { Spot } from "./townlife-peds";
+import { addOverhead } from "./camera-collide";
 
 const B = new BoxGeometry(1, 1, 1), S = new SphereGeometry(1, 12, 8), C = new CylinderGeometry(1, 1, 1, 16), CO = new ConeGeometry(1, 1, 12), TO = new TorusGeometry(1, 0.18, 8, 24);
 
@@ -189,6 +190,7 @@ export function createGags(spots: Partial<Record<GagKind, Spot>>, stat: Parts, g
 
   // ---- bus stop: the bus never comes, and a timer proves it
   sit("busstop", (sp) => {
+    addOverhead(sp.x, sp.z, sp.ry, -1.56, 1.56, 2.37, 2.47, -0.7, 0.41); // its roof: the camera dips under it
     if (!glb(sp, "prop/busstop")) { // the Blender model; these primitives until it loads
       for (const s of [-1, 1]) put(sp, stat, C, 0x777777, s * 1.4, 1.2, -0.5, 0, 0, 0, 0.05, 2.4, 0.05);
       put(sp, stat, B, 0x9ad8ff, 0, 1.3, -0.55, 0, 0, 0, 2.9, 2.0, 0.04);

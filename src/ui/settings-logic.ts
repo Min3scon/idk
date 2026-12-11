@@ -32,3 +32,14 @@ export function keyLabel(code: string | undefined): string {
   if (code.startsWith("Mouse")) return ["Left Mouse", "Middle Mouse", "Right Mouse"][+code.slice(5)] ?? code;
   return code.replace(/^(Shift|Control|Alt)(Left|Right)$/, "$2 $1").replace(/^Key|^Digit|^Arrow/, "");
 }
+
+let keyB: Bindings | null = null;
+const keyCache = new Map<Action, string>();
+/** The key an on-screen prompt shows for an action: its first binding, so a rebound key is the one it names (Z16).
+ *  Cached per bindings object (rebinding swaps the object), so prompts can ask every frame. */
+export function keyOf(b: Bindings, a: Action): string {
+  if (b !== keyB) { keyB = b; keyCache.clear(); }
+  let k = keyCache.get(a);
+  if (k === undefined) keyCache.set(a, (k = keyLabel(b[a][0])));
+  return k;
+}

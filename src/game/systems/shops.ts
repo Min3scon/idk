@@ -10,6 +10,7 @@ import { inv } from "../../hud/inventory";
 import { saveProfile } from "../../progress";
 import { SHOP_BOUGHT, SHOP_BROKE, openShop } from "../../ui/shop";
 import { playSound } from "../../ui/sounds";
+import { keyOf } from "../../ui/settings-logic";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
 import { npcNear } from "./npcs";
@@ -35,7 +36,8 @@ const cash = () => ctx.net?.state.players.find((p) => p.id === ctx.net.myId)?.ca
 function setLabel(label: string, act: () => void) {
   const btn = ctx.promptBtn;
   if (btn.classList.contains("on") && !mine) return;
-  if (btn.dataset.label !== label) { btn.dataset.label = label; btn.innerHTML = `${label} <kbd>E</kbd>`; }
+  const k = keyOf(ctx.input.bindings, "interact");
+  if (btn.dataset.label !== label + k) { btn.dataset.label = label + k; btn.innerHTML = `${label} <kbd>${k}</kbd>`; }
   btn.classList.add("on");
   mine = act;
 }

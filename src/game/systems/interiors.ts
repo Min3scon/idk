@@ -7,6 +7,7 @@ import { DOORS, ENTER_RANGE, SEARCH_MS, SEARCH_RANGE, interiorFor, type Containe
 import { timeOfDay } from "../../../shared/room/clock";
 import { lootedSound, playSample, searchSound } from "../../audio/samples";
 import { playSound } from "../../ui/sounds";
+import { keyOf } from "../../ui/settings-logic";
 import { toon } from "../../world/materials";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
@@ -41,7 +42,8 @@ function doorsNear(x: number, z: number, r: number, out: (i: number) => void) {
 function setLabel(label: string, act: () => void) {
   const btn = ctx.promptBtn;
   if (btn.classList.contains("on") && !mine) return; // something nearer (a car, a table...) owns E
-  if (btn.dataset.label !== label) { btn.dataset.label = label; btn.innerHTML = `${label} <kbd>E</kbd>`; }
+  const k = keyOf(ctx.input.bindings, "interact");
+  if (btn.dataset.label !== label + k) { btn.dataset.label = label + k; btn.innerHTML = `${label} <kbd>${k}</kbd>`; }
   btn.classList.add("on");
   mine = act;
 }
@@ -114,7 +116,7 @@ function update(now: number) {
         searching = { c, start: performance.now(), ms: SEARCH_MS[c.kind] };
         bar.style.display = "block";
       });
-    } else if (Math.hypot(me.x - it.exit.x, me.z - it.exit.z) < 1.8) setLabel(`Leave ${it.name}`, () => ctx.net.send({ t: "exit" }));
+    } else if (Math.hypot(me.x - it.exit.x, me.z - it.exit.z) < 1.8) setLabel(`Leave ${it.name}`, () => { doAct("openDoor"); ctx.net.send({ t: "exit" }); }); // the door opens at once, like going in
   }
   const act = mine as (() => void) | null; // set by setLabel above
   if (act && input.pressed("interact")) act();

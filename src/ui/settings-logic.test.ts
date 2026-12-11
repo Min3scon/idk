@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_BINDINGS } from "../input";
-import { PRESETS, conflicts, rebind, resetBindings, keyLabel } from "./settings-logic";
+import { PRESETS, conflicts, rebind, resetBindings, keyLabel, keyOf } from "./settings-logic";
 import { DEFAULT_SETTINGS, parseSettings } from "./settings";
 
 test("rebinding sets one slot and leaves the other alone", () => {
@@ -52,4 +52,12 @@ test("saved settings: v1 values carry over, bindings fall back per action, junk 
   assert.equal(parseSettings({ drawDistance: 123 }).drawDistance, DEFAULT_SETTINGS.drawDistance);
   assert.equal(parseSettings({ quality: "high" }).quality, "high");
   assert.equal(parseSettings(null).quality, "auto");
+});
+
+test("keyOf: prompts name the bound key, and a rebind (a new bindings object) is picked up", () => {
+  assert.equal(keyOf(DEFAULT_BINDINGS, "interact"), "E");
+  assert.equal(keyOf(DEFAULT_BINDINGS, "enterVehicle"), "F");
+  const b = rebind(DEFAULT_BINDINGS, "interact", 0, "KeyQ");
+  assert.equal(keyOf(b, "interact"), "Q");
+  assert.equal(keyOf(DEFAULT_BINDINGS, "interact"), "E");
 });
