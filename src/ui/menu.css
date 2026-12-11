@@ -187,6 +187,18 @@
 .lm-fb-status { min-height: 1.3em; font-weight: 800; color: #f2b632; }
 .lm-feedback .lm-done { margin-top: 4px; }
 @media (max-height: 560px) { .lm-fb-field textarea { height: 3.6em; } .lm-feedback { gap: 4px; } }
+/* 640x360: Send/Copy ran off the bottom (Q7 #5): the two questions side by side, the buttons one short row */
+@media (max-height: 420px) {
+  .lm-card.lm-feedback { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; padding: 10px 14px; }
+  .lm-feedback > * { grid-column: 1 / -1; }
+  .lm-feedback > .lm-fb-field:nth-child(2), .lm-feedback > .lm-fb-field:nth-child(3) { grid-column: auto; }
+  .lm-feedback .lm-card-title { font-size: 22px; margin-bottom: 2px; }
+  .lm-feedback .lm-fb-field { font-size: 13px; gap: 2px; }
+  .lm-feedback .lm-fb-field textarea { height: 4.2em; }
+  .lm-feedback .lm-fb-row .lm-btn.lm-primary { font-size: 16px; min-height: 38px; min-width: 0; white-space: nowrap; }
+  .lm-feedback .lm-fb-status { grid-column: 1; align-self: center; font-size: 13px; }
+  .lm-feedback .lm-done { grid-column: 2; justify-self: end; margin: 0; min-height: 36px; font-size: 16px; }
+}
 .lm-credit-list { display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; margin: 4px 0 16px; }
 .lm-credit-list dt { font-family: var(--display); font-size: 13px; letter-spacing: 0.5px; color: var(--burgundy); padding-top: 2px; }
 .lm-credit-list dd { margin: 0; font-size: 16px; }
@@ -242,6 +254,19 @@
 .lm-settings > .lm-btn { flex-shrink: 0; align-self: flex-start; }
 .lm-tabs { flex-wrap: wrap; }
 .lm-tab { font-size: 14px; padding: 6px 10px; }
+/* 640x360: the tabs wrapped to two rows and the options got 0 px (Q7 #5): one tab row, small title, and SEND FEEDBACK
+   and DONE share one row (the negative margin pulls DONE up beside it) */
+@media (max-height: 420px) {
+  .lm-dim:has(.lm-settings) { padding: 8px; }
+  .lm-card.lm-settings { max-height: calc(100dvh - 16px); padding: 8px 14px 10px; }
+  .lm-settings .lm-card-title { font-size: 20px; margin-bottom: 6px; }
+  .lm-settings .lm-tabs { flex-wrap: nowrap; overflow-x: auto; margin: 0 -14px 4px; padding: 0 14px; }
+  .lm-settings .lm-tab { font-size: 12px; min-height: 30px; padding: 4px 8px; flex: none; }
+  .lm-settings .lm-tab-body { padding-top: 2px; }
+  .lm-settings > .lm-reset, .lm-settings > .lm-done { height: 36px; min-height: 0; padding-top: 0; padding-bottom: 0; }
+  .lm-settings > .lm-reset { margin: 6px 0 -36px; }
+  .lm-settings > .lm-done { margin: 0 0 0 auto; align-self: flex-end; font-size: 18px; }
+}
 .lm-binds { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 28px; max-height: 46vh; overflow: auto; padding-right: 6px; }
 .lm-bind { display: grid; grid-template-columns: 1fr 118px 118px; gap: 6px; align-items: center; padding: 4px 0; font-size: 15px; border-bottom: 2px dashed rgba(27, 15, 46, 0.2); }
 .lm-key {
@@ -351,7 +376,7 @@
   .hm-lobby .hm-hint { display: none; }
 }
 /* small landscape windows: the right-hand panel at full height, not a 62vh bottom sheet */
-@media (max-width: 760px) and (orientation: landscape) { .hm-panel.hm-lobby { top: 0; height: auto; width: min(380px, 62vw); } }
+@media (max-width: 760px) and (orientation: landscape) { .hm-panel.hm-lobby, .hm-panel.hm-pause { top: 0; height: auto; width: min(380px, 62vw); } }
 
 /* ---------- U1: one visual language with the HUD (ink plate, cream type, mustard accent) ---------- */
 .hm-panel { animation: hm-panel-in 0.26s cubic-bezier(0.2, 0.8, 0.3, 1) both; box-shadow: -10px 0 30px rgba(10, 5, 20, 0.35); }
@@ -374,6 +399,8 @@
 .hm-pause .hm-logo { width: 62%; margin-bottom: 10px; }
 /* 960x540: "Leave" ran 40 px off the bottom (Q4 #19); a smaller logo and tighter items */
 @media (max-height: 600px) { .hm-pause { padding-top: 16px; padding-bottom: 12px; } .hm-pause .hm-logo { width: 42%; margin-bottom: 4px; } .hm-pause .hm-item { padding-top: 5px; padding-bottom: 5px; } .hm-pause .hm-item-t { font-size: 24px; } .hm-pause .hm-item-s { font-size: 14px; } .hm-pause .hm-tabs { margin-bottom: 6px; } }
+/* 640x360: only "Resume" showed (Q7 #5); no logo (the Paused tab says it), all five items in one screen */
+@media (max-height: 420px) { .hm-pause { padding-top: 6px; } .hm-pause .hm-logo { display: none; } .hm-pause .hm-item { padding-top: 3px; padding-bottom: 3px; } .hm-pause .hm-item-t { font-size: 20px; } .hm-pause .hm-item-s { font-size: 12px; } .hm-pause .hm-tab { padding: 6px 8px 7px; font-size: 16px; } }
 .hm-tabs { display: flex; gap: 4px; margin: 0 0 12px; border-bottom: 1px solid #33264f; }
 .hm-tab {
   flex: 1; padding: 9px 8px 10px; border: 0; border-bottom: 3px solid transparent; background: none; color: #c9b8e8; cursor: pointer;

@@ -13,6 +13,8 @@ import type { PotionsModule } from "./potions";
 import type { RobEvent, RobbingModule } from "./robbing";
 import { CALL_MS, HAND_MS, PASS_MS, STREET_KO_MS, sweep } from "../robbing";
 import { LAG_JITTER_MS } from "./robbing";
+import { DOORS, interiorFor } from "../interiors";
+import { shopKindOf } from "../shops/catalog";
 import type { Temper } from "../npc/life";
 
 const look: Look = { color: "#5ad1ff", hat: "cap", outfit: "tee", accessory: "none" };
@@ -138,6 +140,21 @@ test("mugging: hands up, the wallet hits the ground for everyone, then they reme
   assert.deepEqual(s.events.map((e) => e.ev), ["mug"]);
   s.send({ t: "rob_mug", npc: n.id });
   assert.equal(s.rob$("mugged").length, 1, "only once");
+});
+
+test("no mugging inside a shop: a drawn gun there is for the till, not the customers (Q7)", () => {
+  const s = setup(), n = s.stranger("nervous", 64);
+  Object.assign(s.pl(s.a), { x: X, z: Z + 3, anim: "aimPistol" });
+  s.inv.add(s.a, "pistol", 1);
+  s.send({ t: "inv_select", slot: 0 });
+  const shop = DOORS.findIndex((d, i) => !!d && !!shopKindOf(interiorFor(i)));
+  (s.mod("interiors") as unknown as { inside: Map<string, number> }).inside.set(s.a, shop);
+  s.send({ t: "rob_mug", npc: n.id });
+  assert.equal(s.rob$("mug").length, 0);
+  assert.equal(n.mood, "idle");
+  (s.mod("interiors") as unknown as { inside: Map<string, number> }).inside.delete(s.a);
+  s.send({ t: "rob_mug", npc: n.id });
+  assert.equal(s.rob$("mug").length, 1, "the same hold-up on the street works");
 });
 
 test("mugging an armed person: they draw on you", () => {

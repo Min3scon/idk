@@ -18,6 +18,7 @@ import { driverPose } from "../../vehicles/driver-pose";
 import { cabinPose, cabinWalk, drawAboard, roverAboard, roverSitting, roverSolids, syncRover } from "./rover";
 import { doAct } from "./acts";
 import { crewPush } from "../crowd";
+import { sightGap } from "../sightline";
 
 let ctx: GameCtx;
 let moveTimer = 0;
@@ -49,7 +50,7 @@ function addRemote(p: PlayerPublic) {
   screenClamp(plate.sprite, 26); // world-sized tags were 60-75 px tall a few metres off and stacked over each other (Q4 R6, R3)
   avatar.root.position.set(p.x, 0, p.z);
   ctx.scene.add(avatar.root);
-  remotes.set(p.id, { avatar, plate, buf: [[0, p.x, p.z, p.ry]], anim: p.anim, lastX: p.x, lastZ: p.z, koUntil: p.koUntil ?? 0 });
+  remotes.set(p.id, { avatar, plate, buf: [[0, p.x, p.z, p.ry]], anim: p.anim, lastX: p.x, lastZ: p.z, koUntil: p.koUntil ?? 0, fade: 1 });
   if ((p.koUntil ?? 0) > 0) avatar.setKO(true);
   if (p.carriedBy) ctx.carries.set(p.carriedBy, p.id);
 }
@@ -159,10 +160,14 @@ export const playersSystem: System = {
       const rp = playerById.get(rid);
       const rs = rp?.inCar ? vehicles.seatPosition(rp.inCar, rp.id) : null;
       // In a car this client can't draw (yet): hide them rather than sit them in mid-air with no car (VEH3). On foot, a
-      // crewmate between the camera and you, within 2 m of it (a crowd round you, stepping out of the Rover together), is
-      // hidden this frame so you see yourself, not the backs of their heads (Z15, Q7 #7: the screen was all heads).
-      const lens = ctx.camera.position, dl = Math.hypot(x - lens.x, z - lens.z);
-      r.avatar.root.visible = rp?.inCar ? !!rs : dl > 2 || dl > Math.hypot(me.x - lens.x, me.z - lens.z) - 0.4 || lens.y - r.avatar.root.position.y > 2.6;
+      // crewmate within 1.2 m of the camera's line to you (between you and the lens, beside you, at the lens) fades out
+      // so you see yourself, not a screen of heads (GTA; Q7 #7: the whole crew stepping out of the Rover). First person
+      // in the Rover has its own rule (rover.ts).
+      const lens = ctx.camera.position, mine = myAvatar.root.position;
+      const near = !rp?.inCar && !roverAboard() && sightGap(lens.x, lens.y, lens.z, mine.x, mine.y + 1.1, mine.z, x, r.avatar.root.position.y, z) < (r.fade < 1 ? 1.4 : 1.2);
+      r.fade = ctx.software ? (near ? 0 : 1) : Math.max(0, Math.min(1, r.fade + (near ? -dt : dt) * 5)); // 0.2 s
+      r.avatar.root.visible = rp?.inCar ? !!rs : r.fade > 0.02;
+      r.avatar.setFade?.(r.fade);
       if (!rs) r.avatar.setLean?.(0);
       if (rs) {
         x = rs.x; z = rs.z; ry = rs.ry;

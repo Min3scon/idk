@@ -3,6 +3,12 @@
 Newest first. Each: what, why, what else was considered. Made overnight on 2026-12-09 while Jack
 slept; he was asked these in chat with these defaults.
 
+## 0033 Last leftovers (ticket Z17)
+- 2026-12-11: windows 420 px tall or less (640x360 school laptops) get their own compact layouts: Pause is the full-height right panel with no logo, Settings has one tab row with SEND FEEDBACK and DONE on one row, the feedback box puts its two questions side by side, the phone is taller with five apps a row, and riding in the Rover hides the hotbar and the goal hint line.
+- 2026-12-11: on foot, a crewmate within 1.2 m of the camera's line to your chest (between the lens and you, beside you, or at the lens) fades out over 0.2 s; past you they stay. The camera itself is not moved. Considered: pitching the camera up (it rose above the Rover's awning).
+- 2026-12-11: the feed's top follows the goal card's bottom, whatever its height (hud.ts sets --goal-b); a feed line cut by it hides whole.
+- 2026-12-11: no mugging at gunpoint inside a shop interior (diners and bars too); the gun there is for the till.
+
 ## 0032 Camera under roofs, prompt keys, press feedback (ticket Z16)
 - 2026-12-11: overheads (petrol canopy, awnings, porch and pitched roofs, balconies, fire escapes, porticos, casino and dealership door canopies, the bus stop roof, crane boom) are camera boxes hit from any side; a boom that goes in under one keeps only the rise that passes under it, so the camera dips under the canopy (GTA) on foot and in every car instead of rising through or being pulled in. Considered: pulling in along the boom (shortens the view a lot under a 5 m canopy).
 - 2026-12-11: prompts name the key as bound (Settings > Controls), never a hard-coded letter; the car key is F everywhere with E working too.
