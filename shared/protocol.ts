@@ -29,6 +29,7 @@ import type { HouseClientMsg, HouseServerMsg, HouseState } from "./room/house";
 import type { HomesClientMsg, HomesServerMsg, HomesState } from "./room/homes";
 import type { CurfewServerMsg } from "./room/curfew";
 import type { RobbingClientMsg, RobbingServerMsg } from "./room/robbing";
+import type { CrewClientMsg, CrewServerMsg } from "./room/crew";
 
 export interface Look {
   /** Body colour, CSS hex like "#5ad1ff". */
@@ -365,7 +366,8 @@ export type ClientMsg =
   | WantedClientMsg
   | HomesClientMsg
   | PotionsClientMsg
-  | RobbingClientMsg;
+  | RobbingClientMsg
+  | CrewClientMsg;
 
 // ---- server -> client ----
 
@@ -398,6 +400,7 @@ export type ServerMsg =
   | CurfewServerMsg
   | StoryServerMsg
   | RobbingServerMsg
+  | CrewServerMsg
   | LobbyServerMsg;
 
 // ---- punching ----
