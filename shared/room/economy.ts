@@ -6,7 +6,7 @@
 
 import type { ClientMsg, RoomState } from "../protocol";
 import { BANK } from "../layout";
-import { PLACES, isIndoors } from "../town";
+import { PLACES, districtOf, isIndoors } from "../town";
 import { isEventActive, nextEventDelayMs, pickEvent, walletEffect, type CasinoEvent } from "../events";
 import { num, pub, quant, strip, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
 import { timeOfDay, type ClockModule } from "./clock";
@@ -439,6 +439,7 @@ export class EconomyModule implements RoomModule {
     if (this.event || now < this.nextEventAt) return;
     const rng = () => this.api.rng();
     const crew = [...this.api.players()].filter((q) => q.connected);
+    if (!crew.some((q) => districtOf(q.x, q.z) !== "desert")) return; // casino news waits till someone's in town (Q4 #14)
     const avgCash = crew.reduce((s, q) => s + q.cash, 0) / Math.max(1, crew.length);
     const ev = pickEvent(rng, now, { round: 1, money: avgCash, target: this.debt, brokeMode: false, last: this.lastEventKind });
     this.lastEventKind = ev.kind;

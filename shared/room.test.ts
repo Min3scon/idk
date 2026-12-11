@@ -786,3 +786,16 @@ test("the host saves soon after a big moment: a purchase, a crew bank move, the 
   assert.ok(!bigMoment({ t: "wallet", money: 1, delta: -5, by: "p1", reason: "bet" }));
   assert.ok(!bigMoment({ t: "feed", text: "A car is on fire", kind: "danger" }));
 });
+
+test("casino event news waits while the whole crew is out in the desert (Q4 #14)", () => {
+  const s = setup();
+  const a = s.room.join("s1", join("Alice", "ka"))!;
+  s.start(a);
+  s.place(a, -2335, -395); // the Rover's camp
+  s.room.nextEventAt = 0;
+  s.advance(1000);
+  assert.equal(s.last("event"), undefined, "no casino toast in the desert");
+  s.place(a, 0, -512); // in town
+  s.advance(1000);
+  assert.ok(s.last("event")?.event, "back in town: the news comes");
+});
