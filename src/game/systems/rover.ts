@@ -322,11 +322,12 @@ function cabinCamera(p: Pose) {
   _b.applyMatrix4(body.matrixWorld);
   camera.position.copy(_a);
   camera.lookAt(_b);
-  // crewmates standing right in front of the lens: hide them this frame (they're back as soon as there's room); no
-  // name tags in here, they're right beside you
+  // crewmates right by the lens: hide them this frame (they're back as soon as there's room); no name tags in here,
+  // they're right beside you. Measured to the nearest point of their body from the hips up to the top of the head,
+  // so the seated driver's head beside the passenger seat goes too (Z15, Q7 #4: it filled a third of the screen).
   for (const r of ctx.remotes.values()) {
-    const at = r.avatar.root.position;
-    r.avatar.root.visible = Math.hypot(at.x - _a.x, at.y + 1.2 - _a.y, at.z - _a.z) > 1.0;
+    const at = r.avatar.root.position, y = Math.min(at.y + 1.7, Math.max(at.y + 0.6, _a.y));
+    r.avatar.root.visible = Math.hypot(at.x - _a.x, y - _a.y, at.z - _a.z) > 1.6;
     r.plate.sprite.visible = false;
   }
 }
