@@ -36,7 +36,7 @@ export function openTablePanel(root: HTMLElement, tableId: string, net: Net): ()
   let toastTimer = 0;
   let closed = false;
   const history: number[] = [];
-  let lastRecorded = -1;
+  let recorded = false;
   let phaseStart = { key: "", at: 0 };
 
   type CardTable = BlackjackTable | RouletteTable;
@@ -111,8 +111,9 @@ export function openTablePanel(root: HTMLElement, tableId: string, net: Net): ()
   function renderRoulette(t: RouletteTable) {
     const me = mySeat(t);
     const revealed = rlRevealed(t);
-    if (revealed && t.result !== null && lastRecorded !== t.deadline) {
-      lastRecorded = t.deadline;
+    if (t.phase === "betting") recorded = false;
+    else if (revealed && t.result !== null && !recorded) {
+      recorded = true; // once per spin: the deadline changes between the reveal and the result phase
       history.unshift(t.result);
       history.length = Math.min(history.length, 12);
     }
