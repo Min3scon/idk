@@ -217,13 +217,9 @@ export function needFor(m: Goal, players: number): number {
 
 export const missionAt = (ch: number, m: number): Mission | null => CHAPTERS[ch - 1]?.missions[m] ?? null;
 
-/** Biggest single bet at the tables and machines by chapter: the casino opens up with the story. */
-export function maxBet(ch: number): number {
-  return ch <= 1 ? 25 : ch === 2 ? 50 : ch === 3 ? 250 : ch === 4 ? 1000 : Infinity;
-}
-/** The velvet rope: shut before chapter 4, the old cash rule in chapter 4, Nana's VIP pass from chapter 5. */
+/** The velvet rope: anyone with the cash rule on them, in any chapter (Z20); Nana's VIP pass lets the crew in from chapter 5. */
 export function ropeOpen(ch: number, cash: number, cashRule: number): boolean {
-  return ch >= 5 || (ch === 4 && cash >= cashRule);
+  return ch >= 5 || cash >= cashRule;
 }
 
 /** What a story character looks like and is called. */

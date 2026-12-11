@@ -3,7 +3,7 @@
 // games: their stakes and winnings go to their own bankroll, never the crew's.
 
 import type { ClientMsg, RoomState, RouletteBet, Table } from "../protocol";
-import { TABLES } from "../layout";
+import { TABLES, tableMax } from "../layout";
 import { isEventActive, payoutMultiplier } from "../events";
 import type { CreateTable, TableHost, TableLogic } from "../tables/types";
 import { createTable } from "../tables/index";
@@ -155,6 +155,7 @@ export class TablesModule implements RoomModule {
         if (p.seat?.table !== table.state.id) return err("Sit down first");
         const min = TABLES.find((s) => s.id === msg.table)?.min;
         if (min && "amount" in msg && msg.amount < min) return err(`High-limit table: minimum bet $${min.toLocaleString("en-US")}`);
+        if ("amount" in msg && msg.amount > tableMax(msg.table)) return err(`Table max $${tableMax(msg.table).toLocaleString("en-US")} a bet`);
         if ((msg.t === "bj_bet" || msg.t === "rl_bet" || msg.t === "play" || msg.t === "horse_bet" || msg.t === "pk_ante") && this.api.mod<EconomyModule>("economy").phase !== "playing") return err("Start the run first");
         const e = table.handle(p.id, msg);
         if (e) err(e);

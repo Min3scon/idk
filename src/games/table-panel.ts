@@ -4,9 +4,10 @@ import type { BjSeat, BlackjackTable, RouletteBet, RouletteTable } from "../../s
 import { cardRank, cardSuit, handValue, isRed, RED_NUMBERS } from "../../shared/protocol";
 import type { Net } from "../net/types";
 import { seatName } from "../../shared/tables/gamblers";
-import { maxBet } from "../../shared/story";
+import { tableMax } from "../../shared/layout";
 
 const CHIPS = [10, 50, 100, 250, 500];
+const HL_CHIPS = [1_000, 5_000, 10_000, 25_000];
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const fmt = (n: number) => n.toLocaleString("en-US");
@@ -47,8 +48,9 @@ export function openTablePanel(root: HTMLElement, tableId: string, net: Net): ()
   const table = (): CardTable | undefined => net.state.tables.find((t): t is CardTable => t.id === tableId && (t.kind === "blackjack" || t.kind === "roulette"));
   const nameOf = (id: string | null) => (id ? (seatName(net.state, id) ?? "???") : "(left)"); // players and NPC gamblers
   const mySeat = (t: CardTable) => (t.kind === "blackjack" ? t.seats.findIndex((s) => s.playerId === net.myId) : t.seats.indexOf(net.myId));
-  /** Biggest bet: my cash, or the chapter's table limit (shared/story.ts). */
-  const cap = () => Math.min(net.state.money, maxBet(net.state.chapter ?? 1));
+  /** Biggest bet: my cash, or the table max (shared/layout.ts). High-limit tables get big chips. */
+  const max = tableMax(tableId), chips = max > 1_000 ? HL_CHIPS : CHIPS;
+  const cap = () => Math.min(net.state.money, max);
   const betBlock = (): string | null => (net.state.phase !== "playing" ? "Bets open once the run starts" : null);
 
   function showError(msg: string) {
@@ -64,7 +66,7 @@ export function openTablePanel(root: HTMLElement, tableId: string, net: Net): ()
   }
 
   function chipsHtml(selected: number, max: number, act: string) {
-    return `<div class="tp-chips">${CHIPS.map((c) => `<button class="tp-chip tp-chip-${c}${selected === c ? " tp-sel" : ""}" data-act="${act}" data-v="${c}" ${c > max ? "disabled" : ""}>${c}</button>`).join("")}</div>`;
+    return `<div class="tp-chips">${chips.map((c) => `<button class="tp-chip tp-chip-${c}${selected === c ? " tp-sel" : ""}" data-act="${act}" data-v="${c}" ${c > max ? "disabled" : ""}>${c >= 1_000 ? `${c / 1_000}k` : c}</button>`).join("")}</div>`;
   }
 
   function seatBadge(s: BjSeat, t: BlackjackTable): string {
@@ -161,7 +163,7 @@ export function openTablePanel(root: HTMLElement, tableId: string, net: Net): ()
     const seated = mySeat(t) >= 0;
     (el.querySelector(".tp-leave") as HTMLButtonElement).style.display = seated ? "" : "none";
     const phaseName = t.kind === "blackjack" ? { betting: "Place your bets", playing: "Playing", dealer: "Dealer's turn", payout: "Payout" }[t.phase] : { betting: "Place your bets", spinning: "No more bets!", result: "Result" }[t.phase];
-    title.innerHTML = `<span class="tp-game">${t.kind === "blackjack" ? "Blackjack" : "Roulette"}</span><span class="tp-phase">${phaseName}</span><span class="tp-wallet">Cash $${fmt(net.state.money)}</span>`;
+    title.innerHTML = `<span class="tp-game">${t.kind === "blackjack" ? "Blackjack" : "Roulette"}</span><span class="tp-phase">${phaseName}</span><span class="tp-wallet">Cash $${fmt(net.state.money)} · Max $${fmt(max)}</span>`;
     if (pendingBet > cap()) pendingBet = Math.max(0, cap());
     if (t.kind === "blackjack") renderBlackjack(t);
     else renderRoulette(t);

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CHAPTERS, CAST, FREE_PLAY, SCENE_LEN, atFortunePark, goalsOf, maxBet, missionAt, needFor, ropeOpen } from "./story";
+import { CHAPTERS, CAST, FREE_PLAY, SCENE_LEN, atFortunePark, goalsOf, missionAt, needFor, ropeOpen } from "./story";
 import { ROADS, isIndoors, onRoad, townBlocked } from "./town";
 
 test("five chapters of 4-6 missions, every mission has a reason and a hint, ids unique per chapter", () => {
@@ -39,9 +39,9 @@ test("count goals scale with the crew: x (0.6 + 0.1 x players), at least 1", () 
   assert.equal(missionAt(9, 0), null);
 });
 
-test("table limits grow by chapter and the velvet rope opens in chapter 4 (cash rule) and 5 (VIP pass)", () => {
-  assert.deepEqual([1, 2, 3, 4, 5, 6].map(maxBet), [25, 50, 250, 1000, Infinity, Infinity]);
-  assert.equal(ropeOpen(3, 1e9, 50_000), false);
+test("the velvet rope opens to the cash rule in any chapter (Z20) and to Nana's VIP pass from chapter 5", () => {
+  assert.equal(ropeOpen(1, 1e9, 50_000), true);
+  assert.equal(ropeOpen(3, 49_999, 50_000), false);
   assert.equal(ropeOpen(4, 49_999, 50_000), false);
   assert.equal(ropeOpen(4, 50_000, 50_000), true);
   assert.equal(ropeOpen(5, 0, 50_000), true);

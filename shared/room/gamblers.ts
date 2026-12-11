@@ -1,21 +1,19 @@
 // The House's floor life (ticket CAS2): NPC gamblers who sit at the tables and play WITH the crew, watchers who
 // stroll between games and crowd round a big win, waiters with drinks. Gamblers sit in the same table games as players
-// (same TableLogic, same rules, the chapter's table limits), bet from their own bankroll, react, leave when broke or
+// (same TableLogic, same rules, the same table maxes), bet from their own bankroll, react, leave when broke or
 // bored and are replaced, and always leave seats for players. Bodies are networked NPCs (life.person): clients draw
 // them with the shared avatar pool, about as many as the old rail birds. Rules: shared/tables/gamblers.ts.
 // The tables module owns one of these and routes NPC stakes and winnings here.
 
 import type { ClientMsg, Table } from "../protocol";
-import { FLOOR, TABLES, type TableSpot } from "../layout";
+import { FLOOR, TABLES, tableMax, type TableSpot } from "../layout";
 import { CASINO_DOOR } from "../town";
-import { maxBet } from "../story";
 import type { TableLogic } from "../tables/types";
 import { BROKE, floorPath, GASP, npcMove, npcResult, npcRoom, npcStake, PERSONAS, pick, seated, SHOW_OFF, WAITER, type Persona } from "../tables/gamblers";
 import type { Job } from "../npc/life";
 import { npcName } from "../npc/sim";
 import type { NpcsModule } from "./npcs";
 import type { LifeModule } from "./life";
-import type { StoryModule } from "./story";
 import type { RoomApi } from "./module";
 
 /** NPC gamblers per table when nobody needs the seats (13 with the high-limit room open; the casino is the heaviest scene). */
@@ -75,7 +73,6 @@ export class Gamblers {
   private npcs() { return this.api.mod<NpcsModule>("npcs"); }
   private table(id: string | null) { return id ? this.logic().find((t) => t.state.id === id) : undefined; }
   private rng = () => this.api.rng();
-  private ch() { return this.api.mod<StoryModule>("story")?.ch ?? 1; }
 
   // ---------------------------------------------------------------- tick
   tick(now: number) {
@@ -141,7 +138,7 @@ export class Gamblers {
     // gamblers: fill each table up to the room it has (seated straight away the first time, walking in after that)
     for (const t of this.logic()) {
       const spot = spotOf(t.state.id), want = WANT[t.state.id];
-      if (!spot || !want || npcStake(PERSONAS[0], Math.max(MIN, spot.min ?? 0), maxBet(this.ch()), Infinity, 0) === 0) continue;
+      if (!spot || !want || npcStake(PERSONAS[0], Math.max(MIN, spot.min ?? 0), tableMax(spot.id), Infinity, 0) === 0) continue;
       for (let mine = this.count(spot.id, false), room = this.room(t, spot, want); mine < room; mine++) {
         if (this.filled && now < this.nextSpawn) break;
         if (!this.spawn("gambler", spot, !this.filled)) return;
@@ -232,7 +229,7 @@ export class Gamblers {
     if (!broke && this.rng() < 0.6) {
       for (const t of this.logic()) {
         const spot = spotOf(t.state.id), want = WANT[t.state.id];
-        if (!spot || !want || spot.id === from || npcStake(g.p, Math.max(MIN, spot.min ?? 0), maxBet(this.ch()), g.stack / 4, 0) === 0) continue;
+        if (!spot || !want || spot.id === from || npcStake(g.p, Math.max(MIN, spot.min ?? 0), tableMax(spot.id), g.stack / 4, 0) === 0) continue;
         if (this.count(spot.id, false) >= this.room(t, spot, want)) continue;
         g.table = spot.id;
         return this.go(g, ...this.seatSpot(spot), "sit");
@@ -315,7 +312,7 @@ export class Gamblers {
     if (g.leaveAt && now >= g.leaveAt) return this.leave(g, g.stack < min);
     // more NPCs here than the room left for players (someone walked up): the poorest one gets up
     if (this.count(spot.id, true) > this.room(t, spot, WANT[spot.id] ?? 1) && this.poorest(spot.id) === g) return this.leave(g, false);
-    const stake = g.leaveAt ? 0 : npcStake(g.p, min, maxBet(this.ch()), g.stack, g.losses);
+    const stake = g.leaveAt ? 0 : npcStake(g.p, min, tableMax(spot.id), g.stack, g.losses);
     if (!g.leaveAt && g.stack < min) g.leaveAt = now + 1500;
     const m: ClientMsg | null = npcMove(st, g.id, g.p, stake, g.stack, this.rng);
     if (!m) { g.pend = 0; return; }

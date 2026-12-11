@@ -6,7 +6,7 @@ import { TABLES, type TableSpot } from "../layout";
 import type { ClientMsg, Table } from "../protocol";
 import { handValue } from "../protocol";
 import { createTable } from "./index";
-import type { TableHost } from "./types";
+import type { TableHost, TableLogic } from "./types";
 import { mulberry32 } from "./horses";
 import { evaluate } from "./poker-eval";
 import { jackpotSpin, JACKPOT_SEED, RocketRound, RR_BET_MS, RR_DOUBLE_MS, RR_POP_MS, WheelEvent, WOFB_BET_MS, WOFB_EVERY_MS, WOFB_SHOW_MS, WOFB_SPIN_MS } from "../house";
@@ -30,7 +30,7 @@ class Harness {
   back = 0;
   readonly rng: () => number;
   readonly host: TableHost;
-  readonly t;
+  readonly t: TableLogic;
   /** Slots only: the progressive jackpot each spin feeds (shared/room/house.ts stake()). */
   pot = JACKPOT_SEED;
   constructor(readonly spot: TableSpot, seed: number) {

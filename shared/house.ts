@@ -114,7 +114,8 @@ export const RR_POP_MS = 4_000;
 export const RR_DOUBLE_MS = 6_000;
 export const RR_MAX = 100;
 export const RR_MIN_BET = 10;
-export const RR_MAX_BET = 100_000;
+/** Z20: the shared screens are floor games, so the floor's $1,000 table max. */
+export const RR_MAX_BET = 1_000;
 
 /** Multiplier `ms` after launch, floored to cents. */
 export function rrMultiplier(ms: number): number {

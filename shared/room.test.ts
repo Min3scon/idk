@@ -4,7 +4,7 @@ import { Room } from "./room";
 import type { ClientMsg, ServerMsg, Look } from "./protocol";
 import type { CreateTable, TableLogic } from "./tables/types";
 import type { RoomApi, RoomModule } from "./room/module";
-import { BANK, FLOOR, SPAWN, TABLES } from "./layout";
+import { BANK, FLOOR, SPAWN, TABLES, tableMax } from "./layout";
 import { SHARK_OFFICE, bankLog, bustFine, keyHash as keyHashOf, type EconomyModule } from "./room/economy";
 import { DAY_MINUTES, timeOfDay } from "./room/clock";
 
@@ -178,7 +178,6 @@ test("casino: a bet comes out of the bettor's cash", () => {
   const a = s.room.join("s1", join("Alice", "ka"))!;
   const b = s.room.join("s2", join("Bob", "kb"))!;
   s.start(a);
-  s.room.handle(a, { t: "story_jump", ch: 5, m: 0 }); // no table limit from chapter 5 (shared/story.ts)
   const spot = TABLES[0];
   s.place(a, spot.x, spot.z);
   s.room.handle(a, { t: "sit", table: spot.id });
@@ -187,6 +186,24 @@ test("casino: a bet comes out of the bettor's cash", () => {
   s.room.handle(a, { t: "play", table: spot.id, amount: 181 });
   assert.match(s.last("error", a)!.msg, /cash/);
   assert.deepEqual(s.money(a), [180, 0]);
+});
+
+test("casino: fixed table maxes, no chapter limits (Z20)", () => {
+  const s = setup();
+  const a = s.room.join("s1", join("Alice", "ka"))!;
+  s.start(a);
+  const bj = TABLES[0], slot = TABLES.find((t) => t.game === "slots")!;
+  assert.deepEqual([tableMax(bj.id), tableMax(slot.id), tableMax("hl-bj")], [1_000, 100, 50_000]);
+  s.place(a, bj.x, bj.z);
+  s.room.handle(a, { t: "sit", table: bj.id });
+  s.room.handle(a, { t: "play", table: bj.id, amount: 1_001 });
+  assert.match(s.last("error", a)!.msg, /Table max \$1,000/);
+  s.room.handle(a, { t: "play", table: bj.id, amount: 250 }); // chapter 1: was over the old $25 story limit
+  assert.deepEqual(s.money(a), [50, 0]);
+  s.place(a, slot.x, slot.z);
+  s.room.handle(a, { t: "sit", table: slot.id });
+  s.room.handle(a, { t: "play", table: slot.id, amount: 101 });
+  assert.match(s.last("error", a)!.msg, /Table max \$100/);
 });
 
 test("challenges: reward to the doer's cash, cooldown, bad token, timing", () => {
