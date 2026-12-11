@@ -37,6 +37,8 @@ export function openTablePanel(root: HTMLElement, tableId: string, net: Net): ()
   let closed = false;
   const history: number[] = [];
   let recorded = false;
+  /** Blackjack: the last hand's dealer total and my result, shown while the next round takes bets (payout lasts 4 s). */
+  let lastHand = "";
   let phaseStart = { key: "", at: 0 };
 
   type CardTable = BlackjackTable | RouletteTable;
@@ -83,6 +85,10 @@ export function openTablePanel(root: HTMLElement, tableId: string, net: Net): ()
     const seat = me >= 0 ? t.seats[me] : null;
     const money = net.state.money;
     const dealerVal = handValue(t.dealer);
+    if (t.phase === "payout" && t.dealer.length) {
+      const mine = seat && seat.payout !== null && seat.cards.length ? (seat.payout > seat.bet ? `you won +${fmt(seat.payout - seat.bet)}` : seat.payout === seat.bet ? "push" : `you lost ${fmt(seat.bet)}`) : "";
+      lastHand = `Last hand: dealer ${dealerVal > 21 ? "bust" : dealerVal}${mine ? ` · ${mine}` : ""}`;
+    }
     const seats = t.seats
       .map((s, i) => {
         if (!s.playerId && s.cards.length === 0) return `<div class="tp-seat tp-empty"><div class="tp-seat-name">Seat ${i + 1}</div><div class="tp-dim">empty</div></div>`;
@@ -105,7 +111,7 @@ export function openTablePanel(root: HTMLElement, tableId: string, net: Net): ()
         controls = `<div class="tp-row"><button class="tp-btn tp-big tp-go" data-act="hit" ${myTurn ? "" : "disabled"}>Hit me <kbd>H</kbd></button><button class="tp-btn tp-big" data-act="stand" ${myTurn ? "" : "disabled"}>Stand <kbd>S</kbd></button><button class="tp-btn tp-big tp-gold-btn" data-act="double" ${canDouble ? "" : "disabled"}>Double <kbd>D</kbd></button>${reason ? `<span class="tp-reason">${reason}</span>` : `<span class="tp-reason tp-yourturn">You're up.</span>`}</div>`;
       }
     }
-    body.innerHTML = `<div class="tp-bj"><div class="tp-dealer"><div class="tp-seat-name">Dealer</div><div class="tp-hand">${t.dealer.map(cardHtml).join("")}</div>${t.dealer.length ? `<span class="tp-total">${dealerVal}${t.dealer.includes(-1) ? "+?" : ""}</span>` : ""}${t.dealer.length && !t.dealer.includes(-1) && dealerVal > 21 ? `<span class="tp-badge tp-bad">BUST</span>` : ""}</div><div class="tp-seats">${seats}</div><div class="tp-controls">${controls}</div></div>`;
+    body.innerHTML = `<div class="tp-bj"><div class="tp-dealer"><div class="tp-seat-name">Dealer</div><div class="tp-hand">${t.dealer.map(cardHtml).join("")}</div>${t.dealer.length ? `<span class="tp-total">${dealerVal}${t.dealer.includes(-1) ? "+?" : ""}</span>` : ""}${t.dealer.length && !t.dealer.includes(-1) && dealerVal > 21 ? `<span class="tp-badge tp-bad">BUST</span>` : ""}${!t.dealer.length && lastHand ? `<span class="tp-dim">${lastHand}</span>` : ""}</div><div class="tp-seats">${seats}</div><div class="tp-controls">${controls}</div></div>`;
   }
 
   function renderRoulette(t: RouletteTable) {
