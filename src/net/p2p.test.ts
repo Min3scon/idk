@@ -1,7 +1,7 @@
 // P2P host/client logic over an in-memory transport (no WebRTC): two Nets must share one Room.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { connectP2P, PEER_PREFIX, type KV, type P2PConn, type P2PTransport } from "./p2p";
+import { connectP2P, joiner, PEER_PREFIX, splitMessage, type KV, type P2PConn, type P2PTransport } from "./p2p";
 import type { Room } from "../../shared/room";
 import type { Look } from "../../shared/protocol";
 import type { Net } from "./types";
@@ -373,4 +373,19 @@ test("money survives: both tabs reload at once, and an old host who left comes b
   const back = await tab(world, "BTH1", host === A2 ? "Alice" : "Bob", host.storage).open();
   await oneRoom([otherNet, back], 2);
   assert.deepEqual([myCash(back), myCash(otherNet)], host === A2 ? [887, 987] : [987, 887]);
+});
+
+test("messages over PeerJS's 16 KB JSON limit go in parts and come back whole; small ones go as they are", () => {
+  const small = { t: "snap", n: 1 };
+  assert.deepEqual(splitMessage(small, 1), [small]);
+  const big = { t: "snap", npcs: Array.from({ length: 900 }, (_, i) => ({ id: "n:" + i, x: i * 1.5, name: "Zoë \"Twin\" Gravel · " + i })) };
+  const parts = splitMessage(big, 7);
+  assert.ok(parts.length > 1);
+  for (const p of parts) assert.ok(new TextEncoder().encode(JSON.stringify(p)).byteLength < 16300, "every part fits the channel");
+  const join = joiner();
+  let whole: unknown;
+  for (const p of parts) { const r = join(p); if (r.done) whole = r.data; }
+  assert.deepEqual(whole, big);
+  // other messages still pass straight through after a big one
+  assert.deepEqual(join(small), { done: true, data: small });
 });

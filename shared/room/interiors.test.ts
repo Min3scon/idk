@@ -6,6 +6,7 @@ import { DOORS, SEARCH_MS, interiorFor } from "../interiors";
 import { TOWN_BUILDINGS } from "../town";
 import type { RoomModule } from "./module";
 import type { NpcsModule } from "./npcs";
+import { DAY_MINUTES } from "./clock";
 
 const look: Look = { color: "#5ad1ff", hat: "cap", outfit: "tee", accessory: "none" };
 const HOUSE = TOWN_BUILDINGS.findIndex((b, i) => b.style === "house" && !!DOORS[i]);
@@ -89,7 +90,7 @@ test("searching takes the container's time, pays its loot as cash, and it refill
   s.advance(SEARCH_MS.drawer);
   s.send({ t: "search", container: c.id, done: true });
   assert.equal(s.me.cash, cash + c.loot, "already empty");
-  s.jump(24 * 60_000);
+  s.jump(DAY_MINUTES * 60_000); // a game day
   s.send({ t: "search", container: c.id });
   s.advance(SEARCH_MS.drawer);
   s.send({ t: "search", container: c.id, done: true });

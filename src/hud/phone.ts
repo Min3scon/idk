@@ -29,6 +29,15 @@ let clockText = () => "";
 let refresh = () => {};
 let isOpen = () => false;
 
+/** The Story app (ST1): filled in by the story system (src/game/systems/story.ts). */
+export const storyHooks = {
+  tracked: () => true,
+  setTracked: (_on: boolean) => {},
+  watch: () => {},
+  gps: () => {},
+  info: (): { title: string; mission: string; lines: string[]; canWatch: boolean } | null => null,
+};
+
 export const phone = {
   messages: {
     /** Add a text to the `from` thread (customers, the shark, crew, potion buyers...). */
@@ -57,7 +66,7 @@ let openFn = (_app?: string) => {};
 let closeFn = () => {};
 
 type Screen = { app: "home" } | { app: "messages" } | { app: "thread"; from: string } | { app: "contacts" } | { app: "call"; who: string; col: string; ico: IconName }
-  | { app: "bank" } | { app: "camera" } | { app: "settings" } | { app: "jobs" } | { app: "homes" } | { app: "fizz" };
+  | { app: "bank" } | { app: "camera" } | { app: "settings" } | { app: "jobs" } | { app: "homes" } | { app: "fizz" } | { app: "story" };
 
 export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings(): void }) {
   const body = document.createElement("div");
@@ -143,6 +152,7 @@ export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings
         const grid = h("div", "hm-apps", screen);
         const apps: [string, IconName, string, () => void][] = [
           ["Messages", "bubble", "#2bb3a3", () => go({ app: "messages" })],
+          ["Story", "star", "#f2b632", () => go({ app: "story" })],
           ["Map", "map", "#e0a21f", () => { close(); hooks.openMap(); }],
           ["Contacts", "phone", "#ff3d7f", () => go({ app: "contacts" })],
           ["Crew bank", "cash", "#3f8f5a", () => go({ app: "bank" })],
@@ -292,6 +302,20 @@ export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings
         for (const e of BODY_EMOTES) button("hm-btn alt", e.name, grid, () => pose(e.id));
         const f = h("div", "hm-form", list);
         button("hm-btn go", "Save photo", f, snap);
+        break;
+      }
+      case "story": {
+        // ST1: the story is a suggestion: where it's at, track it (goal panel + GPS) or not, watch a waiting scene now
+        const list = bar("Story", "#b8860b"), S = storyHooks.info();
+        if (!S) { h("div", "hm-empty", list, "The story starts with the crew's first run."); break; }
+        const info = (r: Element, title: string, sub: string) => { const d = h("div", "", r); h("b", "", d, title); h("small", "", d, sub); };
+        info(h("div", "hm-row", list), S.title, S.mission);
+        for (const l of S.lines) h("div", "hm-row", list, l);
+        const on = storyHooks.tracked();
+        info(button("hm-row", "", list, () => { storyHooks.setTracked(!on); render(); }), on ? "Tracking: on" : "Tracking: off", on ? "Tap to hide the goal and its GPS pin" : "Tap to show the goal and its GPS pin again");
+        if (on) info(button("hm-row", "", list, () => { storyHooks.gps(); close(); }), "Show on GPS", "Point the GPS at the story again");
+        if (S.canWatch) info(button("hm-row", "", list, () => { storyHooks.watch(); close(); }), "Watch the scene now", "Vote to start it: most of the crew has to agree (or meet at the marker)");
+        h("div", "hm-empty", list, "Free roam any time: missions wait for you.");
         break;
       }
       case "jobs": {

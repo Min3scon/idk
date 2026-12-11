@@ -105,6 +105,37 @@ export interface P2PTransport {
   destroy(): void;
 }
 
+/** PeerJS's JSON channel refuses (errors and so drops) any message of 16300 bytes or more, e.g. a joiner's first
+ *  snapshot of a busy street with 4+ players. Bigger messages go as parts and are put back together on arrival.
+ *  2500 chars is under the limit even if every char took 6 bytes (escaped) in the part's JSON. */
+const PART_CHARS = 2500;
+type Part = { t: "__part"; id: number; i: number; n: number; s: string };
+const isPart = (d: unknown): d is Part => !!d && typeof d === "object" && (d as Part).t === "__part";
+
+/** What to send for `data`: itself, or its JSON in parts. */
+export function splitMessage(data: unknown, id: number): unknown[] {
+  const s = JSON.stringify(data);
+  if (s === undefined || s.length <= PART_CHARS) return [data];
+  const n = Math.ceil(s.length / PART_CHARS), out: Part[] = [];
+  for (let i = 0; i < n; i++) out.push({ t: "__part", id, i, n, s: s.slice(i * PART_CHARS, (i + 1) * PART_CHARS) });
+  return out;
+}
+
+/** Put parts back together (the channel is ordered): returns the whole message once its last part is in. */
+export function joiner() {
+  let id = -1, got: string[] = [];
+  return (d: unknown): { done: true; data: unknown } | { done: false } => {
+    if (!isPart(d)) return { done: true, data: d };
+    if (d.i === 0) { id = d.id; got = []; }
+    if (d.id !== id || d.i !== got.length) return { done: false }; // a part from a message we didn't start: drop it
+    got.push(d.s);
+    if (got.length < d.n) return { done: false };
+    const s = got.join("");
+    got = [];
+    return { done: true, data: JSON.parse(s) };
+  };
+}
+
 /** The real transport: PeerJS (loaded on demand so the main bundle doesn't pay for it). */
 export async function peerjsTransport(): Promise<P2PTransport> {
   const { Peer } = await import("peerjs");
@@ -124,12 +155,15 @@ export async function peerjsTransport(): Promise<P2PTransport> {
       for (const cb of closeCbs) cb();
     };
     c.on("close", fire);
-    c.on("error", fire);
+    // An error ends the channel for us, so end it for the far side too (it would stay "online", talking to nobody).
+    c.on("error", () => { fire(); c.close(); });
+    let partId = 0;
+    const join = joiner();
     return {
       send: (d) => {
-        if (c.open) void c.send(d);
+        if (c.open) for (const m of splitMessage(d, ++partId)) void c.send(m);
       },
-      onData: (cb) => void c.on("data", cb),
+      onData: (cb) => void c.on("data", (d) => { const r = join(d); if (r.done) cb(r.data); }),
       onClose: (cb) => void closeCbs.push(cb),
       close: () => {
         c.close();

@@ -7,7 +7,8 @@ import "./house.css";
 import { ConeGeometry, InstancedMesh, Matrix4 } from "three";
 import type { ServerMsg } from "../../../shared/protocol";
 import { RR_SCREEN, WOFB_WHEEL } from "../../../shared/layout";
-import { canEnterHighLimit, HIGH_LIMIT, HIGH_LIMIT_CASH, inHighLimit, RR_BET_MS, rrMultiplier, WOFB_BET_MS, WOFB_COLOURS, WOFB_PAYS, WOFB_SEGMENTS } from "../../../shared/house";
+import { ropeOpen } from "../../../shared/story";
+import { HIGH_LIMIT, HIGH_LIMIT_CASH, inHighLimit, RR_BET_MS, rrMultiplier, WOFB_BET_MS, WOFB_COLOURS, WOFB_PAYS, WOFB_SEGMENTS } from "../../../shared/house";
 import { HEATER, inHouse, type HouseEvent, type HouseState } from "../../../shared/room/house";
 import { timeOfDay } from "../../../shared/room/clock";
 import { createHouseFloor, type HouseFloor } from "../../world/house-floor";
@@ -123,12 +124,12 @@ export const houseSystem: System = {
     const now = ctx.net.serverNow(), pnow = performance.now();
     if (pnow - cashAt > 250) { cashAt = pnow; cash = ctx.net.state.players.find((p) => p.id === ctx.net.myId)?.cash ?? 0; }
     const clock = ctx.net.state.clock;
-    const open = canEnterHighLimit(cash);
+    const chapter = ctx.net.state.chapter ?? 4, open = ropeOpen(chapter, cash, HIGH_LIMIT_CASH);
     floor.update(dt, now, st, clock ? timeOfDay(clock, now).night : 0, open);
-    // the velvet rope: under $50k you bounce off it
+    // the velvet rope: closed before chapter 4, under $50k you bounce off it in chapter 4, open from chapter 5
     if (!open && inHighLimit(ctx.me.x, ctx.me.z)) {
       ctx.me.z = HIGH_LIMIT.maxZ + 0.55;
-      if (pnow - ropeToastAt > 2500) { ropeToastAt = pnow; ctx.toast(`Velvet rope: ${$(HIGH_LIMIT_CASH)} cash on you to get in.`); }
+      if (pnow - ropeToastAt > 2500) { ropeToastAt = pnow; ctx.toast(chapter < 4 ? "Velvet rope: the high-limit room opens in chapter 4." : `Velvet rope: ${$(HIGH_LIMIT_CASH)} cash on you to get in.`); }
     }
     if (!st) return;
     // heater flames over everyone on a streak (one instanced draw)
