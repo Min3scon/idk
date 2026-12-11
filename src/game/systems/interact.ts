@@ -131,7 +131,7 @@ function findNear() {
       const d = at ? Math.hypot(at.x - me.x, at.z - me.z) : Infinity;
       if (d < bd) { bd = d; giveTo = p; }
     }
-    if (giveTo) label = `Give ${giveOne() && hands.n > 1 ? "one " : ""}${ITEMS[hands.id].name} to ${giveTo.name}`;
+    if (giveTo) label = `Give ${giveOne() ? "one " : ""}${ITEMS[hands.id].name} to ${giveTo.name}`; // same words for 1 or 10 (Q4 R21)
   }
   const inCar = !!ctx.myCarId();
   if (inCar) label = ctx.myCarId() === RV_ID ? "Stand up" : "Get out"; // any seat, driver or passenger: F (or E) always gets you out (the Rover's wheel: into its cabin)

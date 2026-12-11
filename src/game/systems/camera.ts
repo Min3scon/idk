@@ -135,6 +135,16 @@ function placeCamera(dt: number) {
     pitch = Math.max(pitch, 0.72);
     dist = Math.max(dist, 3.2 + table.r);
   }
+  const tk = !table && !challenge ? ctx.talking?.talker : null;
+  if (tk) {
+    // talking: swing to over your shoulder and aim between you, so they aren't hidden behind your body (Q4 R14)
+    const want = Math.atan2(me.x - tk.x, me.z - tk.z) + 0.55;
+    cam.yaw += Math.atan2(Math.sin(want - cam.yaw), Math.cos(want - cam.yaw)) * Math.min(1, dt * 4);
+    px = me.x + (tk.x - me.x) * 0.5;
+    pz = me.z + (tk.z - me.z) * 0.5;
+    py -= 0.6; // look a little low: their face sits above the talk panel
+    dist = Math.min(dist, 4.5);
+  }
   if (!net) cam.yaw += dt * 0.06; // slow orbit behind the title screen
   frame += (actFrame() - frame) * Math.min(1, dt * 4);
   dist *= 1 - 0.3 * frame;

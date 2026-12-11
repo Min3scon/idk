@@ -20,7 +20,7 @@ import type { System } from "../system";
 import { brewingHook } from "./homes";
 import { isLab, labPower } from "../../../shared/lab";
 import { doAct } from "./acts";
-import { SOBER, crashTripAt, setTrip, tripAt } from "../../fx/trip";
+import { SOBER, crashTripAt, setTrip, tripAt, warmTrip } from "../../fx/trip";
 import { playSample } from "../../audio/samples";
 import { startSiren } from "../../vehicles/sound";
 import { groundY } from "../../../shared/terrain";
@@ -424,7 +424,7 @@ function creepsFx(now: number) {
   (creepLight!.material as THREE.SpriteMaterial).color.setHex(red ? 0xff2a4a : 0x2a6aff);
 }
 
-let swayY = 0, swayP = 0;
+let swayY = 0, swayP = 0, warmed = false;
 function drinkFx(now: number) {
   for (const [id, d] of drunk) {
     if (now > d.until && !crash(id, d, now)) { sober(id, d); continue; }
@@ -518,7 +518,10 @@ export const potionsSystem: System = {
   name: "potions",
   init(c) { ctx = c; brewingHook.open = (l) => { const kinds = ctx.net.state.homes?.owned[l.id]?.furn.map((f) => f.kind) ?? []; lab = labPower(kinds); gear = new Set(kinds.filter(isLab)).size; open(brewPanel); }; }, // a home's brewing corner works like the Rover's
   update(_dt, now) {
-    if (Math.floor(now / 250) !== Math.floor((now - 17) / 250)) updateWaypoint();
+    if (Math.floor(now / 250) !== Math.floor((now - 17) / 250)) {
+      updateWaypoint();
+      if (!warmed && !ctx.lowPower && ctx.settings.quality !== "low" && inv.state.slots.some((s) => s?.id === "potion")) { warmed = true; warmTrip(); }
+    }
     if (drunk.size || creepUntil) drinkFx(now);
   },
   onMessage(m) {

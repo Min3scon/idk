@@ -55,6 +55,7 @@ export function playFilm(done: () => void): void {
   warmed = false;
   onDone = done;
   view.on = true;
+  document.body.classList.add("hm-film-on"); // the HUD (GPS banner, money, goal) stays off the bars (Q4 R30)
   space = paused = false;
   addEventListener("keydown", onKey, true);
   addEventListener("keyup", onKey, true);
@@ -85,6 +86,7 @@ export function playScene(id: SceneId, ago: number, h: { votes(): [number, numbe
   warmed = true;
   onDone = done;
   view.on = true;
+  document.body.classList.add("hm-film-on"); // the HUD (GPS banner, money, goal) stays off the bars (Q4 R30)
   space = paused = false;
   addEventListener("keydown", onKey, true);
   addEventListener("keyup", onKey, true);
@@ -98,6 +100,7 @@ function end() {
   film.dispose();
   film = null;
   view.on = false;
+  document.body.classList.remove("hm-film-on");
   setTime(); // back to the room clock
   closeScore();
   const s = loadSettings();

@@ -218,14 +218,15 @@ export function createProps(scene: Scene, quality: "low" | "high"): { root: Grou
   const bouncer = new Group(); bouncer.position.set(3.7, 0, 18.2); bouncer.rotation.y = -0.4; root.add(bouncer);
   {
     const p: Parts = [];
-    humanoid(p, q, { skin: 0x8d5524, shirt: PALETTE.black, pants: 0x222233, scale: 1.25, belly: 1.35 });
+    // charcoal, not black, and no shadow on him: by the door he read as an unlit silhouette (Q4 R29)
+    humanoid(p, q, { skin: 0x9a6230, shirt: 0x4a4d7c, pants: 0x3a3c63, scale: 1.25, belly: 1.35 });
     add(p, box, PALETTE.black, 0, 2.25, 0.42, 0, 0, 0, 0.7, 0.14, 0.08);   // shades
     add(p, box, PALETTE.white, 0, 1.42, 0.37, 0, 0, 0, 0.12, 0.25, 0.04);   // shirt v
     add(p, box, PALETTE.red, 0, 1.42, 0.39, 0, 0, 0, 0.08, 0.2, 0.03);      // tie
     add(p, box, PALETTE.gold, 0.35, 1.45, 0.35, 0, 0, 0, 0.18, 0.06, 0.03); // badge
     add(p, box, 0x3a2a1a, 0, 1.8, 0.5, 0, 0, 0, 0.3, 0.04, 0.04);           // stern mouth
     add(p, S, PALETTE.black, 0.6, 2.25, 0, 0, 0, 0, 0.06);                   // earpiece
-    build(p, bouncer);
+    build(p, bouncer).receiveShadow = false;
   }
 
   // --- waiter robot gliding on a loop with a tray ---
