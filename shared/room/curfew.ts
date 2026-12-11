@@ -14,6 +14,7 @@ import type { InteriorsModule } from "./interiors";
 import type { InventoryModule } from "./inventory";
 import { inVehicle, type Player, type RoomApi, type RoomModule } from "./module";
 import type { NpcsModule } from "./npcs";
+import type { CarsModule } from "./cars";
 import { clearLine, type WantedModule } from "./wanted";
 
 export type CurfewServerMsg = { t: "curfew"; ev: "stop" | "search" | "deal" | "done" | "run" | "safe"; text: string; bribe?: number; cop?: string };
@@ -46,6 +47,12 @@ export class CurfewModule implements RoomModule {
   init(api: RoomApi) {
     this.api = api;
     this.world = { blocked: townBlocked, road: onRoad, pos: () => undefined, rng: () => api.rng() };
+  }
+
+  /** The cop stopping pid (any stage, the pull-over grace too): a car hitting him there is no crime (Q7 #6). */
+  stopping(pid: string, npcId: string): boolean {
+    const s = this.stops.get(pid);
+    return !!s && s.cop === npcId && s.stage !== "done";
   }
 
   /** For dialogue (N3) and the HUD: is it curfew, and how far along pid's stop is (null = not stopped). */
@@ -197,8 +204,13 @@ export class CurfewModule implements RoomModule {
     const d = Math.hypot(p.x - n.x, p.z - n.z);
     n.ry = Math.atan2(p.x - n.x, p.z - n.z);
     if (s.stage === "spot") {
-      // Walk up to stand in front of them (POL4: never into them), then the questions.
-      cuffSpot(n.x, n.z, p.x, p.z, p.ry, 0, AT);
+      // Walk up to stand in front of them (POL4: never into them), then the questions. A car: beside its cab, a step
+      // back, on the cop's side (Q7 #6: in front of the bonnet, driving off ran him over).
+      const car = p.inCar ? this.api.mod<CarsModule>("cars")?.get(p.inCar) : undefined;
+      if (car) {
+        const fx = Math.sin(car.ry), fz = Math.cos(car.ry), side = (n.x - p.x) * fz - (n.z - p.z) * fx >= 0 ? 1 : -1;
+        AT.x = p.x + fz * side * 2.4 - fx * 0.8; AT.z = p.z - fx * side * 2.4 - fz * 0.8;
+      } else cuffSpot(n.x, n.z, p.x, p.z, p.ry, 0, AT);
       const g = Math.hypot(AT.x - n.x, AT.z - n.z);
       if (g > 0.4 && d > 1.2) { n.anim = d > 4 ? "run" : "walk"; steer(n, this.world, (AT.x - n.x) / g, (AT.z - n.z) / g, Math.min(d > 4 ? 4 : 2, g / dt), dt, false); return; }
       n.anim = "idle";

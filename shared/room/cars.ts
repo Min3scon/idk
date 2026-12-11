@@ -15,6 +15,7 @@ import type { NpcsModule } from "./npcs";
 import type { CombatModule } from "./combat";
 import type { CrimeKind } from "./npcs";
 import type { WantedModule } from "./wanted";
+import type { CurfewModule } from "./curfew";
 import type { LifeModule } from "./life";
 import type { TrafficModule } from "./traffic";
 
@@ -192,6 +193,7 @@ export class CarsModule implements RoomModule {
     const speed = Math.min(Math.abs(car.speed), seen + 3), spec = carSpec(car.model);
     if (!spec || speed < RUN_OVER_MIN) return false;
     const t = kind === "player" ? this.api.player(id) : kind === "npc" ? this.api.mod<NpcsModule>("npcs")?.get(id) : undefined;
+    if (kind === "npc" && this.api.mod<CurfewModule>("curfew")?.stopping(p.id, id)) return false; // he jumps clear (Q7 #6)
     if (!t || (kind === "player" && (id === p.id || (t as Player).inCar || (t as Player).aboard))) return false; // aboard: riding inside the Rover
     if (!carHits(car.x, car.z, car.ry, spec.length, spec.width, t.x, t.z, 0.45 + 2 + speed * 0.25)) return false;
     if (now - (this.hitAt.get(id) ?? 0) < 800) return false;
