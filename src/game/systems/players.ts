@@ -158,8 +158,10 @@ export const playersSystem: System = {
       r.lastZ = z;
       const rp = playerById.get(rid);
       const rs = rp?.inCar ? vehicles.seatPosition(rp.inCar, rp.id) : null;
-      // In a car this client can't draw (yet): hide them rather than sit them in mid-air with no car (VEH3).
-      r.avatar.root.visible = !rp?.inCar || !!rs;
+      // In a car this client can't draw (yet): hide them rather than sit them in mid-air with no car (VEH3). On foot, a
+      // crewmate the camera is inside (a crowd round you) is hidden this frame, like your own head (Z15, Q7 #7).
+      const lens = ctx.camera.position;
+      r.avatar.root.visible = rp?.inCar ? !!rs : Math.hypot(x - lens.x, z - lens.z) > 0.9 || lens.y - r.avatar.root.position.y > 2;
       if (!rs) r.avatar.setLean?.(0);
       if (rs) {
         x = rs.x; z = rs.z; ry = rs.ry;

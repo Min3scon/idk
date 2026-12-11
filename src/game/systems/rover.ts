@@ -561,7 +561,10 @@ export const roverSystem: System = {
       // front, a little to the side, looking back at you and the door; towards the van's back, so a van you jumped
       // out of drives away from the lens, never through it (Z10)
       cam.yaw = m.ry - 0.6;
-      cam.pitch = Math.max(cam.pitch, 0.2);
+      // stepping out into a crowd (the crew got out together): look down over their heads, not through them (Q7 #7)
+      let crowd = 0;
+      for (const r of ctx.remotes.values()) if (Math.hypot(r.avatar.root.position.x - m.x, r.avatar.root.position.z - m.z) < 3) crowd++;
+      cam.pitch = Math.max(cam.pitch, crowd >= 2 ? 0.55 : 0.2);
       cam.snap = true;
       dip();
       if (m.tumble && p) {
