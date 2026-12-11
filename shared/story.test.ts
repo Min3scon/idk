@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CHAPTERS, CAST, FREE_PLAY, SCENE_LEN, goalsOf, maxBet, missionAt, needFor, ropeOpen } from "./story";
+import { CHAPTERS, CAST, FREE_PLAY, SCENE_LEN, atFortunePark, goalsOf, maxBet, missionAt, needFor, ropeOpen } from "./story";
+import { ROADS, isIndoors, onRoad, townBlocked } from "./town";
 
 test("five chapters of 4-6 missions, every mission has a reason and a hint, ids unique per chapter", () => {
   assert.equal(CHAPTERS.length, 5);
@@ -44,4 +45,21 @@ test("table limits grow by chapter and the velvet rope opens in chapter 4 (cash 
   assert.equal(ropeOpen(4, 49_999, 50_000), false);
   assert.equal(ropeOpen(4, 50_000, 50_000), true);
   assert.equal(ropeOpen(5, 0, 50_000), true);
+});
+
+test("ch1 finale: the Rover counts as parked by Fortune Park on every road round it; every story spot is on open ground (Q4 #7)", () => {
+  // Dollar Ave (x 256), Big Wheel Hwy (x 512, z -512), High Roller Blvd (z -256): both lanes, the whole length of the park
+  for (let t = -500; t <= -268; t += 8) for (const off of [-6, 0, 6]) {
+    for (const [x, z] of [[256 + off, t], [512 + off, t], [-t, -512 + off], [-t, -256 + off]] as const) {
+      assert.ok(onRoad(x, z), `${x},${z} is road`);
+      assert.ok(atFortunePark(x, z), `${x},${z} counts`);
+    }
+  }
+  assert.ok(!atFortunePark(384, -100) && !atFortunePark(100, -384), "a block away does not");
+  assert.ok(ROADS.length > 0);
+  for (const c of CHAPTERS) {
+    for (const p of [c.meet, ...c.missions.map((m) => (typeof m.at === "object" ? m.at : null))]) {
+      if (p && !isIndoors(p.x, p.z) && p.x < 3000) assert.ok(!townBlocked(p.x, p.z, 0.3), `${c.title}: ${p.x},${p.z} is not inside a building`);
+    }
+  }
 });

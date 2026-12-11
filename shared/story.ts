@@ -70,6 +70,10 @@ export const STORY_DEBT_FIRST = 250, STORY_SAL_OFFICE = 1000;
 export const CAT_STOOL: P2 = { x: -30.5, z: 4 };
 /** Fortune Park, the middle of downtown (the Rover's city arrow points there too). */
 export const FORTUNE_BAY: P2 = { x: 384, z: -384 };
+/** Chapter 1's finale: the Rover parked anywhere in Fortune Park's block or on the roads round it (Dollar Ave, Big Wheel
+ *  Hwy, High Roller Blvd). The park's centre is 128 m from every road, so a radius round it was unreachable (Q4 #7). */
+export const FORTUNE_PARK = { minX: 256 - 14, maxX: 512 + 14, minZ: -512 - 14, maxZ: -256 + 14 };
+export const atFortunePark = (x: number, z: number) => x >= FORTUNE_PARK.minX && x <= FORTUNE_PARK.maxX && z >= FORTUNE_PARK.minZ && z <= FORTUNE_PARK.maxZ;
 /** Team Momentum's stash house: a suburb house with things to loot (not for sale). */
 export const STASH_BUILDING = 662;
 

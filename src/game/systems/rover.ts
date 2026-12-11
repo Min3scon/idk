@@ -8,7 +8,7 @@ import "../../ui/waypoint.css";
 import { ConeGeometry, CylinderGeometry, Group, Mesh, PointLight, Quaternion, SphereGeometry, BoxGeometry, Vector3, type Object3D } from "three";
 import type { Collider } from "../../../shared/colliders";
 import { RV_CABIN, RV_CABIN_SOLIDS, RV_ENTER_MAX_SPEED, RV_FLOOR, RV_ID, besideDoor, cabinAction, canReachWheel, doorAction, toLocal, toWorld } from "../../../shared/rv";
-import { CITY_BOUNDS, RV_SPOT } from "../../../shared/town";
+import { RV_SPOT } from "../../../shared/town";
 import { sfxBus } from "../../ui/sounds";
 import { RV_PASSENGER_SEAT, RV_SIT_Y, createRvMesh, type RvMesh } from "../../vehicles/rv-mesh";
 import { camPullSmoother, cameraCollide, collideBoxes } from "../../world/camera-collide";
@@ -505,8 +505,8 @@ export const roverSystem: System = {
 
     if (waypoint) {
       const d = Math.hypot(CITY.x - me.x, CITY.z - me.z);
-      const inCity = me.x > CITY_BOUNDS.minX + 250 && me.x < CITY_BOUNDS.maxX && me.z > CITY_BOUNDS.minZ && me.z < CITY_BOUNDS.maxZ; // past the outskirts: you are there
-      if (d < 150 || inCity) { waypoint.remove(); waypoint = null; return; }
+      // On until the crew has parked by Fortune Park (chapter 2 starts): the city is big (Q4 #7: it vanished at the outskirts).
+      if ((ctx.net.state.story?.ch ?? 1) > 1) { waypoint.remove(); waypoint = null; return; }
       camera.getWorldDirection(_v);
       // Follow the GPS route to Fortune Bay (the goal pins it) rather than straight across the sand.
       const wp = getWaypoint(), route = wp && Math.hypot(wp.x - CITY.x, wp.z - CITY.z) < 200 ? getRoute() : null;
