@@ -6,7 +6,10 @@ import type { CreateTable, TableLogic } from "./tables/types";
 import type { RoomApi, RoomModule } from "./room/module";
 import { BANK, FLOOR, SPAWN, TABLES } from "./layout";
 import { SHARK_OFFICE, bankLog, keyHash as keyHashOf, type EconomyModule } from "./room/economy";
-import { timeOfDay } from "./room/clock";
+import { DAY_MINUTES, timeOfDay } from "./room/clock";
+
+/** Real ms per game day and game hour. */
+const DAY = DAY_MINUTES * 60_000, HOUR = DAY / 24;
 
 const look: Look = { color: "#5ad1ff", hat: "cap", outfit: "tee", accessory: "none" };
 const join = (name: string, key: string, pkey?: string): Extract<ClientMsg, { t: "join" }> => ({ t: "join", room: "ABCD", name, look, level: 1, key, ...(pkey ? { pkey } : {}) });
@@ -175,6 +178,7 @@ test("casino: a bet comes out of the bettor's cash", () => {
   const a = s.room.join("s1", join("Alice", "ka"))!;
   const b = s.room.join("s2", join("Bob", "kb"))!;
   s.start(a);
+  s.room.handle(a, { t: "story_jump", ch: 5, m: 0 }); // no table limit from chapter 5 (shared/story.ts)
   const spot = TABLES[0];
   s.place(a, spot.x, spot.z);
   s.room.handle(a, { t: "sit", table: spot.id });
@@ -424,35 +428,35 @@ test("cars: buy in showroom with the buyer's cash, drive with speed check, passe
   assert.equal(s.money(a)[0], m + Math.floor(spec.price * CAR_RESALE));
 });
 
-test("clock: 08:00 on day 1, a day lasts 24 real minutes; timeOfDay gives day, hour, minute and night", () => {
+test("clock: 08:00 on day 1, a day lasts DAY_MINUTES (40) real minutes; timeOfDay gives day, hour, minute and night", () => {
   const s = setup();
   const a = s.room.join("s1", join("Alice", "ka"))!;
   const { clock } = s.last("welcome", a)!.state;
-  assert.equal(clock.dayMs, 24 * 60_000);
+  assert.equal(clock.dayMs, 40 * 60_000);
   assert.deepEqual(timeOfDay(clock, s.now()), { day: 1, hour: 8, minute: 0, night: 0 });
-  assert.deepEqual(timeOfDay(clock, s.now() + 12.5 * 60_000), { day: 1, hour: 20, minute: 30, night: 0.75 });
-  assert.deepEqual(timeOfDay(clock, s.now() + 18 * 60_000), { day: 2, hour: 2, minute: 0, night: 1 });
+  assert.deepEqual(timeOfDay(clock, s.now() + 12.5 * HOUR), { day: 1, hour: 20, minute: 30, night: 0.75 });
+  assert.deepEqual(timeOfDay(clock, s.now() + 18 * HOUR), { day: 2, hour: 2, minute: 0, night: 1 });
 });
 
 test("room settings: host only, validated, broadcast; a new day length keeps the time of day", () => {
   const s = setup();
   const a = s.room.join("s1", join("Alice", "ka"))!;
   const b = s.room.join("s2", join("Bob", "kb"))!;
-  assert.deepEqual(s.last("welcome", a)!.state.settings, { friendlyFire: true, shark: "normal", dayMinutes: 24, crowd: 1, traffic: 1 });
+  assert.deepEqual(s.last("welcome", a)!.state.settings, { friendlyFire: true, shark: "normal", dayMinutes: 40, crowd: 1, traffic: 1 });
   s.room.handle(b, { t: "room_settings", settings: { shark: "off" } });
   assert.match(s.last("error", b)!.msg, /host/);
-  s.advance(6 * 60_000); // 14:00
-  s.room.handle(a, { t: "room_settings", settings: { dayMinutes: 48, shark: "brutal", crowd: 1.5, traffic: 7 as never, friendlyFire: false } });
+  s.advance(6 * HOUR); // 14:00
+  s.room.handle(a, { t: "room_settings", settings: { dayMinutes: 60, shark: "brutal", crowd: 1.5, traffic: 7 as never, friendlyFire: false } });
   const st = s.last("state")!.state;
-  assert.deepEqual(st.settings, { friendlyFire: false, shark: "brutal", dayMinutes: 48, crowd: 1.5, traffic: 1 });
-  assert.equal(st.clock.dayMs, 48 * 60_000);
+  assert.deepEqual(st.settings, { friendlyFire: false, shark: "brutal", dayMinutes: 60, crowd: 1.5, traffic: 1 });
+  assert.equal(st.clock.dayMs, 60 * 60_000);
   assert.deepEqual(timeOfDay(st.clock, s.now()), { day: 1, hour: 14, minute: 0, night: 0 });
   s.start(a);
   assert.equal(s.last("state")!.state.debt, 50_000);
 });
 
-// The run starts at dawn (ClockModule.startRun: 07:24 when the 67.6 s film hands over), so day 2, 06:00 is this far in.
-const TO_6AM = Math.round((30 - (7.4 - (67_600 / 1_440_000) * 24)) * 60_000);
+// The run starts at dawn (ClockModule.startRun: 07:24 when the film hands over, 70.0 s in), so day 2, 06:00 is this far in.
+const TO_6AM = Math.round((30 - (7.4 - (70_000 / DAY) * 24)) * HOUR);
 
 test("shark: collects max($400, 4%) at 06:00 from the crew bank first, then cash, split evenly", () => {
   const s = setup();
@@ -473,7 +477,7 @@ test("shark: collects max($400, 4%) at 06:00 from the crew bank first, then cash
     { t: "wallet", money: 200, delta: -100, by: b, reason: "Sal's 06:00 collection" },
   ]);
   assert.equal(s.last("feed")!.text, "Sal's 06:00 collection: $1,000 ($800 from the crew bank, $100 from Alice, $100 from Bob). Keep the crew bank topped up so he leaves your pockets alone.");
-  s.advance(60_000); // 07:00: once a day
+  s.advance(HOUR); // 07:00: once a day
   assert.equal(s.last("state")!.state.debt, 24_000);
 });
 
@@ -481,7 +485,7 @@ test("shark: a short collection adds a 20% fee and heat (max 3, -1 per good morn
   const s = setup();
   const a = s.room.join("s1", join("Alice", "ka"))!;
   s.start(a);
-  const day = 24 * 60_000;
+  const day = DAY;
   const st = () => s.last("state")!.state;
   s.advance(TO_6AM);
   assert.deepEqual(s.money(a), [0, 0]);
@@ -511,7 +515,7 @@ test("pay_debt: from cash within 4 m of the shark's office; clearing it broadcas
   s.room.handle(a, { t: "pay_debt", amount: 99_999 }); // pays what's left
   assert.deepEqual([s.money(a)[0], s.last("state")!.state.debt], [5_300, 0]);
   s.room.handle(a, { t: "pay_debt", amount: 10 });
-  s.advance(24 * 60_000); // no collection on a cleared debt
+  s.advance(DAY); // no collection on a cleared debt
   assert.deepEqual(s.money(a), [5_300, 0]);
   assert.equal(s.count("debt_cleared"), 1);
   assert.equal(s.room.phase, "playing");

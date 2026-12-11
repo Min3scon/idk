@@ -227,7 +227,7 @@ test("sleep: someone in bed at a crew home asks, everyone agrees, and it's 07:00
   const hour = () => { const t = (s.now() - clock.clock.epoch) / clock.clock.dayMs; return Math.floor((t - Math.floor(t)) * 24); };
   const combat = s.mod<{ f: Map<string, { hp: number }> }>("combat");
   combat.f.get(s.ben.id)!.hp = 40;
-  s.advance(6 * 60_000); // 14:00
+  s.advance(clock.clock.dayMs / 4); // 14:00
   s.ben.send({ t: "home_sleep", on: true });
   assert.deepEqual(s.room.fullState().homes?.sleep, [], "nobody's in bed");
   s.ann.send({ t: "home_sleep", on: true });
