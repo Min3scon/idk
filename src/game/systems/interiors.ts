@@ -5,6 +5,7 @@
 import { BoxGeometry, InstancedMesh, Matrix4, Quaternion, Vector3 } from "three";
 import { DOORS, ENTER_RANGE, SEARCH_MS, SEARCH_RANGE, interiorFor, slotOf, type Container, type Interior } from "../../../shared/interiors";
 import { timeOfDay } from "../../../shared/room/clock";
+import { offLand } from "../../../shared/town";
 import { lootedSound, playSample, searchSound } from "../../audio/samples";
 import { playSound } from "../../ui/sounds";
 import { keyOf } from "../../ui/settings-logic";
@@ -78,7 +79,7 @@ function placeDoors() {
   doorMesh.instanceMatrix.needsUpdate = true;
 }
 
-let knocking = 0;
+let knocking = 0, wetSince = 0;
 function enterDoor(i: number) {
   // Homes get a knock first (you're seen doing it), then in you go; everything else just opens.
   if (!/house|apartment|mansion|trailer/.test(interiorFor(i).kind)) return doAct("openDoor"), ctx.net.send({ t: "enter", building: i });
@@ -91,6 +92,11 @@ function enterDoor(i: number) {
 function update(now: number) {
   const { me, input } = ctx;
   const it = ctx.world.interior.active;
+  // Z19: my own screen has me off the land (at sea, or an interior's spot with no room around me): ask the host
+  if (!me.realm && !ctx.myCarId() && !ctx.challenge && offLand(me.x, me.z)) {
+    wetSince ||= now;
+    if (now - wetSince > 3000) { wetSince = now; ctx.net.send({ t: "unstuck", auto: true }); }
+  } else wetSince = 0;
   if (!it && Math.hypot(me.x - doorsAt.x, me.z - doorsAt.z) > 10) placeDoors();
   doorMesh.visible = !it;
   mine = null;

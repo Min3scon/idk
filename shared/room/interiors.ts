@@ -4,9 +4,9 @@
 // live or work there, and reports crimes to a wanted module if the room has one.
 
 import type { ServerMsg } from "../protocol";
-import { DOORS, ENTER_RANGE, SEARCH_MS, SEARCH_RANGE, interiorFor, type Interior } from "../interiors";
+import { DOORS, ENTER_RANGE, SEARCH_MS, SEARCH_RANGE, interiorFor, safeSpot, type Interior } from "../interiors";
 import { AGENCY_BUILDING } from "../homes";
-import { TOWN_BUILDINGS } from "../town";
+import { TOWN_BUILDINGS, offLand } from "../town";
 import { pub, type Player, type RoomApi, type RoomModule } from "./module";
 import { timeOfDay, type ClockModule } from "./clock";
 import type { InventoryModule } from "./inventory";
@@ -21,7 +21,14 @@ export type InteriorsClientMsg =
   /** At the interior's entrance. */
   | { t: "exit" }
   /** Start searching (hold E), then done: true when the client's timer ran out; the host times it too. */
-  | { t: "search"; container: string; done?: boolean };
+  | { t: "search"; container: string; done?: boolean }
+  /** Z19: Pause's "Get unstuck", or auto: my own screen has me off the land (the host checks for itself). */
+  | { t: "unstuck"; auto?: boolean };
+
+/** Z19: off the land this long and the host washes you up at the nearest street spot; Pause's button waits this long. */
+export const STRANDED_MS = 2000, UNSTUCK_COOLDOWN_MS = 60_000;
+/** Pause's button is not a getaway: not at 3+ stars, nor while the police can see you. */
+export const canUnstuck = (stars: number, searching: boolean) => stars < 3 && (stars === 0 || searching);
 
 export type InteriorsServerMsg =
   /** You are inside (to you): stand at (x, z); looted = containers still empty. */
@@ -49,6 +56,9 @@ export class InteriorsModule implements RoomModule {
   /** container id -> the in-game day it was emptied */
   private looted = new Map<string, number>();
   private people = new Map<number, string[]>();
+  /** Z19: player id -> when they were first seen off the land / when Pause's "Get unstuck" works again. */
+  private stranded = new Map<string, number>();
+  private unstuckAt = new Map<string, number>();
 
   init(api: RoomApi) {
     this.api = api;
@@ -72,6 +82,7 @@ export class InteriorsModule implements RoomModule {
       case "enter": this.enter(p, m.building); return true;
       case "exit": this.exit(p); return true;
       case "search": this.search(p, m.container, m.done === true); return true;
+      case "unstuck": this.unstuck(p, m.auto === true); return true;
     }
     return false;
   }
@@ -195,7 +206,45 @@ export class InteriorsModule implements RoomModule {
     this.api.mod<WantedModule>("wanted")?.crime({ kind, x: d.x, z: d.z, by: p.id });
   }
 
+  /** Free to be moved: on their own feet, not in a car, a seat, the Rover, someone's arms or a challenge. */
+  private loose(p: Player) {
+    return p.connected && !p.realm && !p.aboard && !p.inCar && !p.seat && !p.carriedBy && !p.challenge && p.koUntil <= this.api.now();
+  }
+
+  /** Z19: out of the sea (or wherever) to the nearest street spot. Cash and bag stay as they are. */
+  private washUp(p: Player) {
+    const s = safeSpot(p.x, p.z);
+    this.stranded.delete(p.id);
+    Object.assign(p, { x: s.x, z: s.z, ry: s.ry, lastMoveAt: this.api.now() });
+    this.api.send(null, { t: "player", player: pub(p) });
+    this.api.send(p.id, { t: "feed", text: `Washed up at ${s.name}`, kind: "info" });
+  }
+
+  private unstuck(p: Player, auto: boolean) {
+    if (auto) {
+      // my screen says I'm off the land: if the host agrees it's a wash-up, else the host's spot is the truth
+      if (this.loose(p) && offLand(p.x, p.z)) this.washUp(p);
+      else this.api.send(p.id, { t: "player", player: pub(p) });
+      return;
+    }
+    const now = this.api.now(), w = this.api.mod<WantedModule>("wanted");
+    if (now < (this.unstuckAt.get(p.id) ?? 0)) return this.api.error(p.id, `Try again in ${Math.ceil(((this.unstuckAt.get(p.id) ?? 0) - now) / 1000)} s`);
+    if (w && !canUnstuck(w.stars(p.id), w.searching(p.id))) return this.api.error(p.id, "Not with the cops on you");
+    if (this.inside.has(p.id) ? p.carriedBy || p.koUntil > now : !this.loose(p)) return this.api.error(p.id, "Can't right now");
+    this.unstuckAt.set(p.id, now + UNSTUCK_COOLDOWN_MS);
+    if (this.inside.has(p.id)) return this.leave(p);
+    this.washUp(p);
+  }
+
   tick() {
+    // Z19: off the land for STRANDED_MS (the sea, a lake, an interior slot without being inside): washed up.
+    const now = this.api.now();
+    for (const p of this.api.players()) {
+      if (!this.loose(p) || this.inside.has(p.id) || !offLand(p.x, p.z)) { this.stranded.delete(p.id); continue; }
+      const t = this.stranded.get(p.id);
+      if (t === undefined) this.stranded.set(p.id, now);
+      else if (now - t >= STRANDED_MS) this.washUp(p);
+    }
     // Someone moved out of their interior by another module (knocked out and woken elsewhere...): they're out.
     for (const [pid, b] of this.inside) {
       const p = this.api.player(pid), r = interiorFor(b).bounds;

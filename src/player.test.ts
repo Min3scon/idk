@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { PlayerController } from "./player";
 import { SPAWN, TABLES } from "../shared/layout";
 import { COLLIDERS, overlaps } from "../shared/colliders";
+import { offLand } from "../shared/town";
 
 test("max speed never exceeds 6.2 with sprint at dt=0.05", () => {
   const p = new PlayerController(-15, 12);
@@ -53,7 +54,7 @@ test("can't pass through a table", () => {
   const p = new PlayerController(t.x, t.z + t.r + 3);
   p.sprint = true;
   for (let i = 0; i < 200; i++) {
-    p.update(0.05, 0, -1);
+    p.update(0.05, -1, 0);
     assert.ok(Math.hypot(p.x - t.x, p.z - t.z) >= t.r + 0.45 - 1e-6, "inside table");
   }
   assert.ok(p.z > t.z, "stayed on near side");
@@ -75,7 +76,7 @@ test("can't walk into a slot machine cabinet", () => {
   const p = new PlayerController(t.seats[0].x, t.seats[0].z);
   p.sprint = true;
   for (let i = 0; i < 100; i++) {
-    p.update(0.05, 0, -1);
+    p.update(0.05, -1, 0);
     assert.ok(!COLLIDERS.some((c) => overlaps(c, p.x, p.z, 0.45 - 1e-6)), `inside a collider at ${p.x},${p.z}`);
   }
   assert.ok(p.z >= t.z + 0.85 + 0.45 - 1e-6, `entered cabinet: z=${p.z}`);
@@ -148,4 +149,14 @@ test("a jump never carries you through a building wall", () => {
   for (let i = 0; i < 4; i++) runAt(p, dx / d, dz / d, 0.02, 0.8);
   assert.ok(Math.abs(p.x - b.x) > b.w / 2 || Math.abs(p.z - b.z) > b.d / 2, "inside the building");
   assert.ok(!p.takeVault());
+});
+
+test("Z19: the sea walls keep you on land but never keep you out of it", () => {
+  const p = new PlayerController(1300, 900); // out in the sea east of the docks, behind the island's water wall
+  assert.ok(offLand(p.x, p.z));
+  for (let i = 0; i < 400 && offLand(p.x, p.z); i++) p.update(0.05, -1, 0);
+  assert.ok(!offLand(p.x, p.z), `walked back onto land, at ${p.x.toFixed(1)},${p.z.toFixed(1)}`);
+  const q = new PlayerController(1220, 900);
+  for (let i = 0; i < 400; i++) q.update(0.05, 1, 0);
+  assert.ok(q.x < 1270, `the wall (x ~1265) stops you walking out to sea: at ${q.x.toFixed(1)}`);
 });
