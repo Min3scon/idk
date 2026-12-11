@@ -404,11 +404,15 @@ function build(ctx: GameCtx) {
     ribbonFor = r;
   }
 
+  let arrivedKey = "", arrivedAt = 0;
   function updateRoute(now: number) {
     if (!waypoint) { route = null; return; }
     const d = Math.hypot(waypoint.x - ctx.me.x, waypoint.z - ctx.me.z);
     if (d < 14) {
-      feedPush("You've arrived.", "info");
+      // missions re-pin the same spot every frame while you stand there: say it once per spot
+      const key = `${Math.round(waypoint.x)},${Math.round(waypoint.z)}`;
+      if (key !== arrivedKey || now - arrivedAt > 60_000) feedPush("You've arrived.", "info");
+      arrivedKey = key; arrivedAt = now;
       setWaypoint(null);
       return;
     }
