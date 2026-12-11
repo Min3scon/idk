@@ -59,6 +59,8 @@ export class CrewModule implements RoomModule {
   private hand = new Map<string, number>();
   /** Late joiners to put in the moving Rover once their welcome is out. */
   private toBoard: string[] = [];
+  /** Joined this moment (onJoin runs before welcome): not a reconnect. */
+  private fresh = new Set<string>();
 
   init(api: RoomApi) {
     this.api = api;
@@ -111,12 +113,13 @@ export class CrewModule implements RoomModule {
   /** Mid-run newcomers land next to the crew when the crew is out in the world away from the Rover (the lobby module
    *  lined them up at the van). If the van is rolling with crew aboard, they're put inside it. */
   onJoin(p: Player) {
+    this.fresh.add(p.id);
     if (this.api.mod<EconomyModule>("economy")?.phase !== "playing") return;
     const rv = this.api.mod<CarsModule>("cars")?.rv();
     if (!rv) return;
     const mates = [...this.api.players()].filter((q) => q.connected && q !== p);
     if (!mates.length) return;
-    if (rv.driver && mates.some((q) => q.aboard || q.inCar === rv.id)) { this.toBoard.push(p.id); return; }
+    if (this.rolling()) { this.toBoard.push(p.id); return; }
     if (mates.some((q) => Math.hypot(q.x - rv.x, q.z - rv.z) < FAR_FROM_RV)) return; // someone is at the van: the line-up is fine
     const host = this.api.player(this.api.hostId()), q = host && host.connected && !host.realm && !host.aboard ? host : mates.find((m) => !m.realm && !m.aboard);
     if (!q) return;
@@ -125,6 +128,18 @@ export class CrewModule implements RoomModule {
     p.z = q.z + Math.cos(side) * 1.4 * (n % 2 ? 1 : -1);
     p.ry = q.ry;
     p.lastMoveAt = this.api.now();
+  }
+
+  /** Someone is at the Rover's wheel: a (re)joiner belongs inside it, not on the road it left. */
+  private rolling(): boolean {
+    const rv = this.api.mod<CarsModule>("cars")?.rv();
+    return !!rv?.driver && !rv.wreck && this.api.mod<EconomyModule>("economy")?.phase === "playing";
+  }
+
+  /** Called for joins and reconnects alike; a reconnect (no onJoin) while the van rolls is put back aboard. */
+  welcome(p: Player) {
+    if (!this.fresh.delete(p.id) && !p.inCar && !p.aboard && !p.realm && this.rolling()) this.toBoard.push(p.id);
+    return {};
   }
 
   tick(now: number) {

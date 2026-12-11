@@ -132,3 +132,19 @@ test("a late joiner lands next to the crew when they're far from the Rover, at t
   const c = s.join("Cal");
   assert.ok(Math.hypot(s.pl(c).x - rv.x, s.pl(c).z - rv.z) < 12, "someone's at the Rover: the line-up there");
 });
+
+test("with someone at the Rover's wheel, a late joiner and a reconnecting rider are put inside it", () => {
+  const s = setup();
+  const a = s.join("Ann"), b = s.join("Ben");
+  s.mod<EconomyModule>("economy").phase = "playing";
+  const rv = s.mod<{ rv(): { driver: string | null } }>("cars").rv();
+  rv.driver = a;
+  const c = s.join("Cal");
+  s.advance(100);
+  assert.ok(s.pl(c).aboard, "Cal joined into the rolling van");
+  assert.ok(s.of("rv_door").some((m) => m.id === c && m.in), "everyone is told");
+  s.room.disconnect(b);
+  s.join("Ben"); // same key: a reconnect
+  s.advance(100);
+  assert.ok(s.pl(b).aboard, "Ben is back inside");
+});
