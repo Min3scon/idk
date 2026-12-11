@@ -369,8 +369,10 @@ body:has(.tp-panel, .mp-panel, .hp-panel, .pk-panel) .hm-left { top: 64px; botto
   .hm-street { bottom: 116px; }
   .hm-goal { max-width: 300px; }
   .hm-goal div { font-size: var(--t-s); }
-  .hm-sub { font-size: 14px; max-width: 70vw; }
+  .hm-sub { font-size: 14px; width: max-content; max-width: 70vw; } /* left: 50% alone capped it at 50vw: 5 lines (Z18) */
   /* riding in the Rover: the windscreen first (Q7 #8: card, minimap and hotbar covered ~40% of it) */
   .hm.aboard .hm-hotbar { opacity: 0; visibility: hidden; }
   .hm.aboard .hm-goal > span:last-child { display: none; }
+  /* a story line reaches up to the mission card here: its hint line steps aside while one shows (Z18) */
+  .hm:has(.hm-sub.on) .hm-goal > span:last-child { display: none; }
 }
