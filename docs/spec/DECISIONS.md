@@ -3,6 +3,12 @@
 Newest first. Each: what, why, what else was considered. Made overnight on 2026-12-09 while Jack
 slept; he was asked these in chat with these defaults.
 
+## 0032 Last leftovers (ticket Z17)
+- 2026-12-10: windows 420 px tall or less (640x360 school laptops) get their own compact layouts: Pause is the full-height right panel with no logo, Settings has one tab row with SEND FEEDBACK and DONE on one row, the feedback box puts its two questions side by side, the phone is taller with five apps a row, and riding in the Rover hides the hotbar and the goal hint line.
+- 2026-12-10: on foot, a crewmate within 1.2 m of the camera's line to your chest (between the lens and you, beside you, or at the lens) fades out over 0.2 s; past you they stay. The camera itself is not moved. Considered: pitching the camera up (it rose above the Rover's awning).
+- 2026-12-10: the feed's top follows the goal card's bottom, whatever its height (hud.ts sets --goal-b); a feed line cut by it hides whole.
+- 2026-12-10: no mugging at gunpoint inside a shop interior (diners and bars too); the gun there is for the till.
+
 ## 0031 Q7 leftovers (ticket Z15)
 - 2026-12-11: traffic never runs over a player standing still: drivers look for players as far ahead as reacting and braking takes at their speed, an angry driver honks longer then goes round (nobody "shoves through" a person), and the 500 ms reaction only applies to someone moving into the road (stepping out in front of a car still gets you hit).
 - 2026-12-11: host crash: a client whose host is silent 4 s checks the WebRTC link and asks the matchmaking server whether the room id is still held; a crashed host is dropped then, a hung one keeps the 20 s grace. A second welcome on the same connection (host move, reconnect) shows no newcomer card, recap or Sal line; only the page's first welcome does (a new joiner or the reloader).
