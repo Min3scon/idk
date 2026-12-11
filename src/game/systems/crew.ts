@@ -298,10 +298,12 @@ export const crewSystem: System = {
     if (c.input.pressed("emoteWheel") && !c.modalOpen && !c.talking && !c.challenge && !c.myCarId() && !c.knockedOut()) openWheel();
     updateHelp();
     drawMarks(now);
-    // A crewmate right by the lens had a name tag filling the screen (crowding round): fade it under 4.5 m.
+    // A crewmate right by the lens had a name tag filling the screen (crowding round): fade it under 4.5 m. Measured
+    // to the tag, not the feet: from a camera 2.8 m up, feet 4.4 m away put a tag 3.4 m from the lens at full opacity
+    // (Q4 R6). Its size on screen is capped too (players.ts screenClamp).
     const cp = c.camera.position;
     for (const r of c.remotes.values()) {
-      const d = cp.distanceTo(r.avatar.root.position), m = r.plate.sprite.material;
+      const at = r.avatar.root.position, d = Math.hypot(at.x - cp.x, at.y + r.plate.sprite.position.y - cp.y, at.z - cp.z), m = r.plate.sprite.material;
       const o = Math.min(1, Math.max(0, (d - 2.5) / 2));
       if (m.opacity !== o) m.opacity = o;
     }
