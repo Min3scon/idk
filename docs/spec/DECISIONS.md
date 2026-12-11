@@ -3,6 +3,15 @@
 Newest first. Each: what, why, what else was considered. Made overnight on 2026-12-09 while Jack
 slept; he was asked these in chat with these defaults.
 
+## 0021 Anti-cheat: the host trusts no joiner (ticket AC1, attack tests in shared/room/anticheat.test.ts)
+- 2026-12-11: the P2P host's browser runs the room, so a host can always cheat its own game (edit memory, its save). Everyone else is closed: every ClientMsg handler checks amounts (whole, positive, capped by what you have), range to the ATM/shop/table/NPC, ownership of items, cooldowns, and the host decides hits.
+- 2026-12-11: debug cheats (__ll.give, stars, story, teleport) keep working on the live site for the host of a room or solo (?debug=1 on the host page); the host refuses them from joiners, even joiners with ?debug=1. Read-only __ll helpers stay for everyone.
+- 2026-12-11: movement (on foot and cars) spends a distance credit that refills at top speed and holds 3 s of it: jitter and bursts pass, message spam can't beat top speed, standing still banks no teleport. Cars are capped at their own model's top speed +25%. Refused moves count a strike and snap you back.
+- 2026-12-11: run-overs use the speed the host measured; gun hits on NPCs get the same range and line-of-fire check as players; pickpocket stops must keep the player's usual lag (+-120 ms, the client still times its own arrow).
+- 2026-12-11: a joiner's money, items and homes come from the host's save (by a hash of their player key), never from the joiner's browser; the host can edit its own save (same rule as above).
+- 2026-12-11: player text (names, chat, potion names) has `<` `>` turned into look-alike quotes on the host, and the client escapes or uses textContent wherever player text is shown.
+- 2026-12-11: accepted limits: the potion stir score and challenge scores are client-reported (clamped 0..1, challenges also capped by the path the host saw); casino staff gags (punch/grab, no damage or money) have no host positions.
+
 ## 0020 The story: chapters, crew jobs, never mandatory (ticket ST1, docs/spec/story.md)
 - 2026-12-10: one story per crew, run by the host (shared/room/story.ts, data in shared/story.ts), saved with the run; `chapter` is in the room state. Chapter gating owns only the table limits ($25/$50/$250/$1,000/none) and the high-limit room (closed before ch4, $50,000 cash in ch4, open from ch5). Nothing else is ever locked.
 - 2026-12-10: the story is the expected path, never mandatory (Jack: "like GTA or Schedule 1"): missions wait, no forced police tip-off, chapter scenes wait until most of the crew meets at the chapter's spot or votes to watch; the goal panel and pin can be untracked in phone > Story.
