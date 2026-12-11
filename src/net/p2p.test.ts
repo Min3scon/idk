@@ -222,6 +222,7 @@ test("host reloads the page: lands back in the same room with the same people an
   await oneRoom([a, b, c], 3);
   await startRunWithMoney(A, a, [b, c], 4321);
   const gameTime = a.serverNow() - a.state.clock.epoch;
+  const ids = Object.fromEntries(a.state.players.map((p) => [p.name, p.id]));
   await wait(60); // let the snapshot be saved
 
   // Reload = the old page's peer dies (PeerJS keeps its id a little while), a new page opens with the same sessionStorage.
@@ -235,6 +236,8 @@ test("host reloads the page: lands back in the same room with the same people an
     assert.ok(Math.abs(n.serverNow() - n.state.clock.epoch - gameTime) < 3000, "world clock carried over");
   }
   assert.ok(a2.state.players.some((p) => p.name === "Alice" && p.connected));
+  // Q4 #5: everyone keeps their player id through the host move (no p1 <-> p2 reshuffle).
+  for (const n of [a2, b, c]) assert.deepEqual(Object.fromEntries(n.state.players.filter((p) => p.connected).map((p) => [p.name, p.id])), ids);
   // Exactly one browser holds the room id, and nobody ever ran a second room next to it.
   assert.ok(world.hosting(PEER_PREFIX + "RLD1"));
   assert.equal(world.claims.filter((id) => id === PEER_PREFIX + "RLD1").length, 2); // Alice, then one successor

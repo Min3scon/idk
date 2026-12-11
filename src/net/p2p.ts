@@ -611,6 +611,7 @@ export async function connectP2P(
     void seek(false).catch((e) => console.error("p2p: couldn't find the room again", e));
   };
 
+  const back = loadSaved() !== null; // a reload: this tab was in the room a moment ago
   try {
     await seek(true);
   } catch (e) {
@@ -618,7 +619,7 @@ export async function connectP2P(
     transport.destroy();
     throw e;
   }
-  if (!hosting) opts.onMode?.("p2p-client", `Joined room ${code} hosted by a friend's browser`);
+  if (!hosting) opts.onMode?.("p2p-client", back ? `Back in room ${code}` : `Joined room ${code} hosted by a friend's browser`);
   return n.net as Net;
 }
 

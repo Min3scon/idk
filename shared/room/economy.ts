@@ -118,6 +118,8 @@ export class EconomyModule implements RoomModule {
   private ledger = new Map<string, number>();
   /** Names by keyHash(pkey) of everyone who played this run (the save slot lists the crew). */
   private names = new Map<string, string>();
+  /** Player ids by keyHash(pkey): a host migration's new Room gives everyone their old id back (Q4 #5). */
+  private ids = new Map<string, string>();
   private pickups = new Map<string, { id: string; x: number; z: number; amount: number; until: number }>();
   private nextPickup = 1;
 
@@ -127,12 +129,16 @@ export class EconomyModule implements RoomModule {
 
   /** A saved wallet exists for this keyHash (Room.join: a second tab's own key). */
   hasSaved(k: string) { return this.ledger.has(k); }
+  /** The id this keyHash had in the run (Room.join reuses it when free), and whether an id belongs to someone. */
+  savedId(k: string) { return this.ids.get(k); }
+  idTaken(id: string) { for (const v of this.ids.values()) if (v === id) return true; return false; }
 
   onJoin(p: Player) {
     const k = p.pkey ? keyHash(p.pkey) : "";
     const saved = this.ledger.get(k);
     this.ledger.delete(k);
     p.cash = saved ?? START_CASH;
+    if (k) this.ids.set(k, p.id);
   }
 
   onLeave(p: Player) {
@@ -145,7 +151,7 @@ export class EconomyModule implements RoomModule {
     const money: Record<string, number> = Object.fromEntries(this.ledger);
     const crew: Record<string, string> = Object.fromEntries(this.names);
     for (const q of this.api.players()) if (q.pkey) [money[keyHash(q.pkey)], crew[keyHash(q.pkey)]] = [q.cash, q.name];
-    return { phase: this.phase, debt: this.debt, sharkHeat: this.sharkHeat, cleared: this.cleared, collectedDay: this.collectedDay, money, crew, bank: this.crewBank, log: this.log };
+    return { phase: this.phase, debt: this.debt, sharkHeat: this.sharkHeat, cleared: this.cleared, collectedDay: this.collectedDay, money, crew, bank: this.crewBank, log: this.log, ids: Object.fromEntries(this.ids) };
   }
 
   /** Untrusted (a browser's storage or another peer): validate everything. Call before anyone joins. */
@@ -169,6 +175,9 @@ export class EconomyModule implements RoomModule {
     }
     if (d.crew && typeof d.crew === "object") {
       for (const [k, v] of Object.entries(d.crew).slice(0, 256)) { const s = strip(v, 16); if (s) this.names.set(k.slice(0, 64), s); }
+    }
+    if (d.ids && typeof d.ids === "object") {
+      for (const [k, v] of Object.entries(d.ids).slice(0, 256)) if (typeof v === "string" && /^p\d{1,6}$/.test(v)) this.ids.set(k.slice(0, 64), v);
     }
     this.crewBank = old ? Math.min(1e12, merged) : n(d.bank, 1e12);
     const kinds = ["in", "out", "sal", "shark"];
