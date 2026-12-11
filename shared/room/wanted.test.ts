@@ -427,6 +427,22 @@ test("police arrest rather than kill: a 4-star robber is tased and cuffed (BUSTE
   assert.deepEqual([w.x, w.z, ann.koUntil], [b.x, b.z, 0], "awake on the station steps");
 });
 
+test("two cops at once: tased by one, cuffed with the other beside her: busted once, awake at the station, and stays awake (Q5 #1)", () => {
+  const s = setup();
+  const c1 = s.npc("cop", 3, -512), c2 = s.npc("cop", -3, -512), ann = s.players.get(s.a)!;
+  for (let i = 0; i < 2; i++) s.wanted.alarm({ kind: "rob", x: 0, z: -512, by: s.a });
+  s.advance(1400);
+  assert.ok(ann.koUntil > s.now(), "tased");
+  c1.x = 1.2; c2.x = -1.2; // both walk up to cuff
+  s.advance(1200);
+  assert.equal(s.of("busted").filter((m) => m.id === s.a).length, 1, "busted once");
+  const at = s.sent.findIndex(({ msg }) => msg.t === "busted"), wake = s.sent.findIndex(({ msg }) => msg.t === "wake" && msg.id === s.a);
+  assert.ok(wake >= 0 && wake < at, "woken with the arrest");
+  s.advance(10_000);
+  assert.equal(ann.koUntil, 0, "nobody tases her again at the station");
+  assert.equal(s.of("busted").filter((m) => m.id === s.a).length, 1, "no second arrest");
+});
+
 test("serious crime: the police shoot, but never at a downed player: they walk up and cuff them", () => {
   const s = setup();
   s.wanted.dispatch = true;
