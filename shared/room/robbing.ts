@@ -15,6 +15,9 @@ import { BEHIND_DOT, CALL_MS, GRUDGE_MS, GRUDGE_R, HAND_MS, LAG_MS, LINES, MUG_R
 import type { CrimeKind, NpcsModule } from "./npcs";
 import type { EconomyModule } from "./economy";
 import type { InventoryModule } from "./inventory";
+import type { InteriorsModule } from "./interiors";
+import { interiorFor } from "../interiors";
+import { shopKindOf } from "../shops/catalog";
 import { TALK_RANGE, type LifeModule } from "./life";
 import { clearLine, type WantedModule } from "./wanted";
 import { clamp, inVehicle, num, type Player, type RoomApi, type RoomModule } from "./module";
@@ -284,6 +287,8 @@ export class RobbingModule implements RoomModule {
   private mug(p: Player, id: unknown) {
     const n = typeof id === "string" ? this.npcs()?.get(id) : undefined, now = this.api.now();
     if (!n || (n.kind !== "ped" && n.kind !== "customer") || !up(n) || p.inCar || p.aboard) return;
+    const b = this.api.mod<InteriorsModule>("interiors")?.buildingOf(p.id) ?? -1;
+    if (b >= 0 && shopKindOf(interiorFor(b))) return; // in a shop a drawn gun is for the till (shop_rob), not the customers (Q7)
     const held = this.inv()?.inHand(p.id);
     if (!held || ITEMS[held.id].kind !== "weapon" || Math.hypot(p.x - n.x, p.z - n.z) > MUG_R) return;
     const m = this.mugs.get(n.id);
