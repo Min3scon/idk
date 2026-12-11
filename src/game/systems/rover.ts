@@ -7,7 +7,7 @@
 import "../../ui/waypoint.css";
 import { ConeGeometry, CylinderGeometry, Group, Mesh, PointLight, Quaternion, SphereGeometry, BoxGeometry, Vector3, type Object3D } from "three";
 import type { Collider } from "../../../shared/colliders";
-import { RV_BEHIND_WHEEL, RV_CABIN, RV_CABIN_SOLIDS, RV_ENTER_MAX_SPEED, RV_FLOOR, RV_ID, besideDoor, cabinAction, canReachWheel, doorAction, toLocal, toWorld } from "../../../shared/rv";
+import { RV_BEHIND_WHEEL, RV_CABIN, RV_CABIN_SOLIDS, RV_ENTER_MAX_SPEED, RV_FLOOR, RV_ID, RV_IN, besideDoor, cabinAction, canReachWheel, doorAction, toLocal, toWorld } from "../../../shared/rv";
 import { RV_SPOT } from "../../../shared/town";
 import { sfxBus } from "../../ui/sounds";
 import { RV_PASSENGER_SEAT, RV_SIT_Y, createRvMesh, type RvMesh } from "../../vehicles/rv-mesh";
@@ -59,10 +59,14 @@ const _a = new Vector3(), _b = new Vector3(), _m = new Vector3(), _o = new Vecto
 const menuPull = camPullSmoother(20, 2);
 /** Awning: 0 rolled up .. 1 out; out at the start, then only after PARK_MS parked with nobody at the wheel. */
 let awning = 1, parkedAt = -Infinity;
+/** Door move I made before the host said so (a joiner waited a round trip for every E: it felt laggy). The host still
+ *  rules: its rv_door confirms it (or corrects the spot); no answer in PREDICT_MS and it is undone. */
+let predicted: { in: boolean; at: number; x: number; z: number; ry: number; cabin: { x: number; z: number; ry: number } | null } | null = null;
+const PREDICT_MS = 1500;
+/** E/F at the wheel while it rolls: brake to a stop, then stand up. When the screen last dipped (one dip per cut). */
+let standWhenStopped = false, dipAt = -Infinity;
 /** Cabin ceiling (rv_interior.py C = 3.05) and the over-cab bunk's underside up front, body frame: the eye stays under. */
 const CEIL_Y = 3.05 - 0.22, BUNK_Y = 2.06 - 0.16, BUNK_Z = 2.42;
-/** E/F at the wheel while it rolls: brake to a stop, then stand up. */
-let standWhenStopped = false;
 const PARK_MS = 8000;
 
 type Pose = { x: number; z: number; ry: number; speed: number; obj: Object3D };
@@ -109,13 +113,16 @@ export function useRoverDoor(): boolean {
   ctx.net.send({ t: "rv_door", in: a === "enter" });
   doorUntil = performance.now() + 1200;
   creak();
+  predictDoor(a === "enter");
   return true;
 }
 
-/** F inside the Rover: take the wheel from the front of the aisle. */
+/** F inside the Rover: take the wheel from the front of the aisle. The cut waits for the host (it seats drivers), so
+ *  the screen dips at once: the key answers this frame, the new view comes in under the fade. */
 export function roverWheel(): boolean {
   if (!cabin || !canReachWheel(cabin.x, cabin.z)) return false;
   ctx.net.send({ t: "car_enter", car: RV_ID });
+  if (!ctx.world.vehicles.state(RV_ID)?.driver) dip();
   return true;
 }
 
@@ -132,10 +139,46 @@ function standUp() {
   standWhenStopped = false;
   brakeToStop(false);
   ctx.net.send({ t: "car_exit" });
+  dip();
 }
 /** The prompt at the Rover's wheel. */
 export const roverWheelLabel = () =>
   standWhenStopped ? "Stopping..." : Math.abs(ctx.world.vehicles.myCar()?.speed ?? speed) > RV_ENTER_MAX_SPEED * 0.75 ? "Stop and stand up" : "Stand up";
+
+/** Step in or out now, as the host will (in: just inside the door; out: beside it, clear of crewmates). */
+function predictDoor(goIn: boolean) {
+  const p = pose(), { me, cam } = ctx;
+  if (!p || predicted || (goIn ? cabin : !cabin)) return;
+  predicted = { in: goIn, at: performance.now(), x: me.x, z: me.z, ry: me.ry, cabin: cabin && { ...cabin } };
+  if (goIn) {
+    cabin = { x: RV_IN.x, z: RV_IN.z, ry: RV_IN.ry };
+    sitting = false;
+    ryGiven = NaN;
+    me.vx = me.vz = 0;
+    me.jump();
+    dip();
+    cam.yaw = p.ry + Math.PI;
+    cam.pitch = 0.3;
+    return;
+  }
+  let out = besideDoor(p);
+  for (let k = 1; k < 6 && [...ctx.remotes.values()].some((r) => Math.hypot(r.avatar.root.position.x - out.x, r.avatar.root.position.z - out.z) < 0.8); k++) out = besideDoor(p, k);
+  stepOut(out.x, out.z, p.ry - Math.PI / 2);
+}
+
+/** Out on the street beside the door, the camera out in front looking back at you and the door. */
+function stepOut(x: number, z: number, ry: number) {
+  const { me, cam } = ctx;
+  leaveCabin();
+  me.x = x; me.z = z; me.vx = me.vz = 0; me.ry = ry;
+  // Outside you face away from the van, so a camera behind you would sit in its body (Q1 bug 2): it stands out in
+  // front, a little to the side, looking back at you and the door; towards the van's back, so a van you jumped
+  // out of drives away from the lens, never through it (Z10)
+  cam.yaw = ry - 0.6;
+  cam.pitch = Math.max(cam.pitch, 0.2); // not higher: from above the awning you'd see its roof, not you (Z15 tried 0.55)
+  cam.snap = true;
+  dip();
+}
 
 /** The Rover's body for someone walking outside it (circles along its length). */
 export function roverSolids(x: number, z: number, add: (x: number, z: number, r: number) => void) {
@@ -225,6 +268,7 @@ function askDoor(goIn: boolean) {
   ctx.net.send({ t: "rv_door", in: goIn });
   doorUntil = now + 1200;
   creak();
+  predictDoor(goIn);
 }
 
 /** Arrow to Fortune Bay after the intro, until you get there. */
@@ -262,6 +306,9 @@ function blend(seconds: number) {
 /** A camera cut through the van's wall (in, out, onto the wheel): a short dip to dark instead of a blend through it. */
 let fadeEl: HTMLElement;
 function dip() {
+  const now = performance.now();
+  if (now - dipAt < 600) return; // already dipped for this cut (the key did it; the host's answer comes in under it)
+  dipAt = now;
   blendT = 1;
   fadeEl.style.transition = "none";
   fadeEl.style.opacity = "0.85";
@@ -477,6 +524,12 @@ export const roverSystem: System = {
       const car = ctx.myCarId();
       if (car !== RV_ID && standWhenStopped) { standWhenStopped = false; brakeToStop(false); } // out some other way
       if (standWhenStopped && Math.abs(ctx.world.vehicles.myCar()?.speed ?? 0) < 0.5) standUp();
+      if (predicted && now - predicted.at > PREDICT_MS) { // the host never said yes: put it back
+        const was = predicted;
+        predicted = null;
+        if (was.in) { leaveCabin(); Object.assign(me, { x: was.x, z: was.z, ry: was.ry, vx: 0, vz: 0 }); }
+        else if (was.cabin) { cabin = was.cabin; ryGiven = NaN; ctx.myAvatar.root.visible = false; }
+      }
       if (car !== lastCar) {
         if (car === RV_ID && cabin) { leaveCabin(); dip(); } // took the wheel from inside: cut to the chase camera
         else if (lastCar === RV_ID && cabin) dip(); // stood up from the wheel into the cabin
@@ -568,6 +621,17 @@ export const roverSystem: System = {
         return;
       }
       const { me, cam } = ctx;
+      const mine = predicted, far = (d: number) => d > 0.9;
+      predicted = null;
+      if (mine && mine.in === m.in) { // what I already did: only correct the spot if the host put me elsewhere
+        if (m.in && cabin && far(Math.hypot(cabin.x - m.x, cabin.z - m.z))) Object.assign(cabin, { x: m.x, z: m.z });
+        if (!m.in && far(Math.hypot(me.x - m.x, me.z - m.z))) { me.x = m.x; me.z = m.z; }
+        if (!m.in && m.tumble && p) {
+          ctx.myAvatar.ragdoll({ x: Math.sin(p.ry) * m.tumble * 0.15 - Math.cos(p.ry) * 1.2, y: 2.6, z: Math.cos(p.ry) * m.tumble * 0.15 + Math.sin(p.ry) * 1.2 });
+          setTimeout(() => ctx.myAvatar.getUp(), 1300);
+        }
+        return;
+      }
       if (m.in) {
         const fresh = !cabin;
         cabin = { x: m.x, z: m.z, ry: m.ry }; // (also the host snapping a refused move back)
@@ -581,15 +645,7 @@ export const roverSystem: System = {
         }
         return;
       }
-      leaveCabin();
-      me.x = m.x; me.z = m.z; me.vx = me.vz = 0; me.ry = m.ry;
-      // Outside you face away from the van, so a camera behind you would sit in its body (Q1 bug 2): it stands out in
-      // front, a little to the side, looking back at you and the door; towards the van's back, so a van you jumped
-      // out of drives away from the lens, never through it (Z10)
-      cam.yaw = m.ry - 0.6;
-      cam.pitch = Math.max(cam.pitch, 0.2); // not higher: from above the awning you'd see its roof, not you (Z15 tried 0.55)
-      cam.snap = true;
-      dip();
+      stepOut(m.x, m.z, m.ry);
       if (m.tumble && p) {
         ctx.myAvatar.ragdoll({ x: Math.sin(p.ry) * m.tumble * 0.15 - Math.cos(p.ry) * 1.2, y: 2.6, z: Math.cos(p.ry) * m.tumble * 0.15 + Math.sin(p.ry) * 1.2 });
         setTimeout(() => ctx.myAvatar.getUp(), 1300);
