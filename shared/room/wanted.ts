@@ -235,7 +235,7 @@ export class WantedModule implements RoomModule {
 
   handle(p: Player, m: ClientMsg): boolean {
     if (m.t !== "debug_stars") return false;
-    if (!COMBAT_DEBUG.on) this.api.error(p.id, "Behave.");
+    if (!COMBAT_DEBUG.on || p.id !== this.api.hostId()) this.api.error(p.id, "Behave.");
     else if (num(m.n)) this.set(p.id, clamp(Math.round(m.n), 0, MAX_STARS));
     return true;
   }

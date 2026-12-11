@@ -11,7 +11,8 @@ import type { LifeModule } from "./life";
 import type { WantedModule } from "./wanted";
 import type { PotionsModule } from "./potions";
 import type { RobEvent, RobbingModule } from "./robbing";
-import { CALL_MS, HAND_MS, PASS_MS, STREET_KO_MS } from "../robbing";
+import { CALL_MS, HAND_MS, PASS_MS, STREET_KO_MS, sweep } from "../robbing";
+import { LAG_JITTER_MS } from "./robbing";
 import type { Temper } from "../npc/life";
 
 const look: Look = { color: "#5ad1ff", hat: "cap", outfit: "tee", accessory: "none" };
@@ -213,4 +214,19 @@ test("two thieves, one mark: one pair of hands in the pockets, one mugger, one s
   s.send({ t: "rob_search", npc: n.id });
   s.send({ t: "rob_search", npc: n.id }, s.b);
   assert.ok(s.rob$("searched").length <= 1);
+});
+
+test("AC1 pickpocket: a stop claiming a far bigger lag than the player's usual lands where the host's clock says", () => {
+  const s = setup(), n = s.stranger("chill", 50);
+  s.send({ t: "rob_pinch", npc: n.id });
+  s.grab(0); // honest: no lag at all
+  s.send({ t: "rob_quit" });
+  const n2 = s.stranger("chill", 50);
+  s.send({ t: "rob_pinch", npc: n2.id });
+  const t0 = s.now(), r = s.rob$("round").at(-1) as Extract<ServerMsg, { t: "rob"; ev: "round" }>;
+  const ms = Math.round(r.zones[0][0] * PASS_MS); // the moment the arrow sat on zone 0...
+  s.advance(ms + 400); // ...claimed 400 ms after it went past (the old rule took any stop in the last 600 ms)
+  s.send({ t: "rob_grab", ms });
+  const res = s.of("rob").filter((m) => (m.ev === "pinched" || m.ev === "caught") && m.by === s.a).at(-1) as { pos: number };
+  assert.ok(Math.abs(res.pos - sweep(s.now() - t0 - LAG_JITTER_MS)) < 1e-9, `stopped at ${res.pos}, not the claimed ${sweep(ms)}`);
 });

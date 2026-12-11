@@ -7,7 +7,7 @@ import { TOWN_BOUNDS, DEALERSHIP, nearestRoad } from "../town";
 import { RUN_OVER_MIN, carHits, runOverDamage } from "../cars";
 import { AMBIENT_MODELS, CAR_CAP, CAR_ENTER_RANGE, CAR_RESALE, CRASH_DAMAGE, MAX_CAR_SPEED, MAX_CARS, carExitSpot, carSpec, type CarModel } from "../cars";
 import { CAR_HP } from "../combat/weapons";
-import { clamp, num, pub, quant, validLook, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
+import { clamp, moveCredit, num, pub, quant, validLook, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
 import type { EconomyModule } from "./economy";
 import { RV_COLOR, RV_ID, RV_RESPAWN_MS, canBoard } from "../rv";
 import { RV_SPOT } from "../town";
@@ -72,7 +72,9 @@ export const MECHANIC_FEE = 50;
 /** bought: from the dealership (saved with the run; garage cars go home with the house instead). */
 type Car = CarState & { speed: number; lastMoveAt: number; seenAt: number; burnAt: number; wreckAt: number; crashAt: number; bought?: boolean;
   /** Room time the car was at x/z (VEH3: snapshots carry it so watchers space samples right); off/offBy/offAt map the driver's clock to it. */
-  at?: number; off?: number; offBy?: string; offAt?: number };
+  at?: number; off?: number; offBy?: string; offAt?: number;
+  /** AC1: metres the driver's next moves may still cover (moveCredit), and the speed the host last measured (m/s). */
+  credit?: number; seen?: number };
 
 export function carPub(c: CarState): CarState {
   const o: CarState = { id: c.id, model: c.model, color: c.color, x: c.x, z: c.z, ry: c.ry, driver: c.driver, passengers: [...c.passengers] };
@@ -184,12 +186,14 @@ export class CarsModule implements RoomModule {
   runOver(p: Player, kind: "player" | "npc", id: string): boolean {
     const car = p.inCar ? this.cars.get(p.inCar) : undefined;
     if (!car || car.driver !== p.id || car.wreck || typeof id !== "string") return false;
-    const speed = Math.abs(car.speed), spec = carSpec(car.model);
+    const now = this.api.now();
+    // AC1: no faster than the host saw it go (a parked car can't claim top speed); a car that stopped reporting has stopped.
+    const seen = now - car.lastMoveAt < 400 ? car.seen ?? 0 : 0;
+    const speed = Math.min(Math.abs(car.speed), seen + 3), spec = carSpec(car.model);
     if (!spec || speed < RUN_OVER_MIN) return false;
     const t = kind === "player" ? this.api.player(id) : kind === "npc" ? this.api.mod<NpcsModule>("npcs")?.get(id) : undefined;
     if (!t || (kind === "player" && (id === p.id || (t as Player).inCar || (t as Player).aboard))) return false; // aboard: riding inside the Rover
     if (!carHits(car.x, car.z, car.ry, spec.length, spec.width, t.x, t.z, 0.45 + 2 + speed * 0.25)) return false;
-    const now = this.api.now();
     if (now - (this.hitAt.get(id) ?? 0) < 800) return false;
     if (this.hitAt.size > 200) this.hitAt.clear();
     this.hitAt.set(id, now);
@@ -505,19 +509,23 @@ export class CarsModule implements RoomModule {
       case "car_move": {
         const car = p.inCar ? this.cars.get(p.inCar) : undefined;
         if (!car || car.driver !== p.id || car.wreck || !num(msg.x) || !num(msg.z) || !num(msg.ry)) return;
-        // Anti-cheat: no car goes faster than the fastest car (plus jitter slack), no teleports.
+        // Anti-cheat (AC1): no car beats its own top speed (+25%) on average, no teleports; jitter comes out of a credit.
         const elapsed = Math.max(now - car.lastMoveAt, 1) / 1000;
         const nx = clamp(msg.x, TOWN_BOUNDS.minX, TOWN_BOUNDS.maxX);
         const nz = clamp(msg.z, TOWN_BOUNDS.minZ, TOWN_BOUNDS.maxZ);
-        if (Math.hypot(nx - car.x, nz - car.z) > MAX_CAR_SPEED * elapsed + 2) {
+        const top = (carSpec(car.model)?.topSpeed ?? MAX_CAR_SPEED) * 1.25, d = Math.hypot(nx - car.x, nz - car.z), credit = moveCredit(car.credit, top, elapsed, 2);
+        if (d > credit) {
           p.strikes++;
           this.api.send(playerId, { t: "car", car: carPub(car) }); // snap back
           return;
         }
+        car.credit = Math.max(0, credit - d);
+        // The speed the host saw (runOver trusts no faster claim); bunched packets count as 50 ms apart.
+        car.seen = Math.max(d / Math.max(elapsed, 0.05), (car.seen ?? 0) / 2);
         car.x = nx;
         car.z = nz;
         car.ry = msg.ry % (Math.PI * 2);
-        car.speed = num(msg.speed) ? clamp(msg.speed, -MAX_CAR_SPEED, MAX_CAR_SPEED) : 0;
+        car.speed = num(msg.speed) ? clamp(msg.speed, -top, top) : 0;
         car.lastMoveAt = now;
         // When the driver's car was there, in room time: their clock plus the smallest lag seen so far (may creep up
         // 2 ms/s for clock drift), so a late packet reads as late, not as a car that slowed down and caught up.

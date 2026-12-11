@@ -209,12 +209,11 @@ export class HomesModule implements RoomModule {
       h.stash -= a;
       this.api.give(p.id, a, "stash");
     } else if (m.put === true && inv) {
-      const s = inv.inHand(p.id);
-      if (!s) return this.api.error(p.id, "Hold what you want to stash");
+      if (!inv.inHand(p.id)) return this.api.error(p.id, "Hold what you want to stash");
       if (h.items.length >= STASH_ITEMS) return this.api.error(p.id, "The stash is full");
-      const st: ItemStack = s.data ? { id: s.id, n: s.n, data: { ...s.data } } : { id: s.id, n: s.n };
-      // shortcut: remove() takes by kind, so two potion stacks with different data may swap; fine until potions stash
-      if (!inv.remove(p.id, st.id, st.n)) return;
+      // AC1: the very stack in hand (taking by item id from the back of the bag duped good potions for junk ones)
+      const st = inv.takeHand(p.id, inv.inHand(p.id)!.n);
+      if (!st) return;
       h.items.push(st);
     } else if (whole(m.take) && m.take >= 0 && m.take < h.items.length && inv) {
       if (!ownerOnly()) return;

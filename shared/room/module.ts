@@ -15,6 +15,8 @@ export interface Player extends PlayerPublic {
   leftAt: number;
   /** Anti-cheat: last accepted move (server time) for the speed check. */
   lastMoveAt: number;
+  /** Anti-cheat: metres the next moves may still cover (see moveCredit). */
+  moveCredit: number;
   /** Moves rejected for impossible speed (for logging / kicking). */
   strikes: number;
   /** Simple message budget (token bucket) against floods. */
@@ -97,6 +99,12 @@ export interface RoomModule {
 export const validLook = normalizeLook;
 
 export const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+
+/** AC1: seconds of top speed a mover can bank (jitter, bursts, knock-backs). Standing still banks no more than this. */
+export const MOVE_SLACK_S = 3;
+/** Distance a move may cover now: what was left plus top speed since the last accepted move, capped (undefined = full). */
+export const moveCredit = (left: number | undefined, top: number, elapsed: number, slack: number) =>
+  Math.min(top * MOVE_SLACK_S + slack, (left ?? Infinity) + top * elapsed);
 export const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 /** Snapshot precision: 0.01 m / 0.01 rad. */
 export const quant = (v: number) => Math.round(v * 100) / 100;
@@ -104,7 +112,8 @@ export const quant = (v: number) => Math.round(v * 100) / 100;
 export const strip = (s: unknown, max: number): string | null => {
   if (typeof s !== "string") return null;
   // eslint-disable-next-line no-control-regex
-  const t = s.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").trim();
+  // AC1: no markup from players anywhere (names, chat, potion names): < > become look-alike quotes, so "<3" still reads.
+  const t = s.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").replace(/</g, "‹").replace(/>/g, "›").trim();
   return t.length >= 1 && t.length <= max ? t : null;
 };
 

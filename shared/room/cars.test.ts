@@ -202,7 +202,7 @@ test("run-overs: the host checks the driver, speed and reach, then hurts and fli
   s.room.handle(s.a, { t: "car_hit", kind: "player", id: s.b });
   s.advance(300);
   assert.equal(s.of("hurt").filter((h) => h.id === s.b).length, 0, "walking pace only nudges");
-  s.advance(1000); move(car.z + 1, 14);
+  s.advance(1000); move(car.z - 0.4, 14); s.advance(100); move(car.z + 1, 14); // 1.4 m in 0.1 s: really doing 14 m/s (AC1: the host measures it)
   s.put(s.b, car.x, car.z + 3.5);
   s.room.handle(s.a, { t: "car_hit", kind: "player", id: s.b });
   s.room.handle(s.a, { t: "car_hit", kind: "player", id: s.b });

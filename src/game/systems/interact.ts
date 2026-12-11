@@ -30,6 +30,7 @@ import { phone } from "../../hud/phone";
 import { ITEMS } from "../../../shared/items";
 import { GIVE_RANGE } from "../../../shared/room/economy";
 import { potionLabel, usePotions } from "./potions";
+import { esc } from "../../format";
 
 let ctx: GameCtx;
 let nearBoard = false;
@@ -140,7 +141,7 @@ function findNear() {
     if (promptBtn.dataset.label !== label + fKey + drive) {
       promptBtn.dataset.label = label + fKey + drive;
       const chat = nearTable && nearDealer() ? ` <span class="pr-alt">Chat: press <kbd>T</kbd></span>` : drive ? ` <span class="pr-alt">Drive: press <kbd>F</kbd></span>` : "";
-      promptBtn.innerHTML = `${label} <kbd>${inCar || fKey ? "F" : "E"}</kbd>${chat}`;
+      promptBtn.innerHTML = `${esc(label)} <kbd>${inCar || fKey ? "F" : "E"}</kbd>${chat}`;
     }
     promptBtn.classList.add("on");
   } else promptBtn.classList.remove("on");

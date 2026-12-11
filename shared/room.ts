@@ -8,7 +8,7 @@ import { RV_SPOT, TOWN_BOUNDS } from "./town";
 import { ARENA } from "./layout";
 import { randomLook } from "./look";
 import type { CreateTable } from "./tables/types";
-import { clamp, num, pub, quant, strip, validLook, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./room/module";
+import { clamp, moveCredit, num, pub, quant, strip, validLook, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./room/module";
 import { EconomyModule, keyHash } from "./room/economy";
 import { ClockModule } from "./room/clock";
 import { SettingsModule } from "./room/settings";
@@ -187,7 +187,7 @@ export class Room {
       // Modules fill in their own fields (onJoin).
       p = {
         id, name, look, level, x: RV_SPOT.x + (this.o.rng() - 0.5) * 2, z: RV_SPOT.z, ry: RV_SPOT.ry, anim: "idle", seat: null, connected: true,
-        key, pkey, leftAt: 0, budget: 40, budgetAt: now, lastMoveAt: now, strikes: 0, koUntil: 0, carriedBy: null, inCar: null,
+        key, pkey, leftAt: 0, budget: 40, budgetAt: now, lastMoveAt: now, moveCredit: Infinity, strikes: 0, koUntil: 0, carriedBy: null, inCar: null,
       } as Partial<Player> as Player;
       for (const m of this.modules) m.onJoin?.(p);
       this.players.set(id, p);
@@ -274,13 +274,16 @@ export class Room {
     const wasInBounds = p.x >= b.minX - 0.01 && p.x <= b.maxX + 0.01 && p.z >= b.minZ - 0.01 && p.z <= b.maxZ + 0.01;
     const elapsed = Math.max(now - p.lastMoveAt, 1) / 1000;
     const dist = Math.hypot(nx - p.x, nz - p.z);
-    // Walking is 4.6–5 units/s; allow slack for network jitter and knock-backs.
-    if (wasInBounds && dist > MAX_SPEED * elapsed + 1.5) {
+    // Walking is 4.6–5 units/s. AC1: a distance credit (refills at MAX_SPEED, holds MOVE_SLACK_S of it) absorbs jitter,
+    // bursts and knock-backs, but no stream of messages beats MAX_SPEED on average and standing still banks no teleport.
+    const credit = moveCredit(p.moveCredit, MAX_SPEED, elapsed, 1.5);
+    if (wasInBounds && dist > credit) {
       p.strikes++;
       // Snap the cheater back to where the server last saw them.
       this.o.send(p.id, { t: "player", player: pub(p) });
       return;
     }
+    p.moveCredit = Math.max(0, credit - dist);
     if (p.challenge && wasInBounds) {
       p.challenge.travelled += dist;
       p.challenge.maxX = Math.max(p.challenge.maxX, nx);

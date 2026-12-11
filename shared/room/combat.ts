@@ -51,7 +51,8 @@ export type CombatServerMsg =
 /** In the welcome's room state, for late joiners. */
 export interface CombatPublic { held: Record<string, WeaponId>; downed: Record<string, number>; /** Non-weapon items in hand. */ items?: Record<string, ItemId> }
 
-/** Set by a ?debug=1 host page: allows debug_give. Never set on the Node server. */
+/** Set by a ?debug=1 page: allows debug_give / debug_stars from the host player only (AC1: a P2P host can cheat its
+ *  own game anyway; joiners never). Never set on the Node server. */
 export const COMBAT_DEBUG = { on: false };
 /** Muzzle vs the host's copy of the shooter (lag, shoulder offset). */
 const ORIGIN_SLACK = 3;
@@ -118,7 +119,7 @@ export class CombatModule implements RoomModule {
     const now = this.api.now();
     switch (msg.t) {
       case "debug_give":
-        if (!COMBAT_DEBUG.on) return this.api.error(p.id, "Weapons come from gun shops");
+        if (!COMBAT_DEBUG.on || p.id !== this.api.hostId()) return this.api.error(p.id, "Weapons come from gun shops");
         if (msg.item === "armour") f.armour = MAX_ARMOUR;
         else this.api.mod<InventoryModule>("inventory")?.debugGive(p, msg.item, msg.n);
         return this.sendArsenal(p);
@@ -233,17 +234,22 @@ export class CombatModule implements RoomModule {
       } else if (hit.kind === "car") {
         const c = this.api.mod<CarsModule>("cars")?.get(hit.id);
         if (c && !c.wreck) { tx = c.x; tz = c.z; r = CAR_R; }
+      } else if (hit.kind === "npc") {
+        const n = this.api.mod<NpcsModule>("npcs")?.get(hit.id);
+        if (n) { tx = n.x; tz = n.z; }
       }
       const dist = Math.hypot(tx - m.ox, tz - m.oz);
       const t = alongRay(m.ox, m.oz, dx, dz, tx, tz, HIT_SLACK + r + wp.spread * 2 * dist + (wp.melee ? 1 : 0));
-      if (t >= 0 && t <= wp.range + 1 + r && !segBlocked(m.ox, m.oz, tx, tz)) {
+      // AC1: NPCs get the same range and line-of-fire check as players (it used to trust any NPC id, anywhere in town).
+      const clear = t >= 0 && t <= wp.range + 1 + r && !segBlocked(m.ox, m.oz, tx, tz);
+      if (clear && hit.kind !== "npc") {
         hitT = Math.max(0, t - r);
         const part: HitPart = hit.part === "head" && m.oy + dy * t >= HEAD_Y - 0.4 ? "head" : "body";
         const dmg = shotDamage(wp, part, num(hit.n) ? hit.n : 1, t);
         if (!wp.blast && hit.kind === "player" && ff) this.damage(this.api.player(hit.id)!, dmg, p, m.weapon, part, dx / h, dz / h);
         if (!wp.blast && hit.kind === "car") this.damageCar(hit.id, dmg, p, m.weapon, dx / h, dz / h);
       }
-      if (hit.kind === "npc" && !wp.blast) {
+      if (hit.kind === "npc" && !wp.blast && clear) {
         // Networked NPCs (npcs.ts) check their own positions and state.
         this.api.mod<NpcsModule>("npcs")?.damage(hit.id, shotDamage(wp, hit.part === "head" ? "head" : "body", num(hit.n) ? hit.n : 1, end), p.id, wp.melee ? "punch" : "bullet", { x: dx / h, z: dz / h });
       }

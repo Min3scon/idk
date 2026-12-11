@@ -61,6 +61,8 @@ const up = (n: Npc) => n.mood !== "ko" && n.mood !== "dead";
 const pick = <T>(a: readonly T[], r: number) => a[Math.min(a.length - 1, Math.floor(r * a.length))];
 
 interface Round { npc: string; t0: number; zones: [number, number][]; loot: Loot[] }
+/** AC1: how far a pickpocket stop's lag may wander from the player's usual one (network jitter). */
+export const LAG_JITTER_MS = 120;
 interface Mug { by: string; at: number; reply: Mugged; paid: boolean }
 
 export class RobbingModule implements RoomModule {
@@ -73,6 +75,8 @@ export class RobbingModule implements RoomModule {
   /** NPC id -> what's left in their pockets (rolled the first time someone reaches in). */
   private pockets = new Map<string, Loot[]>();
   private rounds = new Map<string, Round>();
+  /** Player id -> their usual pickpocket lag (ms, host time minus their arrow stop; AC1). */
+  private lag = new Map<string, number>();
   private mugs = new Map<string, Mug>();
   /** People on the phone to the police about a player: reported at `at` if still on the phone. */
   private calls: { npc: string; pid: string; at: number; kind: CrimeKind }[] = [];
@@ -191,9 +195,14 @@ export class RobbingModule implements RoomModule {
     if (!r || !num(ms)) return;
     if (!n || !CALM.has(n.mood) || Math.hypot(p.x - n.x, p.z - n.z) > PINCH_R + 1.2 || p.inCar) return this.end(p.id);
     const el = this.api.now() - r.t0;
-    // shortcut: the client times its own arrow and the host only clamps the stop into its last LAG_MS (a cheat can pick
-    // the best moment in that window); run the arrow on the host clock if anyone ever cheats at this.
-    const pos = sweep(clamp(ms, el - LAG_MS, el + 50)), i = zoneAt(r.zones, pos);
+    // The client times its own arrow; its lag (host time - client stop) is a round trip, steady for an honest player.
+    // AC1: after the first stop the lag must stay within LAG_JITTER_MS of this player's usual one, so a cheat no longer
+    // picks the best moment out of the whole LAG_MS window (half the bar).
+    // shortcut: a cheat still gets 2 x LAG_JITTER_MS of choice; run the arrow on the host clock if that is ever abused.
+    const usual = this.lag.get(p.id), lo = usual === undefined ? el - LAG_MS : el - Math.min(LAG_MS, usual + LAG_JITTER_MS);
+    const stop = clamp(ms, lo, usual === undefined ? el + 50 : Math.min(el + 50, el - usual + LAG_JITTER_MS));
+    this.lag.set(p.id, usual === undefined ? el - stop : usual * 0.7 + (el - stop) * 0.3);
+    const pos = sweep(stop), i = zoneAt(r.zones, pos);
     if (i < 0) return this.caught(p, n, pos);
     const l = r.loot[i];
     this.take(p, n, l);

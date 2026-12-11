@@ -3,6 +3,15 @@
 Newest first. Each: what, why, what else was considered. Made overnight on 2026-12-09 while Jack
 slept; he was asked these in chat with these defaults.
 
+## 0022 Anti-cheat: the host trusts no joiner (ticket AC1, attack tests in shared/room/anticheat.test.ts)
+- 2026-12-11: the P2P host's browser runs the room, so a host can always cheat its own game (edit memory, its save). Everyone else is closed: every ClientMsg handler checks amounts (whole, positive, capped by what you have), range to the ATM/shop/table/NPC, ownership of items, cooldowns, and the host decides hits.
+- 2026-12-11: debug cheats (__ll.give, stars, story, teleport) keep working on the live site for the host of a room or solo (?debug=1 on the host page); the host refuses them from joiners, even joiners with ?debug=1. Read-only __ll helpers stay for everyone.
+- 2026-12-11: movement (on foot and cars) spends a distance credit that refills at top speed and holds 3 s of it: jitter and bursts pass, message spam can't beat top speed, standing still banks no teleport. Cars are capped at their own model's top speed +25%. Refused moves count a strike and snap you back.
+- 2026-12-11: run-overs use the speed the host measured; gun hits on NPCs get the same range and line-of-fire check as players; pickpocket stops must keep the player's usual lag (+-120 ms, the client still times its own arrow).
+- 2026-12-11: a joiner's money, items and homes come from the host's save (by a hash of their player key), never from the joiner's browser; the host can edit its own save (same rule as above).
+- 2026-12-11: player text (names, chat, potion names) has `<` `>` turned into look-alike quotes on the host, and the client escapes or uses textContent wherever player text is shown.
+- 2026-12-11: accepted limits: the potion stir score and challenge scores are client-reported (clamped 0..1, challenges also capped by the path the host saw); casino staff gags (punch/grab, no damage or money) have no host positions.
+
 ## 0021 Co-op is really a thing: pings, emotes, crew bonus, help up, joining the crew (ticket CO1)
 - 2026-12-10: pings (Apex/Fortnite style): Z or middle mouse marks what's near the camera's line (a person within ~3 degrees or 0.8 m: "Cop!", "Customer", "Target"; a car; a shop's lot by name; else "Here"). Everyone sees the label, who pinged and the distance on screen (clamped to the edge when off screen) and a pin on the minimap for 9 s; one live ping per player, 0.4 s apart, within 260 m. Host: shared/room/crew.ts.
 - 2026-12-10: B opens the crew wheel: 8 body emotes, a high five and 6 quick lines (chat). Body emotes are seen by everyone now (phone selfie poses too: group photos). A high five needs two crewmates within 4 m pressing it within 2.5 s: both cheer, a feed line names them.
