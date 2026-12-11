@@ -476,3 +476,13 @@ test("two wanted players far apart: the police split up and chase both, not only
   assert.ok(most >= 2, `Ben's own units: ${most}`);
   assert.ok(closest < 5, `Ben's units reached him (${closest.toFixed(1)} m)`);
 });
+
+test("muggings are a star each, two at most; a till robbery is two at once (Q6 R8)", () => {
+  const s = setup();
+  for (let i = 0; i < 4; i++) s.wanted.alarm({ kind: "rob", x: 0, z: -512, by: s.a, victim: "ped" });
+  assert.equal(s.wanted.stars(s.a), 2, "four hold-ups in a row: 2 stars, not 4");
+  s.wanted.alarm({ kind: "rob", x: 400, z: -512, by: s.b, victim: "ped" });
+  assert.equal(s.wanted.stars(s.b), 1, "one hold-up: 1 star");
+  s.wanted.alarm({ kind: "rob", x: 400, z: -512, by: s.b, victim: "clerk" });
+  assert.equal(s.wanted.stars(s.b), 3, "a till on top: +2");
+});
