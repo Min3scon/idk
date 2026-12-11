@@ -55,6 +55,22 @@ export function talkNpc(): boolean {
   ctx.net.send({ t: "npc_talk", id: talkId });
   return true;
 }
+/** ROB1: the person I could rob from where I stand (x, z, facing fx, fz): someone knocked out within r (search their
+ *  pockets), else someone on their feet I'm right behind (outside their view cone, dot < behind). */
+export function npcToRob(x: number, z: number, fx: number, fz: number, r: number, behind: number): typeof robT | null {
+  let bd = r, found = false;
+  for (const [id, v] of views) {
+    if (!v.av || v.info.mood === "dead") continue;
+    const p = v.av.root.position, dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz), ko = v.info.mood === "ko";
+    if (d > bd) continue;
+    if (!ko && (!inFront(dx, dz, d, fx, fz) || (Math.sin(v.av.root.rotation.y) * -dx + Math.cos(v.av.root.rotation.y) * -dz) / (d || 1) >= behind)) continue;
+    bd = d; found = true; robT.id = id; robT.name = v.info.name; robT.kind = v.info.kind; robT.ko = ko;
+  }
+  return found ? robT : null;
+}
+const robT = { id: "", name: "", kind: "", ko: false };
+/** A networked NPC's kind ("ped", "cop"...), if I have them. */
+export const npcKind = (id: string) => views.get(id)?.info.kind;
 const pos = { x: 0, z: 0, ry: 0 };
 const ped: PedInfo = { x: 0, z: 0, ry: 0, shirt: 0, hat: 0 };
 

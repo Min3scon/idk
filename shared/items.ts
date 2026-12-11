@@ -63,6 +63,8 @@ export const ITEMS = {
   protein: { name: "Protein shake", kind: "food", stack: 5, icon: "can", value: 5 },
   painting: { name: "Velvet painting", kind: "valuable", stack: 3, icon: "gem", value: 180 },
   pet_rock: { name: "Pet rock", kind: "valuable", stack: 10, icon: "gem", value: 4 },
+  // ROB1: lifted off someone on the street; the pawn shop takes it
+  stolen_phone: { name: "Somebody's phone", kind: "valuable", stack: 5, icon: "phone", value: 70 },
   crowbar: { name: "Crowbar", kind: "tool", stack: 1, icon: "crowbar", value: 40 },
   duffel: { name: "Duffel bag", kind: "tool", stack: 1, icon: "crowbar", value: 30 },
   phone: { name: "Phone", kind: "tool", stack: 1, icon: "phone", value: 0 },

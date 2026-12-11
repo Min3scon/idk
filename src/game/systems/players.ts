@@ -12,6 +12,7 @@ import type { System } from "../system";
 import { npcHeld } from "./combat";
 import { peopleNear } from "./npcs";
 import { chooseAnim } from "../anim";
+import { SNEAK_SPEED, sneaking } from "./robbing";
 import { driverPose } from "../../vehicles/driver-pose";
 import { cabinPose, cabinWalk, drawAboard, roverAboard, roverSitting, roverSolids, syncRover } from "./rover";
 import { doAct } from "./acts";
@@ -78,7 +79,7 @@ export const playersSystem: System = {
     } else if (ctx.mode === "onFoot") {
       me.sprint = input.sprint;
       if (ctx.knockedOut() || ctx.carriedBy()) me.speed = 0;
-      else if (!ctx.panelTable && !ctx.modalOpen && !ctx.talking) me.update(dt, ctx.moveInput.x * ctx.combat.speed, ctx.moveInput.y * ctx.combat.speed);
+      else if (!ctx.panelTable && !ctx.modalOpen && !ctx.talking) me.update(dt, ctx.moveInput.x * ctx.combat.speed * (sneaking() ? SNEAK_SPEED : 1), ctx.moveInput.y * ctx.combat.speed * (sneaking() ? SNEAK_SPEED : 1));
       else me.speed = 0;
       solids.length = 0;
       for (const n of ctx.world.props.npcs) if (!npcHeld(n.id)) addSolid(n.x, n.z, 0.45);
@@ -94,7 +95,7 @@ export const playersSystem: System = {
     if (now > ctx.reactUntil) {
       const car = ctx.myCarId();
       // Combat overrides on foot (aim poses, downed crawl).
-      const want: Anim = (!ctx.mySeat() && !car && !roverSitting() && ctx.combat.anim) || chooseAnim({ speed: me.speed, seat: ctx.mySeat() || roverSitting() ? "table" : car ? (vehicles.state(car)?.driver === net.myId ? "driver" : "passenger") : null });
+      const want: Anim = (!ctx.mySeat() && !car && !roverSitting() && ctx.combat.anim) || chooseAnim({ speed: me.speed, sneak: sneaking(), seat: ctx.mySeat() || roverSitting() ? "table" : car ? (vehicles.state(car)?.driver === net.myId ? "driver" : "passenger") : null });
       if (want !== ctx.myAnim) {
         ctx.myAnim = want;
         myAvatar.setAnim(want);
