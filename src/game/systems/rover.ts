@@ -24,6 +24,7 @@ let menuRv: RvMesh | null = null;
 let lamp: PointLight, fire: PointLight, flame: Mesh, camp: Group;
 let speed = 0, lastX = NaN, lastZ = NaN, doorOpen = 0, doorUntil = 0, doorAsk = 0;
 let lastCar: string | null = null, lastPhase = "", lastView = true, blendT = 1, blendDur = 0.5;
+let clouds: Object3D | undefined;
 const look = { yaw: 0, pitch: 0, drag: false, x: 0, y: 0 };
 /** Crew members walking out of the door in the lobby: id -> start (ms). */
 const hops = new Map<string, number>();
@@ -297,8 +298,9 @@ function cabinCamera(dt: number, p: Pose) {
     // look out of the windscreen from the seat, free to glance about (kept within a half turn of straight ahead)
     const off = Math.atan2(Math.sin(yawL - Math.PI), Math.cos(yawL - Math.PI)), lim = 1.4;
     if (Math.abs(off) > lim) cam.yaw -= (off - Math.sign(off) * lim);
-    const yl = cam.yaw - p.ry, pitch = Math.max(-0.3, Math.min(cam.pitch - 0.25, 0.4)), s = RV_PASSENGER_SEAT;
-    _a.set(s.x, RV_SIT_Y + 1.3, s.z - 0.05);
+    // eye leaned forward and level: the windscreen fills the view, not the dark dashboard (Z10)
+    const yl = cam.yaw - p.ry, pitch = Math.max(-0.3, Math.min(cam.pitch - 0.35, 0.4)), s = RV_PASSENGER_SEAT;
+    _a.set(s.x, RV_SIT_Y + 1.35, s.z + 0.3);
     _b.set(_a.x - Math.sin(yl) * Math.cos(pitch), _a.y - Math.sin(pitch), _a.z - Math.cos(yl) * Math.cos(pitch));
     ctx.myAvatar.root.visible = false;
   } else {
@@ -418,7 +420,7 @@ export const roverSystem: System = {
     const driver = ctx.net ? ctx.world.vehicles.state(RV_ID)?.driver ?? null : null;
     if (driver || speed > 0.3) parkedAt = now;
     const want = driver ? 0 : now - parkedAt >= PARK_MS ? 1 : awning > 0 && !ctx.net ? 1 : 0;
-    awning = want < awning ? Math.max(0, awning - dt * 2.5) : Math.min(1, awning + dt * 0.8);
+    if (want !== awning) awning = want < awning ? Math.max(0, awning - dt * 2.5) : Math.min(1, awning + dt * 0.8); // settled: no flip-flop (Q4 R20)
     (p.obj.userData.setAwning as ((k: number) => void) | undefined)?.(awning * awning * (3 - 2 * awning));
     (p.obj.userData.setInside as ((on: boolean) => void) | undefined)?.(inside);
 
@@ -432,6 +434,9 @@ export const roverSystem: System = {
     if (view) setTime(MENU_HOUR);
     else if (lastView) setTime(); // back to the room clock, however you left the title (a friend joining mid-run skips the lobby)
     lastView = view;
+    // title and lobby: no clouds (the low golden-hour orbit showed a lone orange puff at the top of the sky, Q3 #22)
+    const cl = (clouds ??= ctx.scene.getObjectByName("sky-clouds"));
+    if (cl) cl.visible = !view;
     const phase = ctx.net?.state.phase ?? "menu";
     if (lastPhase === "lobby" && phase !== "lobby") {
       blend(0.9); // swoop from the orbit down behind your gambler
@@ -559,8 +564,9 @@ export const roverSystem: System = {
       leaveCabin();
       me.x = m.x; me.z = m.z; me.vx = me.vz = 0; me.ry = m.ry;
       // Outside you face away from the van, so a camera behind you would sit in its body (Q1 bug 2): it stands out in
-      // front, a little to the side, looking back at you and the door.
-      cam.yaw = m.ry + 0.6;
+      // front, a little to the side, looking back at you and the door; towards the van's back, so a van you jumped
+      // out of drives away from the lens, never through it (Z10)
+      cam.yaw = m.ry - 0.6;
       cam.pitch = Math.max(cam.pitch, 0.2);
       cam.snap = true;
       dip();

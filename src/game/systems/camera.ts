@@ -42,13 +42,30 @@ function peoplePull(head: Vector3, pos: Vector3): number {
   for (const r of ctx.remotes.values()) { const p = r.avatar.root.position; if (r.avatar.root.visible && Math.abs(p.x - head.x) < 7 && Math.abs(p.z - head.z) < 7) addPpl(p.x, p.z, 0.45); } // the crew crowding round
   return nPpl ? collideCircles(head, pos, pulled, ppl, head.y + 0.35, nPpl) : 1;
 }
+/** Fraction of the boom head -> pos that is clear of buildings, props, the Rover, cars and (on foot) people. */
+function keep(head: Vector3, pos: Vector3, onFoot: boolean) {
+  const gy = groundY(head.x, head.z);
+  return Math.min(cameraCollide(head, pos, pulled), nRv ? collideCircles(head, pos, pulled, rv, gy + 3.4, nRv) : 1, nCars ? collideCircles(head, pos, pulled, cars, gy + 1.5, nCars) : 1, onFoot ? peoplePull(head, pos) : 1);
+}
+/** Which way the boom swings along a wall you're backed against (+1 / -1 yaw); 0 while it has room. */
+let slide = 0;
+const SLIDE_C = Math.cos(0.8), SLIDE_S = Math.sin(0.8);
 function collide(head: Vector3, pos: Vector3, dt: number, onFoot = false) {
   nRv = 0;
   nCars = 0;
   if (onFoot) { roverSolids(head.x, head.z, addRv); ctx.world.vehicles.solids(head.x, head.z, 6, addCar, "rv"); } // not from a seat: the chase camera would hit the van it follows
-  const gy = groundY(head.x, head.z);
-  const k = Math.min(cameraCollide(head, pos, pulled), nRv ? collideCircles(head, pos, pulled, rv, gy + 3.4, nRv) : 1, nCars ? collideCircles(head, pos, pulled, cars, gy + 1.5, nCars) : 1, onFoot ? peoplePull(head, pos) : 1);
+  const k = keep(head, pos, onFoot);
   const len = head.distanceTo(pos), hx = pos.x - head.x, hz = pos.z - head.z, hl = Math.hypot(hx, hz);
+  // backed against a wall on foot: the boom swings along it (to the side with more room, else the way it already
+  // went) until it has room again, instead of only rising over your head and looking straight down (Z10)
+  if (onFoot && !ctx.combat.aim && k < 0.45 && hl > 1e-3) {
+    _up.set(head.x + hx * SLIDE_C + hz * SLIDE_S, pos.y, head.z - hx * SLIDE_S + hz * SLIDE_C);
+    const a = keep(head, _up, true);
+    _up.set(head.x + hx * SLIDE_C - hz * SLIDE_S, pos.y, head.z + hx * SLIDE_S + hz * SLIDE_C);
+    const b = keep(head, _up, true);
+    slide = a > b + 0.05 ? 1 : b > a + 0.05 ? -1 : slide || 1;
+    if (Math.max(a, b) > k * 1.1) ctx.cam.yaw += slide * Math.min(dt, 0.05) * 2.5; // a corner (no room either way): rise as below
+  } else slide = 0;
   pos.lerpVectors(head, pos, smoothPull(k, dt));
   // backed against a wall the boom has no room behind you: rather than sit in your head it rises over it and looks
   // down (straight up is clear of every wall you are outside of), a hand's width back so the view keeps its heading

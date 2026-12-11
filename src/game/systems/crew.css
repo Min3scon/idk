@@ -15,7 +15,7 @@
   background: var(--c); border: 2px solid #1b0f2e;
 }
 .crew-mark.edge { opacity: .8; }
-.crew-mark.edge i { display: none; }
+.crew-mark.edge i, .crew-mark.stack i, .crew-mark.stack small { display: none; }
 .crew-mark.fade { opacity: 0; }
 .crew-mark.k-cop b, .crew-mark.k-danger b { animation: crew-blink .5s steps(2) infinite; }
 @keyframes crew-pop { from { transform: scale(1.6); opacity: 0; } }
@@ -43,3 +43,5 @@
 .crew-card h3 { margin: 0 0 4px; font: 400 20px 'Bowlby One', sans-serif; color: #f2b632; }
 .crew-card p { margin: 4px 0; }
 .crew-card kbd { font: 800 11px Nunito, sans-serif; padding: 1px 5px; border-radius: 4px; border: 2px solid #fff1d6; }
+/* 960 px wide: narrow enough to clear the goal card and feed column on the left (Z10) */
+@media (max-width: 1100px) { .crew-card { width: 300px; margin-left: -150px; } }

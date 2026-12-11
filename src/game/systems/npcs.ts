@@ -283,6 +283,7 @@ export const npcsSystem: System = {
       if (mood !== "ko" && mood !== "dead" && v.info.anim !== v.anim) {
         v.anim = v.info.anim;
         av.setAnim(v.info.anim);
+        if (v.anim === "run") v.info.held = undefined; // a scared waiter drops the drink for good (held only comes with the first full state, Z10)
         av.setHeld(v.anim === "aimPistol" ? "pistol" : v.anim === "phone" ? "phone" : v.info.held ?? null); // drawn gun / phone out / a waiter's drink
       }
       // A body stays where it fell (placed once if it was already down when it came into view).

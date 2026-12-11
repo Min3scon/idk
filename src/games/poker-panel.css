@@ -86,3 +86,13 @@
   .pk-seats { grid-template-columns: repeat(3, 1fr); }
   .pk-card { width: 44px; height: 62px; }
 }
+
+/* Short windows (960x540): smaller seats, cards and chips so the chips and buttons fit without scrolling (Z10) */
+@media (max-height: 640px) {
+  .pk-panel { padding: 8px 12px 10px; max-height: 80vh; }
+  .pk-timer { margin: 6px 0; }
+  .pk-card { width: 42px; height: 60px; } .pk-card-sm { width: 34px; height: 48px; }
+  .pk-seat { min-height: 72px; padding: 5px 6px; }
+  .pk-chip { width: 44px; height: 44px; font-size: 13px; }
+  .pk-controls { min-height: 44px; }
+}

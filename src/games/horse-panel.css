@@ -58,3 +58,13 @@
 .hp-toast { position: absolute; left: 50%; top: 8px; transform: translateX(-50%) scale(.8); opacity: 0; pointer-events: none; background: var(--pink); color: var(--ink); padding: 8px 16px; border-radius: 3px; font-weight: 900; transition: .2s; border: 3px solid var(--ink); box-shadow: 3px 3px 0 var(--ink); }
 .hp-toast.hp-show { opacity: 1; transform: translateX(-50%) scale(1); }
 .hp-empty { padding: 20px; }
+
+/* Short windows (960x540): slimmer pony rows and chips so all six ponies and the bet button fit (Z10) */
+@media (max-height: 640px) {
+  .hp-panel { padding-top: 6px; padding-bottom: 8px; }
+  .hp-head { margin-bottom: 4px; } .hp-title { font-size: 20px; } .hp-timer { font-size: 20px; }
+  .hp-card { gap: 4px; } .hp-horse { min-height: 32px; padding: 1px 8px; } .hp-num { width: 26px; height: 26px; }
+  .hp-name { font-size: 14px; } .hp-odds { font-size: 17px; } .hp-tot { font-size: 11px; }
+  .hp-chip { width: 40px; height: 40px; min-height: 40px; min-width: 40px; } .hp-bet { font-size: 15px; padding: 4px 10px; }
+  .hp-btn, .hp-close { min-height: 34px; }
+}

@@ -3,6 +3,12 @@
 Newest first. Each: what, why, what else was considered. Made overnight on 2026-12-09 while Jack
 slept; he was asked these in chat with these defaults.
 
+## 0026 Leftovers round 2 (ticket Z10)
+- 2026-12-11: backed against a wall on foot, the camera swings along the wall to the side with more room instead of rising over your head and looking straight down (that stays only for a corner with no room either way). Considered: a shorter boom plus hiding your own body (a first-person view in a third-person game).
+- 2026-12-11: a seated NPC gambler never stands up to cheer or slump (there is no seated version of those anims); their line, the show-off line and the high five carry the reaction.
+- 2026-12-11: one card for a late joiner: when the story shows "Previously on House Money", CO1's catch-up lines (who's here, crew bank, debt, Z/B) go on it instead of a second card.
+- 2026-12-11: no clouds over the title and lobby (the golden-hour orbit only ever caught one puff, cut by the frame top).
+
 ## 0025 NPC gamblers at the casino tables (ticket CAS2, shared/room/gamblers.ts)
 
 - 2026-12-10: NPC gamblers sit in the same table games as players (blackjack, roulette, Casino Hold'em, the horse counter, one slot machine) with the same rules and the chapter's table limits, from their own bankroll: their stakes and winnings never touch the crew's cash, and their win/loss lines stay off the feed. Five personalities (bold, luck, chatty, sore) set bet size and table talk; poker NPCs call a pair or ace/king high and bluff now and then. They leave broke or after 6-15 hands and are replaced (walking in from the door, or walking over from another table).

@@ -825,10 +825,11 @@ export function createCasino(scene: Scene, quality: "low" | "high"): Casino {
   const beamMat = glow(0xffc070, { opacity: 0.07 });
   const poolMat = glow(0xffa848, { opacity: 0.14 });
   const beamGeo = new ConeGeometry(1, 1, 20, 1, true);
-  const lampY = 3.25;
+  const LAMP_Y = 3.25;
   for (const t of TABLES) {
     if (t.kind === "machine") continue;
     const big = t.kind === "roulette" ? 1.3 : 1;
+    const lampY = t.kind === "roulette" ? 3.95 : LAMP_Y; // hung above the roulette's PLACE BETS sign (3.2 m), not over it (Z10)
     batch.add(G.cyl8, vc, 0x2a2230, t.x, (lampY + H) / 2, t.z, 0, 0, 0, 0.02, H - lampY, 0.02);
     batch.add(G.cone, vc, 0x1f5a40, t.x, lampY, t.z, 0, 0, 0, 0.55 * big, 0.4, 0.55 * big);
     batch.add(G.torus, vc, P.gold, t.x, lampY - 0.2, t.z, Math.PI / 2, 0, 0, 0.55 * big, 0.55 * big, 0.8);
