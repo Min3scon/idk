@@ -31,6 +31,8 @@ export interface Remote {
   lastX: number;
   lastZ: number;
   koUntil: number;
+  /** 1 solid, 0 faded out: near the camera's line to you (players.ts) */
+  fade: number;
 }
 
 export interface Talker { id: string; name: string; role: string; x: number; z: number; say(text: string): void; face?(x: number, z: number): void }

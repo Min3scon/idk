@@ -11,6 +11,7 @@ import {
   InstancedMesh,
   Mesh,
   MeshToonMaterial,
+  type Material,
   Object3D,
   Vector3,
   Matrix4,
@@ -59,6 +60,8 @@ export interface Avatar {
   /** Being carried: lie flat (centred on the root), legs and arms flailing. */
   setCarried?(on: boolean): void;
   dispose(): void;
+  /** Optional: see-through, 1 = solid, 0 = gone (a crewmate between the camera and you fades out, Q7 #7). */
+  setFade?(alpha: number): void;
   /** Optional: tilt the body into a turn. Positive leans toward the avatar's left (+X). Smoothed, clamped to ±0.5. */
   setLean?(rad: number): void;
   /** Optional: the wheel a driver holds, -1..1 (+ = right): hands, head and body follow it in the drive anim. */
@@ -815,6 +818,19 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
   const actHold = new Float32Array(P.N);
   let holdW = 0;
   let heldItem: ActProp | null = null, shownProp: ActProp | null = null;
+  // fading: each shared material gets a see-through twin for this avatar, made the first time it fades
+  const ghosts = new Map<Material, Material>();
+  let fade = 1;
+  const fadeMesh = (o: Object3D) => {
+    const m = o as Mesh;
+    if (!m.isMesh || Array.isArray(m.material)) return;
+    const cur = m.material as Material, base = (cur.userData.ghostOf as Material | undefined) ?? cur;
+    if (fade >= 1) { m.material = base; return; }
+    let g = ghosts.get(base);
+    if (!g) { g = base.clone(); g.transparent = true; g.userData = { ghostOf: base }; ghosts.set(base, g); }
+    g.opacity = fade * base.opacity;
+    m.material = g;
+  };
   let combo = 0, lastPunch = -9;
   let glT = 0, glX = 0, glZ = 0;
   const dummy = new Object3D();
@@ -1326,6 +1342,11 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     say,
     flop() { flopT = 0; },
     setAim(pitch: number) { aim = Math.max(-1.2, Math.min(1.2, pitch)); },
+    setFade(a: number) {
+      if (a >= 1 && fade >= 1) return;
+      fade = a;
+      root.traverse(fadeMesh); // every frame while faded, so a look change mid-fade is caught too
+    },
     setHeld(item: ActProp | null) {
       heldItem = item;
       if (!act || !act.def.prop) showProp(item);
@@ -1386,6 +1407,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
       bub.tex.dispose();
       bub.sprite.material.dispose();
       fx?.dispose();
+      for (const g of ghosts.values()) g.dispose();
       skin?.skeleton.dispose();
       root.removeFromParent();
       void current;
