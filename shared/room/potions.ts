@@ -10,7 +10,7 @@ import { BREW_R, RV_BREW, RV_BREW_R } from "../rv";
 import {
   BASES, BATCH, CAULDRON_COST, EFFECTS, LOYALTY, MAX_MIX, ORDER_MS, ORDER_TTL, REFER_AT, REFER_CHANCE, brewEffects, effectNames,
   cleanPotionName, fairPrice, hourText, isBase, isEffect, isMixin, likesSample, matches, orderGap, respond, supplyPrice,
-  COP_NEAR, DRANK_LINES, RANKS, STREET_LINES, rankOf, repFor, streetReply, DEALER, HELPER, dealerPick, dealerSale, helperCost, stockUp, type Stack, BOTTLES, FANCY_COST, FANCY_PCT, QUALITY, autoName, brewQuality, recipeKey, stars,
+  COP_NEAR, COP_SHY_LINES, DRANK_LINES, RANKS, STREET_LINES, rankOf, repFor, streetReply, DEALER, HELPER, dealerPick, dealerSale, helperCost, stockUp, type Stack, BOTTLES, FANCY_COST, FANCY_PCT, QUALITY, autoName, brewQuality, recipeKey, stars,
   type BaseId, type Customer, type EffectId, type PotionData, type StreetOutcome,
   BRUTE_LINES, DOSE, FX_MS, STRONG_LINES, TOO_STRONG_LINES, doseLeft, fizzLabel, potionStrength, sideEffects, sideNames, stackDose,
 } from "../potions";
@@ -435,8 +435,8 @@ export class PotionsModule implements RoomModule {
     if (met && !met.countered) return this.street(p, n.id, "refuse", 0, "I already said. Leave me be!");
     // ROB1: people you robbed or knocked out don't buy from you
     if (n.mem?.[p.id] === "robbed" || n.mem?.[p.id] === "hurt") return this.street(p, n.id, "refuse", 0, "From YOU? After what you did? Get lost!");
-    let cops = false;
-    for (const c of npcs!.all()) if ((c.kind === "cop" || c.kind === "army") && c.mood !== "dead" && c.mood !== "ko" && Math.hypot(c.x - n.x, c.z - n.z) < COP_NEAR) cops = true;
+    let cops = false, cop = "a cop";
+    for (const c of npcs!.all()) if ((c.kind === "cop" || c.kind === "army") && c.mood !== "dead" && c.mood !== "ko" && Math.hypot(c.x - n.x, c.z - n.z) < COP_NEAR) { cops = true; cop = c.name || cop; }
     const q = Number.isInteger(s.data.q) ? (s.data.q as number) : 1; // a better batch fetches more on the street too
     const who = n.person ?? { temper: n.brave ? "brave" : "chill", cash: 40 }, rich = (1 + 0.1 * Math.max(0, DISTRICTS.indexOf(districtOf(n.x, n.z)))) * (1 + 0.08 * (q - 1));
     const strength = potionStrength(q, effects);
@@ -453,7 +453,7 @@ export class PotionsModule implements RoomModule {
         n.mood = "busy"; n.anim = "phone"; n.until = now + 6000;
         this.api.mod<WantedModule>("wanted")?.alarm({ kind: "fizz", x: p.x, z: p.z, by: p.id });
       } else if (r.kind === "weird" || r.strong) { n.mood = "busy"; n.anim = "handsUp"; n.until = now + 2500; }
-      return this.street(p, n.id, r.kind, 0, this.pick(r.strong ? TOO_STRONG_LINES : STREET_LINES[r.kind]));
+      return this.street(p, n.id, r.kind, 0, r.cop ? this.pick(COP_SHY_LINES).replace("{cop}", cop) : this.pick(r.strong ? TOO_STRONG_LINES : STREET_LINES[r.kind]));
     }
     // a deal: one bottle out of the hand, the cash in, and they drink it right here
     this.inv().takeHand(p.id, 1);

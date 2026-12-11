@@ -6,7 +6,6 @@ import { ITEMS, type ItemId } from "./items";
 import type { Look } from "./protocol";
 import { CAST } from "./story";
 import { isIndoors } from "./town";
-import { DOORS, ENTER_RANGE } from "./interiors/index";
 
 /** Silly side effects; pct is the value multiplier in percent (Schedule 1: +10..+60, a few duds at 0). */
 export const EFFECTS = {
@@ -204,8 +203,8 @@ const FANS = new Set(["shady", "brave"]);
 export function streetReply(
   who: { temper: string; cash: number }, offer: { price: number; value: number; sample: boolean; effects: number; rich?: number; strength?: number },
   cops: boolean, countered: boolean, rng: () => number,
-): { kind: StreetOutcome; price?: number; strong?: boolean } {
-  if (cops) return SNITCH.has(who.temper) ? { kind: "cops" } : { kind: "refuse" };
+): { kind: StreetOutcome; price?: number; strong?: boolean; cop?: boolean } {
+  if (cops) return SNITCH.has(who.temper) ? { kind: "cops" } : { kind: "refuse", cop: true }; // cop = say why (COP_SHY_LINES)
   const s = offer.strength ?? 1, fan = FANS.has(who.temper), up = Math.max(0, s - 2);
   if (!countered && !fan && s >= 4 && rng() < (s - 3) * 0.3) return { kind: "refuse", strong: true };
   if (!countered) { // a haggle already means they want one
@@ -230,6 +229,8 @@ export const STREET_LINES: Record<StreetOutcome, readonly string[]> = {
   weird: ["Why are you selling potions on the street? Weirdo.", "Back off, potion person!", "Did you brew that in a van?", "Ew. No."],
   cops: ["There's a cop RIGHT there. I'm telling!", "Officer! This one's selling fizz!", "Keep walking or I'm calling the police!"],
 };
+/** A stranger who'd maybe buy, but not with a cop or soldier watching ({cop} = their name), so it isn't bad luck. */
+export const COP_SHY_LINES = ["Not with {cop} RIGHT there!", "Are you mad? {cop} is watching!", "Psst. Not here. {cop} is looking.", "With {cop} over there? No way!"];
 /** What a drinker says the moment it kicks in. */
 export const DRANK_LINES = ["Whoa. WHOA.", "My eyes feel tingly!", "This is the good stuff!", "I can hear colours!", "Fizzy fizzy fizzy!", "I feel... bubbly."];
 /** EMP2: what they say when a strong one (3-4) kicks in, and the top tier (the Knuckle Dragger). */
@@ -364,8 +365,8 @@ export function stockUp(stock: Stack[], data: PotionData, n: number, max: number
 
 const CAST_NAMES = new Set(Object.values(CAST).map((c) => c.name));
 /** E with a potion in hand offers it only to ordinary street people: story cast (the twins, Knuckles), anyone seated
- *  or inside The House (gamblers, staff) and anyone by a building door keep E for their own action (Q4 #4). */
-export function streetBuyer(t: { kind: string; name: string; x: number; z: number; seated: boolean }, me: { x: number; z: number }): boolean {
-  if ((t.kind !== "ped" && t.kind !== "customer") || t.seated || isIndoors(t.x, t.z) || CAST_NAMES.has(t.name)) return false;
-  return !DOORS.some((d) => d && Math.hypot(d.x - me.x, d.z - me.z) < ENTER_RANGE - 0.4);
+ *  or inside The House (gamblers, staff) keep E for their own action (Q4 #4). A building door doesn't: you're looking
+ *  at the stranger (Q6 R1: shop-lined sidewalks turned every Offer into "Talk to"). */
+export function streetBuyer(t: { kind: string; name: string; x: number; z: number; seated: boolean }): boolean {
+  return (t.kind === "ped" || t.kind === "customer") && !t.seated && !isIndoors(t.x, t.z) && !CAST_NAMES.has(t.name);
 }

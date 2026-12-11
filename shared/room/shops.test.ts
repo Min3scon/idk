@@ -145,6 +145,15 @@ test("the till refills the next in-game day", () => {
   s.send({ t: "shop_rob" });
   s.advance(12_500, 200, { t: "shop_rob_tick", aim: false });
   assert.equal(s.ev("robbed").length, 1, "12 s of threatening fills the bag too");
+  // Same day, a fresh clerk: one "empty" answer (the client relabels the till), not an error toast (Q6 R10)
+  s.room.handle(s.a, { t: "exit" });
+  Object.assign(s.me, { x: DOORS[s.b]!.x, z: DOORS[s.b]!.z });
+  s.advance(25_000);
+  s.send({ t: "enter", building: s.b });
+  s.counter();
+  s.sent.length = 0;
+  s.send({ t: "shop_rob" });
+  assert.deepEqual([s.ev("empty").length, s.errors().length], [1, 0]);
   s.nextDay();
   s.room.handle(s.a, { t: "exit" }); // the clerk ran off: come back in to a fresh one
   Object.assign(s.me, { x: DOORS[s.b]!.x, z: DOORS[s.b]!.z });
@@ -153,7 +162,7 @@ test("the till refills the next in-game day", () => {
   s.counter();
   s.sent.length = 0;
   s.send({ t: "shop_rob" });
-  assert.equal(s.errors().filter((e) => /empty/.test(e)).length, 0);
+  assert.equal(s.ev("empty").length, 0, "a full till again");
 });
 
 test("selling a stolen watch at the pawn shop, and only there", () => {

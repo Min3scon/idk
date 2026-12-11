@@ -392,6 +392,10 @@ export class StoryModule implements RoomModule {
       }
       case "mix": if (this.api.mod<PotionsModule>("potions")?.recipes.some((r) => r.mix.length >= 2)) this.hit("mix"); break;
       case "cauldron": if ((this.api.mod<PotionsModule>("potions")?.cauldron ?? 0) >= 1) this.hit("cauldron"); break;
+      // Things a crew may have done before the mission asked (Q6 R17: a dealer hired at 60 rep, long before ch3 m5).
+      case "hire": if (this.api.mod<PotionsModule>("potions")?.dealers.length) this.hit("hire"); break;
+      case "loot_stash": if (this.api.mod<InteriorsModule>("interiors")?.lootedToday(STASH_BUILDING)) this.hit("loot_stash"); break;
+      case "pay_sal": if (this.api.mod<EconomyModule>("economy")?.debt! <= 0) this.hit("pay_sal", Infinity); break;
       case "rope": { const p = crew.find((q) => inHighLimit(q.x, q.z)); if (p) this.hit("rope", 1, p.id); break; }
       case "nana": { const p = crew.find((q) => q.seat?.table === "bj-2"); if (p) this.hit("nana", 1, p.id); break; }
       case "sit_high": { const p = crew.find((q) => q.seat && TABLES.find((s) => s.id === q.seat!.table)?.zone === "high"); if (p) this.hit("sit_high", 1, p.id); break; }

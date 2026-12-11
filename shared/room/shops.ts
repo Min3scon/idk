@@ -35,6 +35,8 @@ export type ShopsServerMsg =
   | { t: "shop"; ev: "rob"; building: number; by: string; clerk: string; k: number }
   | { t: "shop"; ev: "rob_stop"; building: number; by: string; clerk: string }
   | { t: "shop"; ev: "robbed"; building: number; by: string; clerk: string; cash: number }
+  /** To a would-be robber: this till was emptied today (the client stops offering it, Q6 R10). */
+  | { t: "shop"; ev: "empty"; building: number }
   /** The clerk went for the shotgun under the counter. */
   | { t: "shop"; ev: "fight"; building: number; by: string; clerk: string }
   | { t: "shop"; ev: "alarm"; building: number; x: number; z: number }
@@ -142,7 +144,7 @@ export class ShopsModule implements RoomModule {
     if (Math.hypot(p.x - s.till.x, p.z - s.till.z) > ROB_R) return this.api.error(p.id, "Get closer to the till");
     const c = s.clerk;
     if (!c || c.mood === "ko" || c.mood === "flee" || c.mood === "fight") return this.api.error(p.id, "Nobody to rob");
-    if ((this.robbed.get(s.b) ?? -1) >= this.day()) return this.api.error(p.id, "The till's empty. Come back tomorrow");
+    if ((this.robbed.get(s.b) ?? -1) >= this.day()) return this.send(p.id, { t: "shop", ev: "empty", building: s.b });
     const now = this.api.now(), rng = this.api.rng();
     this.api.mod<WantedModule>("wanted")?.crime({ kind: "rob", x: c.x, z: c.z, by: p.id, victim: "clerk", vid: c.id });
     this.alarms.push({ at: now + ALARM_MS, b: s.b, by: p.id });

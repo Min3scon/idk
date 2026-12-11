@@ -78,7 +78,7 @@ Table limit $250. Teaches: homes, the home lab, mixing, the copper cauldron, reg
 | 2 | Set up a home lab (place lab gear) | your home | Nana: "No nosy neighbours smell a home lab. Put some gear in." |
 | 3 | **Crew job: kit out the lab.** Brewer: brew a mixed potion (2+ mix-ins). Buyer: install a Copper Cauldron ($750). | any brew station | Nana: "Now the good stuff: one mix-in is a drink, two is a personality. And bigger batches, dears: my old cauldron is for sale. Cash only, $750." |
 | 4 | Keep the regulars happy: sell 5 potions (scaled) | wherever they text | Nana: "Word's getting round. Don't keep them waiting." |
-| 5 | Hire your first dealer (EMP1) | phone > Fizz Biz | Nana: "You can't be on every corner, dears. Hire a dealer: they sell to your regulars while you sleep. I put a word in for you." (Nana's word = enough rep for Corner Brewer.) |
+| 5 | Hire your first dealer (EMP1) | phone > Fizz Biz | Nana: "You can't be on every corner, dears. Hire a dealer: they sell to your regulars while you sleep. I put a word in for you." (Nana's word = enough rep for Corner Brewer. A dealer hired earlier counts; her done line says to stock them.) |
 
 Story moment: **Mindset Fizz** (about 12 s). A Team Momentum van, a billboard of Chad Momentum's teeth, Chad to
 camera: "Hey, losers! Team Momentum owns this town now. Mindset Fizz: it's not a potion, it's an OPPORTUNITY."

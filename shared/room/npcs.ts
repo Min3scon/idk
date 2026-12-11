@@ -8,8 +8,9 @@ import { onRoad, townBlocked } from "../town";
 import { interiorFor, slotOf } from "../interiors";
 import { overlaps } from "../colliders";
 import { carjacked, hurt, makeNpc, npcName, provoke, react, scare, stepNpc, type DamageKind, type Npc, type NpcKind, type NpcState, type NpcWorld } from "../npc/sim";
-import { SHOUT, shovedBy } from "../npc/life";
+import { SHOUT, seeded, shovedBy } from "../npc/life";
 import { randomLook } from "../look";
+import { CAST } from "../story";
 import { districtOf } from "../town";
 import { timeOfDay, type ClockModule } from "./clock";
 import type { TrafficModule } from "./traffic";
@@ -50,6 +51,9 @@ export type CrimeKind = DamageKind | "rob" | "pickpocket" | "shoot" | "car_theft
 export interface Crime { kind: CrimeKind; x: number; z: number; by: string; victim?: NpcKind; dead?: boolean; /** The NPC it was done to (provoked, not a witness). */ vid?: string }
 
 export const NPC_CAP = 120;
+/** Strangers within this of each other never share a name (128 first x last names; the crowd near you is far fewer). */
+export const NAME_R = 150;
+const CAST_NAMES = new Set(Object.values(CAST).map((c) => c.name));
 /** Further than this from you, an NPC is sent in every other snapshot (clients draw them at 15 Hz anyway). */
 export const NPC_FAR = 70;
 export const NPC_TICK_MS = 100;
@@ -114,12 +118,21 @@ export class NpcsModule implements RoomModule {
   all(): IterableIterator<Npc> { return this.npcs.values(); }
   count() { return this.npcs.size; }
 
+  private nameNear(name: string, x: number, z: number) {
+    for (const n of this.npcs.values()) if (n.name === name && Math.hypot(n.x - x, n.z - z) < NAME_R) return true;
+    return false;
+  }
+
   /** A new networked NPC, or null at the cap. */
   spawn(kind: NpcKind, x: number, z: number, o: { ry?: number; look?: Look; name?: string } = {}): Npc | null {
     if (this.npcs.size >= NPC_CAP) return null;
     const rng = () => this.api.rng(), now = this.api.now();
     const k = this.nextId++;
-    const n = makeNpc(`n:${k}`, kind, x, z, o.ry ?? 0, o.look ?? randomLook(rng), o.name ?? npcName(rng), rng) as HostNpc;
+    let name = o.name ?? npcName(rng);
+    // A stranger's name is unique among the people around, so "Offer ... to Shirley Bloop" means one person (Q6 R7).
+    // Story cast keep theirs (the three Momentum Coaches are meant to match).
+    if (kind === "ped" && !CAST_NAMES.has(name)) { const r = seeded(k * 7919 + 1); for (let i = 0; i < 12 && this.nameNear(name, x, z); i++) name = npcName(r); } // own rng: the room's sequence stays the same
+    const n = makeNpc(`n:${k}`, kind, x, z, o.ry ?? 0, o.look ?? randomLook(rng), name, rng) as HostNpc;
     n.seenAt = now; n.k = k;
     n.until = now + 500 + rng() * 2000;
     this.npcs.set(n.id, n);

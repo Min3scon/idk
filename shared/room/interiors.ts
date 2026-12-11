@@ -150,6 +150,11 @@ export class InteriorsModule implements RoomModule {
     this.api.send(null, { t: "player", player: pub(p) });
   }
 
+  /** Some container in this building was emptied today (the story's stash raid counts a raid done earlier). */
+  lootedToday(b: number): boolean {
+    return interiorFor(b).containers.some((c) => this.empty(c.id));
+  }
+
   private empty(id: string) {
     const day = this.looted.get(id);
     return day !== undefined && day >= this.time().day;

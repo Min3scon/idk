@@ -193,3 +193,11 @@ test("N4: people standing in the same spot push apart, but a cop holds his groun
   assert.deepEqual([cop.x, cop.z], [303, 302]);
   assert.ok(Math.hypot(c.x - cop.x, c.z - cop.z) >= 0.69, "pushed off the cop");
 });
+
+test("strangers near each other never share a name; far apart they may; story cast keep theirs (Q6 R7)", () => {
+  const s = setup();
+  const names = Array.from({ length: 40 }, (_, i) => s.npcs.spawn("ped", 300 + (i % 8) * 3, 300 + Math.floor(i / 8) * 3, { name: "Shirley Bloop" })!.name);
+  assert.equal(new Set(names).size, names.length, names.join(", "));
+  assert.equal(s.npcs.spawn("ped", 900, 900, { name: "Shirley Bloop" })!.name, "Shirley Bloop", "500+ m away");
+  for (let i = 0; i < 3; i++) assert.equal(s.npcs.spawn("ped", 310, 300, { name: "Momentum Coach" })!.name, "Momentum Coach");
+});

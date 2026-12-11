@@ -27,7 +27,8 @@ export function applyAimCamera(camera: PerspectiveCamera, x: number, z: number, 
   const e = aimElevation(pitch);
   const fx = -Math.sin(yaw) * Math.cos(e), fy = Math.sin(e), fz = -Math.cos(yaw) * Math.cos(e);
   const rx = Math.cos(yaw), rz = -Math.sin(yaw);
-  pivot.set(x + rx * 0.6, 1.62, z + rz * 0.6);
+  // over the right shoulder and a little above the head: the big avatar heads covered the lower-left quarter (Q6 R8)
+  pivot.set(x + rx * 0.95, 1.9, z + rz * 0.95);
   pos.set(pivot.x - fx * 2, Math.max(0.3, pivot.y - fy * 2), pivot.z - fz * 2);
   camera.getWorldDirection(base).multiplyScalar(20).add(camera.position);
   look.set(pivot.x + fx * 20, pivot.y + fy * 20, pivot.z + fz * 20);
