@@ -3,6 +3,7 @@ import "./poker-panel.css";
 import { cardRank, cardSuit } from "../../shared/protocol";
 import type { PokerTable } from "../../shared/protocol";
 import type { Net } from "../net/types";
+import { maxBet } from "../../shared/story";
 
 const CHIPS = [10, 50, 100, 250];
 const PHASE_MS = { ante: 15_000, deciding: 20_000, showdown: 6_000 } as const;
@@ -52,6 +53,8 @@ export function openPokerPanel(root: HTMLElement, tableId: string, net: Net): ()
   const mySeat = (t: PokerTable) => t.seats.find((s) => s.playerId === net.myId);
   const nameOf = (id: string) => net.state.players.find((p) => p.id === id)?.name ?? "?";
 
+  /** Biggest ante: my cash, or the chapter's table limit (shared/story.ts). */
+  const cap = () => Math.min(net.state.money, maxBet(net.state.chapter ?? 1));
   const ante = () => net.send({ t: "pk_ante", table: tableId, amount: chip });
   const act = (action: "call" | "fold") => net.send({ t: "pk_action", table: tableId, action });
 
@@ -91,9 +94,10 @@ export function openPokerPanel(root: HTMLElement, tableId: string, net: Net): ()
     if (!me) {
       controls.appendChild(el("div", "pk-hint", "Spectating: sit at the table to play."));
     } else if (t.phase === "ante" && me.status === "waiting") {
+      if (chip > cap()) chip = CHIPS.filter((v) => v <= cap()).pop() ?? CHIPS[0]; // the $50 default is over chapter 1's $25 limit
       for (const v of CHIPS) {
         const b = el("button", `pk-chip pk-chip-${v}${v === chip ? " pk-sel" : ""}`, `$${v}`);
-        b.disabled = !playing;
+        b.disabled = !playing || v > cap();
         b.onclick = () => { chip = v; render(); };
         controls.appendChild(b);
       }
