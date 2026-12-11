@@ -55,6 +55,10 @@ export interface P2PTiming {
   startupGiveUpMs: number;
   /** How often the run snapshot is saved to sessionStorage. */
   saveMs: number;
+  /** Keepalive: each end pings this often... */
+  pingMs: number;
+  /** ...and drops a channel that has been silent this long (see keepAlive). */
+  deadMs: number;
 }
 const DEFAULT_TIMING: P2PTiming = {
   connectTimeoutMs: CONNECT_TIMEOUT_MS,
@@ -63,6 +67,8 @@ const DEFAULT_TIMING: P2PTiming = {
   staggerMs: 8000,
   startupGiveUpMs: 60_000, // PeerJS can keep a dead host's id for a while
   saveMs: 1000,
+  pingMs: 2000,
+  deadMs: 10_000,
 };
 
 /** The bits of Storage we use (sessionStorage in browsers; injectable for tests). */
@@ -134,6 +140,39 @@ export function joiner() {
     got = [];
     return { done: true, data: JSON.parse(s) };
   };
+}
+
+const PING = { t: "__ping" }, BYE = { t: "__bye" };
+const isCtl = (d: unknown, c: { t: string }) => !!d && typeof d === "object" && (d as { t?: unknown }).t === c.t;
+
+/** PeerJS often never fires "close" when the far tab closes or crashes, so the host kept a ghost player holding a
+ *  slot for good. Both ends ping every pingMs and close a channel that stays silent for deadMs (the host frees the
+ *  slot; a client looks for the room again, which elects a new host). A closing page sends "bye" so the far end
+ *  doesn't have to wait. Pings and byes never reach the room. */
+export function keepAlive(c: P2PConn, pingMs: number, deadMs: number): P2PConn {
+  let seen = Date.now(), ticked = seen;
+  const cbs: ((d: unknown) => void)[] = [];
+  const bye = () => c.send(BYE);
+  const iv = setInterval(() => {
+    const now = Date.now();
+    // Our own tab was stalled (busy main thread, throttled timers): don't blame the far end for that silence.
+    if (now - ticked > pingMs * 2) seen = now;
+    ticked = now;
+    if (now - seen > deadMs) c.close();
+    else c.send(PING);
+  }, pingMs);
+  (iv as unknown as { unref?(): void }).unref?.(); // Node (tests): don't keep the process alive
+  globalThis.addEventListener?.("pagehide", bye);
+  c.onClose(() => {
+    clearInterval(iv);
+    globalThis.removeEventListener?.("pagehide", bye);
+  });
+  c.onData((d) => {
+    seen = Date.now();
+    if (isCtl(d, BYE)) c.close();
+    else if (!isCtl(d, PING)) for (const f of cbs) f(d);
+  });
+  return { send: (d) => c.send(d), onData: (cb) => void cbs.push(cb), onClose: (cb) => c.onClose(cb), close: () => c.close() };
 }
 
 /** The real transport: PeerJS (loaded on demand so the main bundle doesn't pay for it). */
@@ -502,7 +541,11 @@ export async function connectP2P(
   // Connections that arrive on our listening id before (or while) the room is set up wait here.
   let accept: ((c: P2PConn) => void) | null = null;
   const early: P2PConn[] = [];
-  const onConn = (c: P2PConn) => (accept ? accept(c) : early.push(c));
+  const onConn = (raw: P2PConn) => {
+    const c = keepAlive(raw, tm.pingMs, tm.deadMs);
+    if (accept) accept(c);
+    else early.push(c);
+  };
 
   /** Try once to join whoever holds the id. "full" etc. come back as { error }. */
   const tryJoin = () =>
@@ -518,8 +561,9 @@ export async function connectP2P(
       };
       const timer = background(() => finish("none"), tm.connectTimeoutMs);
       transport.connect(peerId).then(
-        (ch) => {
-          if (done) return ch.close();
+        (raw) => {
+          if (done) return raw.close();
+          const ch = keepAlive(raw, tm.pingMs, tm.deadMs);
           c = ch;
           let welcomed = false;
           let closed = false;

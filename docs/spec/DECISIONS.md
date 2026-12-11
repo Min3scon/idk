@@ -3,6 +3,9 @@
 Newest first. Each: what, why, what else was considered. Made overnight on 2026-12-09 while Jack
 slept; he was asked these in chat with these defaults.
 
+## 0027 Ghost players and draw cost (ticket Z13)
+- 2026-12-11: P2P keepalive: host and clients ping each other every 2 s and drop a channel silent for 10 s (src/net/p2p.ts keepAlive); a closing page sends "bye" so the drop is instant. A dropped player's slot frees at once (Room only counts connected players); a reload within 60 s gets the same player and spot, later the wallet comes back by player key. A client whose host goes silent takes the normal host-migration path. Considered: watching the WebRTC ICE state (PeerJS-only, and a hung tab keeps its ICE alive).
+
 ## 0026 Leftovers round 2 (ticket Z10)
 - 2026-12-11: backed against a wall on foot, the camera swings along the wall to the side with more room instead of rising over your head and looking straight down (that stays only for a corner with no room either way). Considered: a shorter boom plus hiding your own body (a first-person view in a third-person game).
 - 2026-12-11: a seated NPC gambler never stands up to cheer or slump (there is no seated version of those anims); their line, the show-off line and the high five carry the reaction.
