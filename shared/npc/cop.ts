@@ -50,9 +50,13 @@ export function driveStep(net: RoadNet, d: Drive, tx: number, tz: number, top: n
   let goal = Math.max(lo, Math.min(hi, tu)), turn = -1;
   if (Math.abs(tv - v) > 12) {
     let best = Infinity;
+    // This road reaches level with the target: turning back (or on the spot) is only worth it onto a road that is then
+    // the longer way there. Turning there from both roads of a crossing made the car flip every tick and park (Z18).
+    const reach = Math.abs(goal - tu) < 1, dir = Math.sign(goal - d.u), atGoal = Math.abs(goal - d.u) < 2;
     for (const c of net.cross[d.seg]) {
       const [k0, k1] = span(net.segs[c.seg], !ax);
       if ((tv > v ? k1 - v : v - k0) < 10) continue; // that road doesn't lead the target's way
+      if (reach && (atGoal || (c.u - d.u) * dir < 0.6) && Math.abs(tv - v) <= Math.abs(tu - c.u)) continue;
       const cost = Math.abs(c.u - tu) + Math.abs(c.u - d.u) * 0.3;
       if (cost < best) { best = cost; goal = c.u; turn = c.seg; }
     }
