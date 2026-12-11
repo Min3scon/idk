@@ -289,6 +289,19 @@ test("lose the cops: stars flash with a countdown, then ESCAPED! with a getaway 
   assert.deepEqual(s.of("escaped").map((m) => [m.id, m.bonus]), [[s.a, 100], [s.b, 0]], "1 star: the moment, no money");
 });
 
+test("Z15: losing stars set by the debug cheat pays no getaway bonus; story stars (the vault) still do", () => {
+  const s = setup();
+  const ann = s.players.get(s.a)!, cash = ann.cash;
+  s.wanted.set(s.a, 2, true); // the debug_stars message
+  s.advance(26_000);
+  assert.equal(s.wanted.stars(s.a), 0);
+  assert.deepEqual(s.of("escaped").map((m) => [m.id, m.stars, m.bonus]), [[s.a, 2, 0]]);
+  assert.equal(ann.cash, cash, "no money for cheat stars");
+  s.wanted.set(s.a, 2); // later, for real
+  s.advance(26_000);
+  assert.deepEqual(s.of("escaped").map((m) => m.bonus), [0, 100], "the cheat mark doesn't stick after they're gone");
+});
+
 test("hiding spots: in an alley the police only spot you up close, and the search runs twice as fast", async () => {
   const { hideSpot } = await import("./wanted");
   const { ROADS } = await import("../town");
