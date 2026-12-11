@@ -138,3 +138,13 @@ test("lots of potions in public near a cop: a stop and a pat-down first (never a
   s.advance(6000);
   assert.equal(s.curfew.status(s.ben.id).stop, "deal", "the pat-down finds them: fine, bribe or run (Q4 #8)");
 });
+
+test("let out of the precinct at night: no curfew stop on the station steps for a while (Q5 #8)", () => {
+  const s = night(23), npcs = s.mod<NpcsModule>("npcs");
+  s.wanted.set(s.ben.id, 1);
+  const cop = npcs.spawn("cop", s.ben.p.x + 1, s.ben.p.z)!; cop.until = Infinity;
+  for (let i = 0; i < 100 && !s.sent.some((m) => m.msg.t === "busted"); i++) s.advance(100);
+  assert.ok(s.sent.some((m) => m.msg.t === "busted"), "busted");
+  s.advance(60_000);
+  assert.deepEqual(s.msgs().filter((m) => m.ev === "stop"), [], "free to walk home");
+});

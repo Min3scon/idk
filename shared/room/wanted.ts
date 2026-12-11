@@ -26,6 +26,7 @@ import type { CarState } from "../protocol";
 const speedOf = (c: CarState) => (c as { speed?: number }).speed ?? 0;
 import type { EconomyModule } from "./economy";
 import type { ScuffleModule } from "./scuffle";
+import type { CurfewModule } from "./curfew";
 import type { InventoryModule } from "./inventory";
 import { ITEMS, type ItemId } from "../items";
 import type { Crime, CrimeKind, NpcsModule } from "./npcs";
@@ -468,6 +469,7 @@ export class WantedModule implements RoomModule {
     if (p.koUntil) this.api.mod<ScuffleModule>("scuffle")?.wake(p); // tased: every client clears the KO (Q4 #1)
     p.koUntil = 0;
     this.setStars(p, h, 0);
+    this.api.mod<CurfewModule>("curfew")?.released(p.id); // not stopped again on the station steps (Q5 #8)
     this.api.send(null, { t: "busted", id: p.id, x: quant(at.x), z: quant(at.z), ry: quant(at.ry), fine, took });
     this.api.send(null, { t: "feed", text: `${p.name} got BUSTED!`, kind: "danger" });
   }

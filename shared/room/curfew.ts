@@ -3,7 +3,7 @@
 // = stars. Indoors (any building, a crew home, the Rover) is safe. Any hour: a cop near someone clinking with lots of
 // potions in public calls it in (light heat). The police stars, chases and arrests are WantedModule's.
 
-import { ASK_MS, CALM_MS, DEAL_MS, LOTS, PULL_MS, SEARCH_MS, SNIFF_R, STOP_RUN, STOP_SIGHT, curfew, verdict, type CurfewPhase } from "../curfew";
+import { ASK_MS, CALM_MS, DEAL_MS, LOTS, PULL_MS, RELEASE_MS, SEARCH_MS, SNIFF_R, STOP_RUN, STOP_SIGHT, curfew, verdict, type CurfewPhase } from "../curfew";
 import type { ClientMsg } from "../protocol";
 import { ITEMS, type ItemId } from "../items";
 import { copLook, cuffSpot } from "../npc/cop";
@@ -75,6 +75,16 @@ export class CurfewModule implements RoomModule {
     this.tell(p, "done", `You slipped ${n.name} $${s.bribe}. He saw nothing, you keep the potions.`);
     s.stage = "done"; s.at = this.api.now(); this.calm.set(p.id, s.at + CALM_MS);
     return true;
+  }
+
+  /** Just let out (busted, or patched up at the hospital): no stop for RELEASE_MS, and any stop or patrol stands down. */
+  released(pid: string) {
+    this.calm.set(pid, this.api.now() + RELEASE_MS);
+    const s = this.stops.get(pid);
+    if (s) this.drop(s.cop);
+    this.stops.delete(pid);
+    this.drop(this.patrol.get(pid));
+    this.patrol.delete(pid);
   }
 
   onLeave(p: Player) {
