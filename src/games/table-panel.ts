@@ -4,6 +4,7 @@ import type { BjSeat, BlackjackTable, RouletteBet, RouletteTable } from "../../s
 import { cardRank, cardSuit, handValue, isRed, RED_NUMBERS } from "../../shared/protocol";
 import type { Net } from "../net/types";
 import { seatName } from "../../shared/tables/gamblers";
+import { maxBet } from "../../shared/story";
 
 const CHIPS = [10, 50, 100, 250, 500];
 
@@ -36,7 +37,9 @@ export function openTablePanel(root: HTMLElement, tableId: string, net: Net): ()
   let toastTimer = 0;
   let closed = false;
   const history: number[] = [];
-  let lastRecorded = -1;
+  let recorded = false;
+  /** Blackjack: the last hand's dealer total and my result, shown while the next round takes bets (payout lasts 4 s). */
+  let lastHand = "";
   let phaseStart = { key: "", at: 0 };
 
   type CardTable = BlackjackTable | RouletteTable;
@@ -44,6 +47,8 @@ export function openTablePanel(root: HTMLElement, tableId: string, net: Net): ()
   const table = (): CardTable | undefined => net.state.tables.find((t): t is CardTable => t.id === tableId && (t.kind === "blackjack" || t.kind === "roulette"));
   const nameOf = (id: string | null) => (id ? (seatName(net.state, id) ?? "???") : "(left)"); // players and NPC gamblers
   const mySeat = (t: CardTable) => (t.kind === "blackjack" ? t.seats.findIndex((s) => s.playerId === net.myId) : t.seats.indexOf(net.myId));
+  /** Biggest bet: my cash, or the chapter's table limit (shared/story.ts). */
+  const cap = () => Math.min(net.state.money, maxBet(net.state.chapter ?? 1));
   const betBlock = (): string | null => (net.state.phase !== "playing" ? "Bets open once the run starts" : null);
 
   function showError(msg: string) {
@@ -81,6 +86,10 @@ export function openTablePanel(root: HTMLElement, tableId: string, net: Net): ()
     const seat = me >= 0 ? t.seats[me] : null;
     const money = net.state.money;
     const dealerVal = handValue(t.dealer);
+    if (t.phase === "payout" && t.dealer.length) {
+      const mine = seat && seat.payout !== null && seat.cards.length ? (seat.payout > seat.bet ? `you won +${fmt(seat.payout - seat.bet)}` : seat.payout === seat.bet ? "push" : `you lost ${fmt(seat.bet)}`) : "";
+      lastHand = `Last hand: dealer ${dealerVal > 21 ? "bust" : dealerVal}${mine ? ` · ${mine}` : ""}`;
+    }
     const seats = t.seats
       .map((s, i) => {
         if (!s.playerId && s.cards.length === 0) return `<div class="tp-seat tp-empty"><div class="tp-seat-name">Seat ${i + 1}</div><div class="tp-dim">empty</div></div>`;
@@ -95,7 +104,7 @@ export function openTablePanel(root: HTMLElement, tableId: string, net: Net): ()
       const block = betBlock();
       if (t.phase === "betting" && seat.status !== "bet") {
         const reason = block ?? (money < 10 ? "Wallet too low" : "");
-        controls = `${chipsHtml(-1, reason ? 0 : money, "bjchip")}<div class="tp-row"><span class="tp-pending">Bet: <b>${fmt(pendingBet)}</b></span><button class="tp-btn" data-act="bjclear" ${pendingBet ? "" : "disabled"}>Clear</button><button class="tp-btn tp-go" data-act="bjbet" ${pendingBet >= 10 && !reason ? "" : "disabled"}>Deal me in</button>${reason ? `<span class="tp-reason">${reason}</span>` : ""}</div>`;
+        controls = `${chipsHtml(-1, reason ? 0 : cap(), "bjchip")}<div class="tp-row"><span class="tp-pending">Bet: <b>${fmt(pendingBet)}</b></span><button class="tp-btn" data-act="bjclear" ${pendingBet ? "" : "disabled"}>Clear</button><button class="tp-btn tp-go" data-act="bjbet" ${pendingBet >= 10 && !reason ? "" : "disabled"}>Deal me in</button>${reason ? `<span class="tp-reason">${reason}</span>` : ""}</div>`;
       } else {
         const myTurn = t.phase === "playing" && t.turn === me;
         const canDouble = myTurn && seat.cards.length === 2 && !seat.doubled && money >= seat.bet;
@@ -103,14 +112,15 @@ export function openTablePanel(root: HTMLElement, tableId: string, net: Net): ()
         controls = `<div class="tp-row"><button class="tp-btn tp-big tp-go" data-act="hit" ${myTurn ? "" : "disabled"}>Hit me <kbd>H</kbd></button><button class="tp-btn tp-big" data-act="stand" ${myTurn ? "" : "disabled"}>Stand <kbd>S</kbd></button><button class="tp-btn tp-big tp-gold-btn" data-act="double" ${canDouble ? "" : "disabled"}>Double <kbd>D</kbd></button>${reason ? `<span class="tp-reason">${reason}</span>` : `<span class="tp-reason tp-yourturn">You're up.</span>`}</div>`;
       }
     }
-    body.innerHTML = `<div class="tp-bj"><div class="tp-dealer"><div class="tp-seat-name">Dealer</div><div class="tp-hand">${t.dealer.map(cardHtml).join("")}</div>${t.dealer.length ? `<span class="tp-total">${dealerVal}${t.dealer.includes(-1) ? "+?" : ""}</span>` : ""}${t.dealer.length && !t.dealer.includes(-1) && dealerVal > 21 ? `<span class="tp-badge tp-bad">BUST</span>` : ""}</div><div class="tp-seats">${seats}</div><div class="tp-controls">${controls}</div></div>`;
+    body.innerHTML = `<div class="tp-bj"><div class="tp-dealer"><div class="tp-seat-name">Dealer</div><div class="tp-hand">${t.dealer.map(cardHtml).join("")}</div>${t.dealer.length ? `<span class="tp-total">${dealerVal}${t.dealer.includes(-1) ? "+?" : ""}</span>` : ""}${t.dealer.length && !t.dealer.includes(-1) && dealerVal > 21 ? `<span class="tp-badge tp-bad">BUST</span>` : ""}${!t.dealer.length && lastHand ? `<span class="tp-dim">${lastHand}</span>` : ""}</div><div class="tp-seats">${seats}</div><div class="tp-controls">${controls}</div></div>`;
   }
 
   function renderRoulette(t: RouletteTable) {
     const me = mySeat(t);
     const revealed = rlRevealed(t);
-    if (revealed && t.result !== null && lastRecorded !== t.deadline) {
-      lastRecorded = t.deadline;
+    if (t.phase === "betting") recorded = false;
+    else if (revealed && t.result !== null && !recorded) {
+      recorded = true; // once per spin: the deadline changes between the reveal and the result phase
       history.unshift(t.result);
       history.length = Math.min(history.length, 12);
     }
@@ -138,7 +148,7 @@ export function openTablePanel(root: HTMLElement, tableId: string, net: Net): ()
     } else if (t.phase === "spinning") resultHtml = `<div class="tp-result tp-spin">?</div><span class="tp-dim">Spinning…</span>`;
     else resultHtml = `<div class="tp-dim">Place your bets!</div>`;
     const players = [...totals].map(([id, a]) => `<span class="tp-pill${id === net.myId ? " tp-me" : ""}">${esc(nameOf(id))}: ${fmt(a)}</span>`).join("") || `<span class="tp-dim">No bets yet</span>`;
-    body.innerHTML = `<div class="tp-rl"><div class="tp-rl-side"><div class="tp-resultbox">${resultHtml}</div><div class="tp-strip">${history.map((n) => `<span class="tp-mini tp-${numColor(n)}">${n}</span>`).join("")}</div><div class="tp-label">Your bets</div><div class="tp-mybets">${mine.map((b) => `<span class="tp-pill">${betLabel(b.bet)} ${fmt(b.amount)}</span>`).join("") || `<span class="tp-dim">${me < 0 ? "👀 Watching" : "none"}</span>`}</div><div class="tp-label">Table</div><div class="tp-mybets">${players}</div></div><div class="tp-rl-main"><div class="tp-board">${grid}</div><div class="tp-outs">${outside}</div><div class="tp-row">${chipsHtml(chip, me < 0 ? 0 : net.state.money, "rlchip")}${block ? `<span class="tp-reason">${block}</span>` : ""}</div></div></div>`;
+    body.innerHTML = `<div class="tp-rl"><div class="tp-rl-side"><div class="tp-resultbox">${resultHtml}</div><div class="tp-strip">${history.map((n) => `<span class="tp-mini tp-${numColor(n)}">${n}</span>`).join("")}</div><div class="tp-label">Your bets</div><div class="tp-mybets">${mine.map((b) => `<span class="tp-pill">${betLabel(b.bet)} ${fmt(b.amount)}</span>`).join("") || `<span class="tp-dim">${me < 0 ? "👀 Watching" : "none"}</span>`}</div><div class="tp-label">Table</div><div class="tp-mybets">${players}</div></div><div class="tp-rl-main"><div class="tp-board">${grid}</div><div class="tp-outs">${outside}</div><div class="tp-row">${chipsHtml(chip, me < 0 ? 0 : cap(), "rlchip")}${block ? `<span class="tp-reason">${block}</span>` : ""}</div></div></div>`;
   }
 
   function render() {
@@ -151,8 +161,8 @@ export function openTablePanel(root: HTMLElement, tableId: string, net: Net): ()
     const seated = mySeat(t) >= 0;
     (el.querySelector(".tp-leave") as HTMLButtonElement).style.display = seated ? "" : "none";
     const phaseName = t.kind === "blackjack" ? { betting: "Place your bets", playing: "Playing", dealer: "Dealer's turn", payout: "Payout" }[t.phase] : { betting: "Place your bets", spinning: "No more bets!", result: "Result" }[t.phase];
-    title.innerHTML = `<span class="tp-game">${t.kind === "blackjack" ? "Blackjack" : "Roulette"}</span><span class="tp-phase">${phaseName}</span><span class="tp-wallet">Pot $${fmt(net.state.money)}</span>`;
-    if (pendingBet > net.state.money) pendingBet = Math.max(0, net.state.money);
+    title.innerHTML = `<span class="tp-game">${t.kind === "blackjack" ? "Blackjack" : "Roulette"}</span><span class="tp-phase">${phaseName}</span><span class="tp-wallet">Cash $${fmt(net.state.money)}</span>`;
+    if (pendingBet > cap()) pendingBet = Math.max(0, cap());
     if (t.kind === "blackjack") renderBlackjack(t);
     else renderRoulette(t);
     tickTimers();
@@ -188,9 +198,9 @@ export function openTablePanel(root: HTMLElement, tableId: string, net: Net): ()
   function act(a: string, data: DOMStringMap) {
     const t = table();
     if (a === "close") return close();
-    if (a === "leave") return net.send({ t: "stand" });
+    if (a === "leave") return close(); // closing stands you up (interact.ts); a watch panel would leave you frozen at the table
     if (!t) return;
-    if (a === "bjchip") pendingBet = Math.min(net.state.money, pendingBet + Number(data.v));
+    if (a === "bjchip") pendingBet = Math.min(cap(), pendingBet + Number(data.v));
     else if (a === "bjclear") pendingBet = 0;
     else if (a === "bjbet" && pendingBet >= 10) {
       net.send({ t: "bj_bet", table: tableId, amount: pendingBet });
@@ -199,7 +209,7 @@ export function openTablePanel(root: HTMLElement, tableId: string, net: Net): ()
     else if (a === "rlchip") chip = Number(data.v);
     else if (a === "rl") {
       const bet: RouletteBet = data.k === "number" ? { kind: "number", n: Number(data.n) } : ({ kind: data.k } as RouletteBet);
-      net.send({ t: "rl_bet", table: tableId, bet, amount: Math.min(chip, net.state.money) });
+      net.send({ t: "rl_bet", table: tableId, bet, amount: Math.min(chip, cap()) });
     }
     render();
   }

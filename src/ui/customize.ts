@@ -93,8 +93,8 @@ export function openCustomizer(opts: {
   const avatar = createAvatar(look, "high");
   scene.add(avatar.root);
 
-  let rotY = 0.4;
-  let spin = 0.4; // auto-rotate speed
+  let rotY = 0; // facing the camera; drag to spin
+  let sway = 0; // idle: turn a little either side of where you left it, never round to the back (Q3: it "faced away")
   let dragging = false;
   let lastX = 0;
   let cheerT = 0;
@@ -126,8 +126,8 @@ export function openCustomizer(opts: {
     raf = requestAnimationFrame(frame);
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
-    if (!dragging) rotY += spin * dt;
-    avatar.root.rotation.y = rotY;
+    if (!dragging) sway += dt;
+    avatar.root.rotation.y = rotY + Math.sin(sway * 0.8) * 0.45;
     if (cheerT > 0) {
       cheerT -= dt;
       if (cheerT <= 0) avatar.setAnim("idle");
@@ -240,7 +240,6 @@ export function openCustomizer(opts: {
   doneBtn.addEventListener("click", finish);
   el.querySelector(".cz-cancel")?.addEventListener("click", () => { close(); opts.onCancel?.(); });
 
-  void spin;
   renderGrid();
   validate();
   return close;

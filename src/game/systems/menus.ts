@@ -315,8 +315,10 @@ export const menusSystem: System = {
     ctx = c;
   },
   update() {
-
-    if (ctx.input.pressed("pause") && !closeOverlays()) togglePause();
+    if (!ctx.input.pressed("pause") || closeOverlays()) return;
+    // Esc on an open board (the brew station, a street deal) closes it; it used to leave it open and pause on top
+    if (ctx.closeBoard && !pauseClose) ctx.closeBoard();
+    else togglePause();
   },
   onMessage(m) {
     switch (m.t) {

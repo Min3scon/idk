@@ -18,7 +18,7 @@ import type { GameCtx } from "../context";
 import type { System } from "../system";
 
 let ctx: GameCtx;
-let danger = false;
+let danger = false, vigLeft = 0;
 let lastStepPhase = 0;
 
 function applyVolumes(s: Settings) {
@@ -49,7 +49,9 @@ export const audioSystem: System = {
     if (wantDanger !== danger) {
       danger = wantDanger;
       ctx.juice.vignette(danger ? "danger" : "none");
+      vigLeft = 3; // a red pulse as you go broke, not a red screen edge all morning after Sal's 06:00 collection
     }
+    if (vigLeft > 0 && (vigLeft -= dt) <= 0 && danger) ctx.juice.vignette("none");
     // Footsteps land on the stride: twice per cycle.
     const ph = me.stepPhase;
     const district = districtOf(me.x, me.z), indoors = !!me.realm || roverAboard() || isIndoors(me.x, me.z);

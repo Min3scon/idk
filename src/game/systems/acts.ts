@@ -10,6 +10,7 @@ import { playSound, type SoundName } from "../../ui/sounds";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
 import { npcAvatar, npcTarget, shoveNpc } from "./npcs";
+import { bruteOf } from "./potions";
 
 let ctx: GameCtx | null = null;
 const inCar = new Map<string, string | null>();
@@ -57,14 +58,16 @@ function onMessage(m: ServerMsg) {
       const who = c.avatarOf(m.id) ?? npcAvatar(m.id); // an NPC shoving back is host-sent
       if (m.id !== c.net.myId) who?.playAct(m.kind);
       const npc = m.kind === "shove" && m.target ? npcAvatar(m.target) : undefined;
+      const brute = m.kind === "shove" && bruteOf(m.id); // EMP2: a Knuckle Dragger's shove bowls people over
       if (npc && who) { // a shoved NPC stumbles (the host moves them a step back)
         const p = npc.root.position, q = who.root.position;
-        npc.flinch(Math.atan2(q.x - p.x, q.z - p.z) - npc.root.rotation.y);
+        if (brute) npc.flop(); else npc.flinch(Math.atan2(q.x - p.x, q.z - p.z) - npc.root.rotation.y);
       }
+      if (brute && m.target && m.target !== c.net.myId) c.avatarOf(m.target)?.flop();
       if (m.kind === "shove" && m.target === c.net.myId && !c.myCarId()) {
         // Shoved: a push away from the shover on my own controller (the host only checks I stay under top speed).
-        const by = who?.root.position, dx = by ? c.me.x - by.x : 0, dz = by ? c.me.z - by.z : 0, d = Math.hypot(dx, dz);
-        if (d > 0.01 && d < 3) { push = { x: (dx / d) * 5.5, z: (dz / d) * 5.5, until: performance.now() + 350 }; c.myAvatar.flinch(0); }
+        const by = who?.root.position, dx = by ? c.me.x - by.x : 0, dz = by ? c.me.z - by.z : 0, d = Math.hypot(dx, dz), v = brute ? 6.2 : 5.5, ms = brute ? 750 : 350; // under the host's 6.5 m/s move check
+        if (d > 0.01 && d < 3) { push = { x: (dx / d) * v, z: (dz / d) * v, until: performance.now() + ms }; if (brute) c.myAvatar.flop(); else c.myAvatar.flinch(0); }
       }
       return;
     }

@@ -193,18 +193,24 @@ export const COP_NEAR = 25;
 /** The temperaments that call the police (when one is near) or call you weird (when they say no). */
 const SNITCH = new Set(["nervous", "grumpy", "brave"]);
 
-/** A stranger's answer to an offer of one bottle. countered = they already haggled once (the next too-high offer walks). */
+/** EMP2: fans of strong brews (pay 12% more and are 5% keener per strength above 2); everyone else may balk at 4+. */
+const FANS = new Set(["shady", "brave"]);
+
+/** A stranger's answer to an offer of one bottle. countered = they already haggled once (the next too-high offer walks).
+ *  strong = they refused because the bottle is too strong (EMP2). */
 export function streetReply(
-  who: { temper: string; cash: number }, offer: { price: number; value: number; sample: boolean; effects: number; rich?: number },
+  who: { temper: string; cash: number }, offer: { price: number; value: number; sample: boolean; effects: number; rich?: number; strength?: number },
   cops: boolean, countered: boolean, rng: () => number,
-): { kind: StreetOutcome; price?: number } {
+): { kind: StreetOutcome; price?: number; strong?: boolean } {
   if (cops) return SNITCH.has(who.temper) ? { kind: "cops" } : { kind: "refuse" };
+  const s = offer.strength ?? 1, fan = FANS.has(who.temper), up = Math.max(0, s - 2);
+  if (!countered && !fan && s >= 4 && rng() < (s - 3) * 0.3) return { kind: "refuse", strong: true };
   if (!countered) { // a haggle already means they want one
-    const keen = (STREET_KEEN[who.temper] ?? 0.6) + (offer.sample ? SAMPLE_KEEN : 0) + 0.04 * Math.min(offer.effects, 5);
+    const keen = (STREET_KEEN[who.temper] ?? 0.6) + (offer.sample ? SAMPLE_KEEN : 0) + 0.04 * Math.min(offer.effects, 5) + (fan ? 0.05 * up : 0);
     if (rng() >= keen) return { kind: SNITCH.has(who.temper) && rng() < 0.6 ? "weird" : "refuse" };
   }
   if (offer.sample) return { kind: "sample" };
-  const max = Math.floor(Math.min(offer.value * (STREET_PAY[who.temper] ?? 1) * (offer.rich ?? 1), who.cash + STREET_FLOAT));
+  const max = Math.floor(Math.min(offer.value * (STREET_PAY[who.temper] ?? 1) * (offer.rich ?? 1) * (fan ? 1 + 0.12 * up : 1), who.cash + STREET_FLOAT));
   if (offer.price <= max) return { kind: "buy" };
   if (max < offer.value * 0.5) return { kind: "broke" };
   if (!countered && offer.price <= max * 1.4) return { kind: "haggle", price: Math.max(1, max) };
@@ -223,6 +229,87 @@ export const STREET_LINES: Record<StreetOutcome, readonly string[]> = {
 };
 /** What a drinker says the moment it kicks in. */
 export const DRANK_LINES = ["Whoa. WHOA.", "My eyes feel tingly!", "This is the good stuff!", "I can hear colours!", "Fizzy fizzy fizzy!", "I feel... bubbly."];
+/** EMP2: what they say when a strong one (3-4) kicks in, and the top tier (the Knuckle Dragger). */
+export const STRONG_LINES = ["My EARS are fizzing!", "Why is the pavement breathing?", "I can taste the colour purple!", "Everything's... wobbly... and GREAT!"];
+export const BRUTE_LINES = ["HRRNGH. ME... BIG NOW.", "WHO WANTS A PIGGYBACK?!", "I FEEL LIKE A FRIDGE!", "MUST. LIFT. BUS."];
+/** EMP2: a stranger who balks at a very strong bottle (4+). */
+export const TOO_STRONG_LINES = ["That bottle is SMOKING. No way.", "Is it supposed to growl like that?", "Nope. That one looked at me.", "My nan warned me about bottles like that."];
+
+// ---------------------------------------------------------------- strength and side effects (EMP2)
+// Every bottle has a strength 1-5 (fizz bubbles on the bottle): its quality plus how many effects it has and which.
+// Side effects unlock with strength, last longer and get sillier; the top tier is the Knuckle Dragger (hunched over,
+// knuckle-drag gorilla walk, big shoves, then a big crash). Real side effects are only the reference: every name is
+// made up and every effect is a cartoon.
+
+/** Effects with an extra kick (x half a strength point). */
+const KICK: Partial<Record<EffectId, number>> = { zoomies: 1, dragon: 1, floaty: 1, rainbow: 1, toast: 0.5, moonwalk: 0.5, glowing: 0.5 };
+/** Strength names, 1..5 (index 0 unused). */
+export const STRENGTH = ["", "Tickly", "Zingy", "Wonky", "Bonkers", "Gorilla Grog"] as const;
+/** 1..5: Legendary is always 5; otherwise 1 + 0.75 a quality tier + 0.5 an effect past the first + kicks, capped at quality + 2. */
+export function potionStrength(q: number | undefined, effects: readonly EffectId[]): number {
+  const qq = Math.max(0, Math.min(QUALITY.length - 1, q ?? 1));
+  if (qq === QUALITY.length - 1) return 5;
+  const score = 1 + qq * 0.75 + Math.max(0, effects.length - 1) * 0.5 + effects.reduce((s, e) => s + (KICK[e] ?? 0), 0) * 0.5;
+  return Math.max(1, Math.min(5, qq + 2, Math.floor(score)));
+}
+/** "●●●○○ Wonky": the fizz bubbles shown on bottles and in the mixing preview. */
+export const fizzLabel = (s: number) => "●".repeat(s) + "○".repeat(5 - s) + " " + STRENGTH[s];
+
+/** Side effects: name, the strength that unlocks it, the potion effects that bring it on. */
+export const SIDE = {
+  cherry: { name: "Cherry Peepers", tier: 1, from: [] }, // red eyes (no blood: glowing cherry-red stickers)
+  giggles: { name: "Giggle Loop", tier: 1, from: ["giggly", "hiccups", "squeaky", "burps"] },
+  sweat: { name: "Swamp Brow", tier: 2, from: ["dragon", "toast", "zoomies", "grumpy"] },
+  twitch: { name: "Eyelid Disco", tier: 2, from: ["glowing", "sneezy", "zoomies", "rainbow"] },
+  shaky: { name: "Jelly Fingers", tier: 2, from: ["cold_feet", "zoomies", "bouncy", "hiccups"] },
+  noodle: { name: "Noodle Legs", tier: 2, from: ["floaty", "moonwalk", "bouncy", "giggly"] },
+  dizzy: { name: "Spin Cycle", tier: 3, from: ["floaty", "rainbow", "moonwalk", "glowing"] },
+  jumble: { name: "Word Soup", tier: 3, from: ["squeaky", "giggly", "hiccups", "burps"] },
+  jitters: { name: "Rattlebones", tier: 3, from: ["zoomies", "bouncy", "cold_feet", "dragon"] },
+  munchies: { name: "Snack Goblin", tier: 3, from: ["toast", "burps", "bouncy", "grumpy"] },
+  creeps: { name: "The Copper Creeps", tier: 4, from: ["grumpy", "sneezy", "zoomies", "glowing"] },
+  brute: { name: "Knuckle Dragger", tier: 5, from: [] },
+} as const satisfies Record<string, { name: string; tier: number; from: readonly EffectId[] }>;
+export type SideId = keyof typeof SIDE;
+/** What every bottle of a strength gets whatever is in it, so stronger always looks worse. */
+const FLOOR: readonly (readonly SideId[])[] = [[], ["cherry"], ["cherry", "noodle"], ["cherry", "noodle", "sweat"], ["cherry", "noodle", "sweat", "jitters", "creeps"], ["cherry", "sweat", "jitters", "brute"]];
+/** At most this many side effects by strength (a long list reads as mush on the avatar and in the feed). */
+const CAP = [0, 2, 3, 4, 6, 6];
+/** The side effects of a strength-s brew: the floor, then the unlocked ones its effects bring on, wildest and most
+ *  brought-on first, up to CAP (the brute never has noodle legs). */
+export function sideEffects(s: number, effects: readonly EffectId[]): SideId[] {
+  const k = Math.max(1, Math.min(5, Math.round(s)));
+  const hits = (id: SideId) => (SIDE[id].from as readonly EffectId[]).filter((e) => effects.includes(e)).length;
+  const extra = (Object.keys(SIDE) as SideId[]).filter((id) => SIDE[id].tier <= k && !(k === 5 && id === "noodle") && hits(id) > 0);
+  extra.sort((a, b) => SIDE[b].tier * 10 + hits(b) - SIDE[a].tier * 10 - hits(a));
+  return [...new Set<SideId>([...FLOOR[k], ...extra])].slice(0, CAP[k]);
+}
+export const sideNames = (side: readonly SideId[]) => side.filter((s) => s !== "cherry").map((s) => SIDE[s].name).join(", ");
+/** How long a drink lasts by strength (ms); then strength 3+ crashes (sleepy, slow) for CRASH_MS, the brute the longest. */
+export const FX_MS = [0, 20_000, 25_000, 32_000, 40_000, 45_000] as const;
+export const CRASH_MS = [0, 0, 0, 12_000, 16_000, 24_000] as const;
+/** Overdoing it: every bottle adds its strength to a dose that fades a point every fadeMs. Each 3 points still in you
+ *  lift the next bottle a tier; past max you pass out (cartoon stars, no damage) for outMs and wake with a headache. */
+export const DOSE = { fadeMs: 20_000, max: 9, outMs: 12_000, headacheMs: 15_000 } as const;
+export const doseLeft = (d: { n: number; at: number } | undefined, now: number) => (d ? Math.max(0, d.n - (now - d.at) / DOSE.fadeMs) : 0);
+export function stackDose(prev: number, s: number): { dose: number; s: number; out: boolean } {
+  const dose = prev + s;
+  return { dose, s: Math.min(5, s + Math.floor(prev / 3)), out: dose > DOSE.max };
+}
+
+const BLURBS = ["blorp", "wibble", "flumph", "bloop?", "mrrf"];
+/** Word Soup: scramble the middle of longer words, swap a pair, sometimes a blorp (cosmetic; any rng). */
+export function jumble(text: string, rng: () => number): string {
+  const w = text.split(" ").map((x) => {
+    if (x.length < 4 || rng() > 0.7) return x;
+    const mid = x.slice(1, -1).split("");
+    for (let i = mid.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [mid[i], mid[j]] = [mid[j], mid[i]]; }
+    return x[0] + mid.join("") + x[x.length - 1];
+  });
+  if (w.length > 2 && rng() < 0.5) { const i = Math.floor(rng() * (w.length - 1)); [w[i], w[i + 1]] = [w[i + 1], w[i]]; }
+  if (rng() < 0.35) w.push(BLURBS[Math.floor(rng() * BLURBS.length)]);
+  return w.join(" ");
+}
 
 // ---------------------------------------------------------------- crew rank (EMP1)
 /** Reputation ranks: each opens more districts for regulars, dealer slots and the lab helper. */

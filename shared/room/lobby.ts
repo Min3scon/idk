@@ -52,7 +52,10 @@ export class LobbyModule implements RoomModule {
 
   onLeave(p: Player) {
     if (this.ready.delete(p.id)) this.api.sendState();
-    this.put.delete(p.id);
+    // A dropped rider gets out on the next tick (CO1's crew module still sees p.aboard now). Keeping an entry that can
+    // never match also keeps tick() running when they were the only rider, instead of leaving them frozen "aboard".
+    if (p.aboard && p.connected) this.put.set(p.id, { x: Infinity, z: Infinity });
+    else this.put.delete(p.id);
   }
 
   state(): Partial<RoomState> {

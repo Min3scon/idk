@@ -159,3 +159,17 @@ test("with someone at the Rover's wheel, a late joiner and a reconnecting rider 
   assert.ok(s.pl(b).aboard, "Ben was riding: back inside");
   assert.equal(s.pl(d).aboard, null, "Dee wasn't: she reappears where she was");
 });
+
+test("the only rider in the Rover drops: out of the van, not left frozen aboard", () => {
+  const s = setup();
+  const a = s.join("Ann"), b = s.join("Ben");
+  s.mod<EconomyModule>("economy").phase = "playing";
+  const lobby = s.mod<{ board(p: Player, at: { x: number; z: number; ry: number }): void }>("lobby");
+  lobby.board(s.pl(b), { x: -0.75, z: 1.35, ry: 0 });
+  s.advance(100);
+  s.room.disconnect(b);
+  s.advance(200);
+  assert.equal(s.pl(b).aboard, null, "not left 'aboard' at a frozen spot");
+  assert.ok(s.of("rv_door").some((m) => m.id === b && !m.in), "everyone is told he's out");
+  void a;
+});
