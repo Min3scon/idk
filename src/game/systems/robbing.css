@@ -1,0 +1,22 @@
+/* ROB1 pickpocket minigame: the target's pockets over a red bar with a green zone under each thing, a sweeping arrow.
+   Ink plate like the rest of the HUD (U1). */
+.rob-pinch {
+  position: fixed; left: 50%; bottom: 24vh; z-index: 35; width: 460px; margin-left: -230px; padding: 58px 20px 12px;
+  border-radius: 14px; background: #1b0f2ee6; border: 3px solid #fff1d6; box-shadow: 0 6px 0 #000a;
+  font: 800 13px Nunito, sans-serif; color: #fff1d6; text-align: center; pointer-events: none;
+  opacity: 0; visibility: hidden; transform: translateY(10px); transition: opacity .15s, transform .15s, visibility 0s .15s;
+}
+.rob-pinch.on { opacity: 1; visibility: visible; transform: none; transition: opacity .15s, transform .15s; }
+.rob-pinch.hit { border-color: #3ddc84; }
+.rob-pinch.miss { border-color: #d7263d; animation: rob-shake .35s; }
+.rob-items { position: absolute; left: 20px; top: 10px; width: 420px; height: 42px; }
+.rob-item { position: absolute; bottom: 0; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 1px; font-size: 11px; line-height: 1.1; text-align: center; overflow: hidden; }
+.rob-ico { width: 16px; height: 16px; fill: #f2b632; }
+.rob-bar { position: relative; width: 420px; height: 26px; border-radius: 7px; background: #d7263d; border: 2px solid #fff1d6; overflow: hidden; }
+.rob-zone { position: absolute; top: 0; bottom: 0; background: #3ddc84; }
+.rob-zone.r1 { background: #2bb3a3; }
+.rob-zone.r2 { background: #f2b632; }
+.rob-arrow { position: absolute; left: -3px; top: -2px; bottom: -2px; width: 6px; background: #fff; box-shadow: 0 0 0 2px #1b0f2e; }
+.rob-hint { margin-top: 8px; opacity: .85; }
+.rob-hint kbd { font: 800 11px Nunito, sans-serif; padding: 1px 5px; border-radius: 4px; border: 2px solid #fff1d6; }
+@keyframes rob-shake { 0%, 100% { transform: none; } 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }

@@ -199,6 +199,13 @@ export class EconomyModule implements RoomModule {
     this.changed(p, -n, "wasted");
   }
 
+  /** Cash on the ground at (x, z) that anyone can grab for PICKUP_MS (ROB1: a mugged wallet, spilled pockets). */
+  dropCash(x: number, z: number, amount: number) {
+    if (amount <= 0) return;
+    const id = "m" + this.nextPickup++;
+    this.pickups.set(id, { id, x, z, amount: Math.floor(amount), until: this.api.now() + PICKUP_MS });
+  }
+
   /** Arrested: lose BUSTED_LOSS of the cash on you (the bank is safe); returns the fine. */
   busted(pid: string): number {
     const p = this.api.player(pid);

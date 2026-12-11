@@ -28,6 +28,7 @@ import type { ObjectivesServerMsg } from "./room/objectives";
 import type { HouseClientMsg, HouseServerMsg, HouseState } from "./room/house";
 import type { HomesClientMsg, HomesServerMsg, HomesState } from "./room/homes";
 import type { CurfewServerMsg } from "./room/curfew";
+import type { RobbingClientMsg, RobbingServerMsg } from "./room/robbing";
 
 export interface Look {
   /** Body colour, CSS hex like "#5ad1ff". */
@@ -52,6 +53,8 @@ export const ANIMS = [
   "run", "drive", "aimPistol", "aimRifle", "aimMelee", "handsUp", "downed", "dead",
   // NPC lives (N2): on the phone / filming, kneeling in prayer, chatting with gestures, lying asleep (hospital beds)
   "phone", "pray", "chat", "sleep",
+  // ROB1: tiptoeing up behind someone (hold C)
+  "sneak",
 ] as const;
 export type Anim = (typeof ANIMS)[number];
 
@@ -356,7 +359,8 @@ export type ClientMsg =
   | InventoryClientMsg
   | WantedClientMsg
   | HomesClientMsg
-  | PotionsClientMsg;
+  | PotionsClientMsg
+  | RobbingClientMsg;
 
 // ---- server -> client ----
 
@@ -387,6 +391,7 @@ export type ServerMsg =
   | HomesServerMsg
   | PotionsServerMsg
   | CurfewServerMsg
+  | RobbingServerMsg
   | ObjectivesServerMsg
   | LobbyServerMsg;
 

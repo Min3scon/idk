@@ -3,7 +3,7 @@
 Newest first. Each: what, why, what else was considered. Made overnight on 2026-12-09 while Jack
 slept; he was asked these in chat with these defaults.
 
-## 0018 Police that are fun to run from (ticket POL4, Jack's class playtest + Q3 #3, #9, #16)
+## 0019 Police that are fun to run from (ticket POL4, Jack's class playtest + Q3 #3, #9, #16)
 - 2026-12-10: cops never stand in a player: every police NPC on foot is pushed out to 1.1 m of any player each tick, chasing cops take fanned-out slots in front of you and walk round you, cop cars brake for anyone on foot within 7 m ahead, cops get out of cars on a clear side. Measured: 3-minute 3-star two-player chase, closest cop 0.73 m (was 0.37 m).
 - 2026-12-10: arrests are telegraphed: cuffing needs a cop standing within 1.6 m for 2.5 s, after a shout and a "BEING CUFFED! RUN!" HUD line; from 2 stars a cop within 5 m shouts "Taser!" and aims 1.2 s before the zap (2.2 s stun, then a 0.9 s cuff if a cop reaches you). Never shooting downed players and arrest-not-kill (C3) stay.
 - 2026-12-10: standing next to a wanted crewmate gives no stars; riding in their car does, and you're told. Police go after the most-wanted player within 60 m (a friend can play decoy).
@@ -11,6 +11,14 @@ slept; he was asked these in chat with these defaults.
 - 2026-12-10: fewer, smarter cops: 1 cruiser at 1 star, 2 at 2-3, then SWAT; one new unit per 4 s, spawned 100+ m away out of every player's sight; every other unit cuts you off where you're heading. Cruisers chase at 80% of their VEH3 top speed at 1-2 stars and flat out (34 m/s) from 3. So 1-2 stars are escapable on foot, 3+ want a car or a hiding spot.
 - 2026-12-10: busted = a fine of 30% of the cash on you (banks are safe), the police keep potions and valuables you carry (weapons, food and the rest stay); you're let out side by side on the station steps facing the street. The card says the fine and what they kept.
 - 2026-12-10: police wear navy caps (LookColors.hat paints a hat). The radio names the street and your clothes or car, and says when a cruiser is stolen. Curfew stops walk up in front of you; potions clinking near a cop mean a stop and pat-down, never an instant star.
+
+## 0018 Street robbing: pickpocketing, mugging, looting the knocked out (ticket ROB1, Jack's class playtest)
+
+- 2026-12-10: pickpocketing is Schedule 1's: hold C to sneak (tiptoe crouch, 45% speed, anim "sneak" seen by everyone; C was the unused look-behind key, now unbound), get within 1.6 m behind a calm stranger (or a cop), E. A bar shows one green zone per pocket item (cash, food, herbs, "Somebody's phone" $70, rare gold watch); rarer things get narrower zones (14/11/8%), cops -2%, a stranger chatting to a crewmate +5% (the crew distraction bonus). Space/E/click on a zone takes it; a miss means they felt it: glare and storm off, phone the police while facing you (3 s; knock them out or scare them to stop it) or square up for 6 s. Cops always call it in. Each grab a cop (12 m, 8 at night) or a bystander (7 m, 4 at night, 35%) facing you can spot it and phone it in. One thief per stranger at a time. The arrow is timed on the thief's screen; the host clamps the stop into a 600 ms lag window (shortcut, documented in the module).
+- 2026-12-10: mugging stays (GTA's, not in Schedule 1): aim a weapon at a stranger within 8 m. They comply (hands up, throw their cash and any phone at your feet as pickups for anyone to grab), run, scream, fight back, or draw if armed. It's a "rob" crime through the wanted API; the victim phones once you're 5 m+ away (wanted's hold-up rule). Mugging someone you already robbed dry just makes them cower.
+- 2026-12-10: knocked-out strangers (punches) sleep 20 s on the street (was 7) and their pockets can be searched (E): everything spills as pickups around them; a "pickpocket" crime for witnesses. They wake up angry: if you're still in sight within 25 m, brave/grumpy ones fight, the rest phone the police.
+- 2026-12-10: a robbed or hurt stranger remembers you for 4 min: refuses your potions ("From YOU?") and phones the police if they spot you again within 14 m. New crime "pickpocket" (100 heat, 2 stars max). Keys/clues loot is not in: no item for it yet (ST1 can add one).
+- 2026-12-10: story hooks for ST1: `RobbingModule.hooks.onEvent(e)` (chain the previous handler) gets `pinch {by, npc, loot, first}`, `caught {by, npc, outcome}`, `mug {by, npc, cash, first}` (fires when a held-up stranger hands over), `search {by, npc, first}`; `stats {pinches, mugs, searches}` is saved with the run.
 
 ## 0017 The walk-in Rover and multiplayer cameras (ticket RV3, Jack's class playtest)
 
