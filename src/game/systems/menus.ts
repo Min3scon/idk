@@ -1,6 +1,7 @@
 // HUD and menus: title, customise, join, pause, settings, invite; the HUD; money moments, casino events, run progress.
 
 import type { ServerMsg } from "../../../shared/protocol";
+import { MAX_PLAYERS } from "../../../shared/room";
 import { EVENT_DEFS } from "../../../shared/events";
 const EVENT_NAMES = new Set(Object.values(EVENT_DEFS).map((d) => d.name));
 import { crowdCheer, crowdGroan } from "../../audio/music";
@@ -64,7 +65,18 @@ async function join() {
       },
     });
   } catch (err) {
-    loading.innerHTML = `<div class="ll-offline"><b>Can't reach the game server.</b><br>Start it with <code>npm run dev</code> (or <code>npm start</code> after a build), then reload.<br><small>${String((err as Error).message || err)}</small><br><button onclick="location.reload()">Retry</button></div>`;
+    // openNet only throws for a full room (anything else falls back to solo), so this is a player's screen, not a dev's.
+    console.error("join failed", err);
+    const full = /full/i.test(String((err as Error).message || err));
+    loading.classList.remove("hm-calling"); // the full-screen card, not the small "calling" note
+    loading.innerHTML = full
+      ? `<div class="ll-offline"><b>This crew is full (${MAX_PLAYERS}/${MAX_PLAYERS})</b><br>Ask them to make room and try again, or start your own crew.<br><button data-a="retry">Try again</button><button data-a="back">Back</button></div>`
+      : `<div class="ll-offline"><b>Couldn't get into the game</b><br>Check your connection and try again, or start your own crew.<br><button data-a="retry">Try again</button><button data-a="back">Back</button></div>`;
+    loading.onclick = (e) => {
+      const a = (e.target as HTMLElement).dataset.a;
+      if (a === "retry") location.reload();
+      else if (a === "back") leave();
+    };
     return;
   }
   loading.classList.remove("on");
