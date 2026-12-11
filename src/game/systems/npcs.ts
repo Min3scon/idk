@@ -283,7 +283,7 @@ export const npcsSystem: System = {
       if (mood !== "ko" && mood !== "dead" && v.info.anim !== v.anim) {
         v.anim = v.info.anim;
         av.setAnim(v.info.anim);
-        av.setHeld(v.anim === "aimPistol" ? "pistol" : v.anim === "phone" ? "phone" : null); // drawn gun / phone out
+        av.setHeld(v.anim === "aimPistol" ? "pistol" : v.anim === "phone" ? "phone" : v.info.held ?? null); // drawn gun / phone out / a waiter's drink
       }
       // A body stays where it fell (placed once if it was already down when it came into view).
       if (mood !== "dead" || !v.anim) { av.root.position.set(pos.x, v.y, pos.z); av.root.rotation.y = pos.ry; if (mood === "dead") v.anim = "dead"; }

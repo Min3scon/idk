@@ -3,6 +3,7 @@ import "./table-panel.css";
 import type { BjSeat, BlackjackTable, RouletteBet, RouletteTable } from "../../shared/protocol";
 import { cardRank, cardSuit, handValue, isRed, RED_NUMBERS } from "../../shared/protocol";
 import type { Net } from "../net/types";
+import { seatName } from "../../shared/tables/gamblers";
 import { maxBet } from "../../shared/story";
 
 const CHIPS = [10, 50, 100, 250, 500];
@@ -44,7 +45,7 @@ export function openTablePanel(root: HTMLElement, tableId: string, net: Net): ()
   type CardTable = BlackjackTable | RouletteTable;
   /** Only blackjack / roulette are handled here; machines have their own panel. */
   const table = (): CardTable | undefined => net.state.tables.find((t): t is CardTable => t.id === tableId && (t.kind === "blackjack" || t.kind === "roulette"));
-  const nameOf = (id: string | null) => (id ? (net.state.players.find((p) => p.id === id)?.name ?? "???") : "(left)");
+  const nameOf = (id: string | null) => (id ? (seatName(net.state, id) ?? "???") : "(left)"); // players and NPC gamblers
   const mySeat = (t: CardTable) => (t.kind === "blackjack" ? t.seats.findIndex((s) => s.playerId === net.myId) : t.seats.indexOf(net.myId));
   /** Biggest bet: my cash, or the chapter's table limit (shared/story.ts). */
   const cap = () => Math.min(net.state.money, maxBet(net.state.chapter ?? 1));

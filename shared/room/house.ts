@@ -47,22 +47,12 @@ const MUTTER = ["Come on, come on...", "Daddy needs a new Rover.", "Red. It's al
 const SONGS = ["♪ Mm-hmm, the house always wiiins ♪", "♪ Doo-bee-doo, I lost it all with youuu ♪", "♪ La la la... Fortune Baaay ♪", "♪ Hmm-hmm, put it all on red, baby ♪", "♪ Shoo-bop, my Rover's in hock ♪"];
 
 interface Person { key: string; job: Job; name?: string; x: number; z: number; ry: number; role: "gambler" | "staff" | "singer" | "doorman" | "boss"; brave?: boolean; id: string | null; downAt: number }
-const face = (x: number, z: number, tx: number, tz: number) => Math.atan2(tx - x, tz - z);
 
-/** Where everyone stands: rail birds at the ends of each table's seat arc, plus the staff. */
+/** Where the staff and the bar regulars stand. The old rail birds by the tables are now gamblers at the tables,
+ *  watchers and waiters walking the floor (CAS2: shared/room/gamblers.ts, run by the tables module). */
 function cast(): Person[] {
   const out: Person[] = [];
   const add = (key: string, job: Job, x: number, z: number, ry: number, role: Person["role"], name?: string, brave?: boolean) => out.push({ key, job, name, x, z, ry, role, brave, id: null, downAt: 0 });
-  const rail = ["bj-1", "bj-2", "bj-3", "roulette-1", "roulette-2", "poker-1", "horses-1", "hl-bj", "hl-bj-2"];
-  const jobs: Job[] = ["tourist", "retiree", "local", "office", "tourist", "retiree"];
-  let i = 0;
-  for (const id of rail) {
-    const t = TABLES.find((s) => s.id === id)!;
-    for (const a of id.startsWith("hl-") ? [0.96] : [0.04, 0.96]) {
-      const R = t.r + 1.3, x = t.x + Math.cos(Math.PI * a) * R, z = t.z + Math.sin(Math.PI * a) * R;
-      add(`g${i}`, jobs[i++ % jobs.length], x, z, face(x, z, t.x, t.z), "gambler");
-    }
-  }
   add("bar1", "local", 18.8, 17.3, 0, "gambler");
   add("bar2", "tourist", 27.2, 17.3, 0, "gambler");
   add("boss", "security", 0, -5, 0, "boss", "Pit Boss Sal", true);
@@ -151,7 +141,7 @@ export class HouseModule implements RoomModule {
     if (!prev || amount <= 0) return;
     this.pending.delete(pid);
     if (amount > prev.amount) this.setHeat(pid, (this.heat.get(pid) ?? 0) + 1);
-    if (amount >= 1000 || amount >= prev.amount * 5) this.react(id, true);
+    if (amount >= 1000 || amount >= prev.amount * 5) { this.react(id, true); this.api.mod<TablesModule>("tables")?.gamblers.cheer(id, pid); }
   }
 
   private setHeat(pid: string, n: number) {
@@ -162,6 +152,8 @@ export class HouseModule implements RoomModule {
       const name = this.api.player(pid)?.name ?? "Someone";
       this.api.send(null, { t: "feed", text: `${name} is ON A HEATER: ${n} wins in a row!`, kind: "big" });
       this.send({ k: "heater", id: pid, name, n });
+      const at = this.api.player(pid)?.seat?.table; // a hot table: the floor comes to watch
+      if (at) this.api.mod<TablesModule>("tables")?.gamblers.cheer(at, pid);
     } else if (n >= HEATER || was >= HEATER) this.send();
   }
 
@@ -238,6 +230,7 @@ export class HouseModule implements RoomModule {
       this.api.give(j.pid, j.win, "PROGRESSIVE JACKPOT");
       this.api.send(null, { t: "feed", text: `JACKPOT! ${name} hit the progressive for $${j.win.toLocaleString("en-US")}!`, kind: "big" });
       this.react(j.spot, true);
+      this.api.mod<TablesModule>("tables")?.gamblers.cheer(j.spot, j.pid);
       this.send({ k: "jackpot", id: j.pid, name, amount: j.win });
     }
     if (now - this.lastSlow < 500) return;

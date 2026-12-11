@@ -15,7 +15,7 @@ export type NpcMood = "idle" | "walk" | "flee" | "cower" | "fight" | "ko" | "dea
 export type DamageKind = "punch" | "bullet" | "car" | "explosion";
 
 /** What clients know about an NPC (sent once per player in a snapshot, then kept up to date by "npc" events). */
-export interface NpcState { id: string; kind: NpcKind; x: number; z: number; ry: number; anim: Anim; hp: number; look: Look; mood: NpcMood; name: string; target?: string; /** Seat / bed height. */ y?: number }
+export interface NpcState { id: string; kind: NpcKind; x: number; z: number; ry: number; anim: Anim; hp: number; look: Look; mood: NpcMood; name: string; target?: string; /** Seat / bed height. */ y?: number; /** Carried in hand (CAS2: casino waiters). */ held?: "drink" }
 
 /** Host-side NPC: the state plus its brain's memory. */
 export interface Npc extends NpcState {

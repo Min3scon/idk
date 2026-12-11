@@ -4,6 +4,7 @@ import type { MachineGame, MachineTable } from "../../shared/protocol";
 import { CRASH_MAX, CRASH_MIN, PLINKO_ROWS, PLINKO_SLOTS, SLOT_SYMBOLS, WHEEL_SEGMENTS } from "../../shared/protocol";
 import { ANIM_MS, COINFLIP_MULT, CRASH_EDGE, crashFlightMs, crashShown, CUPS_MULT, diceMultiplier, diceWinChance, highLowMultiplier, MIN_BET, PUSHER_PRIZES, SCRATCH_PAYS, SCRATCH_SYMBOLS } from "../../shared/tables/machines";
 import type { Net } from "../net/types";
+import { seatName } from "../../shared/tables/gamblers";
 import { maxBet } from "../../shared/story";
 
 const CHIPS = [10, 50, 100, 250, 500];
@@ -44,7 +45,7 @@ export function openMachinePanel(root: HTMLElement, tableId: string, net: Net): 
   let resultHtml = "";
 
   const table = () => net.state.tables.find((t): t is MachineTable => t.id === tableId && t.kind === "machine");
-  const nameOf = (id: string) => net.state.players.find((p) => p.id === id)?.name ?? "someone";
+  const nameOf = (id: string) => seatName(net.state, id) ?? "someone"; // players and NPC gamblers
   const seated = () => table()?.seats[0] ?? null;
   const animating = () => net.serverNow() < animEnd;
   const canPlay = () => {

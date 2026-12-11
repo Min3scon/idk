@@ -3,6 +3,12 @@
 Newest first. Each: what, why, what else was considered. Made overnight on 2026-12-09 while Jack
 slept; he was asked these in chat with these defaults.
 
+## 0025 NPC gamblers at the casino tables (ticket CAS2, shared/room/gamblers.ts)
+
+- 2026-12-10: NPC gamblers sit in the same table games as players (blackjack, roulette, Casino Hold'em, the horse counter, one slot machine) with the same rules and the chapter's table limits, from their own bankroll: their stakes and winnings never touch the crew's cash, and their win/loss lines stay off the feed. Five personalities (bold, luck, chatty, sore) set bet size and table talk; poker NPCs call a pair or ace/king high and bluff now and then. They leave broke or after 6-15 hands and are replaced (walking in from the door, or walking over from another table).
+- 2026-12-10: NPCs always leave seats for players: a table with several seats keeps one free plus one for every player standing near it, a slot machine goes to any player who walks up, and a player who presses E at a full table gets the seat of the NPC with the smallest stack (after the hand in blackjack/poker). The high-limit room gets NPCs only from chapter 4 (the room's $1,000 minimum is over the earlier limits).
+- 2026-12-10: casino floor budget: the static rail birds are gone; 13 gamblers, 3 watchers (stroll between busy tables, hurry over to a big win or a heater and cheer) and 2 waiters with drinks replace them, so The House holds the same ~25 networked people and clients keep their avatar caps (8 on the software tier). Considered: instanced blob crowds for far gamblers (a second look for the same people; not needed at this count).
+
 ## 0024 Leftover polish (ticket Z9)
 - 2026-12-11: casino panels show the chapter's table limit (shared/story.ts maxBet): chips over it are disabled and every bet is clamped to it, so no bet bounces off the host's "Table limit" error. Considered: bigger chips with a toast (that was the bug).
 - 2026-12-11: E on a crewmate gives ONE of what you hold (ammo: the stack); press again for more. Considered: an amount picker (more UI than it's worth).

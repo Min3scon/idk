@@ -3,6 +3,7 @@ import "./poker-panel.css";
 import { cardRank, cardSuit } from "../../shared/protocol";
 import type { PokerTable } from "../../shared/protocol";
 import type { Net } from "../net/types";
+import { seatName } from "../../shared/tables/gamblers";
 import { maxBet } from "../../shared/story";
 
 const CHIPS = [10, 50, 100, 250];
@@ -51,7 +52,7 @@ export function openPokerPanel(root: HTMLElement, tableId: string, net: Net): ()
   let errTimer = 0;
   const table = () => net.state.tables.find((t) => t.id === tableId) as PokerTable | undefined;
   const mySeat = (t: PokerTable) => t.seats.find((s) => s.playerId === net.myId);
-  const nameOf = (id: string) => net.state.players.find((p) => p.id === id)?.name ?? "?";
+  const nameOf = (id: string) => seatName(net.state, id) ?? "?"; // players and NPC gamblers
 
   /** Biggest ante: my cash, or the chapter's table limit (shared/story.ts). */
   const cap = () => Math.min(net.state.money, maxBet(net.state.chapter ?? 1));
