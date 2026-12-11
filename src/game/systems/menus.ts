@@ -52,10 +52,11 @@ async function join() {
   try {
     const me = { name: profile.name, look: profile.look, level: profile.level };
     ctx.net = solo ? await connectLocal(roomFromUrl(), me) : await openNet(roomFromUrl(), { name: profile.name, look: profile.look, level: profile.level }, {
-      onMode: (mode) => {
+      onMode: (mode, info) => {
         const code = roomFromUrl();
-        if (mode === "p2p-host") ctx.toast(`You're hosting room ${code}. Friends join with the same code. Keep this tab open!`);
-        else if (mode === "p2p-client") ctx.toast(`Joined your friend's crew (room ${code}).`);
+        // Q4 #5: a host move or a reload is not "joining your friend's crew"
+        if (mode === "p2p-host") ctx.toast(/host left/i.test(info) ? `The host left, so your browser runs room ${code} now. Keep this tab open!` : `You're hosting room ${code}. Friends join with the same code. Keep this tab open!`);
+        else if (mode === "p2p-client") ctx.toast(/^Back/.test(info) ? `Back in the crew (room ${code}).` : `Joined your friend's crew (room ${code}).`);
       },
       onSolo: () => {
         const b = document.createElement("div");

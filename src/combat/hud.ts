@@ -120,7 +120,7 @@ export function createCombatHud() {
       ringArc.style.strokeDashoffset = String(226 * (1 - left / downMax));
     },
     /** Wasted: our own "CASHED OUT" card (chip drop, letters slam, fade), about 4 s. */
-    wasted() { card("CASHED OUT", "You wake up at the hospital. The bill came out of your pocket."); },
+    wasted(why?: string) { card("CASHED OUT", `${why ? `Knocked out by ${why}. ` : ""}You wake up at the hospital; some cash fell out where you dropped.`); },
     /** Busted: the same card, police edition. */
     /** Busted (POL4): the fine and what they kept, then out on the station steps. */
     busted(fine = 0, took = "") {

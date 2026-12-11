@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Room } from "../room";
 import type { ClientMsg, Look, ServerMsg } from "../protocol";
-import { COMBAT_DEBUG, type CombatModule } from "./combat";
+import { COMBAT_DEBUG, hitBy, type CombatModule } from "./combat";
 import { DOWNED_MS, REVIVE_HP, REVIVE_MS, WEAPON } from "../combat/weapons";
 import { PLACES } from "../town";
 import type { NpcsModule } from "./npcs";
@@ -127,6 +127,11 @@ test("downed -> nobody comes -> wasted at the nearest hospital, cash dropped via
   const nearest = hospitals.reduce((m, p) => (Math.hypot(p.door.x - 10, p.door.z + 512) < Math.hypot(m.door.x - 10, m.door.z + 512) ? p : m));
   assert.deepEqual([w[0].x, w[0].z], [nearest.door.x, nearest.door.z]);
   assert.ok(s.players.get(s.b)!.cash < cash, "lost some cash");
+  // Q5 #9: always say why, on the card, the feed and the wallet line
+  assert.equal(w[0].why, "Ann's rifle");
+  assert.ok(s.of("feed").some((m) => m.text === "Ben got WASTED by Ann's rifle (mostly just embarrassed)"));
+  assert.ok(s.sent.some(({ to, msg }) => to === s.b && msg.t === "wallet" && /Wasted by Ann's rifle/.test(msg.reason)));
+  assert.deepEqual([hitBy("", "fists", true), hitBy("Dan", "fists", true), hitBy("", "fists", false), hitBy("", "launcher", true)], ["a passing car", "Dan's car", "a punch", "an explosion"]);
   s.put(s.b, 10, -512); s.advance(300); s.shoot({ weapon: "rifle" });
   assert.equal(s.of("hurt").at(-1)!.downedUntil, 0, "full health again: one hit doesn't down");
 });

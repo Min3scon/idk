@@ -168,7 +168,7 @@ export class ScuffleModule implements RoomModule {
         const v = typeof msg.target === "string" ? this.api.player(msg.target) : undefined;
         if (!v || v === p || !v.connected) return;
         if (p.seat || p.challenge || p.carrying || p.carriedBy || p.inCar || now - p.lastPunchAt < PUNCH_COOLDOWN_MS) return;
-        if (v.challenge || v.carriedBy || v.inCar || v.koUntil > now || v.immuneUntil > now) return;
+        if (v.challenge || v.carriedBy || v.inCar || !v.aboard !== !p.aboard || v.koUntil > now || v.immuneUntil > now) return; // no punches through the Rover's wall
         const d = Math.hypot(v.x - p.x, v.z - p.z);
         if (d > PUNCH_RANGE) return;
         p.lastPunchAt = now;
@@ -210,14 +210,18 @@ export class ScuffleModule implements RoomModule {
       }
     }
     // Knocked-out players get up where they lie.
-    for (const p of this.api.players()) {
-      if (!p.koUntil || now < p.koUntil) continue;
-      if (p.carriedBy) this.release(p, false);
-      p.koUntil = 0;
-      p.immuneUntil = now + KO_IMMUNE_MS;
-      p.lastMoveAt = now;
-      p.anim = "idle";
-      this.api.send(null, { t: "wake", id: p.id, x: p.x, z: p.z });
-    }
+    for (const p of this.api.players()) if (p.koUntil && now >= p.koUntil) this.wake(p);
+  }
+
+  /** p's knockout ends now (time up, cuffed, wasted). The one place a player's KO ends: clients only clear the KO
+   *  screen and the lying body on "wake", so ending it anywhere else left them frozen (Q4 #1). */
+  wake(p: Player) {
+    const now = this.api.now();
+    if (p.carriedBy) this.release(p, false);
+    p.koUntil = 0;
+    p.immuneUntil = now + KO_IMMUNE_MS;
+    p.lastMoveAt = now;
+    p.anim = "idle";
+    this.api.send(null, { t: "wake", id: p.id, x: p.x, z: p.z });
   }
 }

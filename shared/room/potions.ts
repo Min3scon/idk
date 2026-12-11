@@ -323,7 +323,7 @@ export class PotionsModule implements RoomModule {
 
   private order(c: Customer, now: number): boolean {
     const p = this.contactOf(c);
-    if (!p) return false;
+    if (!p || districtOf(p.x, p.z) === "desert") return false; // out in the desert: city customers wait till you're back (Q4 #14)
     const rng = () => this.api.rng(), spots = MEET.filter((s) => s.district === c.district), list = spots.length ? spots : MEET.length ? MEET : PLACES;
     const at = list[Math.floor(rng() * list.length)];
     const o: Order = {

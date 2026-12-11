@@ -14,11 +14,21 @@ export function curfew(hour: number): CurfewPhase {
 export const STOP_SIGHT = 18, STOP_RUN = 8, ASK_MS = 3000, SEARCH_MS = 3000, FINE = 50;
 /** No new stop for this long after one. */
 export const CALM_MS = 60_000;
+/** Let out of the precinct (or the hospital) at night: no curfew stop for this long, time to get home (Q5 #8). */
+export const RELEASE_MS = 180_000;
 /** This many potion bottles clink: a cop within SNIFF_R notices, day or night (light heat). */
 export const LOTS = 10, SNIFF_R = 8;
 
-/** What a curfew pat-down ends in. */
-export function verdict(potions: number, armed: boolean, warned: boolean): { stars: number; fine: number } {
-  if (potions > 0 || armed) return { stars: 1, fine: 0 };
-  return { stars: 0, fine: warned ? FINE : 0 };
+/** Potions found at a curfew stop: the cop gives you DEAL_MS to choose (Q4 #8: it was an instant star and an arrest). */
+export const DEAL_MS = 6000;
+/** Stopped, then off in a car: a few seconds to pull over before it counts as running (Q4 #8). */
+export const PULL_MS = 4000;
+
+/** What a curfew pat-down ends in. Potions: a deal, not a star: stay put and pay the fine (they keep the bottles), slip
+ *  them the bribe (E) and keep them, or run (stars). A weapon is still a star. */
+export function verdict(potions: number, armed: boolean, warned: boolean): { stars: number; fine: number; bribe: number } {
+  if (armed) return { stars: 1, fine: 0, bribe: 0 };
+  const n = Math.min(potions, 10);
+  if (n > 0) return { stars: 0, fine: FINE + 20 * n, bribe: FINE + 40 * n };
+  return { stars: 0, fine: warned ? FINE : 0, bribe: 0 };
 }

@@ -17,7 +17,7 @@ import type { EconomyModule } from "./economy";
 import type { InventoryModule } from "./inventory";
 import { TALK_RANGE, type LifeModule } from "./life";
 import { clearLine, type WantedModule } from "./wanted";
-import { clamp, num, type Player, type RoomApi, type RoomModule } from "./module";
+import { clamp, inVehicle, num, type Player, type RoomApi, type RoomModule } from "./module";
 import type { ServerMsg } from "../protocol";
 
 export type RobbingClientMsg =
@@ -394,7 +394,7 @@ export class RobbingModule implements RoomModule {
     for (const [id, g] of this.grudges) { // they spot you again: phone the police on the spot
       const n = npcs?.get(id), p = this.api.player(g.pid);
       if (!n || now > g.until) { this.grudges.delete(id); continue; }
-      if (now < g.next || !p?.connected || p.inCar || (n.mood !== "walk" && n.mood !== "idle" && n.mood !== "busy") || n.until === Infinity) continue;
+      if (now < g.next || !p?.connected || inVehicle(p) || (n.mood !== "walk" && n.mood !== "idle" && n.mood !== "busy") || n.until === Infinity) continue;
       const dx = p.x - n.x, dz = p.z - n.z, d = Math.hypot(dx, dz) || 1;
       if (d > GRUDGE_R || ((Math.sin(n.ry) * dx + Math.cos(n.ry) * dz) / d < 0 && d > 4) || !clearLine(n.x, n.z, p.x, p.z)) continue;
       g.next = now + 45_000;

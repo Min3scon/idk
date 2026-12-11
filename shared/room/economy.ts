@@ -6,7 +6,7 @@
 
 import type { ClientMsg, RoomState } from "../protocol";
 import { BANK } from "../layout";
-import { PLACES, isIndoors } from "../town";
+import { PLACES, districtOf, isIndoors } from "../town";
 import { isEventActive, nextEventDelayMs, pickEvent, walletEffect, type CasinoEvent } from "../events";
 import { num, pub, quant, strip, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
 import { timeOfDay, type ClockModule } from "./clock";
@@ -54,6 +54,10 @@ export const MAX_HEAT = 3;
 /** wasted(): share of cash dropped as a pickup; busted(): share of cash lost. */
 export const WASTED_DROP = 0.1;
 export const BUSTED_LOSS = 0.3;
+/** The arrest fine: 10% of the cash on you per star, at most BUSTED_LOSS (Q4 #8: a 1-star curfew bust took 30%). */
+export const bustFine = (cash: number, stars: number) => Math.floor(cash * Math.min(BUSTED_LOSS, 0.1 * Math.max(1, stars)));
+/** Sal's collection never takes a player's last $100 (Q4 #8: busted, then collected down to $10). */
+export const COLLECT_KEEP = 100;
 export const PICKUP_MS = 60_000;
 export const PICKUP_RANGE = 2.5;
 const PICKUP_VIEW = 120;
@@ -118,6 +122,8 @@ export class EconomyModule implements RoomModule {
   private ledger = new Map<string, number>();
   /** Names by keyHash(pkey) of everyone who played this run (the save slot lists the crew). */
   private names = new Map<string, string>();
+  /** Player ids by keyHash(pkey): a host migration's new Room gives everyone their old id back (Q4 #5). */
+  private ids = new Map<string, string>();
   private pickups = new Map<string, { id: string; x: number; z: number; amount: number; until: number }>();
   private nextPickup = 1;
 
@@ -127,12 +133,16 @@ export class EconomyModule implements RoomModule {
 
   /** A saved wallet exists for this keyHash (Room.join: a second tab's own key). */
   hasSaved(k: string) { return this.ledger.has(k); }
+  /** The id this keyHash had in the run (Room.join reuses it when free), and whether an id belongs to someone. */
+  savedId(k: string) { return this.ids.get(k); }
+  idTaken(id: string) { for (const v of this.ids.values()) if (v === id) return true; return false; }
 
   onJoin(p: Player) {
     const k = p.pkey ? keyHash(p.pkey) : "";
     const saved = this.ledger.get(k);
     this.ledger.delete(k);
     p.cash = saved ?? START_CASH;
+    if (k) this.ids.set(k, p.id);
   }
 
   onLeave(p: Player) {
@@ -145,7 +155,7 @@ export class EconomyModule implements RoomModule {
     const money: Record<string, number> = Object.fromEntries(this.ledger);
     const crew: Record<string, string> = Object.fromEntries(this.names);
     for (const q of this.api.players()) if (q.pkey) [money[keyHash(q.pkey)], crew[keyHash(q.pkey)]] = [q.cash, q.name];
-    return { phase: this.phase, debt: this.debt, sharkHeat: this.sharkHeat, cleared: this.cleared, collectedDay: this.collectedDay, money, crew, bank: this.crewBank, log: this.log };
+    return { phase: this.phase, debt: this.debt, sharkHeat: this.sharkHeat, cleared: this.cleared, collectedDay: this.collectedDay, money, crew, bank: this.crewBank, log: this.log, ids: Object.fromEntries(this.ids) };
   }
 
   /** Untrusted (a browser's storage or another peer): validate everything. Call before anyone joins. */
@@ -170,6 +180,9 @@ export class EconomyModule implements RoomModule {
     if (d.crew && typeof d.crew === "object") {
       for (const [k, v] of Object.entries(d.crew).slice(0, 256)) { const s = strip(v, 16); if (s) this.names.set(k.slice(0, 64), s); }
     }
+    if (d.ids && typeof d.ids === "object") {
+      for (const [k, v] of Object.entries(d.ids).slice(0, 256)) if (typeof v === "string" && /^p\d{1,6}$/.test(v)) this.ids.set(k.slice(0, 64), v);
+    }
     this.crewBank = old ? Math.min(1e12, merged) : n(d.bank, 1e12);
     const kinds = ["in", "out", "sal", "shark"];
     this.log = Array.isArray(d.log) ? (d.log as unknown[]).slice(-BANK_LOG).flatMap((e) => {
@@ -189,14 +202,14 @@ export class EconomyModule implements RoomModule {
   // ---- hooks other modules call ----
 
   /** Killed: drop 10% of cash where they fell; anyone can grab it (pickup) for 60 s. */
-  wasted(pid: string) {
+  wasted(pid: string, why = "") {
     const p = this.api.player(pid);
     const n = p ? Math.floor(p.cash * WASTED_DROP) : 0;
     if (!p || !n) return;
     p.cash -= n;
     const id = "m" + this.nextPickup++;
     this.pickups.set(id, { id, x: p.x, z: p.z, amount: n, until: this.api.now() + PICKUP_MS });
-    this.changed(p, -n, "wasted");
+    this.changed(p, -n, why ? `Wasted by ${why}: dropped where you fell` : "wasted");
   }
 
   /** Cash on the ground at (x, z) that anyone can grab for PICKUP_MS (ROB1: a mugged wallet, spilled pockets). */
@@ -206,10 +219,10 @@ export class EconomyModule implements RoomModule {
     this.pickups.set(id, { id, x, z, amount: Math.floor(amount), until: this.api.now() + PICKUP_MS });
   }
 
-  /** Arrested: lose BUSTED_LOSS of the cash on you (the bank is safe); returns the fine. */
-  busted(pid: string): number {
+  /** Arrested with `stars`: the fine from the cash on you (the bank is safe); returns it. */
+  busted(pid: string, stars: number): number {
     const p = this.api.player(pid);
-    const n = p ? Math.floor(p.cash * BUSTED_LOSS) : 0;
+    const n = p ? bustFine(p.cash, stars) : 0;
     if (!p || !n) return 0;
     p.cash -= n;
     this.changed(p, -n, "busted");
@@ -366,15 +379,16 @@ export class EconomyModule implements RoomModule {
     let left = due - fromBank;
     this.crewBank -= fromBank;
     if (fromBank) this.moved("Sal", "shark", fromBank, false); // the summary line below says it
-    let payers = crew.filter((q) => q.cash > 0);
+    const spare = (q: Player) => q.cash - COLLECT_KEEP;
+    let payers = crew.filter((q) => spare(q) > 0);
     while (left > 0 && payers.length) {
       const share = Math.ceil(left / payers.length);
       for (const q of payers) {
-        const n = Math.min(share, q.cash, left);
+        const n = Math.min(share, spare(q), left);
         q.cash -= n;
         left -= n;
       }
-      payers = payers.filter((q) => q.cash > 0);
+      payers = payers.filter((q) => spare(q) > 0);
     }
     const fee = Math.ceil(left * LATE_FEE);
     this.debt += fee - (due - left);
@@ -425,6 +439,7 @@ export class EconomyModule implements RoomModule {
     if (this.event || now < this.nextEventAt) return;
     const rng = () => this.api.rng();
     const crew = [...this.api.players()].filter((q) => q.connected);
+    if (!crew.some((q) => districtOf(q.x, q.z) !== "desert")) return; // casino news waits till someone's in town (Q4 #14)
     const avgCash = crew.reduce((s, q) => s + q.cash, 0) / Math.max(1, crew.length);
     const ev = pickEvent(rng, now, { round: 1, money: avgCash, target: this.debt, brokeMode: false, last: this.lastEventKind });
     this.lastEventKind = ev.kind;

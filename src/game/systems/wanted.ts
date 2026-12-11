@@ -19,6 +19,8 @@ let rotor: Object3D | null = null, tailRotor: Object3D | null = null;
 const heliAt = { x: 0, z: 0, at: -Infinity };
 const HELI_Y = 26;
 let myStars = 0, siren: ReturnType<typeof startSiren> = null;
+/** My stars right now (0 = not wanted). */
+export const wantedStars = () => myStars;
 /** Police cars I know about (from car messages), for the siren's distance. */
 const police = new Map<string, { x: number; z: number }>();
 let radioEl: HTMLDivElement | null = null, radioT = 0, t = 0;

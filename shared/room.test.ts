@@ -5,7 +5,7 @@ import type { ClientMsg, ServerMsg, Look } from "./protocol";
 import type { CreateTable, TableLogic } from "./tables/types";
 import type { RoomApi, RoomModule } from "./room/module";
 import { BANK, FLOOR, SPAWN, TABLES } from "./layout";
-import { SHARK_OFFICE, bankLog, keyHash as keyHashOf, type EconomyModule } from "./room/economy";
+import { SHARK_OFFICE, bankLog, bustFine, keyHash as keyHashOf, type EconomyModule } from "./room/economy";
 import { DAY_MINUTES, timeOfDay } from "./room/clock";
 
 /** Real ms per game day and game hour. */
@@ -79,7 +79,7 @@ test("reconnect with key keeps id, removed after 60 s", () => {
   s.room.disconnect(a);
   s.advance(61_000);
   assert.equal(s.last("leave")!.id, a);
-  assert.notEqual(s.room.join("s4", join("Alice", "ka")), a);
+  assert.equal(s.room.join("s4", join("Alice", "ka")), a, "back later: the same id, like the money (Z11 item 4)");
 });
 
 test("start: only the host starts; lobby then playing; late joiners join straight in with $300", () => {
@@ -481,17 +481,17 @@ test("shark: collects max($400, 4%) at 06:00 from the crew bank first, then cash
   assert.equal(s.last("state")!.state.debt, 24_000);
 });
 
-test("shark: a short collection adds a 20% fee and heat (max 3, -1 per good morning); never a game over", () => {
+test("shark: a short collection adds a 20% fee and heat (max 3, -1 per good morning); never a game over; it leaves everyone $100 (Q4 #8)", () => {
   const s = setup();
   const a = s.room.join("s1", join("Alice", "ka"))!;
   s.start(a);
   const day = DAY;
   const st = () => s.last("state")!.state;
   s.advance(TO_6AM);
-  assert.deepEqual(s.money(a), [0, 0]);
-  assert.deepEqual([st().debt, st().sharkHeat, st().phase], [24_840, 1, "playing"]); // paid 300 of 1000, +140 fee
+  assert.deepEqual(s.money(a), [100, 0], "never down to nothing");
+  assert.deepEqual([st().debt, st().sharkHeat, st().phase], [24_960, 1, "playing"]); // paid 200 of 1000, +160 fee
   s.advance(day);
-  assert.deepEqual([st().debt, st().sharkHeat, st().phase], [25_039, 2, "playing"]); // 994 unpaid, +199
+  assert.deepEqual([st().debt, st().sharkHeat, st().phase], [25_160, 2, "playing"]); // 999 unpaid, +200
   s.advance(day);
   s.advance(day);
   assert.equal(st().sharkHeat, 3);
@@ -561,8 +561,10 @@ test("hooks: wasted drops 10% of cash as a pickup anyone near can grab for 60 s;
   economy.wasted(a); // 27 on the floor, nobody takes it
   s.advance(60_001);
   assert.deepEqual(s.last("snap", b)!.pickups ?? [], []);
-  economy.busted(b);
+  economy.busted(b, 3); // 3+ stars: 30%
   assert.deepEqual(s.money(b), [231, 0]);
+  // Q4 #8: the arrest fine is 10% a star (at most 30%)
+  assert.deepEqual([bustFine(1000, 0), bustFine(1000, 1), bustFine(1000, 2), bustFine(1000, 3), bustFine(1000, 5)], [100, 100, 200, 300, 300]);
 });
 
 test("saves: written by room code, restored in a new room; money comes back by player key", async () => {
@@ -783,4 +785,17 @@ test("the host saves soon after a big moment: a purchase, a crew bank move, the 
   assert.ok(bigMoment({ t: "debt_cleared" }));
   assert.ok(!bigMoment({ t: "wallet", money: 1, delta: -5, by: "p1", reason: "bet" }));
   assert.ok(!bigMoment({ t: "feed", text: "A car is on fire", kind: "danger" }));
+});
+
+test("casino event news waits while the whole crew is out in the desert (Q4 #14)", () => {
+  const s = setup();
+  const a = s.room.join("s1", join("Alice", "ka"))!;
+  s.start(a);
+  s.place(a, -2335, -395); // the Rover's camp
+  s.room.nextEventAt = 0;
+  s.advance(1000);
+  assert.equal(s.last("event"), undefined, "no casino toast in the desert");
+  s.place(a, 0, -512); // in town
+  s.advance(1000);
+  assert.ok(s.last("event")?.event, "back in town: the news comes");
 });

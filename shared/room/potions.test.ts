@@ -29,8 +29,9 @@ function setup(save?: unknown) {
   const b = room.join("s2", join("Ben", "kb"))!;
   const pl = (id: string) => internals.players.get(id)!;
   const put = (id: string, x: number, z: number) => Object.assign(pl(id), { x, z, aboard: null }); // out in the world
-  Object.assign(pl(a), { aboard: { ...RV_BREW, ry: 0 } }); // at the Rover's brew station (car-local)
-  Object.assign(pl(b), { aboard: { x: RV_BREW.x + 0.5, z: RV_BREW.z, ry: 0 } });
+  // at the Rover's brew station (car-local), the Rover parked in town: city customers don't text the desert (Q4 #14)
+  Object.assign(pl(a), { x: 256, z: -384, aboard: { ...RV_BREW, ry: 0 } });
+  Object.assign(pl(b), { x: 256, z: -384, aboard: { x: RV_BREW.x + 0.5, z: RV_BREW.z, ry: 0 } });
   const inv = mod<InventoryModule>("inventory"), pots = mod<PotionsModule>("potions");
   const bag = (id: string) => sent.filter((s) => s.to === id && s.msg.t === "inventory").map((s) => s.msg as Extract<ServerMsg, { t: "inventory" }>).pop()!;
   const of = <T extends ServerMsg["t"]>(type: T, to?: string) => sent.filter((s) => s.msg.t === type && (to === undefined || s.to === to)).map(({ msg }) => msg as Extract<ServerMsg, { t: T }>);
@@ -163,6 +164,18 @@ test("first brew: two starter customers text the brewer asking for a free sample
   s.advance(40_000);
   assert.equal(s.orders().length, 2, "the second starter texts a bit later");
   assert.equal(s.of("potion_text", s.b).length, 0, "texts go to the brewer");
+});
+
+test("out in the desert, city customers wait: no orders till the contact's back in town (Q4 #14)", () => {
+  const s = setup();
+  for (const id of [s.a, s.b]) Object.assign(s.pl(id), { x: -2335, z: -395 }); // the camp
+  plain(s); // the first brew: two starter customers want a sample
+  s.inv.add(s.a, "potion", 5, GIGGLE);
+  s.advance(61_000);
+  assert.deepEqual(s.orders(), [], "nothing while the Rover's at the camp");
+  for (const id of [s.a, s.b]) Object.assign(s.pl(id), { x: 256, z: -384 });
+  s.advance(61_000);
+  assert.ok(s.orders().length > 0, "back in town: the texts come");
 });
 
 test("samples are free; a liked one makes a regular who orders again, a dud gets a 'meh' and a retry later", () => {

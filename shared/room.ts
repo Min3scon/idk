@@ -182,7 +182,10 @@ export class Room {
       if ([...this.players.values()].filter((q) => q.connected).length >= MAX_PLAYERS) return null;
       // Make room for the newcomer by dropping disconnected ghosts if over capacity.
       if (this.players.size >= MAX_PLAYERS) for (const q of this.players.values()) if (!q.connected) { this.remove(q.id); break; }
-      const id = "p" + this.nextId++;
+      // A host migration / reload: your old id back (keyed by your player key), else the next one nobody had.
+      const was = pkey ? this.economy.savedId(keyHash(pkey)) : undefined;
+      let id = was && !this.players.has(was) ? was : "";
+      while (!id || this.players.has(id) || (id !== was && this.economy.idTaken(id))) id = "p" + this.nextId++;
       const now = this.o.now();
       // Modules fill in their own fields (onJoin).
       p = {

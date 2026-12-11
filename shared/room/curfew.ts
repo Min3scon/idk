@@ -3,7 +3,8 @@
 // = stars. Indoors (any building, a crew home, the Rover) is safe. Any hour: a cop near someone clinking with lots of
 // potions in public calls it in (light heat). The police stars, chases and arrests are WantedModule's.
 
-import { ASK_MS, CALM_MS, LOTS, SEARCH_MS, SNIFF_R, STOP_RUN, STOP_SIGHT, curfew, verdict, type CurfewPhase } from "../curfew";
+import { ASK_MS, CALM_MS, DEAL_MS, LOTS, PULL_MS, RELEASE_MS, SEARCH_MS, SNIFF_R, STOP_RUN, STOP_SIGHT, curfew, verdict, type CurfewPhase } from "../curfew";
+import type { ClientMsg } from "../protocol";
 import { ITEMS, type ItemId } from "../items";
 import { copLook, cuffSpot } from "../npc/cop";
 import { npcName, steer, type Npc, type NpcWorld } from "../npc/sim";
@@ -11,13 +12,14 @@ import { onRoad, townBlocked } from "../town";
 import { timeOfDay, type ClockModule } from "./clock";
 import type { InteriorsModule } from "./interiors";
 import type { InventoryModule } from "./inventory";
-import type { Player, RoomApi, RoomModule } from "./module";
+import { inVehicle, type Player, type RoomApi, type RoomModule } from "./module";
 import type { NpcsModule } from "./npcs";
 import { clearLine, type WantedModule } from "./wanted";
 
-export type CurfewServerMsg = { t: "curfew"; ev: "stop" | "search" | "done" | "run" | "safe"; text: string };
-type Stage = "spot" | "ask" | "search" | "done";
-interface Stop { cop: string; stage: Stage; at: number; x: number; z: number }
+export type CurfewServerMsg = { t: "curfew"; ev: "stop" | "search" | "deal" | "done" | "run" | "safe"; text: string; bribe?: number; cop?: string };
+export type CurfewClientMsg = { t: "curfew_bribe" };
+type Stage = "spot" | "ask" | "search" | "deal" | "done";
+interface Stop { cop: string; stage: Stage; at: number; x: number; z: number; fine?: number; bribe?: number; pull?: number; lx?: number; lz?: number }
 
 const WEAPONS = (Object.keys(ITEMS) as ItemId[]).filter((k) => ITEMS[k].kind === "weapon");
 const up = (n: Npc) => n.mood !== "ko" && n.mood !== "dead";
@@ -61,7 +63,29 @@ export class CurfewModule implements RoomModule {
   private wanted() { return this.api.mod<WantedModule>("wanted"); }
   private outside(p: Player) { return !p.realm && !p.aboard && !p.challenge && (this.api.mod<InteriorsModule>("interiors")?.buildingOf(p.id) ?? -1) < 0; }
   private say(n: Npc, text: string) { this.npcs()?.say(n.id, text); }
-  private tell(p: Player, ev: CurfewServerMsg["ev"], text: string) { this.api.send(p.id, { t: "curfew", ev, text }); }
+  private tell(p: Player, ev: CurfewServerMsg["ev"], text: string, more: { bribe?: number; cop?: string } = {}) { this.api.send(p.id, { t: "curfew", ev, text, ...more }); }
+
+  /** E during a potion deal: slip the cop the bribe, keep the bottles. */
+  handle(p: Player, msg: ClientMsg): boolean {
+    if (msg.t !== "curfew_bribe") return false;
+    const s = this.stops.get(p.id), n = s && this.npcs()?.get(s.cop);
+    if (!s || !n || s.stage !== "deal" || !s.bribe) return true;
+    if (!this.api.take(p.id, s.bribe, "curfew bribe")) return this.api.error(p.id, `You haven't got $${s.bribe} on you`), true;
+    this.say(n, "I didn't see a thing. Off you go.");
+    this.tell(p, "done", `You slipped ${n.name} $${s.bribe}. He saw nothing, you keep the potions.`);
+    s.stage = "done"; s.at = this.api.now(); this.calm.set(p.id, s.at + CALM_MS);
+    return true;
+  }
+
+  /** Just let out (busted, or patched up at the hospital): no stop for RELEASE_MS, and any stop or patrol stands down. */
+  released(pid: string) {
+    this.calm.set(pid, this.api.now() + RELEASE_MS);
+    const s = this.stops.get(pid);
+    if (s) this.drop(s.cop);
+    this.stops.delete(pid);
+    this.drop(this.patrol.get(pid));
+    this.patrol.delete(pid);
+  }
 
   onLeave(p: Player) {
     this.drop(this.patrol.get(p.id));
@@ -87,7 +111,7 @@ export class CurfewModule implements RoomModule {
       const out = this.outside(p), s = this.stops.get(p.id);
       if (s) { this.stop(p, s, out, now, dt); continue; }
       this.sniff(p, out, now);
-      if (phase === "on" && out && !p.inCar && wanted.stars(p.id) === 0 && now >= (this.calm.get(p.id) ?? 0)) this.walk(p, now, dt);
+      if (phase === "on" && out && !inVehicle(p) && wanted.stars(p.id) === 0 && now >= (this.calm.get(p.id) ?? 0)) this.walk(p, now, dt);
       else this.standDown(p.id);
     }
   }
@@ -152,7 +176,19 @@ export class CurfewModule implements RoomModule {
       this.tell(p, "safe", "Indoors: the patrol leaves you be.");
       return done();
     }
-    if (p.inCar || Math.hypot(p.x - s.x, p.z - s.z) > STOP_RUN) {
+    const moved = Math.hypot(p.x - (s.lx ?? p.x), p.z - (s.lz ?? p.z));
+    s.lx = p.x; s.lz = p.z;
+    if (s.pull && s.pull > 0 && now - s.pull < PULL_MS) { // waved down: stopping in time is pulling over
+      if (moved > 0.4) return;
+      Object.assign(s, { x: p.x, z: p.z, pull: -1, stage: "spot", at: now });
+      this.tell(p, "stop", `You pulled over. ${n.name} is coming over: stay put.`);
+    }
+    if (Math.hypot(p.x - s.x, p.z - s.z) > STOP_RUN) {
+      if (inVehicle(p) && !s.pull) { // driving off: one chance to pull over, like a real traffic stop
+        s.pull = now;
+        this.say(n, "Pull over! PULL OVER!");
+        return this.tell(p, "stop", `${n.name} waves you down: stop the car within ${PULL_MS / 1000} s, or it's a chase!`);
+      }
       this.say(n, "Oi! Running from a curfew check?!");
       this.tell(p, "run", "You ran from a curfew check: two stars!");
       wanted.alarm({ kind: "flee", x: p.x, z: p.z, by: p.id });
@@ -179,8 +215,12 @@ export class CurfewModule implements RoomModule {
       let text: string;
       if (v.stars) {
         wanted.alarm({ kind: "curfew", x: p.x, z: p.z, by: p.id });
-        this.say(n, potions ? "Fizzy potions? After curfew?! You're coming with me!" : "A weapon? After curfew?! You're coming with me!");
-        text = `${n.name} found ${potions ? `${potions} fizzy potion${potions > 1 ? "s" : ""}` : "a weapon"} on you: a star!`;
+        this.say(n, "A weapon? After curfew?! You're coming with me!");
+        text = `${n.name} found a weapon on you: a star!`;
+      } else if (v.bribe) { // potions: a choice, not an arrest
+        Object.assign(s, { stage: "deal", at: now, fine: v.fine, bribe: v.bribe });
+        this.say(n, "Fizzy potions? After curfew? That's a fine... unless you've got something for me.");
+        return this.tell(p, "deal", `${n.name} found ${potions} fizzy potion${potions > 1 ? "s" : ""}. Stay put: a $${v.fine} fine and he keeps them. Press E: slip him $${v.bribe} and keep them. Or run for it!`, { bribe: v.bribe, cop: n.name });
       } else if (v.fine) {
         const a = Math.min(p.cash, v.fine);
         if (a > 0) this.api.take(p.id, a, "curfew fine");
@@ -193,6 +233,13 @@ export class CurfewModule implements RoomModule {
       }
       this.tell(p, "done", text);
       done();
+    } else if (s.stage === "deal" && now - s.at >= DEAL_MS) { // stayed put: the fine, and the bottles go
+      const inv = this.api.mod<InventoryModule>("inventory"), k = inv?.count(p.id, "potion") ?? 0, a = Math.min(p.cash, s.fine ?? 0);
+      if (k) inv!.remove(p.id, "potion", k);
+      if (a > 0) this.api.take(p.id, a, "curfew fine");
+      this.say(n, "These are confiscated. Home. Now.");
+      this.tell(p, "done", `${n.name} kept your potions${a > 0 ? ` and fined you $${a}` : ""}. Off home with you.`);
+      done();
     }
   }
 
@@ -200,7 +247,7 @@ export class CurfewModule implements RoomModule {
    *  star), at most once a minute. Never an instant star: the stop warns you first (Q3 #16). */
   private sniff(p: Player, out: boolean, now: number) {
     const wanted = this.wanted()!;
-    if (!out || now < (this.sniffed.get(p.id) ?? 0) || wanted.stars(p.id) > 0 || wanted.searchable(p.id) < LOTS) return;
+    if (!out || inVehicle(p) || now < (this.sniffed.get(p.id) ?? 0) || wanted.stars(p.id) > 0 || wanted.searchable(p.id) < LOTS) return;
     for (const n of this.npcs()!.all()) {
       if (n.kind !== "cop" || !up(n) || n.anim === "drive" || Math.hypot(n.x - p.x, n.z - p.z) > SNIFF_R || !clearLine(n.x, n.z, p.x, p.z)) continue;
       this.sniffed.set(p.id, now + CALM_MS);

@@ -150,7 +150,7 @@ test("changed clothes: cops only re-acquire within 10 m (not 40), and the search
   assert.equal(s.wanted.stars(s.b), 2);
 });
 
-test("busted at 1-2 stars: a cop at arm's length shouts, then cuffs you after 2.5 s (30% of cash, potions taken, side by side on the station steps); wasted clears stars too", () => {
+test("busted at 1-2 stars: a cop at arm's length shouts, then cuffs you after 2.5 s (10% of cash a star, potions taken, side by side on the station steps); wasted clears stars too", () => {
   const s = setup();
   s.players.get(s.a)!.cash = 1000;
   s.wanted.set(s.a, 1);
@@ -168,10 +168,10 @@ test("busted at 1-2 stars: a cop at arm's length shouts, then cuffs you after 2.
   s.advance(800);
   const ann = s.players.get(s.a)!, station = PLACES.find((p) => p.kind === "police" && Math.hypot(p.door.x - ann.x, p.door.z - ann.z) < 12);
   assert.equal(s.wanted.stars(s.a), 0);
-  assert.equal(ann.cash, 700);
+  assert.equal(ann.cash, 900, "1 star: a 10% fine (Q4 8)");
   assert.ok(station, "on the steps of a police station");
   const b = s.of("busted").find((m) => m.id === s.a)!;
-  assert.ok(b && b.fine === 300 && b.took === "3 potions", `fine and contraband on the card (${b?.fine}, ${b?.took})`);
+  assert.ok(b && b.fine === 100 && b.took === "3 potions", `fine and contraband on the card (${b?.fine}, ${b?.took})`);
   assert.equal(inv.count(s.a, "potion"), 0); assert.ok(inv.has(s.a, "pistol"), "weapons stay");
   // a second busted player stands next to her, not in her
   s.wanted.set(s.b, 1); s.put(s.b, 0, -512);
@@ -419,6 +419,28 @@ test("police arrest rather than kill: a 4-star robber is tased and cuffed (BUSTE
   s.advance(1200);
   assert.ok(s.of("busted").some((m) => m.id === s.a), "busted");
   assert.equal(s.of("shot").length, 0, "nobody fired");
+  // Q4 #1: cuffed while tased, every client is told the stun is over (a "wake" at the station), or the KO screen sticks.
+  const at = s.sent.findIndex(({ msg }) => msg.t === "busted"), b = s.sent[at].msg as Extract<ServerMsg, { t: "busted" }>;
+  const wake = s.sent.findIndex(({ msg }) => msg.t === "wake" && msg.id === s.a);
+  assert.ok(wake >= 0 && wake < at, "a wake goes out with the arrest");
+  const w = s.sent[wake].msg as Extract<ServerMsg, { t: "wake" }>;
+  assert.deepEqual([w.x, w.z, ann.koUntil], [b.x, b.z, 0], "awake on the station steps");
+});
+
+test("two cops at once: tased by one, cuffed with the other beside her: busted once, awake at the station, and stays awake (Q5 #1)", () => {
+  const s = setup();
+  const c1 = s.npc("cop", 3, -512), c2 = s.npc("cop", -3, -512), ann = s.players.get(s.a)!;
+  for (let i = 0; i < 2; i++) s.wanted.alarm({ kind: "rob", x: 0, z: -512, by: s.a });
+  s.advance(1400);
+  assert.ok(ann.koUntil > s.now(), "tased");
+  c1.x = 1.2; c2.x = -1.2; // both walk up to cuff
+  s.advance(1200);
+  assert.equal(s.of("busted").filter((m) => m.id === s.a).length, 1, "busted once");
+  const at = s.sent.findIndex(({ msg }) => msg.t === "busted"), wake = s.sent.findIndex(({ msg }) => msg.t === "wake" && msg.id === s.a);
+  assert.ok(wake >= 0 && wake < at, "woken with the arrest");
+  s.advance(10_000);
+  assert.equal(ann.koUntil, 0, "nobody tases her again at the station");
+  assert.equal(s.of("busted").filter((m) => m.id === s.a).length, 1, "no second arrest");
 });
 
 test("serious crime: the police shoot, but never at a downed player: they walk up and cuff them", () => {
@@ -433,4 +455,24 @@ test("serious crime: the police shoot, but never at a downed player: they walk u
   assert.equal(s.of("shot").length, shots, "no shots at a downed player");
   assert.ok(s.of("busted").some((m) => m.id === s.a), "cuffed where she lay: BUSTED, not wasted");
   assert.ok(!combat.isDowned(s.a) && !s.of("wasted").length);
+});
+
+test("two wanted players far apart: the police split up and chase both, not only the most wanted (Q5 #3)", () => {
+  const s = setup();
+  s.wanted.dispatch = true;
+  s.wanted.set(s.a, 4);
+  s.wanted.set(s.b, 3); // Ben 400 m away
+  s.npc("cop", 30, -512); s.npc("cop", 430, -512); // both kept in sight
+  const W = s.wanted as unknown as { units: { for?: string; car: string | null; cops: string[]; post?: unknown }[] };
+  const cars = s.mod<CarsModule>("cars"), ben = s.players.get(s.b)!;
+  let most = 0, closest = Infinity;
+  for (let i = 0; i < 100 && s.wanted.stars(s.b); i++) {
+    s.advance(200);
+    const units = W.units.filter((u) => !u.post);
+    assert.ok(units.length <= 8, "at most 8 in all");
+    most = Math.max(most, units.filter((u) => u.for === s.b).length);
+    for (const u of units) if (u.for === s.b) for (const id of u.cops) { const n = s.npcs.get(id), c = u.car ? cars.get(u.car) : undefined, at = n && n.anim !== "drive" ? n : c; if (at) closest = Math.min(closest, Math.hypot(at.x - ben.x, at.z - ben.z)); }
+  }
+  assert.ok(most >= 2, `Ben's own units: ${most}`);
+  assert.ok(closest < 5, `Ben's units reached him (${closest.toFixed(1)} m)`);
 });

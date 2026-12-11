@@ -290,6 +290,10 @@ function onWelcome(m: Extract<ServerMsg, { t: "welcome" }>) {
   ctx.myAvatar.setHeld(null);
   downed.clear();
   myDownedUntil = 0;
+  // A (new) host's word on my knockout: a wake that got lost in a host move must not leave me frozen (Q4 #1).
+  ctx.myKoUntil = m.state.players.find((p) => p.id === m.you)?.koUntil ?? 0;
+  ctx.myAvatar.setKO(ctx.myKoUntil > 0);
+  if (!ctx.myKoUntil) koOverlay.style.display = "none";
   const c = m.state.combat;
   if (c) {
     for (const [id, w] of Object.entries(c.held)) ctx.avatarOf(id)?.setHeld(heldItem(w));
@@ -551,7 +555,8 @@ function onWake(m: Extract<ServerMsg, { t: "wake" }>) {
     me.vx = me.vz = 0;
     koOverlay.style.display = "none";
     koLabel.text = "KNOCKED OUT";
-    ctx.toast("You come round with a headache.");
+    if (!tased) ctx.toast("You come round with a headache.");
+    tased = false;
     return;
   }
   const r = ctx.remotes.get(m.id);
@@ -607,7 +612,7 @@ export const combatSystem: System = {
       (m.id === ctx.net.myId ? ctx.myAvatar : ctx.avatarOf(m.id))?.setHeld(heldItem(m.weapon, m.item));
     }
     else if (m.t === "revived") { upAgain(m.id); if (m.id === ctx.net.myId) { hp = m.hp; ctx.toast("Back on your feet!"); } }
-    else if (m.t === "wasted") { upAgain(m.id, m.x, m.z); if (m.id === ctx.net.myId) { hp = MAX_HP; armour = 0; hud.wasted(); } }
+    else if (m.t === "wasted") { upAgain(m.id, m.x, m.z); if (m.id === ctx.net.myId) { hp = MAX_HP; armour = 0; hud.wasted(m.why); } }
     else if (m.t === "busted" && m.id === ctx.net.myId) hud.busted(m.fine, m.took);
     else if (m.t === "escaped" && m.id === ctx.net.myId) hud.escaped(m.stars, m.bonus);
     else if (m.t === "welcome") onWelcome(m);

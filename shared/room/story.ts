@@ -10,7 +10,7 @@ import { inHighLimit } from "../house";
 import { isLab } from "../lab";
 import { RANKS } from "../potions";
 import {
-  CAMPER_SALE, CAST, CAST_IDLE, CAT_STOOL, CHAPTERS, END_MEET, FORTUNE_BAY, FREE_PLAY, NANA, SCENE_LEN, STASH_BUILDING, STORY_DEBT_FIRST,
+  CAMPER_SALE, CAST, CAST_IDLE, CAT_STOOL, CHAPTERS, END_MEET, FREE_PLAY, atFortunePark, NANA, SCENE_LEN, STASH_BUILDING, STORY_DEBT_FIRST,
   goalsOf, maxBet, missionAt, needFor, type CastId, type SceneId, type StoryEv,
 } from "../story";
 import { clamp, num, type Player, type RoomApi, type RoomModule } from "./module";
@@ -384,7 +384,7 @@ export class StoryModule implements RoomModule {
   private poll(ev: StoryEv, crew: Player[]) {
     switch (ev) {
       case "brew": { const inv = this.api.mod<InventoryModule>("inventory"), p = crew.find((q) => inv?.has(q.id, "potion")); if (p) this.hit("brew", 1, p.id); break; }
-      case "rover_city": { const rv = this.api.mod<CarsModule>("cars")?.rv(); if (rv && Math.hypot(rv.x - FORTUNE_BAY.x, rv.z - FORTUNE_BAY.z) < 80 && Math.abs(rv.speed) < 2) this.hit("rover_city", 1, rv.driver); break; }
+      case "rover_city": { const rv = this.api.mod<CarsModule>("cars")?.rv(); if (rv && atFortunePark(rv.x, rv.z) && Math.abs(rv.speed) < 2) this.hit("rover_city", 1, rv.driver); break; }
       case "own_home": case "lab_gear": {
         const owned = Object.values(this.api.mod<HomesModule>("homes")?.state()?.homes?.owned ?? {});
         if (ev === "own_home" ? owned.length > 0 : owned.some((h) => h.furn.some((f) => isLab(f.kind)))) this.hit(ev);

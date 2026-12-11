@@ -12,6 +12,7 @@ import { maxBet } from "../story";
 import type { TableLogic } from "../tables/types";
 import { BROKE, floorPath, GASP, npcMove, npcResult, npcRoom, npcStake, PERSONAS, pick, seated, SHOW_OFF, WAITER, type Persona } from "../tables/gamblers";
 import type { Job } from "../npc/life";
+import { npcName } from "../npc/sim";
 import type { NpcsModule } from "./npcs";
 import type { LifeModule } from "./life";
 import type { StoryModule } from "./story";
@@ -178,6 +179,9 @@ export class Gamblers {
     if (!n) return false;
     n.mood = "busy"; n.until = Infinity; n.anim = "idle";
     if (role === "waiter") { n.name = `Waiter ${n.name.split(" ")[0]}`; n.held = "drink"; }
+    // One name per person on the floor (Q4 #17: the same gambler at two tables at once).
+    const taken = (name: string) => [...this.g.values()].some((o) => o.name === name);
+    for (let i = 0; i < 12 && taken(n.name); i++) n.name = role === "waiter" ? `Waiter ${npcName(this.rng).split(" ")[0]}` : npcName(this.rng);
     const min = Math.max(MIN, spot?.min ?? 0);
     const g: Gambler = { id: n.id, role, p: pick(PERSONAS, this.rng), name: n.name, stack: Math.round(min * (15 + 40 * this.rng())), hands: 0,
       maxHands: spot?.kind === "machine" ? 12 + Math.floor(this.rng() * 14) : 6 + Math.floor(this.rng() * 10),

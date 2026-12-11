@@ -6,6 +6,10 @@ import { Room } from "../room";
 import type { ClientMsg, Look, ServerMsg } from "../protocol";
 import { carSpec } from "../cars";
 import { RV_SPOT, TOWN_BOUNDS } from "../town";
+import type { CombatModule } from "./combat";
+import type { NpcsModule } from "./npcs";
+import type { WantedModule } from "./wanted";
+import type { Player, RoomModule } from "./module";
 import { RV_BEHIND_WHEEL, RV_BREW, RV_CABIN, RV_CABIN_SOLIDS, RV_ID, RV_IN, besideDoor, cabinAction, doorAction, lobbySpot, toLocal, toWorld } from "../rv";
 
 /** Clear of the Rover's body (8.4 x 2.6 m), with a little air. */
@@ -201,6 +205,7 @@ test("walk-in Rover: whoever the host moves elsewhere (wasted, busted) is out of
   const door = besideDoor(s.rv());
   for (const id of [a, b]) { s.place(id, door.x, door.z); s.room.handle(id, { t: "rv_door", in: true }); }
   s.place(a, 100, 100); // e.g. the hospital
+  s.room.handle(a, { t: "rv_move", ...s.aboard(a)!, anim: "idle" }); // their next step inside lands before the tick (Q4 #2)
   s.advance(100);
   assert.equal(s.aboard(a), null);
   assert.equal(s.me(a).x, 100, "stays where they were put");
@@ -211,6 +216,25 @@ test("walk-in Rover: whoever the host moves elsewhere (wasted, busted) is out of
   assert.equal(s.aboard(b), null);
   assert.ok(clearOfRv(s.rv(), s.me(b).x, s.me(b).z), "thrown out beside the door");
 });
+test("walk-in Rover: riders are inside a vehicle: no run-overs or shots, and the police can't taser or cuff them (Q4 #2, #3)", () => {
+  const s = setup();
+  const [a] = ["Al"].map((n) => s.room.join("s", join(n))!);
+  s.started([a]);
+  const door = besideDoor(s.rv());
+  s.place(a, door.x, door.z);
+  s.room.handle(a, { t: "rv_door", in: true });
+  const mods = (s.room as unknown as { modules: RoomModule[] }).modules, mod = <T>(n: string) => mods.find((m) => m.name === n) as T;
+  const p = (s.room as unknown as { players: Map<string, Player> }).players.get(a)!;
+  mod<CombatModule>("combat").damage(p, 500, null, "fists", "body", 1, 0, true); // a car hitting the van's world spot
+  assert.ok(!s.sent.some((m) => m.msg.t === "hurt"), "not hurt");
+  mod<WantedModule>("wanted").set(a, 2);
+  const cop = mod<NpcsModule>("npcs").spawn("cop", p.x + 0.6, p.z)!;
+  cop.until = Infinity;
+  for (let i = 0; i < 100; i++) { Object.assign(cop, { x: p.x + 0.6, z: p.z }); s.advance(100); }
+  assert.ok(!s.sent.some((m) => (m.msg.t === "punch" && m.msg.target === a) || m.msg.t === "busted"), "no taser, no cuffs");
+  assert.ok(s.aboard(a), "still riding");
+});
+
 test("crew inside the Rover keep it where it was parked", () => {
   const s = setup();
   const a = s.room.join("s", join("Al"))!;
@@ -382,4 +406,18 @@ test("reload: a wrecked Rover stays a wreck where it burned; junk save data is i
   const cars = b.room.fullState().cars.filter((c) => c.id !== RV_ID);
   assert.ok(cars.length < 30 && cars.length > 0, "capped at the lot size");
   assert.ok(cars.every((c) => c.color === carSpec("putt")!.colors[0] && c.x <= TOWN_BOUNDS.maxX && c.hp === undefined), "color, bounds and hp validated");
+});
+
+test("a crew stepping out of the Rover together lands side by side, not on one point (Q4 #9)", () => {
+  const s = setup();
+  const ids = ["A", "B", "C", "D"].map((n) => s.room.join("s" + n, join(n))!);
+  s.started(ids);
+  const door = besideDoor(s.rv());
+  for (const id of ids) { s.place(id, door.x, door.z); s.room.handle(id, { t: "rv_door", in: true }); }
+  assert.ok(ids.every((id) => s.aboard(id)), "all aboard");
+  s.advance(1000);
+  for (const id of ids) { s.room.handle(id, { t: "rv_move", x: RV_IN.x, z: RV_IN.z, ry: -Math.PI / 2, anim: "walk" }); s.room.handle(id, { t: "rv_door", in: false }); }
+  const at = ids.map((id) => s.me(id));
+  for (const p of at) assert.ok(clearOfRv(s.rv(), p.x, p.z), "clear of the van");
+  for (let i = 0; i < at.length; i++) for (let j = i + 1; j < at.length; j++) assert.ok(Math.hypot(at[i].x - at[j].x, at[i].z - at[j].z) >= 0.8, `${i} and ${j} apart`);
 });

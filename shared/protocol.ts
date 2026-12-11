@@ -27,7 +27,7 @@ import type { PotionsClientMsg, PotionsPublic, PotionsServerMsg } from "./room/p
 import type { StoryClientMsg, StoryPublic, StoryServerMsg } from "./room/story";
 import type { HouseClientMsg, HouseServerMsg, HouseState } from "./room/house";
 import type { HomesClientMsg, HomesServerMsg, HomesState } from "./room/homes";
-import type { CurfewServerMsg } from "./room/curfew";
+import type { CurfewClientMsg, CurfewServerMsg } from "./room/curfew";
 import type { RobbingClientMsg, RobbingServerMsg } from "./room/robbing";
 import type { CrewClientMsg, CrewServerMsg } from "./room/crew";
 
@@ -368,6 +368,7 @@ export type ClientMsg =
   | HomesClientMsg
   | PotionsClientMsg
   | RobbingClientMsg
+  | CurfewClientMsg
   | CrewClientMsg;
 
 // ---- server -> client ----

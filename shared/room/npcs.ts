@@ -16,7 +16,7 @@ import type { TrafficModule } from "./traffic";
 import type { CarsModule } from "./cars";
 import type { CombatModule } from "./combat";
 import { WEAPON } from "../combat/weapons";
-import { num, quant, validLook, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
+import { inVehicle, num, quant, validLook, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
 import type { ScuffleModule } from "./scuffle";
 import type { PotionsModule } from "./potions";
 
@@ -182,7 +182,7 @@ export class NpcsModule implements RoomModule {
       if (now < s.at) continue;
       this.shoveBacks.splice(i, 1);
       const n = this.npcs.get(s.id), p = this.api.player(s.target);
-      if (!n || !p || p.inCar || n.mood === "ko" || n.mood === "dead" || Math.hypot(p.x - n.x, p.z - n.z) > SHOVE_R) continue;
+      if (!n || !p || inVehicle(p) || n.mood === "ko" || n.mood === "dead" || Math.hypot(p.x - n.x, p.z - n.z) > SHOVE_R) continue;
       n.ry = Math.atan2(p.x - n.x, p.z - n.z);
       this.api.send(null, { t: "act", id: n.id, kind: "shove", target: p.id });
     }
@@ -240,11 +240,11 @@ export class NpcsModule implements RoomModule {
       const e = stepNpc(n, this.world, dt * every, now);
       if (e === "shoot" && n.target) { this.shoot(n, n.target); continue; }
       if (e === "wake") this.api.send(null, { t: "npc", ev: "wake", id: n.id });
-      else if (e === "swing" && n.target && !this.api.player(n.target)?.inCar) { // nobody punches through a car door
+      else if (e === "swing" && n.target && !this.api.player(n.target)?.inCar && !this.api.player(n.target)?.aboard) { // nobody punches through a car door
         this.api.send(null, { t: "npc", ev: "swing", id: n.id, target: n.target });
         // The swing lands through the combat module's damage path, like a punch.
         const v = this.api.player(n.target), d = v ? Math.hypot(v.x - n.x, v.z - n.z) : Infinity;
-        if (v && d < 2.5) this.api.mod<CombatModule>("combat")?.damage(v, WEAPON.fists.damage, null, "fists", "body", d > 0.01 ? (v.x - n.x) / d : 0, d > 0.01 ? (v.z - n.z) / d : 0);
+        if (v && d < 2.5) this.api.mod<CombatModule>("combat")?.damage(v, WEAPON.fists.damage, null, "fists", "body", d > 0.01 ? (v.x - n.x) / d : 0, d > 0.01 ? (v.z - n.z) / d : 0, false, `${n.name}'s punch`);
       }
     }
     this.separate();
@@ -282,11 +282,11 @@ export class NpcsModule implements RoomModule {
   /** A provoked armed NPC fires at player `pid` through the combat module (like a cop's pistol). */
   private shoot(n: Npc, pid: string) {
     const v = this.api.player(pid);
-    if (!v || v.inCar) return;
+    if (!v || inVehicle(v)) return;
     const dx = v.x - n.x, dz = v.z - n.z, d = Math.hypot(dx, dz) || 1, hit = this.api.rng() < (d < 6 ? 0.55 : 0.3), gun = n.gun ?? "pistol";
     const ex = hit ? v.x : v.x + (this.api.rng() - 0.5) * 3, ez = hit ? v.z : v.z + (this.api.rng() - 0.5) * 3;
     this.api.send(null, { t: "shot", by: n.id, weapon: gun, ox: quant(n.x), oy: 1.4, oz: quant(n.z), ex: quant(ex), ey: 1, ez: quant(ez), hit });
-    if (hit) this.api.mod<CombatModule>("combat")?.damage(v, gun === "shotgun" ? WEAPON.shotgun.damage * 3 : WEAPON.pistol.damage, null, gun, "body", dx / d, dz / d); // shotgun: ~3 of 8 pellets land
+    if (hit) this.api.mod<CombatModule>("combat")?.damage(v, gun === "shotgun" ? WEAPON.shotgun.damage * 3 : WEAPON.pistol.damage, null, gun, "body", dx / d, dz / d, false, `${n.name}'s ${WEAPON[gun].name.toLowerCase()}`); // shotgun: ~3 of 8 pellets land
   }
 
   remove(id: string) {
