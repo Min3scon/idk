@@ -29,6 +29,7 @@
 .hm-obj:empty { display: none; }
 .hm-obj.on { opacity: 1; visibility: visible; transform: none; transition: opacity 0.2s ease-out, transform 0.2s ease-out; }
 .hm-warn { color: var(--pink); }
+.hm-warn:not(.on) { display: none; } /* hidden, it held 59 px over the goal card and pushed it into the middle of a 360 px window */
 .hm-stars svg { width: 26px; height: 26px; color: rgba(27, 15, 46, 0.55); stroke: rgba(255, 241, 214, 0.55); stroke-width: 1.5px; }
 .hm-stars svg.on { color: var(--mustard); stroke: var(--ink); stroke-width: 2px; }
 .hm-stars.search svg.on { animation: hm-flash 0.6s steps(2, jump-none) infinite; }
@@ -124,6 +125,19 @@ body #prompt.on, body #prompt:active { transform: translateX(-50%); }
 .hm-app:hover i, .hm-app:focus-visible i { transform: translateY(-2px); }
 /* 720p and under: the home screen's last app row was cut off (Q4 R42); tighter apps, and the screen scrolls if it still runs over */
 @media (max-height: 760px) { .hm-apps { gap: 8px 8px; padding: 12px 14px; } .hm-app i { width: 52px; height: 52px; border-radius: 15px; } }
+/* 640x360: only the first app row peeked out (Q7 #5): a taller, wider phone under the top banner, five small apps a row */
+@media (max-height: 420px) {
+  .hm-phone { right: 12px; width: 330px; height: calc(100dvh - 60px); border-radius: 28px 28px 0 0; padding: 8px; }
+  .hm-screen { border-radius: 22px 22px 0 0; }
+  .hm-status { padding: 6px 16px 2px; }
+  .hm-screen .hm-home-top { padding: 2px 16px 0; }
+  .hm-screen .hm-home-top b { font-size: 28px; }
+  .hm-screen .hm-home-top small { margin-top: 2px; }
+  .hm-apps { grid-template-columns: repeat(5, 1fr); gap: 6px 2px; padding: 8px 6px; }
+  .hm-apps .hm-app { font-size: 11px; white-space: nowrap; }
+  .hm-app i { width: 42px; height: 42px; border-radius: 12px; }
+  .hm-apps .hm-app svg { width: 24px; height: 24px; }
+}
 .hm-app:focus-visible { outline: none; }
 .hm-app:focus-visible i { outline: 3px solid var(--ink); outline-offset: 2px; }
 .hm-app svg { width: 32px; height: 32px; }
@@ -355,4 +369,7 @@ body:has(.tp-panel, .mp-panel, .hp-panel, .pk-panel) .hm-left { top: 64px; botto
   .hm-goal { max-width: 300px; }
   .hm-goal div { font-size: var(--t-s); }
   .hm-sub { font-size: 14px; max-width: 70vw; }
+  /* riding in the Rover: the windscreen first (Q7 #8: card, minimap and hotbar covered ~40% of it) */
+  .hm.aboard .hm-hotbar { opacity: 0; visibility: hidden; }
+  .hm.aboard .hm-goal > span:last-child { display: none; }
 }

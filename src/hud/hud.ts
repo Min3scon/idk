@@ -516,6 +516,7 @@ function build(ctx: GameCtx) {
       root.classList.toggle("selfie", hudFlags.selfie);
       root.classList.toggle("phone-open", phoneLike());
       root.classList.toggle("driving", ctx.mode === "driving" || ctx.mode === "seated");
+      root.classList.toggle("aboard", roverAboard());
       if (now > panelCheckAt) { // the hotbar is the bottom layer: hidden under any open panel or menu (the backpack keeps it)
         panelCheckAt = now + 200;
         let open = ctx.modalOpen || !!ctx.closeBoard || !!ctx.panelTable || !!ctx.talking;
