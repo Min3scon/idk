@@ -29,7 +29,7 @@ test("new slots win over the old fields", () => {
   const l = normalizeLook({ ...OLD, body: "round", eyes: "star", mouth: "gap", hair: "afro", top: "none", bottom: "none",
     shoes: "none", glasses: "visor", colors: { skin: "#8d5a3b", top: "#ffd23f", bottom: "#2fa79b", hair: "#1d1a22" } });
   assert.deepEqual(resolveLook(l!), { body: "round", eyes: "star", mouth: "gap", hair: "afro", hat: "cap", top: "none", bottom: "none",
-    shoes: "none", glasses: "visor", skin: "#8d5a3b", topColor: "#ffd23f", bottomColor: "#2fa79b", hairColor: "#1d1a22" });
+    shoes: "none", glasses: "visor", skin: "#8d5a3b", topColor: "#ffd23f", bottomColor: "#2fa79b", hairColor: "#1d1a22", hatColor: "" });
 });
 
 test("every field is validated: unknown ids, bad colours and junk are rejected", () => {

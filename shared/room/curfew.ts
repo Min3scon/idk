@@ -5,7 +5,7 @@
 
 import { ASK_MS, CALM_MS, LOTS, SEARCH_MS, SNIFF_R, STOP_RUN, STOP_SIGHT, curfew, verdict, type CurfewPhase } from "../curfew";
 import { ITEMS, type ItemId } from "../items";
-import { copLook } from "../npc/cop";
+import { copLook, cuffSpot } from "../npc/cop";
 import { npcName, steer, type Npc, type NpcWorld } from "../npc/sim";
 import { onRoad, townBlocked } from "../town";
 import { timeOfDay, type ClockModule } from "./clock";
@@ -25,6 +25,7 @@ const pick = (a: string[], r: number) => a[Math.floor(r * a.length) % a.length];
 const SPOT = ["Evening! It's past curfew. Stay right there!", "Hold it! Curfew's on, young 'un.", "Oi! Bedtime was ages ago. Don't move!"];
 const ASK = ["Out late, are we? Where are you off to?", "Do your parents know you're out?", "Funny time for a stroll. Got a reason?"];
 const PATROL_R = 26;
+const AT = { x: 0, z: 0 };
 
 export class CurfewModule implements RoomModule {
   name = "curfew";
@@ -160,7 +161,10 @@ export class CurfewModule implements RoomModule {
     const d = Math.hypot(p.x - n.x, p.z - n.z);
     n.ry = Math.atan2(p.x - n.x, p.z - n.z);
     if (s.stage === "spot") {
-      if (d > 1.6) { n.anim = "run"; steer(n, this.world, (p.x - n.x) / d, (p.z - n.z) / d, 4, dt, false); return; }
+      // Walk up to stand in front of them (POL4: never into them), then the questions.
+      cuffSpot(n.x, n.z, p.x, p.z, p.ry, 0, AT);
+      const g = Math.hypot(AT.x - n.x, AT.z - n.z);
+      if (g > 0.4 && d > 1.2) { n.anim = d > 4 ? "run" : "walk"; steer(n, this.world, (AT.x - n.x) / g, (AT.z - n.z) / g, Math.min(d > 4 ? 4 : 2, g / dt), dt, false); return; }
       n.anim = "idle";
       s.stage = "ask"; s.at = now;
       this.say(n, pick(ASK, this.api.rng()));
@@ -192,16 +196,18 @@ export class CurfewModule implements RoomModule {
     }
   }
 
-  /** Lots of potions in public: a cop nearby hears the clinking (light heat), at most once a minute. */
+  /** Lots of potions in public: a cop nearby hears the clinking and stops you for a pat-down (which finds them: a
+   *  star), at most once a minute. Never an instant star: the stop warns you first (Q3 #16). */
   private sniff(p: Player, out: boolean, now: number) {
     const wanted = this.wanted()!;
     if (!out || now < (this.sniffed.get(p.id) ?? 0) || wanted.stars(p.id) > 0 || wanted.searchable(p.id) < LOTS) return;
     for (const n of this.npcs()!.all()) {
       if (n.kind !== "cop" || !up(n) || n.anim === "drive" || Math.hypot(n.x - p.x, n.z - p.z) > SNIFF_R || !clearLine(n.x, n.z, p.x, p.z)) continue;
       this.sniffed.set(p.id, now + CALM_MS);
-      this.say(n, "What's all that clinking? That's a LOT of fizzy potions!");
-      this.api.send(p.id, { t: "feed", kind: "danger", text: "A cop heard your bag of potions clinking. Stash them at home!" });
-      wanted.alarm({ kind: "fizz", x: p.x, z: p.z, by: p.id });
+      n.mood = "idle"; n.until = Infinity;
+      this.stops.set(p.id, { cop: n.id, stage: "spot", at: now, x: p.x, z: p.z });
+      this.say(n, "What's all that clinking? Stay right there!");
+      this.tell(p, "stop", `${n.name} heard your potions clinking and stops you. Stay put, running makes it worse!`);
       return;
     }
   }

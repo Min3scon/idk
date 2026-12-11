@@ -102,13 +102,14 @@ export const wantedSystem: System = {
     } else if (m.t === "car") {
       if (m.car.owner === "police" && !m.gone) police.set(m.car.id, { x: m.car.x, z: m.car.z });
       else police.delete(m.car.id);
-    } else if (m.t === "wanted" && m.id === ctx.net.myId) { myStars = m.stars; setStars(m.stars, m.searching, m.ms, m.hide); }
+    } else if (m.t === "wanted" && m.id === ctx.net.myId) { myStars = m.stars; setStars(m.stars, m.searching, m.ms, m.hide, m.cuff); }
     else if (m.t === "welcome") { myStars = 0; setStars(0, false); police.clear(); }
     else if (m.t === "radio" && m.id === ctx.net.myId) radio(m.text);
     else if (m.t === "escaped" && m.id === ctx.net.myId) { confetti(document.body, 60); playSound("bigwin"); } // the card is the combat HUD's
     else if (m.t === "busted") ctx.avatarOf(m.id)?.getUp();
     if (m.t === "busted" && m.id === ctx.net.myId) {
-      Object.assign(ctx.me, { x: m.x, z: m.z, vx: 0, vz: 0 });
+      Object.assign(ctx.me, { x: m.x, z: m.z, vx: 0, vz: 0, ry: m.ry ?? ctx.me.ry });
+      if (m.ry !== undefined) ctx.cam.yaw = m.ry; // facing the street, the camera out front: the station behind you, no door in the lens
       ctx.cam.snap = true;
       // the BUSTED! card is the combat HUD's (combat.ts), like CASHED OUT
     }

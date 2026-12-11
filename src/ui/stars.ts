@@ -8,8 +8,9 @@ let shown = 0, wasSearching = false;
 
 const restart = (e: HTMLElement, cls: string) => { e.classList.remove(cls); void e.offsetWidth; e.classList.add(cls); };
 
-/** n of 6 stars; searching = the police lost sight of you (the stars flash, the bar drains over ms); hide = where you're hiding. */
-export function setStars(n: number, searching: boolean, ms = 0, hide = "") {
+/** n of 6 stars; searching = the police lost sight of you (the stars flash, the bar drains over ms); hide = where you're hiding;
+ *  cuff = a cop is cuffing you right now (POL4: the warning, so a bust never comes out of nowhere). */
+export function setStars(n: number, searching: boolean, ms = 0, hide = "", cuff = false) {
   if (!el) {
     el = document.createElement("div");
     el.className = "wanted-stars";
@@ -47,5 +48,6 @@ export function setStars(n: number, searching: boolean, ms = 0, hide = "") {
     fill.style.transition = `width ${Math.max(0, ms)}ms linear`; fill.style.width = "0%";
   }
   wasSearching = on;
-  label.textContent = n > 0 ? (hide ? `Hiding in ${hide}` : on ? "LOSE THE COPS" : "") : "";
+  label.textContent = n > 0 ? (cuff ? "BEING CUFFED! RUN!" : hide ? `Hiding in ${hide}` : on ? "LOSE THE COPS" : "") : "";
+  label.style.color = cuff && n > 0 ? "#ff3f6c" : "";
 }
