@@ -315,15 +315,18 @@ test("EMP2: drinking strong ones back to back stacks, then you pass out (no dama
   assert.equal(s.fxs().pop()!.out, undefined, "the dose was slept off");
 });
 
-test("EMP2: a late joiner sees who's under a potion (the welcome lists them with the time left)", () => {
+test("EMP2: a (re)joined client asks who's under a potion and gets each one replayed with the time left", () => {
   const s = drinkSetup(MILD_POT);
   s.drink();
   s.advance(5000);
-  s.room.join("s3", join("Cat", "kc"));
-  const w = s.of("welcome").pop() as unknown as { potionFx?: { id: string; s: number; ms: number }[] };
-  assert.equal(w.potionFx?.length, 1);
-  assert.equal(w.potionFx![0].id, s.a);
-  assert.ok(w.potionFx![0].ms <= 15_000 && w.potionFx![0].ms > 10_000);
+  s.send(s.b, { t: "potion_sync" });
+  const f = s.of("potion_fx", s.b).filter((m) => m.sync);
+  assert.equal(f.length, 1);
+  assert.equal(f[0].id, s.a);
+  assert.ok(f[0].ms <= 15_000 && f[0].ms > 10_000);
+  s.advance(20_000);
+  s.send(s.b, { t: "potion_sync" });
+  assert.equal(s.of("potion_fx", s.b).filter((m) => m.sync).length, 1, "worn off: nothing more to replay");
 });
 
 test("EMP2: the Snack Goblin heals double from food", () => {

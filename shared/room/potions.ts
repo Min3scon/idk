@@ -33,6 +33,8 @@ export type PotionsClientMsg =
   | { t: "potion_brew"; base: BaseId; mix: ItemId[]; name: string; /** Stir minigame score 0..1. */ q: number; /** EMP1: bottle colour (BOTTLES), fancy bottles. */ color?: string; fancy?: boolean }
   | { t: "potion_buy"; item: ItemId; n: number }
   | { t: "potion_upgrade" }
+  /** EMP2: a (re)joined client asks who is under a potion right now. */
+  | { t: "potion_sync" }
   | { t: "potion_deal"; order: string; price: number }
   /** EMP1: offer the potion in hand to a stranger on the street (sample = free). */
   | { t: "potion_offer"; npc: string; price: number; sample: boolean }
@@ -45,15 +47,13 @@ export type PotionsServerMsg =
   | { t: "potion_text"; from: string; text: string }
   /** Someone drank a potion: everyone plays its effects on them for ms. EMP2: s = strength 1..5 (side effects, the crash
    *  after); out = they drank one too many and pass out for this many ms (cartoon stars, a headache when they wake). */
-  | { t: "potion_fx"; id: string; fx: EffectId[]; ms: number; s?: number; out?: number }
+  | { t: "potion_fx"; id: string; fx: EffectId[]; ms: number; s?: number; out?: number; /** a replay for a (re)joiner: no kick-in fuss */ sync?: true }
   | { t: "potion_reply"; order: string; outcome: "accept" | "counter" | "refuse" | "sample" | "meh"; price: number; text: string }
   /** EMP1: a stranger's answer to potion_offer (to the seller; the line is also said out loud for everyone). */
   | { t: "potion_street"; npc: string; outcome: StreetOutcome; price: number; text: string };
 
 /** EMP2: a potion someone is under right now; until = server ms its effect ends (the crash after is client-side). */
 export interface LiveFx { fx: EffectId[]; s: number; until: number }
-/** EMP2: the welcome's extra field: everyone under a potion right now, ms = time left. */
-export type WelcomeFx = { id: string; fx: EffectId[]; s: number; ms: number }[];
 
 /** A crew recipe: effects and who found it first (EMP1: the shared recipe book). */
 export interface Recipe { name: string; base: BaseId; mix: ItemId[]; effects?: EffectId[]; by?: string }
@@ -147,6 +147,7 @@ export class PotionsModule implements RoomModule {
       case "potion_brew": this.brew(p, m); return true;
       case "potion_buy": this.buy(p, m.item, m.n); return true;
       case "potion_upgrade": this.upgrade(p); return true;
+      case "potion_sync": this.sync(p); return true;
       case "potion_deal": this.deal(p, m.order, m.price); return true;
       case "potion_offer": this.offer(p, m); return true;
       case "potion_dealer": this.dealer(p, m); return true;
@@ -256,10 +257,11 @@ export class PotionsModule implements RoomModule {
   /** EMP2: has the Snack Goblin right now (food heals double). */
   munchies(id: string) { const l = this.live.get(id); return !!l && l.until > this.api.now() && sideEffects(l.s, l.fx).includes("munchies"); }
 
-  welcome(): Record<string, unknown> {
-    const now = this.api.now(), potionFx: WelcomeFx = [];
-    for (const [id, l] of this.live) if (l.until > now) potionFx.push({ id, fx: l.fx, s: l.s, ms: l.until - now }); else this.live.delete(id);
-    return potionFx.length ? { potionFx } : {};
+  /** EMP2: replay everyone's live potion to a client that just joined or reloaded (the first welcome is rebuilt
+   *  client-side from net.state, so module welcome fields never reach the systems). */
+  private sync(p: Player) {
+    const now = this.api.now();
+    for (const [id, l] of this.live) if (l.until > now) this.api.send(p.id, { t: "potion_fx", id, fx: l.fx, ms: l.until - now, s: l.s, sync: true });
   }
 
   // ---------------------------------------------------------------- customers and deals

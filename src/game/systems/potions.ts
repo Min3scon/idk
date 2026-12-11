@@ -9,7 +9,7 @@ import { BASES, BATCH, BOTTLES, CAULDRON_COST, EFFECTS, FANCY_COST, FANCY_PCT, M
 import type { Avatar } from "../../avatar/avatar";
 import { acheLook, crashLook, lookFor, type PotionLook } from "../../avatar/potion-look";
 import { npcAvatar, npcTalkTarget } from "./npcs";
-import { DEAL_R, type Order, type WelcomeFx } from "../../../shared/room/potions";
+import { DEAL_R, type Order } from "../../../shared/room/potions";
 import { RV_BREW, RV_BREW_R } from "../../../shared/rv";
 import { cabinPose } from "./rover";
 import { inv } from "../../hud/inventory";
@@ -465,7 +465,7 @@ function beatsFor(fx: readonly EffectId[], side: readonly SideId[]): [string, st
   return out;
 }
 
-function onDrink(m: { id: string; fx: EffectId[]; ms: number; s?: number; out?: number }) {
+function onDrink(m: { id: string; fx: EffectId[]; ms: number; s?: number; out?: number; sync?: true }) {
   const old = drunk.get(m.id);
   if (old) sober(m.id, old);
   const now = performance.now(), mine = m.id === ctx.net?.myId, s = Math.max(1, Math.min(5, m.s ?? 1));
@@ -476,7 +476,7 @@ function onDrink(m: { id: string; fx: EffectId[]; ms: number; s?: number; out?: 
   if (m.fx.includes("glowing")) { d.glow = new THREE.Sprite(glow()); ctx.scene.add(d.glow); }
   if (mine) ctx.me.fx = { jump: s >= 5 ? 1.25 : m.fx.includes("bouncy") ? 1.6 : 1, gravity: m.fx.includes("floaty") && s < 5 ? 0.3 : 1, run: m.fx.includes("zoomies") };
   drunk.set(m.id, d);
-  if (!at) return;
+  if (!at || m.sync) return;
   ctx.world.effects.confetti(at.clone().setY(at.y + 1.9)); // the kick-in sparkle
   if (s >= 5) { // the hulk-out: a heavy thump everyone nearby hears, a shake for the drinker
     playSample("punch_heavy", { dist: Math.hypot(at.x - ctx.me.x, at.z - ctx.me.z) });
@@ -520,7 +520,7 @@ export const potionsSystem: System = {
     else if (m.t === "welcome") {
       for (const [id, d] of drunk) sober(id, d);
       passedOut.clear();
-      for (const f of (m as { potionFx?: WelcomeFx }).potionFx ?? []) onDrink(f); // EMP2: late joiners and reloads see who's under a potion
+      ctx.net.send({ t: "potion_sync" }); // EMP2: late joiners and reloads see who's under a potion
     } else if (m.t === "wake") onWake(m.id);
     else if (m.t === "potion_reply") { if (onReply) onReply(m.outcome, m.price, m.text); else ctx.toast(m.text); }
     else if (m.t === "potion_street") { if (m.outcome !== "haggle") answered.set(m.npc, performance.now() + 90_000); if (onStreet) onStreet(m.outcome, m.price, m.text); else ctx.toast(m.text); }
