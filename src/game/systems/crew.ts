@@ -276,11 +276,11 @@ export const crewSystem: System = {
     if (c.input.pressed("emoteWheel") && !c.modalOpen && !c.talking && !c.challenge && !c.myCarId() && !c.knockedOut()) openWheel();
     updateHelp();
     drawMarks(now);
-    // A crewmate right by the lens had a name tag filling the screen (crowding round): fade it under 3.5 m.
+    // A crewmate right by the lens had a name tag filling the screen (crowding round): fade it under 4.5 m.
     const cp = c.camera.position;
     for (const r of c.remotes.values()) {
       const d = cp.distanceTo(r.avatar.root.position), m = r.plate.sprite.material;
-      const o = Math.min(1, Math.max(0, (d - 2) / 1.5));
+      const o = Math.min(1, Math.max(0, (d - 2.5) / 2));
       if (m.opacity !== o) m.opacity = o;
     }
   },
