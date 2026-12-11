@@ -1,7 +1,7 @@
 // P2P host/client logic over an in-memory transport (no WebRTC): two Nets must share one Room.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { connectP2P, joiner, PEER_PREFIX, splitMessage, type KV, type P2PConn, type P2PTiming, type P2PTransport } from "./p2p";
+import { connectP2P, joiner, keepAlive, PEER_PREFIX, splitMessage, type KV, type P2PConn, type P2PTiming, type P2PTransport } from "./p2p";
 import type { Room } from "../../shared/room";
 import type { Look } from "../../shared/protocol";
 import type { Net } from "./types";
@@ -428,6 +428,41 @@ test("keepalive: a host that dies silently is noticed; the crew elects a new hos
     assert.equal(myCash(n), 555);
     assert.equal(n.state.phase, "playing");
   }
+});
+
+test("Z15: a crashed host (its id freed, channels just silent) is replaced long before the dead timeout", async () => {
+  const world = fakeNetwork();
+  const slow = { pingMs: 20, deadMs: 10_000, quietMs: 100 }; // generous: the full suite runs in parallel
+  const tabs = ["Ann", "Ben", "Cy", "Dee"].map((nm) => tab(world, "CRSH", nm, undefined, slow));
+  const nets: Net[] = [];
+  for (const t of tabs) nets.push(await t.open());
+  await oneRoom(nets, 4);
+  await startRunWithMoney(tabs[0], nets[0], nets.slice(1), 444);
+  await wait(60);
+  const t0 = Date.now();
+  tabs[0].t.freeze();
+  await until(() => nets.slice(1).every((n) => n.status === "online" && n.state.hostId !== nets[0].myId && n.state.players.filter((p) => p.connected).length === 3), slow.deadMs / 2)
+    .catch(() => assert.fail(JSON.stringify(nets.map((n) => [n.myId, n.status, n.state.hostId, n.state.players.map((p) => p.id + (p.connected ? "+" : "-")).join(" ")]))));
+  assert.ok(Date.now() - t0 < slow.deadMs / 2, `took over in ${Date.now() - t0} ms`);
+  for (const n of nets.slice(1)) assert.equal(myCash(n), 444);
+});
+
+test("Z15: a host that is only slow (still holds its id) is not dropped before the dead timeout", async () => {
+  let asked = 0;
+  const gone = async () => (asked++, false);
+  const closed: string[] = [];
+  const c = keepAlive({ send() {}, onData() {}, onClose() {}, close: () => void closed.push("x") }, 100, 1000, { ms: 250, gone });
+  await wait(600);
+  assert.ok(asked >= 1 && closed.length === 0, `asked ${asked}, closed ${closed.length}`);
+  await wait(1200);
+  assert.ok(closed.length >= 1, "dropped at the dead timeout");
+  c.close();
+  // a crashed tab: its WebRTC link goes down, so it is dropped as soon as it has been quiet, without asking anyone
+  const shut: string[] = [];
+  const d = keepAlive({ send() {}, onData() {}, onClose() {}, close: () => void shut.push("x"), linkDown: () => true }, 100, 5000, { ms: 250, gone: async () => false });
+  await wait(600);
+  assert.ok(shut.length >= 1, "link down + quiet: dropped early");
+  d.close();
 });
 
 test("messages over PeerJS's 16 KB JSON limit go in parts and come back whole; small ones go as they are", () => {

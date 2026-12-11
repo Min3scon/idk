@@ -339,9 +339,13 @@ test("door rules: in at the side door, drive at the driver's door, nothing while
   assert.equal(doorAction(rv, out.x, out.z), "enter");
   assert.equal(doorAction({ ...rv, speed: 3 }, out.x, out.z), null);
   assert.equal(doorAction(rv, rv.x + 30, rv.z), null);
-  // The driver's door is on the van's left (+x local), by the cab: forward = +x world and left = -z world at ry = PI/2.
-  assert.equal(doorAction(rv, rv.x + 2.75, rv.z - 2.1), "drive");
-  assert.equal(doorAction(rv, rv.x - 3, rv.z - 2.1), null, "the back of the van");
+  // Z15: E anywhere beside the van walks you in, even at the driver's door or pushed out of the doorway by a crowd; never
+  // the wheel (F). The driver's door is on the van's left (+x local): forward = +x world and left = -z world at ry = PI/2.
+  assert.equal(doorAction(rv, rv.x + 2.75, rv.z - 2.1), "enter", "at the driver's door");
+  const pushed = toWorld(rv, -2.2 - 1.5, 1.35 + 1.2); // 1.5 m out and along from the doorway (Q7: 7 crowding the door)
+  assert.equal(doorAction(rv, pushed.x, pushed.z), "enter");
+  assert.equal(doorAction(rv, rv.x - 9, rv.z), null, "well behind the van");
+  assert.equal(doorAction(rv, rv.x, rv.z + 6), null, "well off its side");
   // Inside: the door spot lets you out, the front of the aisle has the wheel and the passenger seat, the back nothing.
   assert.equal(cabinAction(RV_IN.x, RV_IN.z), "exit");
   assert.equal(cabinAction(0.15, 1.95), "drive");

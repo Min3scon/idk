@@ -14,7 +14,7 @@ import { playSound } from "../../ui/sounds";
 import { keyOf } from "../../ui/settings-logic";
 import { createCarMesh } from "../../vehicles/models";
 import { RV_ID } from "../../../shared/rv";
-import { roverAboard, roverAction, roverWheel, useRoverDoor } from "./rover";
+import { roverAboard, roverAction, roverLeaveWheel, roverWheel, roverWheelLabel, useRoverDoor } from "./rover";
 
 const RV_LABELS = { enter: "Go inside", exit: "Step outside", jump: "Jump out", drive: "Take the wheel", sit: "Sit up front", stand: "Stand up" } as const;
 import type { GameCtx } from "../context";
@@ -142,7 +142,8 @@ function findNear() {
   giveTo = giveFirst || !label ? mate : null;
   if (!label && giveTo) label = giveLabel;
   const inCar = !!ctx.myCarId();
-  if (inCar) label = ctx.myCarId() === RV_ID ? "Stand up" : "Get out"; // any seat, driver or passenger: F (or E) always gets you out (the Rover's wheel: into its cabin)
+  const rvWheel = ctx.myCarId() === RV_ID;
+  if (inCar) label = rvWheel ? roverWheelLabel() : "Get out"; // any seat, driver or passenger: F (or E) always gets you out (the Rover's wheel: into its cabin; E shown, F works too)
   if (talking || ctx.modalOpen || closeBoard) label = "";
   if (inCar !== carWas) { carWas = inCar; carWait = 0; } // the host's answer is in: the new prompt shows at once
   if (performance.now() < carWait) label = "";
@@ -150,7 +151,7 @@ function findNear() {
     // At the Rover's side door, say that F takes the wheel from here too (first-timers never found the driver's door).
     const drive = label === "Go inside" && nearCar?.id === RV_ID;
     // the keys as bound (Settings > Controls), not hard-coded letters: a rebound E or F is the one shown (Z16)
-    const b = ctx.input.bindings, key = keyOf(b, inCar || fKey ? "enterVehicle" : "interact"), carKey = keyOf(b, "enterVehicle");
+    const b = ctx.input.bindings, key = keyOf(b, rvWheel ? "interact" : inCar || fKey ? "enterVehicle" : "interact"), carKey = keyOf(b, "enterVehicle");
     if (promptBtn.dataset.label !== label + key + drive + carKey) {
       promptBtn.dataset.label = label + key + drive + carKey;
       const chat = nearTable && nearDealer() ? ` <span class="pr-alt">Chat: press <kbd>T</kbd></span>` : drive ? ` <span class="pr-alt">Drive: press <kbd>${carKey}</kbd></span>` : "";
@@ -177,7 +178,7 @@ const give = (to: string) => ctx.net.send({ t: "inv_give", to, slot: inv.state.s
 
 function interact() {
   const { net, nearTable, panelTable, modalOpen, challenge } = ctx;
-  if (ctx.myCarId()) return carMsg({ t: "car_exit" });
+  if (ctx.myCarId()) return void (roverLeaveWheel() || carMsg({ t: "car_exit" }));
   if (ctx.talking || ctx.closeBoard) return;
   if (!panelTable && !challenge && useRoverDoor()) return;
   if (!panelTable && !challenge && !modalOpen && !nearTable && !nearBoard && !nearBank && !inShowroom && usePotions()) return; // the prompt's order: a table seat wins (Q4 #4)
@@ -206,7 +207,7 @@ function interact() {
 
 /** GTA-style car key: get out of my car, or into the one beside me. */
 function enterVehicle() {
-  if (ctx.myCarId()) return carMsg({ t: "car_exit" });
+  if (ctx.myCarId()) return void (roverLeaveWheel() || carMsg({ t: "car_exit" }));
   if (ctx.panelTable || ctx.modalOpen || ctx.challenge || ctx.talking || ctx.closeBoard || ctx.knockedOut()) return;
   if (roverAboard()) return void roverWheel();
   if (nearCar) carMsg({ t: "car_enter", car: nearCar.id });

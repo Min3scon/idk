@@ -46,6 +46,8 @@ export class TrafficModule implements RoomModule {
   private cars = new Map<number, TCar>();
   private known = new Map<string, Set<number>>();
   private obs: Obstacle[] = [];
+  /** Where each player was when last seen moving, and when: standing still vs stepping out (npc/traffic REACT_MS). */
+  private seen = new Map<string, { x: number; z: number; at: number }>();
   private nObs = 0;
   private nextId = 1;
   private lastTick = 0;
@@ -102,11 +104,11 @@ export class TrafficModule implements RoomModule {
     if (!this.cars.size) return;
     // what's in the road: people on foot (players and NPCs) and the networked cars (crew, stolen, police)
     this.nObs = 0;
-    for (const p of players) if (!inVehicle(p)) this.ob(p.id, p.x, p.z, 0.4, true, true);
+    for (const p of players) if (!inVehicle(p)) this.ob(p.id, p.x, p.z, 0.4, true, true, this.moving(p, now));
     const npcs = this.api.mod<NpcsModule>("npcs");
-    if (npcs) for (const n of npcs.all()) if (n.x < 3000) this.ob(n.id, n.x, n.z, 0.35, true, false); // interiors live at x 4000+
+    if (npcs) for (const n of npcs.all()) if (n.x < 3000) this.ob(n.id, n.x, n.z, 0.35, true, false, false); // interiors live at x 4000+
     const cars = this.api.mod<CarsModule>("cars");
-    if (cars) for (const c of cars.list()) this.ob(c.id, c.x, c.z, 1.3, false, false);
+    if (cars) for (const c of cars.list()) this.ob(c.id, c.x, c.z, 1.3, false, false, false);
     this.obs.length = this.nObs;
     const stage = lightStage(now / 1000), rng = () => this.api.rng();
     for (const c of [...this.cars.values()]) {
@@ -115,15 +117,23 @@ export class TrafficModule implements RoomModule {
     }
   }
 
-  private ob(id: string, x: number, z: number, r: number, person: boolean, player: boolean) {
-    const o = this.obs[this.nObs] ??= { id, x, z, r, person, player };
-    o.id = id; o.x = x; o.z = z; o.r = r; o.person = person; o.player = player;
+  private ob(id: string, x: number, z: number, r: number, person: boolean, player: boolean, moving: boolean) {
+    const o = this.obs[this.nObs] ??= { id, x, z, r, person, player, moving };
+    o.id = id; o.x = x; o.z = z; o.r = r; o.person = person; o.player = player; o.moving = moving;
     this.nObs++;
+  }
+
+  /** Moved over 5 cm since it last did, under 0.4 s ago (moves come at ~10 Hz like the ticks, so allow a missed one). */
+  private moving(p: Player, now: number) {
+    let s = this.seen.get(p.id);
+    if (!s) this.seen.set(p.id, (s = { x: p.x, z: p.z, at: 0 }));
+    if (Math.abs(p.x - s.x) + Math.abs(p.z - s.z) > 0.05) { s.x = p.x; s.z = p.z; s.at = now; }
+    return now - s.at < 400;
   }
 
   private event(c: TCar, ev: Exclude<CarEvent, null>, players: Player[]) {
     if (ev === "around") return;
-    if (ev === "honk" || ev === "push") {
+    if (ev === "honk") {
       for (const p of players) if (Math.hypot(p.x - c.x, p.z - c.z) < 80) this.api.send(p.id, { t: "traffic", ev: "honk", id: c.id });
       return;
     }
@@ -169,17 +179,17 @@ export class TrafficModule implements RoomModule {
     if (!this.cars.size) return;
     let k = this.known.get(p.id);
     if (!k) this.known.set(p.id, (k = new Set()));
-    const flat: number[] = [], info: TrafficInfo[] = [], now = this.api.now();
+    const flat: number[] = [], info: TrafficInfo[] = [];
     for (const c of this.cars.values()) {
       if (Math.abs(c.x - p.x) > TRAFFIC_VIEW || Math.abs(c.z - p.z) > TRAFFIC_VIEW) continue;
-      flat.push(c.id, quant(c.x), quant(c.z), quant(Math.atan2(c.fx, c.fz)), quant(c.v), carFlags(c, now));
+      flat.push(c.id, quant(c.x), quant(c.z), quant(Math.atan2(c.fx, c.fz)), quant(c.v), carFlags(c));
       if (!k.has(c.id)) { k.add(c.id); info.push({ id: c.id, model: c.model, color: c.color }); }
     }
     if (flat.length) { out.traffic = flat; out.ttime = this.lastTick; }
     if (info.length) out.tinfo = info;
   }
 
-  onLeave(p: Player) { this.known.delete(p.id); }
+  onLeave(p: Player) { this.known.delete(p.id); this.seen.delete(p.id); }
 
   handle(p: Player, msg: ClientMsg): boolean {
     if (msg.t !== "traffic_knock") return false;

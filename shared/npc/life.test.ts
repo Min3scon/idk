@@ -68,12 +68,12 @@ test("provocation: armed people draw only after being shoved twice, shot at or r
   assert.equal(provoked(P({ temper: "nervous" }), "punch", 3, seq(0.5)), "cower");
 });
 
-test("a driver blocked by someone in the road waits, honks, then goes round (an angry one shoves through)", () => {
+test("a driver blocked by someone in the road waits, honks, then goes round (an angry one honks longer)", () => {
   assert.equal(blockedDriver("chill", 0.5), "wait");
   assert.equal(blockedDriver("chill", 2), "honk");
   assert.equal(blockedDriver("chill", 4), "around");
   assert.equal(blockedDriver("grumpy", 4), "honk");
-  assert.equal(blockedDriver("grumpy", 6), "push");
+  assert.equal(blockedDriver("grumpy", 6), "around");
 });
 
 

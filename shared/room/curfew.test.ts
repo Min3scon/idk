@@ -11,6 +11,8 @@ import type { ClockModule } from "./clock";
 import type { CurfewModule } from "./curfew";
 import type { NpcsModule } from "./npcs";
 import type { WantedModule } from "./wanted";
+import type { CarsModule } from "./cars";
+import { AMBIENT_MODELS } from "../cars";
 
 test("curfew hours: a warning from 21:30, on from 22:00 until 05:00", () => {
   assert.equal(curfew(12), "off");
@@ -112,6 +114,25 @@ test("cars: nobody's stopped in a car; stopped on foot, then driving off gets a 
   for (let i = 0; i < 40; i++) { r.ben.p.x += 3; r.advance(200); }
   assert.equal(r.msgs().at(-1)?.ev, "run");
   assert.equal(r.wanted.stars(r.ben.id), 2, "drove off anyway");
+});
+
+test("Z15: pulled over, the cop walks up beside the car, not in front of it, and running him over then is no crime (Q7 #6)", () => {
+  const s = night(23), cars = s.mod<CarsModule>("cars"), npcs = s.mod<NpcsModule>("npcs");
+  for (let i = 0; i < 300 && !s.msgs().length; i++) s.advance(100);
+  const car = cars.spawn(AMBIENT_MODELS[0], "#fff", s.ben.p.x, s.ben.p.z, Math.PI / 2, "world", s.ben.id)!; // faces +x
+  s.ben.p.inCar = car.id;
+  for (let i = 0; i < 10; i++) { s.ben.p.x += 3; car.x = s.ben.p.x; s.advance(200); }
+  s.advance(1000);
+  assert.match(s.msgs().at(-1)!.text, /pulled over/);
+  const cop = [...npcs.all()].find((n) => s.curfew.stopping(s.ben.id, n.id))!;
+  for (let i = 0; i < 200 && s.curfew.status(s.ben.id).stop === "spot"; i++) s.advance(100);
+  assert.equal(s.curfew.status(s.ben.id).stop, "ask");
+  const ahead = cop.x - car.x, beside = Math.abs(cop.z - car.z);
+  assert.ok(ahead < 0.5 && beside > 1.8, `beside the cab, not at the bonnet (ahead ${ahead.toFixed(1)}, beside ${beside.toFixed(1)})`);
+  Object.assign(car, { speed: 12, seen: 12, lastMoveAt: (cars as unknown as { api: { now(): number } }).api.now() });
+  Object.assign(cop, { x: car.x + 3, z: car.z }); // he steps out in front as you pull away
+  assert.equal(cars.runOver(s.ben.p, "npc", cop.id), false, "the stopping cop jumps clear");
+  assert.equal(s.wanted.stars(s.ben.id), 0);
 });
 
 test("indoors (your home or any building) and in the daytime, nobody stops you", () => {

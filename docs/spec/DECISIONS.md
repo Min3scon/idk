@@ -3,6 +3,17 @@
 Newest first. Each: what, why, what else was considered. Made overnight on 2026-12-09 while Jack
 slept; he was asked these in chat with these defaults.
 
+## 0031 Q7 leftovers (ticket Z15)
+- 2026-12-11: traffic never runs over a player standing still: drivers look for players as far ahead as reacting and braking takes at their speed, an angry driver honks longer then goes round (nobody "shoves through" a person), and the 500 ms reaction only applies to someone moving into the road (stepping out in front of a car still gets you hit).
+- 2026-12-11: host crash: a client whose host is silent 4 s checks the WebRTC link and asks the matchmaking server whether the room id is still held; a crashed host is dropped then, a hung one keeps the 20 s grace. A second welcome on the same connection (host move, reconnect) shows no newcomer card, recap or Sal line; only the page's first welcome does (a new joiner or the reloader).
+- 2026-12-11: after a host move everyone goes back to exactly where they were (from the live snapshots, in the Rover or out), not their home, the line-up or the save's spot.
+- 2026-12-11: E anywhere beside the parked Rover walks you in; E never takes its wheel (F does).
+- 2026-12-11: first person in the Rover hides crewmates within 1.6 m of the lens; on foot, a crewmate within 2 m of the camera and nearer to it than you is hidden that frame (stepping out of the Rover with the whole crew). Considered: pitching the exit camera up (it rose above the awning and showed its roof).
+- 2026-12-11: stars set by the debug cheat pay no getaway bonus.
+- 2026-12-11: a curfew cop stopping a car walks up beside its cab, a step back, on his own side; while that stop is live (the pull-over grace too) a car hitting him is no crime and he jumps clear. Driving off is still the pull-over warning, then the two-star run.
+- 2026-12-11: Rover keys answer on the frame you press them. Door in/out is predicted on the client (the host still decides: its rv_door confirms or corrects, no answer in 1.5 s undoes it); taking or leaving the wheel needs the host to seat you, so the screen dips at once and the new view arrives under the fade. Considered: predicting the wheel too (it means faking the car's driver in the mirrored state; a stale snapshot would flip it back).
+- 2026-12-11: at the Rover's wheel E and F both stand you up and the prompt shows E; rolling, the van brakes itself to a stop first ("Stop and stand up"), since the host still refuses a stand-up above 2 m/s. The first-person eye in the cabin is capped under the roof (and the over-cab bunk), in the van's body frame.
+
 ## 0030 Q6 playtest fixes (ticket Z14)
 - 2026-12-11: a story mission never waits for something the crew already did before it started: whatever can't simply be done again is polled from the room's state (a dealer hired, the stash raided today, the debt already at $0, a home, lab gear, a mixed recipe, the cauldron), with one test per case.
 - 2026-12-11: street selling keeps the cop veto (any cop or soldier within 25 m), but it is said: the calm ones name the officer, the Offer prompt adds "(cop nearby: no sale)". A building door no longer turns Offer into "Talk to" when you're looking at the stranger.

@@ -160,6 +160,31 @@ test("with someone at the Rover's wheel, a late joiner and a reconnecting rider 
   assert.equal(s.pl(d).aboard, null, "Dee wasn't: she reappears where she was");
 });
 
+test("Z15: after a host move everyone is back on their own spot: on the street stays out, a rider is back in the cabin", () => {
+  const s = setup();
+  const [a, b, c, d] = ["Ann", "Ben", "Cat", "Dan"].map((n) => s.join(n));
+  s.mod<EconomyModule>("economy").phase = "playing";
+  const rv = s.mod<{ rv(): { x: number; z: number; driver: string | null } }>("cars").rv();
+  Object.assign(s.pl(b), { x: rv.x + 3, z: rv.z + 4 }); // Ben drove earlier, then stepped out onto the street by the van
+  Object.assign(s.pl(d), { x: rv.x - 200, z: rv.z + 40 });
+  s.mod<{ board(p: Player, at: { x: number; z: number; ry: number }): void }>("lobby").board(s.pl(c), { x: -0.45, z: 1.95, ry: 0 });
+  const saved = s.room.save(), at = { [a]: [rv.x + 1, rv.z - 6, 0], [b]: [rv.x + 3, rv.z + 4, 0], [c]: [-0.45, 1.95, 1], [d]: [rv.x - 200, rv.z + 40, 0] };
+  for (const [fresh, label] of [[true, "fresh"], [false, "a days-old save"]] as const) {
+    const n = setup();
+    n.room.restoreRun({ ...saved, crew: { at, t: fresh ? n.now() : n.now() - 3 * 86_400_000 } });
+    const ids = ["Cat", "Ben", "Dan"].map((nm) => n.join(nm)); // Cat's browser hosts now; Ann (the old host) is gone
+    n.advance(200);
+    assert.deepEqual(ids, [c, b, d], "same ids");
+    const nrv = n.mod<{ rv(): { x: number; z: number } }>("cars").rv();
+    if (fresh) {
+      assert.ok(n.pl(c).aboard && Math.hypot(n.pl(c).aboard!.x + 0.45, n.pl(c).aboard!.z - 1.95) < 0.01, `Cat back in her cabin spot ${JSON.stringify(n.pl(c).aboard)}`);
+      assert.equal(n.pl(b).aboard, null, "Ben was on the street: not put in the van");
+      assert.ok(Math.hypot(n.pl(b).x - (rv.x + 3), n.pl(b).z - (rv.z + 4)) < 0.01, `Ben on his spot ${n.pl(b).x},${n.pl(b).z}`);
+      assert.ok(Math.hypot(n.pl(d).x - (rv.x - 200), n.pl(d).z - (rv.z + 40)) < 0.01, "Dan on his spot across town");
+    } else assert.ok(!n.pl(c).aboard && Math.hypot(n.pl(b).x - nrv.x, n.pl(b).z - nrv.z) < 15, `${label}: the usual line-up`);
+  }
+});
+
 test("the only rider in the Rover drops: out of the van, not left frozen aboard", () => {
   const s = setup();
   const a = s.join("Ann"), b = s.join("Ben");

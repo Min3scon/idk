@@ -151,6 +151,7 @@ interface Heat {
   stars: number; heat: number; x: number; z: number; seenAt: number; outfit: string; car: string; seen: boolean; searching: boolean; arrest: number;
   /** search progress (ms, faster when changed, hiding or out of the circle) and its pace */ prog: number; sent: string; hide: string; barkAt: number;
   /** a serious crime: the police may shoot */ lethal: boolean;
+  /** stars set by the debug cheat (Z15): losing them pays no getaway bonus */ debug: boolean;
   /** ms a searching cop has had you in view (reaction time) */ seeMs: number;
   /** where they were last tick and their velocity (m/s, smoothed): the cut-off cop heads where you're going */ lx: number; lz: number; vx: number; vz: number;
   /** taser: the cop aiming, when the shot goes off, and no new try before `rest` */ aim: string; fireAt: number; rest: number;
@@ -227,13 +228,14 @@ export class WantedModule implements RoomModule {
   alarm(c: Crime) { this.report(c, 1); }
   stars(pid: string) { return this.heat.get(pid)?.stars ?? 0; }
   searching(pid: string) { return this.heat.get(pid)?.searching ?? false; }
-  /** Set stars (debug); the police know where you are and what you look like. */
-  set(pid: string, n: number) {
+  /** Set stars (debug cheat, or the story: the vault); the police know where you are and what you look like. */
+  set(pid: string, n: number, debug = false) {
     const p = this.api.player(pid);
     if (!p) return;
     const h = this.of(pid);
     h.heat = n * 100;
     h.lethal = n >= 4; // debug stars: 4+ counts as violent
+    if (debug) h.debug = true;
     this.spot(p, h);
     this.setStars(p, h, n);
   }
@@ -245,7 +247,7 @@ export class WantedModule implements RoomModule {
   handle(p: Player, m: ClientMsg): boolean {
     if (m.t !== "debug_stars") return false;
     if (!COMBAT_DEBUG.on || p.id !== this.api.hostId()) this.api.error(p.id, "Behave.");
-    else if (num(m.n)) this.set(p.id, clamp(Math.round(m.n), 0, MAX_STARS));
+    else if (num(m.n)) this.set(p.id, clamp(Math.round(m.n), 0, MAX_STARS), true);
     return true;
   }
 
@@ -304,7 +306,7 @@ export class WantedModule implements RoomModule {
 
   private of(pid: string): Heat {
     let h = this.heat.get(pid);
-    if (!h) this.heat.set(pid, (h = { stars: 0, heat: 0, x: 0, z: 0, seenAt: 0, outfit: "", car: "", seen: false, searching: false, arrest: 0, prog: 0, sent: "", hide: "", barkAt: 0, lethal: false, seeMs: 0, lx: NaN, lz: 0, vx: 0, vz: 0, aim: "", fireAt: 0, rest: 0, cuffing: false }));
+    if (!h) this.heat.set(pid, (h = { stars: 0, heat: 0, x: 0, z: 0, seenAt: 0, outfit: "", car: "", seen: false, searching: false, arrest: 0, prog: 0, sent: "", hide: "", barkAt: 0, lethal: false, debug: false, seeMs: 0, lx: NaN, lz: 0, vx: 0, vz: 0, aim: "", fireAt: 0, rest: 0, cuffing: false }));
     return h;
   }
 
@@ -329,7 +331,7 @@ export class WantedModule implements RoomModule {
   private setStars(p: Player, h: Heat, n: number) {
     const searching = n > 0 && h.searching;
     if (n === h.stars && searching === h.searching) return;
-    if (n === 0) { h.heat = 0; h.arrest = 0; h.lethal = false; h.seeMs = 0; h.aim = ""; h.cuffing = false; }
+    if (n === 0) { h.heat = 0; h.arrest = 0; h.lethal = false; h.debug = false; h.seeMs = 0; h.aim = ""; h.cuffing = false; }
     if (n > h.stars) this.bark(p, h, "dispatch", false, n);
     h.stars = n; h.searching = searching;
     this.api.send(null, { t: "wanted", id: p.id, stars: n, searching });
@@ -420,7 +422,7 @@ export class WantedModule implements RoomModule {
 
   /** Out of sight long enough: they give up. */
   private escape(p: Player, h: Heat) {
-    const stars = h.stars, bonus = escapeBonus(stars);
+    const stars = h.stars, bonus = h.debug ? 0 : escapeBonus(stars); // cheat stars pay nothing (Z15, Q7)
     this.bark(p, h, "escaped");
     this.setStars(p, h, 0);
     if (bonus) this.api.give(p.id, bonus, `Getaway bonus: lost a ${stars}-star chase`); // the win card shows this (Q4 #8: a bare "+$900")
