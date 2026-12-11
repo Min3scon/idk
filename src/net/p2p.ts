@@ -59,6 +59,9 @@ export interface P2PTiming {
   pingMs: number;
   /** ...and drops a channel that has been silent this long (see keepAlive). */
   deadMs: number;
+  /** A client whose host has been silent this long asks the matchmaking server if the host is still there: a crashed
+   *  tab's id is gone at once, so the crew takes over in seconds instead of waiting deadMs (Z15). */
+  quietMs: number;
 }
 const DEFAULT_TIMING: P2PTiming = {
   connectTimeoutMs: CONNECT_TIMEOUT_MS,
@@ -69,6 +72,7 @@ const DEFAULT_TIMING: P2PTiming = {
   saveMs: 1000,
   pingMs: 2000,
   deadMs: 20_000, // slow school laptops can stall ~10 s on load; a closed tab still leaves at once (bye)
+  quietMs: 4000,
 };
 
 /** The bits of Storage we use (sessionStorage in browsers; injectable for tests). */
@@ -148,9 +152,10 @@ const isCtl = (d: unknown, c: { t: string }) => !!d && typeof d === "object" && 
 /** PeerJS often never fires "close" when the far tab closes or crashes, so the host kept a ghost player holding a
  *  slot for good. Both ends ping every pingMs and close a channel that stays silent for deadMs (the host frees the
  *  slot; a client looks for the room again, which elects a new host). A closing page sends "bye" so the far end
- *  doesn't have to wait. Pings and byes never reach the room. */
-export function keepAlive(c: P2PConn, pingMs: number, deadMs: number): P2PConn {
-  let seen = Date.now(), ticked = seen;
+ *  doesn't have to wait. Pings and byes never reach the room. quiet: silent for quiet.ms, ask quiet.gone() whether the
+ *  far end is gone for good (a crashed host's id is free again): if so, close now rather than after deadMs. */
+export function keepAlive(c: P2PConn, pingMs: number, deadMs: number, quiet?: { ms: number; gone: () => Promise<boolean> }): P2PConn {
+  let seen = Date.now(), ticked = seen, asking = false;
   const cbs: ((d: unknown) => void)[] = [];
   const bye = () => c.send(BYE);
   const iv = setInterval(() => {
@@ -158,8 +163,11 @@ export function keepAlive(c: P2PConn, pingMs: number, deadMs: number): P2PConn {
     // Our own tab was stalled (busy main thread, throttled timers): don't blame the far end for that silence.
     if (now - ticked > pingMs * 2) seen = now;
     ticked = now;
-    if (now - seen > deadMs) c.close();
-    else c.send(PING);
+    if (now - seen > deadMs) return c.close();
+    c.send(PING);
+    if (!quiet || asking || now - seen < quiet.ms) return;
+    asking = true;
+    quiet.gone().then((gone) => { asking = false; if (gone && Date.now() - seen >= quiet.ms) c.close(); }, () => { asking = false; });
   }, pingMs);
   (iv as unknown as { unref?(): void }).unref?.(); // Node (tests): don't keep the process alive
   globalThis.addEventListener?.("pagehide", bye);
@@ -547,6 +555,9 @@ export async function connectP2P(
     else early.push(c);
   };
 
+  /** Is the room's id free (its host's tab crashed or closed)? A hung or slow host still holds it (connect times out). */
+  const hostGone = () => transport.connect(peerId).then((c) => (c.close(), false), (e: Error) => /isn't there/.test(e.message));
+
   /** Try once to join whoever holds the id. "full" etc. come back as { error }. */
   const tryJoin = () =>
     new Promise<"joined" | "none" | { error: string }>((resolve) => {
@@ -563,7 +574,7 @@ export async function connectP2P(
       transport.connect(peerId).then(
         (raw) => {
           if (done) return raw.close();
-          const ch = keepAlive(raw, tm.pingMs, tm.deadMs);
+          const ch = keepAlive(raw, tm.pingMs, tm.deadMs, { ms: tm.quietMs, gone: hostGone });
           c = ch;
           let welcomed = false;
           let closed = false;
