@@ -50,8 +50,8 @@ export const SYSTEMS: System[] = [
   pickupsSystem,
   potionsSystem,
   interactSystem,
-  curfewSystem, // H2: HUD curfew tag + stop banner
   homesSystem, // before interiors: the FOR SALE sign takes E at a door that's for sale
+  curfewSystem, // H2: HUD curfew tag + stop banner; after homes (it clears interactHooks.first): E bribes a curfew cop
   robbingSystem, // after homes (it clears interactHooks.first each frame): "Pickpocket" / "Search pockets" take it when free
   crewSystem, // CO1: after robbing (it clears interactHooks.first), before story: "Help Ben up" takes E first; pings, emote wheel
   storySystem, // ST1: after homes and robbing (it offers E through interactHooks.first when they don't), the goal panel, scenes

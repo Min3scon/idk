@@ -150,7 +150,7 @@ test("changed clothes: cops only re-acquire within 10 m (not 40), and the search
   assert.equal(s.wanted.stars(s.b), 2);
 });
 
-test("busted at 1-2 stars: a cop at arm's length shouts, then cuffs you after 2.5 s (30% of cash, potions taken, side by side on the station steps); wasted clears stars too", () => {
+test("busted at 1-2 stars: a cop at arm's length shouts, then cuffs you after 2.5 s (10% of cash a star, potions taken, side by side on the station steps); wasted clears stars too", () => {
   const s = setup();
   s.players.get(s.a)!.cash = 1000;
   s.wanted.set(s.a, 1);
@@ -168,10 +168,10 @@ test("busted at 1-2 stars: a cop at arm's length shouts, then cuffs you after 2.
   s.advance(800);
   const ann = s.players.get(s.a)!, station = PLACES.find((p) => p.kind === "police" && Math.hypot(p.door.x - ann.x, p.door.z - ann.z) < 12);
   assert.equal(s.wanted.stars(s.a), 0);
-  assert.equal(ann.cash, 700);
+  assert.equal(ann.cash, 900, "1 star: a 10% fine (Q4 8)");
   assert.ok(station, "on the steps of a police station");
   const b = s.of("busted").find((m) => m.id === s.a)!;
-  assert.ok(b && b.fine === 300 && b.took === "3 potions", `fine and contraband on the card (${b?.fine}, ${b?.took})`);
+  assert.ok(b && b.fine === 100 && b.took === "3 potions", `fine and contraband on the card (${b?.fine}, ${b?.took})`);
   assert.equal(inv.count(s.a, "potion"), 0); assert.ok(inv.has(s.a, "pistol"), "weapons stay");
   // a second busted player stands next to her, not in her
   s.wanted.set(s.b, 1); s.put(s.b, 0, -512);

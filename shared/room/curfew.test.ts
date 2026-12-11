@@ -49,12 +49,32 @@ test("at 23:00 a patrol stops you outside: questions, a pat-down, then a warning
   assert.equal(s.ben.p.cash, 150);
 });
 
-test("potions or a weapon found in a curfew search = a star", () => {
+test("potions found in a curfew search: a choice, not an arrest: stay put = fine + they keep them, E = bribe, run = stars (Q4 #8)", () => {
+  const potion = { name: "Burp", base: "fizz", effects: [], value: 30 } as const;
   const s = night(1);
-  s.inv.add(s.ben.id, "potion", 2, { name: "Burp", base: "fizz", effects: [], value: 30 });
-  s.advance(25_000);
+  s.inv.add(s.ben.id, "potion", 2, { ...potion, effects: [] });
+  s.advance(20_000);
+  assert.equal(s.msgs().at(-1)?.ev, "deal");
+  assert.match(s.msgs().at(-1)!.text, /\$90 fine.*\$130/);
+  assert.equal(s.wanted.stars(s.ben.id), 0, "no instant star");
+  s.advance(8000);
   assert.equal(s.msgs().at(-1)?.ev, "done");
-  assert.equal(s.wanted.stars(s.ben.id), 1);
+  assert.deepEqual([s.ben.p.cash, s.inv.count(s.ben.id, "potion"), s.wanted.stars(s.ben.id)], [110, 0, 0], "fined $90, potions kept by the cop");
+  const b = night(1);
+  b.inv.add(b.ben.id, "potion", 2, { ...potion, effects: [] });
+  b.advance(20_000);
+  b.room.handle(b.ben.id, { t: "curfew_bribe" });
+  assert.deepEqual([b.ben.p.cash, b.inv.count(b.ben.id, "potion"), b.wanted.stars(b.ben.id)], [70, 2, 0], "bribed: keeps them");
+  assert.equal(b.msgs().at(-1)?.ev, "done");
+  const r = night(1);
+  r.inv.add(r.ben.id, "potion", 2, { ...potion, effects: [] });
+  r.advance(20_000);
+  r.ben.p.x += 15;
+  r.advance(1000);
+  assert.equal(r.wanted.stars(r.ben.id), 2, "ran from the deal");
+});
+
+test("a weapon found in a curfew search = a star", () => {
   const w = night(1);
   w.inv.add(w.ben.id, "bat", 1);
   w.advance(25_000);
@@ -69,6 +89,29 @@ test("running from a curfew stop = two stars", () => {
   s.advance(1000);
   assert.equal(s.msgs().at(-1)?.ev, "run");
   assert.equal(s.wanted.stars(s.ben.id), 2);
+});
+
+test("cars: nobody's stopped in a car; stopped on foot, then driving off gets a pull-over warning first (Q4 #8)", () => {
+  const c = night(23);
+  c.ben.p.inCar = "c1";
+  c.advance(25_000);
+  assert.deepEqual(c.msgs(), [], "driving at night is fine");
+  const s = night(23);
+  for (let i = 0; i < 300 && !s.msgs().length; i++) s.advance(100);
+  s.ben.p.inCar = "c1";
+  for (let i = 0; i < 10; i++) { s.ben.p.x += 3; s.advance(200); }
+  assert.match(s.msgs().at(-1)!.text, /stop the car/);
+  assert.equal(s.wanted.stars(s.ben.id), 0, "a warning, not stars");
+  s.advance(1000); // stopped in time
+  assert.match(s.msgs().at(-1)!.text, /pulled over/);
+  s.advance(15_000);
+  assert.equal(s.wanted.stars(s.ben.id), 0);
+  const r = night(23);
+  for (let i = 0; i < 300 && !r.msgs().length; i++) r.advance(100);
+  r.ben.p.inCar = "c1";
+  for (let i = 0; i < 40; i++) { r.ben.p.x += 3; r.advance(200); }
+  assert.equal(r.msgs().at(-1)?.ev, "run");
+  assert.equal(r.wanted.stars(r.ben.id), 2, "drove off anyway");
 });
 
 test("indoors (your home or any building) and in the daytime, nobody stops you", () => {
@@ -93,5 +136,5 @@ test("lots of potions in public near a cop: a stop and a pat-down first (never a
   assert.equal(s.wanted.stars(s.ben.id), 0, "stopped first, not starred");
   assert.equal(s.curfew.status(s.ben.id).stop, "ask");
   s.advance(6000);
-  assert.equal(s.wanted.stars(s.ben.id), 1, "the pat-down finds them");
+  assert.equal(s.curfew.status(s.ben.id).stop, "deal", "the pat-down finds them: fine, bribe or run (Q4 #8)");
 });

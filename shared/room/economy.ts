@@ -54,6 +54,10 @@ export const MAX_HEAT = 3;
 /** wasted(): share of cash dropped as a pickup; busted(): share of cash lost. */
 export const WASTED_DROP = 0.1;
 export const BUSTED_LOSS = 0.3;
+/** The arrest fine: 10% of the cash on you per star, at most BUSTED_LOSS (Q4 #8: a 1-star curfew bust took 30%). */
+export const bustFine = (cash: number, stars: number) => Math.floor(cash * Math.min(BUSTED_LOSS, 0.1 * Math.max(1, stars)));
+/** Sal's collection never takes a player's last $100 (Q4 #8: busted, then collected down to $10). */
+export const COLLECT_KEEP = 100;
 export const PICKUP_MS = 60_000;
 export const PICKUP_RANGE = 2.5;
 const PICKUP_VIEW = 120;
@@ -215,10 +219,10 @@ export class EconomyModule implements RoomModule {
     this.pickups.set(id, { id, x, z, amount: Math.floor(amount), until: this.api.now() + PICKUP_MS });
   }
 
-  /** Arrested: lose BUSTED_LOSS of the cash on you (the bank is safe); returns the fine. */
-  busted(pid: string): number {
+  /** Arrested with `stars`: the fine from the cash on you (the bank is safe); returns it. */
+  busted(pid: string, stars: number): number {
     const p = this.api.player(pid);
-    const n = p ? Math.floor(p.cash * BUSTED_LOSS) : 0;
+    const n = p ? bustFine(p.cash, stars) : 0;
     if (!p || !n) return 0;
     p.cash -= n;
     this.changed(p, -n, "busted");
@@ -375,15 +379,16 @@ export class EconomyModule implements RoomModule {
     let left = due - fromBank;
     this.crewBank -= fromBank;
     if (fromBank) this.moved("Sal", "shark", fromBank, false); // the summary line below says it
-    let payers = crew.filter((q) => q.cash > 0);
+    const spare = (q: Player) => q.cash - COLLECT_KEEP;
+    let payers = crew.filter((q) => spare(q) > 0);
     while (left > 0 && payers.length) {
       const share = Math.ceil(left / payers.length);
       for (const q of payers) {
-        const n = Math.min(share, q.cash, left);
+        const n = Math.min(share, spare(q), left);
         q.cash -= n;
         left -= n;
       }
-      payers = payers.filter((q) => q.cash > 0);
+      payers = payers.filter((q) => spare(q) > 0);
     }
     const fee = Math.ceil(left * LATE_FEE);
     this.debt += fee - (due - left);

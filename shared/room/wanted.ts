@@ -413,7 +413,7 @@ export class WantedModule implements RoomModule {
     const stars = h.stars, bonus = escapeBonus(stars);
     this.bark(p, h, "escaped");
     this.setStars(p, h, 0);
-    if (bonus) this.api.give(p.id, bonus, "getaway");
+    if (bonus) this.api.give(p.id, bonus, `Getaway bonus: lost a ${stars}-star chase`); // the win card shows this (Q4 #8: a bare "+$900")
     this.api.send(null, { t: "escaped", id: p.id, stars, bonus });
     this.api.send(null, { t: "feed", text: `${p.name} lost the cops!`, kind: "info" });
   }
@@ -454,7 +454,7 @@ export class WantedModule implements RoomModule {
     h.arrest = cuffing ? h.arrest + dt * 1000 : 0;
     if (h.arrest < (stunned ? STUNNED_ARREST_MS : ARREST_MS)) return;
     // Busted: a fine from the cash on you, contraband taken, and you're let out on the steps of the nearest station.
-    const fine = this.api.mod<EconomyModule>("economy")?.busted(p.id) ?? 0, took = this.confiscate(p.id);
+    const fine = this.api.mod<EconomyModule>("economy")?.busted(p.id, h.stars) ?? 0, took = this.confiscate(p.id);
     this.api.mod<CombatModule>("combat")?.standUp(p.id); // cuffed where you lay: no hospital
     let st = STATIONS[0];
     for (const t of STATIONS) if (Math.hypot(t.x - p.x, t.z - p.z) < Math.hypot(st.x - p.x, st.z - p.z)) st = t;

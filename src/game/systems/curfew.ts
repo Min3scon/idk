@@ -6,10 +6,14 @@ import { timeOfDay } from "../../../shared/room/clock";
 import { playSound } from "../../ui/sounds";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
+import { interactHooks } from "./interact";
+import { DEAL_MS } from "../../../shared/curfew";
 
 let ctx: GameCtx;
 let tag: HTMLElement | null = null, banner: HTMLElement;
 let shown: CurfewPhase = "off", hideAt = 0, next = 0;
+/** A potion deal at a curfew stop (Q4 #8): E slips the cop the bribe until dealUntil. */
+let dealUntil = 0, deal = "";
 
 export const curfewSystem: System = {
   name: "curfew",
@@ -21,6 +25,7 @@ export const curfewSystem: System = {
   },
   update(_dt, now) {
     if (hideAt && now > hideAt) { banner.style.display = "none"; hideAt = 0; }
+    if (performance.now() < dealUntil && !interactHooks.first) interactHooks.first = { label: deal, use: () => { ctx.net.send({ t: "curfew_bribe" }); dealUntil = 0; } };
     if (now < next || !ctx.net?.state.clock) return;
     next = now + 500;
     const t = timeOfDay(ctx.net.state.clock, ctx.net.serverNow()), phase = curfew(t.hour + t.minute / 60);
@@ -41,11 +46,13 @@ export const curfewSystem: System = {
   },
   onMessage(m) {
     if (m.t !== "curfew") return;
+    dealUntil = m.ev === "deal" ? performance.now() + DEAL_MS : 0;
+    deal = `Slip ${m.cop ?? "the cop"} $${m.bribe ?? 0}`;
     banner.textContent = m.ev === "stop" ? `STOPPED! ${m.text}` : m.text;
     banner.style.display = "";
-    banner.style.background = m.ev === "run" ? "#ff8fb8" : m.ev === "stop" || m.ev === "search" ? "#ffe9a8" : "#fff1d6";
+    banner.style.background = m.ev === "run" ? "#ff8fb8" : m.ev === "stop" || m.ev === "search" || m.ev === "deal" ? "#ffe9a8" : "#fff1d6";
     // a stop stays up until the search ends (or 12 s); the outcome shows for 5 s
-    hideAt = performance.now() + (m.ev === "stop" || m.ev === "search" ? 12_000 : 5000);
+    hideAt = performance.now() + (m.ev === "stop" || m.ev === "search" ? 12_000 : m.ev === "deal" ? DEAL_MS : 5000);
     playSound(m.ev === "run" ? "whoosh" : "click");
   },
 };
