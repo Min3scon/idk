@@ -47,6 +47,8 @@ test("the casino fills with NPC gamblers who bet from their own bankroll within 
   assert.equal(all.filter((g) => g.role === "waiter").length, 2);
   assert.equal(s.npcsAt("hl-bj").length, 0, "the high-limit room is shut in chapter 1");
   for (const g of sat) assert.equal(s.table(g.table!).npcs?.[g.id], g.name);
+  const unique = () => { const names = s.tables().gamblers.list().map((g) => g.name); assert.equal(new Set(names).size, names.length, `one name each (Q4 #17): ${names}`); };
+  unique();
   const cash = s.p(s.ids[0]).cash;
   const stakes: number[] = [];
   for (const x of s.sent) if (x.msg.t === "table") for (const b of (x.msg.table as { bets?: { amount: number }[] }).bets ?? []) stakes.push(b.amount);
@@ -58,6 +60,7 @@ test("the casino fills with NPC gamblers who bet from their own bankroll within 
     if (tb.kind === "poker") for (const seat of tb.seats) if (seat.ante) stakes.push(seat.ante);
   }
   assert.ok(stakes.length > 10, `bets ${stakes.length}`);
+  unique();
   assert.ok(stakes.every((a) => a >= 10 && a <= 25), `chapter 1 limit: ${[...new Set(stakes)]}`);
   assert.equal(s.p(s.ids[0]).cash, cash, "NPC bets never touch the crew's cash");
   assert.ok(!s.sent.some((x) => x.msg.t === "feed" && s.tables().gamblers.list().some((g) => (x.msg as { text: string }).text.includes(g.name))), "NPC wins stay off the feed");
