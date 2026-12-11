@@ -16,6 +16,7 @@ import { SNEAK_SPEED, sneaking } from "./robbing";
 import { driverPose } from "../../vehicles/driver-pose";
 import { cabinPose, cabinWalk, drawAboard, roverAboard, roverSitting, roverSolids, syncRover } from "./rover";
 import { doAct } from "./acts";
+import { crewPush } from "../crowd";
 
 let ctx: GameCtx;
 let moveTimer = 0;
@@ -26,6 +27,7 @@ const playerById = new Map<string, PlayerPublic>();
 /** NPCs and nearby street traffic I bump into; the objects are reused frame to frame. */
 const solidPool: Solid[] = [];
 const solids: Solid[] = [];
+const push = { x: 0, z: 0 };
 
 function addSolid(x: number, z: number, r: number) {
   const s = solidPool[solids.length] ?? (solidPool[solids.length] = { x: 0, z: 0, r: 0 });
@@ -90,6 +92,14 @@ export const playersSystem: System = {
       me.setExtraSolids(solids);
       if ((input.takeJump() || (input.enabled && input.pressed("jump"))) && !ctx.knockedOut()) me.jump();
       if (me.takeVault()) doAct("vault");
+      // Crewmates on one spot (a door, the precinct steps) ease apart instead of merging (Q4 #9); walls win next frame.
+      if (!ctx.knockedOut() && !ctx.carriedBy() && net.state) for (const p of net.state.players) {
+        const r = p.id !== net.myId && p.connected && !p.inCar && !p.seat && !p.carriedBy ? ctx.remotes.get(p.id) : undefined;
+        if (!r || r.buf[r.buf.length - 1]?.[4]) continue; // riding in the Rover: the van's walls keep us apart
+        const o = r.avatar.root.position;
+        crewPush(me.x, me.z, o.x, o.z, net.myId < p.id, dt, push);
+        me.x += push.x; me.z += push.z;
+      }
     } else if (ctx.mode === "seated") me.speed = 0;
 
     if (now > ctx.reactUntil) {

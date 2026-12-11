@@ -141,7 +141,8 @@ export class LobbyModule implements RoomModule {
     if (!p.aboard || cabinAction(p.aboard.x, p.aboard.z) !== "exit") return;
     const speed = Math.abs(rv.speed);
     this.leaveCabin(p);
-    const out = besideDoor(rv);
+    let out = besideDoor(rv);
+    for (let k = 1; k < 6 && [...this.api.players()].some((q) => q !== p && !q.aboard && Math.hypot(q.x - out.x, q.z - out.z) < 0.8); k++) out = besideDoor(rv, k);
     Object.assign(p, { x: out.x, z: out.z, ry: rv.ry - Math.PI / 2, lastMoveAt: this.api.now(), anim: "idle" });
     this.api.send(null, { t: "rv_door", id: p.id, in: false, x: quant(p.x), z: quant(p.z), ry: quant(p.ry), ...(speed > RV_TUMBLE_SPEED ? { tumble: quant(speed) } : {}) });
   }

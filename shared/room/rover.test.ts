@@ -407,3 +407,17 @@ test("reload: a wrecked Rover stays a wreck where it burned; junk save data is i
   assert.ok(cars.length < 30 && cars.length > 0, "capped at the lot size");
   assert.ok(cars.every((c) => c.color === carSpec("putt")!.colors[0] && c.x <= TOWN_BOUNDS.maxX && c.hp === undefined), "color, bounds and hp validated");
 });
+
+test("a crew stepping out of the Rover together lands side by side, not on one point (Q4 #9)", () => {
+  const s = setup();
+  const ids = ["A", "B", "C", "D"].map((n) => s.room.join("s" + n, join(n))!);
+  s.started(ids);
+  const door = besideDoor(s.rv());
+  for (const id of ids) { s.place(id, door.x, door.z); s.room.handle(id, { t: "rv_door", in: true }); }
+  assert.ok(ids.every((id) => s.aboard(id)), "all aboard");
+  s.advance(1000);
+  for (const id of ids) { s.room.handle(id, { t: "rv_move", x: RV_IN.x, z: RV_IN.z, ry: -Math.PI / 2, anim: "walk" }); s.room.handle(id, { t: "rv_door", in: false }); }
+  const at = ids.map((id) => s.me(id));
+  for (const p of at) assert.ok(clearOfRv(s.rv(), p.x, p.z), "clear of the van");
+  for (let i = 0; i < at.length; i++) for (let j = i + 1; j < at.length; j++) assert.ok(Math.hypot(at[i].x - at[j].x, at[i].z - at[j].z) >= 0.8, `${i} and ${j} apart`);
+});

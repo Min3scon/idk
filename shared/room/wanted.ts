@@ -134,7 +134,7 @@ export function bustedSpot(st: { x: number; z: number; ox: number; oz: number },
     const x = st.x + st.ox * (out + t) - st.oz * side, z = st.z + st.oz * (out + t) + st.ox * side;
     if (!townBlocked(x, z, 0.5)) return { x, z, ry: Math.atan2(st.ox, st.oz) };
   }
-  return { x: st.x + st.ox * out, z: st.z + st.oz * out, ry: Math.atan2(st.ox, st.oz) };
+  return { x: st.x + st.ox * out - st.oz * side, z: st.z + st.oz * out + st.ox * side, ry: Math.atan2(st.ox, st.oz) }; // side by side even here (Q4 #9)
 }
 const SPOT = { x: 0, z: 0 };
 const wrap = (a: number) => ((a + Math.PI * 3) % (Math.PI * 2)) - Math.PI;

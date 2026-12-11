@@ -34,8 +34,9 @@ export function lobbySpot(rv: RvPose, slot: number): { x: number; z: number } {
   return toWorld(rv, -2.7 - (i % 2) * 0.5, 0.5 - i * 0.95);
 }
 
-/** Just outside the side door, under the awning (late joiners, stepping out). */
-export const besideDoor = (rv: RvPose) => toWorld(rv, OUTSIDE.x, OUTSIDE.z);
+/** Just outside the side door, under the awning (late joiners, stepping out); k > 0: the k-th spot round it, so a
+ *  crew stepping out together doesn't land on one point (Q4 #9). */
+export const besideDoor = (rv: RvPose, k = 0) => toWorld(rv, OUTSIDE.x - (k > 2 ? 0.9 : 0), OUTSIDE.z + [0, 0.9, -0.9][k % 3]);
 /** Where you stand to take the wheel. */
 export const driverDoor = (rv: RvPose) => toWorld(rv, DRIVER_DOOR.x, DRIVER_DOOR.z);
 
