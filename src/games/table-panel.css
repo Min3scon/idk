@@ -138,3 +138,17 @@
   .tp-grid { grid-template-rows: repeat(3, 34px); } .tp-cell { min-height: 32px; font-size: 14px; } .tp-zero { width: 36px; }
   .tp-resultbox { min-height: 48px; } .tp-result { width: 46px; height: 46px; font-size: 20px; }
 }
+
+/* 640x360: everything above the fold (Q5 #13, Z18: your seat, chips and Deal me in were 100-280 px below it) */
+@media (max-height: 420px) {
+  .tp-panel { max-height: calc(100vh - 12px); bottom: 6px; }
+  .tp-seats { grid-template-columns: repeat(5, 1fr); }
+  .tp-seat { min-height: 52px; padding: 2px 4px; }
+  .tp-hand { min-height: 42px; } .tp-card { width: 28px; height: 40px; } .tp-rank, .tp-suit { font-size: 13px; }
+  .tp-chip { width: 32px; height: 32px; font-size: 11px; }
+  .tp-btn { min-height: 30px; } .tp-btn.tp-big { min-height: 32px; font-size: 15px; }
+  .tp-row { margin-top: 3px; } .tp-dealer { padding: 2px; }
+  .tp-seat .tp-hand { min-height: 28px; } .tp-seat-name { font-size: 12px; margin-bottom: 0; } .tp-seat-foot { margin-top: 0; }
+  .tp-head { gap: 6px; } .tp-title { flex-wrap: nowrap; gap: 6px; } .tp-game { font-size: 16px; } .tp-phase { font-size: 10px; padding: 1px 5px; white-space: nowrap; } .tp-wallet { font-size: 13px; }
+  .tp-timer { min-width: 0; } .tp-timer-text { font-size: 15px; } .tp-head-btns .tp-btn { padding: 0 8px; font-size: 12px; }
+}
