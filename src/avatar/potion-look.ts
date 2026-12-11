@@ -7,7 +7,7 @@
 import { CanvasTexture, CircleGeometry, Mesh, MeshBasicMaterial, SphereGeometry, type BufferGeometry, type Group, type Material, type Mesh as M, type Object3D, type SkinnedMesh } from "three";
 import { toon } from "../world/materials";
 import { P } from "./poses";
-import { jumble } from "../../shared/potions";
+import { jumble, sideEffects, type EffectId, type SideId } from "../../shared/potions";
 
 export type PotionEyes = "red" | "spiral" | "glow";
 export interface PotionLook {
@@ -39,6 +39,29 @@ export interface PotionLook {
   /** Software / low tier: skip the extra meshes (sweat drops); the pose offsets stay (they're free). */
   cheap?: boolean;
 }
+
+/** How a brew shows on whoever drank it: red eyes unless an effect has its own, each effect's goofy look, and (EMP2) its
+ *  side effects, bigger the stronger it is (s 1..5). mine = my own avatar (my bounces are real jumps). */
+export function lookFor(fx: readonly EffectId[], mine: boolean, s = 1, side: readonly SideId[] = sideEffects(s, fx), cheap = false): PotionLook {
+  const has = (e: EffectId) => fx.includes(e), on = (id: SideId) => (side.includes(id) ? 0.4 + 0.12 * s : 0);
+  const brute = side.includes("brute");
+  return {
+    eyes: brute ? "red" : has("glowing") ? "glow" : has("giggly") || has("floaty") || has("moonwalk") || has("squeaky") ? "spiral" : "red",
+    head: has("squeaky") ? 0.7 : has("toast") ? 1.35 : 1,
+    tint: has("glowing") ? 0xfff0a0 : has("cold_feet") ? 0x9fd8ff : has("dragon") ? 0xff9a8a : has("grumpy") ? 0xb8d08a : null,
+    rainbow: has("rainbow"),
+    float: has("floaty") && !brute ? 0.45 : 0, // a brute keeps its knuckles on the ground
+    bounce: has("bouncy") && !mine && !brute ? 0.45 : 0,
+    wobble: (has("giggly") || has("hiccups") ? 0.16 : 0.07) * (side.includes("noodle") ? 1.5 : 1),
+    shiver: has("cold_feet") ? 0.03 : 0,
+    moon: has("moonwalk"),
+    sweat: on("sweat"), twitch: on("twitch"), shake: on("shaky"), jitter: on("jitters") * (brute ? 0.4 : 1), dizzy: on("dizzy"), stumble: on("noodle"),
+    brute: brute ? 1 : 0, jumble: side.includes("jumble"), cheap,
+  };
+}
+/** The crash after a strength 3+ potion (big = the brute's) and the headache after passing out. */
+export const crashLook = (big: boolean, cheap = false): PotionLook => ({ eyes: null, head: 1, tint: null, rainbow: false, float: 0, bounce: 0, wobble: big ? 0.09 : 0.05, shiver: 0, moon: false, droop: big ? 1 : 0.7, brute: 0, cheap });
+export const acheLook = (cheap = false): PotionLook => ({ eyes: "spiral", head: 1, tint: null, rainbow: false, float: 0, bounce: 0, wobble: 0.12, shiver: 0, moon: false, dizzy: 0.5, droop: 0.4, cheap });
 
 const disc = new CircleGeometry(1, 18);
 const mats = new Map<PotionEyes, MeshBasicMaterial>();
@@ -193,18 +216,20 @@ export function createPotionLook(parts: { body: Group; torsoG: Group; headG: Gro
       if (bw > 0.002 || bulked) {
         if (bw <= 0.002 && goal === 0) { bw = bv = 0; unbulk(); return; }
         bulked = true;
-        const h = bw, sx = 1 + 0.45 * h, sy = 1 + 0.12 * h + Math.sin(t * 3) * 0.025 * h, sz = 1 + 0.35 * h; // big heaving chest and shoulders
-        parts.torsoG.rotation.x = 0.62 * h; // hunched spine
+        const h = bw, sx = 1 + 0.6 * h, sy = 1 + 0.18 * h + Math.sin(t * 3) * 0.03 * h, sz = 1 + 0.45 * h; // big heaving chest and shoulders
+        const hunch = 0.46 * h;
+        b.scale.multiplyScalar(1 + 0.15 * h); // a bigger lad all round
+        parts.torsoG.rotation.x = hunch; // hunched spine
         parts.torsoG.scale.set(sx, sy, sz);
-        const hs = (cur.head ?? 1) * (1 - 0.18 * h); // a small head on top of it all
+        const hs = (cur.head ?? 1) * (1 - 0.24 * h); // a small head on top of it all
         parts.headG.scale.set(hs / sx, hs / sy, hs / sz);
-        parts.armL.scale.set(1 + 0.25 * h, 1 + 0.32 * h, 1 + 0.25 * h);
-        parts.armR.scale.set(1 + 0.25 * h, 1 + 0.32 * h, 1 + 0.25 * h);
-        pose[P.HeadRX] -= 0.55 * h; // chin up, looking ahead out of the hunch
-        // long arms hang straight down to the ground (back against the hunch) and swing like a gorilla's
-        pose[P.ArmLX] = pose[P.ArmLX] * (1 - 0.3 * h) + 0.42 * h;
-        pose[P.ArmRX] = pose[P.ArmRX] * (1 - 0.3 * h) + 0.42 * h;
-        pose[P.ArmLZ] += 0.3 * h; pose[P.ArmRZ] -= 0.3 * h;
+        parts.armL.scale.set(1 + 0.2 * h, 1 + 0.5 * h, 1 + 0.2 * h);
+        parts.armR.scale.set(1 + 0.2 * h, 1 + 0.5 * h, 1 + 0.2 * h);
+        pose[P.HeadRX] -= 0.5 * h; // chin up, looking ahead out of the hunch
+        // long arms hang straight down to the ground (swung back against the hunch) and swing like a gorilla's
+        pose[P.ArmLX] = pose[P.ArmLX] * (1 - 0.3 * h) + (hunch - 0.12) * h;
+        pose[P.ArmRX] = pose[P.ArmRX] * (1 - 0.3 * h) + (hunch - 0.12) * h;
+        pose[P.ArmLZ] = pose[P.ArmLZ] * (1 - 0.7 * h) + 0.12 * h; pose[P.ArmRZ] = pose[P.ArmRZ] * (1 - 0.7 * h) - 0.12 * h;
         pose[P.LegLZ] += 0.2 * h; pose[P.LegRZ] -= 0.2 * h; // bow-legged
         b.rotation.z *= 1 + 0.9 * h; // a heavy side-to-side lumber
       }

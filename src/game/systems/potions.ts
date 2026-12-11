@@ -7,7 +7,7 @@ import { ITEMS, type ItemId } from "../../../shared/items";
 import { BASES, BATCH, BOTTLES, CAULDRON_COST, EFFECTS, FANCY_COST, FANCY_PCT, MAX_MIX, MIXINS, QUALITY, autoName, brewEffects, brewQuality, effectNames, fairPrice, isPremium, recipeKey, stars, supplyPrice, type BaseId, type EffectId, type PotionData, type StreetOutcome,
   CRASH_MS, DOSE, fizzLabel, potionStrength, sideEffects, sideNames, type SideId } from "../../../shared/potions";
 import type { Avatar } from "../../avatar/avatar";
-import type { PotionLook } from "../../avatar/potion-look";
+import { acheLook, crashLook, lookFor, type PotionLook } from "../../avatar/potion-look";
 import { npcAvatar, npcTalkTarget } from "./npcs";
 import { DEAL_R, type Order, type WelcomeFx } from "../../../shared/room/potions";
 import { RV_BREW, RV_BREW_R } from "../../../shared/rv";
@@ -366,28 +366,6 @@ const avatarFor = (id: string) => ctx.avatarOf(id) ?? npcAvatar(id) ?? null;
 /** EMP2: someone in the Knuckle Dragger state right now (acts.ts: their shoves send you flying). */
 export const bruteOf = (id: string) => { const d = drunk.get(id); return !!d && d.phase === "on" && d.s >= 5; };
 
-/** How a brew shows on whoever drank it: red eyes unless an effect has its own, each effect's goofy look, and (EMP2) its
- *  side effects, bigger the stronger it is. */
-export function lookFor(fx: readonly EffectId[], mine: boolean, s = 1, side: readonly SideId[] = sideEffects(s, fx)): PotionLook {
-  const has = (e: EffectId) => fx.includes(e), on = (id: SideId) => (side.includes(id) ? 0.4 + 0.12 * s : 0);
-  const brute = side.includes("brute");
-  return {
-    eyes: brute ? "red" : has("glowing") ? "glow" : has("giggly") || has("floaty") || has("moonwalk") || has("squeaky") ? "spiral" : "red",
-    head: has("squeaky") ? 0.7 : has("toast") ? 1.35 : 1,
-    tint: has("glowing") ? 0xfff0a0 : has("cold_feet") ? 0x9fd8ff : has("dragon") ? 0xff9a8a : has("grumpy") ? 0xb8d08a : null,
-    rainbow: has("rainbow"),
-    float: has("floaty") && !brute ? 0.45 : 0, // a brute keeps its knuckles on the ground
-    bounce: has("bouncy") && !mine && !brute ? 0.45 : 0, // my own bounces are real jumps
-    wobble: (has("giggly") || has("hiccups") ? 0.16 : 0.07) * (side.includes("noodle") ? 1.5 : 1),
-    shiver: has("cold_feet") ? 0.03 : 0,
-    moon: has("moonwalk"),
-    sweat: on("sweat"), twitch: on("twitch"), shake: on("shaky"), jitter: on("jitters") * (brute ? 0.4 : 1), dizzy: on("dizzy"), stumble: on("noodle"),
-    brute: brute ? 1 : 0, jumble: side.includes("jumble"), cheap: !!ctx?.software,
-  };
-}
-/** The crash (strength 3+, the brute's is big) and the headache after passing out. */
-const crashLook = (big: boolean): PotionLook => ({ eyes: null, head: 1, tint: null, rainbow: false, float: 0, bounce: 0, wobble: big ? 0.09 : 0.05, shiver: 0, moon: false, droop: big ? 1 : 0.7, brute: 0, cheap: !!ctx?.software });
-const acheLook = (): PotionLook => ({ eyes: "spiral", head: 1, tint: null, rainbow: false, float: 0, bounce: 0, wobble: 0.12, shiver: 0, moon: false, dizzy: 0.5, droop: 0.4, cheap: !!ctx?.software });
 
 function sober(id: string, d: Drunk) {
   drunk.delete(id);
@@ -400,7 +378,7 @@ function sober(id: string, d: Drunk) {
 function crash(id: string, d: Drunk, now: number): boolean {
   if (d.phase !== "on" || !CRASH_MS[d.s]) return false;
   const big = d.s >= 5, mine = id === ctx.net?.myId;
-  Object.assign(d, { phase: "crash", beats: CRASH_BEATS, beat: 0, start: now, until: now + CRASH_MS[d.s], next: now + 700, look: crashLook(big) });
+  Object.assign(d, { phase: "crash", beats: CRASH_BEATS, beat: 0, start: now, until: now + CRASH_MS[d.s], next: now + 700, look: crashLook(big, !!ctx.software) });
   d.av?.setPotion?.(d.look);
   d.glow?.removeFromParent();
   d.glow = undefined;
@@ -494,7 +472,7 @@ function onDrink(m: { id: string; fx: EffectId[]; ms: number; s?: number; out?: 
   const at = avatarFor(m.id)?.root.position;
   if (m.out) return passOut(m.id, m.out, at);
   const side = sideEffects(s, m.fx);
-  const d: Drunk = { fx: m.fx, s, side, phase: "on", beats: beatsFor(m.fx, side), start: now, until: now + Math.min(m.ms, 60_000), next: now + 900, beat: 0, look: lookFor(m.fx, mine, s, side), av: null, creep: now + 4000, stomp: 0 };
+  const d: Drunk = { fx: m.fx, s, side, phase: "on", beats: beatsFor(m.fx, side), start: now, until: now + Math.min(m.ms, 60_000), next: now + 900, beat: 0, look: lookFor(m.fx, mine, s, side, !!ctx.software), av: null, creep: now + 4000, stomp: 0 };
   if (m.fx.includes("glowing")) { d.glow = new THREE.Sprite(glow()); ctx.scene.add(d.glow); }
   if (mine) ctx.me.fx = { jump: s >= 5 ? 1.25 : m.fx.includes("bouncy") ? 1.6 : 1, gravity: m.fx.includes("floaty") && s < 5 ? 0.3 : 1, run: m.fx.includes("zoomies") };
   drunk.set(m.id, d);
@@ -525,7 +503,7 @@ function passOut(id: string, ms: number, at: THREE.Vector3 | undefined) {
 function onWake(id: string) {
   if (!passedOut.delete(id)) return;
   const now = performance.now();
-  drunk.set(id, { fx: [], s: 1, side: [], phase: "ache", beats: ACHE_BEATS, start: now, until: now + DOSE.headacheMs, next: now + 600, beat: 0, look: acheLook(), av: null, creep: Infinity, stomp: 0 });
+  drunk.set(id, { fx: [], s: 1, side: [], phase: "ache", beats: ACHE_BEATS, start: now, until: now + DOSE.headacheMs, next: now + 600, beat: 0, look: acheLook(!!ctx.software), av: null, creep: Infinity, stomp: 0 });
   if (id === ctx.net.myId) ctx.me.fx = { jump: 0.7, gravity: 1, run: false };
 }
 
