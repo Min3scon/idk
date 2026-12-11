@@ -1,5 +1,6 @@
 // Casino tables: sitting down, and the games (blackjack, roulette, machines, horses, poker) behind the
-// shared/tables TableLogic interface. Casino events scale payouts here.
+// shared/tables TableLogic interface. Casino events scale payouts here. NPC gamblers (./gamblers.ts) sit in the same
+// games: their stakes and winnings go to their own bankroll, never the crew's.
 
 import type { ClientMsg, RoomState, RouletteBet, Table } from "../protocol";
 import { TABLES } from "../layout";
@@ -9,6 +10,7 @@ import { createTable } from "../tables/index";
 import { pub, type Player, type RoomApi, type RoomModule } from "./module";
 import type { EconomyModule } from "./economy";
 import type { HouseModule } from "./house";
+import { Gamblers } from "./gamblers";
 
 export type TablesClientMsg =
   | { t: "sit"; table: string } // server picks a free seat (or says it's full: you can still spectate)
@@ -30,17 +32,23 @@ export class TablesModule implements RoomModule {
   name = "tables";
   private api!: RoomApi;
   private tables: TableLogic[] = [];
+  /** CAS2: NPC gamblers, watchers and waiters on the casino floor. */
+  readonly gamblers = new Gamblers();
   constructor(private make: CreateTable = createTable) {}
 
   init(api: RoomApi) {
     this.api = api;
     const run = () => api.mod<EconomyModule>("economy");
     const house = () => api.mod<HouseModule>("house") as HouseModule | undefined;
-    const hostFor = (spot: (typeof TABLES)[number]): TableHost => ({
+    const g = this.gamblers;
+    const hostFor = (spot: (typeof TABLES)[number]): TableHost => {
+      let npc: string | null = null; // the NPC the table just named: its win/loss line stays off the crew's feed
+      return {
       now: () => api.now(),
       rng: () => api.rng(),
 
       take: (pid, amount, reason) => {
+        if (g.has(pid)) return g.take(pid, amount);
         const ok = api.take(pid, amount, reason);
         if (ok) house()?.stake(pid, spot, amount); // streaks + the progressive jackpot
         return ok;
@@ -51,15 +59,21 @@ export class TablesModule implements RoomModule {
         const ev = event && isEventActive(event, api.now()) ? event : null;
         const refund = /refund|returned/i.test(reason);
         const m = ev && !refund ? payoutMultiplier(ev, spot.kind, (spot as { game?: string }).game, spot.id) : 1;
+        if (g.has(pid)) return g.give(pid, amount * m);
         api.give(pid, amount * m, m !== 1 ? `${reason} (${ev!.name})` : reason);
         if (pid && !refund) house()?.paid(pid, spot, amount * m);
       },
       broadcast: (table: Table) => api.send(null, { t: "table", table }),
-      feed: (text, kind) => api.send(null, { t: "feed", text, kind }),
-      nameOf: (pid) => api.player(pid)?.name ?? "Someone",
+      feed: (text, kind) => {
+        if (npc && text.includes(npc)) { npc = null; return; }
+        api.send(null, { t: "feed", text, kind });
+      },
+      nameOf: (pid) => (npc = g.nameOf(pid)) ?? api.player(pid)?.name ?? "Someone",
       canBet: () => run().phase === "playing",
-    });
+      };
+    };
     this.tables = TABLES.map((spot) => this.make(spot, hostFor(spot)));
+    g.init(api, () => this.tables);
   }
 
   state(full: boolean): Partial<RoomState> {
@@ -68,6 +82,7 @@ export class TablesModule implements RoomModule {
 
   tick() {
     for (const t of this.tables) t.tick();
+    this.gamblers.tick(this.api.now());
   }
 
   reset() {
@@ -111,8 +126,10 @@ export class TablesModule implements RoomModule {
         const rope = (this.api.mod<HouseModule>("house") as HouseModule | undefined)?.canSit(p, spot);
         if (rope) return err(rope);
         this.standUp(p);
-        const seat = table.sit(p.id);
-        if (seat < 0) return err("Table full: you can watch");
+        let seat = table.sit(p.id);
+        const npcUp = seat < 0 && this.gamblers.makeRoom(spot.id); // NPCs always give up a seat for a player
+        if (npcUp) seat = table.sit(p.id);
+        if (seat < 0) return err(npcUp ? "Table full: a seat frees up after this hand" : "Table full: you can watch");
         p.seat = { table: spot.id, seat };
         p.anim = "sit";
         const s = spot.seats[seat];

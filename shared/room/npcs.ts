@@ -307,7 +307,7 @@ export class NpcsModule implements RoomModule {
       if (d > NPC_VIEW || (half && d > NPC_FAR && k.has(n.id))) continue;
       const e: NpcSnap = { id: n.id, x: quant(n.x), z: quant(n.z), ry: quant(n.ry), anim: n.anim };
       if (n.y) e.y = n.y;
-      if (!k.has(n.id)) { k.add(n.id); e.full = { id: n.id, kind: n.kind, x: e.x, z: e.z, ry: e.ry, anim: n.anim, hp: n.hp, look: { ...n.look }, mood: n.mood, name: n.name, ...(n.target ? { target: n.target } : {}), ...(n.y ? { y: n.y } : {}) }; }
+      if (!k.has(n.id)) { k.add(n.id); e.full = { id: n.id, kind: n.kind, x: e.x, z: e.z, ry: e.ry, anim: n.anim, hp: n.hp, look: { ...n.look }, mood: n.mood, name: n.name, ...(n.target ? { target: n.target } : {}), ...(n.y ? { y: n.y } : {}), ...(n.held ? { held: n.held } : {}) }; }
       list.push(e);
     }
     if (list.length) out.npcs = list;
