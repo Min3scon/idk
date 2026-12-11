@@ -122,6 +122,7 @@ export class CrewModule implements RoomModule {
     if (!rv) return;
     const mates = [...this.api.players()].filter((q) => q.connected && q !== p);
     if (!mates.length) return;
+    if (Math.hypot(p.x - rv.x, p.z - rv.z) > 15) return; // homes put them back where they were (a reload / new host)
     if (this.rolling()) { this.toBoard.push(p.id); return; }
     if (mates.some((q) => Math.hypot(q.x - rv.x, q.z - rv.z) < FAR_FROM_RV)) return; // someone is at the van: the line-up is fine
     const host = this.api.player(this.api.hostId()), q = host && host.connected && !host.realm && !host.aboard ? host : mates.find((m) => !m.realm && !m.aboard);
