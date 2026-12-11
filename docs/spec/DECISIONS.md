@@ -10,6 +10,7 @@ slept; he was asked these in chat with these defaults.
 - 2026-12-11: E anywhere beside the parked Rover walks you in; E never takes its wheel (F does).
 - 2026-12-11: first person in the Rover hides crewmates within 1.6 m of the lens; on foot, a crewmate within 2 m of the camera and nearer to it than you is hidden that frame (stepping out of the Rover with the whole crew). Considered: pitching the exit camera up (it rose above the awning and showed its roof).
 - 2026-12-11: stars set by the debug cheat pay no getaway bonus.
+- 2026-12-11: a curfew cop stopping a car walks up beside its cab, a step back, on his own side; while that stop is live (the pull-over grace too) a car hitting him is no crime and he jumps clear. Driving off is still the pull-over warning, then the two-star run.
 
 ## 0030 Q6 playtest fixes (ticket Z14)
 - 2026-12-11: a story mission never waits for something the crew already did before it started: whatever can't simply be done again is polled from the room's state (a dealer hired, the stash raided today, the debt already at $0, a home, lab gear, a mixed recipe, the cauldron), with one test per case.
