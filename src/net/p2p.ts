@@ -104,6 +104,8 @@ export interface P2PConn {
   /** Called once when the channel closes or fails. */
   onClose(cb: () => void): void;
   close(): void;
+  /** The link itself is down (WebRTC ICE disconnected/failed): a crashed tab's is within seconds, a hung tab's is not. */
+  linkDown?(): boolean;
 }
 
 export interface P2PTransport {
@@ -152,8 +154,9 @@ const isCtl = (d: unknown, c: { t: string }) => !!d && typeof d === "object" && 
 /** PeerJS often never fires "close" when the far tab closes or crashes, so the host kept a ghost player holding a
  *  slot for good. Both ends ping every pingMs and close a channel that stays silent for deadMs (the host frees the
  *  slot; a client looks for the room again, which elects a new host). A closing page sends "bye" so the far end
- *  doesn't have to wait. Pings and byes never reach the room. quiet: silent for quiet.ms, ask quiet.gone() whether the
- *  far end is gone for good (a crashed host's id is free again): if so, close now rather than after deadMs. */
+ *  doesn't have to wait. Pings and byes never reach the room. quiet: silent for quiet.ms and the link is down (a crashed
+ *  tab; a hung one keeps its WebRTC link up), or quiet.gone() says the far end is gone for good (a crashed host's id is
+ *  free again): close now rather than after deadMs. */
 export function keepAlive(c: P2PConn, pingMs: number, deadMs: number, quiet?: { ms: number; gone: () => Promise<boolean> }): P2PConn {
   let seen = Date.now(), ticked = seen, asking = false;
   const cbs: ((d: unknown) => void)[] = [];
@@ -165,7 +168,9 @@ export function keepAlive(c: P2PConn, pingMs: number, deadMs: number, quiet?: { 
     ticked = now;
     if (now - seen > deadMs) return c.close();
     c.send(PING);
-    if (!quiet || asking || now - seen < quiet.ms) return;
+    if (!quiet || now - seen < quiet.ms) return;
+    if (c.linkDown?.()) return c.close();
+    if (asking) return;
     asking = true;
     quiet.gone().then((gone) => { asking = false; if (gone && Date.now() - seen >= quiet.ms) c.close(); }, () => { asking = false; });
   }, pingMs);
@@ -180,7 +185,7 @@ export function keepAlive(c: P2PConn, pingMs: number, deadMs: number, quiet?: { 
     if (isCtl(d, BYE)) c.close();
     else if (!isCtl(d, PING)) for (const f of cbs) f(d);
   });
-  return { send: (d) => c.send(d), onData: (cb) => void cbs.push(cb), onClose: (cb) => c.onClose(cb), close: () => c.close() };
+  return { send: (d) => c.send(d), onData: (cb) => void cbs.push(cb), onClose: (cb) => c.onClose(cb), close: () => c.close(), linkDown: () => !!c.linkDown?.() };
 }
 
 /** The real transport: PeerJS (loaded on demand so the main bundle doesn't pay for it). */
@@ -216,6 +221,7 @@ export async function peerjsTransport(): Promise<P2PTransport> {
         c.close();
         fire();
       },
+      linkDown: () => ["disconnected", "failed", "closed"].includes((c as { peerConnection?: RTCPeerConnection }).peerConnection?.iceConnectionState ?? ""),
     };
   };
 
@@ -556,7 +562,10 @@ export async function connectP2P(
   };
 
   /** Is the room's id free (its host's tab crashed or closed)? A hung or slow host still holds it (connect times out). */
-  const hostGone = () => transport.connect(peerId).then((c) => (c.close(), false), (e: Error) => /isn't there/.test(e.message));
+  const hostGone = () => transport.connect(peerId).then((c) => (c.close(), false), (e: Error) => {
+    console.info(`p2p: host quiet; asked the matchmaking server: ${e.message}`);
+    return /isn't there/.test(e.message);
+  });
 
   /** Try once to join whoever holds the id. "full" etc. come back as { error }. */
   const tryJoin = () =>

@@ -450,12 +450,18 @@ test("Z15: a host that is only slow (still holds its id) is not dropped before t
   let asked = 0;
   const gone = async () => (asked++, false);
   const closed: string[] = [];
-  const c = keepAlive({ send() {}, onData() {}, onClose() {}, close: () => void closed.push("x") }, 20, 400, { ms: 60, gone });
-  await wait(200);
+  const c = keepAlive({ send() {}, onData() {}, onClose() {}, close: () => void closed.push("x") }, 100, 1000, { ms: 250, gone });
+  await wait(600);
   assert.ok(asked >= 1 && closed.length === 0, `asked ${asked}, closed ${closed.length}`);
-  await wait(400);
+  await wait(1200);
   assert.ok(closed.length >= 1, "dropped at the dead timeout");
   c.close();
+  // a crashed tab: its WebRTC link goes down, so it is dropped as soon as it has been quiet, without asking anyone
+  const shut: string[] = [];
+  const d = keepAlive({ send() {}, onData() {}, onClose() {}, close: () => void shut.push("x"), linkDown: () => true }, 100, 5000, { ms: 250, gone: async () => false });
+  await wait(600);
+  assert.ok(shut.length >= 1, "link down + quiet: dropped early");
+  d.close();
 });
 
 test("messages over PeerJS's 16 KB JSON limit go in parts and come back whole; small ones go as they are", () => {
