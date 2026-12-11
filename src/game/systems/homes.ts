@@ -17,6 +17,7 @@ import { setWaypoint } from "../../hud/hud";
 import { homeBlips } from "../../hud/icons";
 import { districtName } from "../../hud/maplayer";
 import { playSound } from "../../ui/sounds";
+import { keyOf } from "../../ui/settings-logic";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
 import { doAct } from "./acts";
@@ -66,7 +67,8 @@ function btn(parent: Element, text: string, fn: () => void, cls = "") {
 
 function label(text: string, act: () => void) {
   const b = ctx.promptBtn;
-  if (b.dataset.label !== text) { b.dataset.label = text; b.innerHTML = `${text} <kbd>E</kbd>`; }
+  const k = keyOf(ctx.input.bindings, "interact");
+  if (b.dataset.label !== text + k) { b.dataset.label = text + k; b.innerHTML = `${text} <kbd>${k}</kbd>`; }
   b.classList.add("on");
   mine = act;
 }

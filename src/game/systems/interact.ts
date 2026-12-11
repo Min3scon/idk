@@ -11,6 +11,7 @@ import { doAct } from "./acts";
 import { openDealership } from "../../ui/dealership";
 import { openJobBoard } from "../../ui/job-board";
 import { playSound } from "../../ui/sounds";
+import { keyOf } from "../../ui/settings-logic";
 import { createCarMesh } from "../../vehicles/models";
 import { RV_ID } from "../../../shared/rv";
 import { roverAboard, roverAction, roverWheel, useRoverDoor } from "./rover";
@@ -143,16 +144,31 @@ function findNear() {
   const inCar = !!ctx.myCarId();
   if (inCar) label = ctx.myCarId() === RV_ID ? "Stand up" : "Get out"; // any seat, driver or passenger: F (or E) always gets you out (the Rover's wheel: into its cabin)
   if (talking || ctx.modalOpen || closeBoard) label = "";
+  if (inCar !== carWas) { carWas = inCar; carWait = 0; } // the host's answer is in: the new prompt shows at once
+  if (performance.now() < carWait) label = "";
   if (label) {
     // At the Rover's side door, say that F takes the wheel from here too (first-timers never found the driver's door).
     const drive = label === "Go inside" && nearCar?.id === RV_ID;
-    if (promptBtn.dataset.label !== label + fKey + drive) {
-      promptBtn.dataset.label = label + fKey + drive;
-      const chat = nearTable && nearDealer() ? ` <span class="pr-alt">Chat: press <kbd>T</kbd></span>` : drive ? ` <span class="pr-alt">Drive: press <kbd>F</kbd></span>` : "";
-      promptBtn.innerHTML = `${esc(label)} <kbd>${inCar || fKey ? "F" : "E"}</kbd>${chat}`;
+    // the keys as bound (Settings > Controls), not hard-coded letters: a rebound E or F is the one shown (Z16)
+    const b = ctx.input.bindings, key = keyOf(b, inCar || fKey ? "enterVehicle" : "interact"), carKey = keyOf(b, "enterVehicle");
+    if (promptBtn.dataset.label !== label + key + drive + carKey) {
+      promptBtn.dataset.label = label + key + drive + carKey;
+      const chat = nearTable && nearDealer() ? ` <span class="pr-alt">Chat: press <kbd>T</kbd></span>` : drive ? ` <span class="pr-alt">Drive: press <kbd>${carKey}</kbd></span>` : "";
+      promptBtn.innerHTML = `${esc(label)} <kbd>${key}</kbd>${chat}`;
     }
     promptBtn.classList.add("on");
   } else promptBtn.classList.remove("on");
+}
+
+/** A car enter/exit is sent and the host's answer is not back yet: the prompt hides at once and stays hidden until the
+ *  seat changes (or CAR_WAIT_MS, if the host said no), so a press shows on the very next frame, not a round trip
+ *  later with a stale "Drive F" still up (Z16). */
+let carWait = 0, carWas = false;
+const CAR_WAIT_MS = 800;
+function carMsg(m: Parameters<GameCtx["net"]["send"]>[0]) {
+  ctx.net.send(m);
+  carWait = performance.now() + CAR_WAIT_MS;
+  ctx.promptBtn.classList.remove("on");
 }
 
 /** E hands a crewmate one of what you hold (press again for more); ammo goes as the whole stack. */
@@ -161,7 +177,7 @@ const give = (to: string) => ctx.net.send({ t: "inv_give", to, slot: inv.state.s
 
 function interact() {
   const { net, nearTable, panelTable, modalOpen, challenge } = ctx;
-  if (ctx.myCarId()) return net.send({ t: "car_exit" });
+  if (ctx.myCarId()) return carMsg({ t: "car_exit" });
   if (ctx.talking || ctx.closeBoard) return;
   if (!panelTable && !challenge && useRoverDoor()) return;
   if (!panelTable && !challenge && !modalOpen && !nearTable && !nearBoard && !nearBank && !inShowroom && usePotions()) return; // the prompt's order: a table seat wins (Q4 #4)
@@ -174,7 +190,7 @@ function interact() {
     playSound("click");
     return ctx.toast(nearTownGag.onUse());
   }
-  if (!nearTable && !nearBoard && !nearBank && nearCar && !panelTable && !modalOpen && !challenge) return net.send({ t: "car_enter", car: nearCar.id });
+  if (!nearTable && !nearBoard && !nearBank && nearCar && !panelTable && !modalOpen && !challenge) return carMsg({ t: "car_enter", car: nearCar.id });
   if (!nearTable && !nearBoard && !nearBank && !panelTable && !modalOpen && !challenge && stealAmbientCar()) return;
   if (!nearTable && nearBoard && !panelTable && !modalOpen && !challenge) return openBoard();
   if (!nearTable && nearBank && !panelTable && !modalOpen && !challenge) return openBank();
@@ -190,10 +206,10 @@ function interact() {
 
 /** GTA-style car key: get out of my car, or into the one beside me. */
 function enterVehicle() {
-  if (ctx.myCarId()) return ctx.net.send({ t: "car_exit" });
+  if (ctx.myCarId()) return carMsg({ t: "car_exit" });
   if (ctx.panelTable || ctx.modalOpen || ctx.challenge || ctx.talking || ctx.closeBoard || ctx.knockedOut()) return;
   if (roverAboard()) return void roverWheel();
-  if (nearCar) ctx.net.send({ t: "car_enter", car: nearCar.id });
+  if (nearCar) carMsg({ t: "car_enter", car: nearCar.id });
   else stealAmbientCar();
 }
 
