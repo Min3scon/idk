@@ -116,7 +116,7 @@ test("cars: nobody's stopped in a car; stopped on foot, then driving off gets a 
   assert.equal(r.wanted.stars(r.ben.id), 2, "drove off anyway");
 });
 
-test("Z15: pulled over, the cop walks up beside the car, not in front of it, and running him over then is no crime (Q7 #6)", () => {
+test("Z15: pulled over, the cop walks up beside the car, not in front of it; you can still run him over if you mean to", () => {
   const s = night(23), cars = s.mod<CarsModule>("cars"), npcs = s.mod<NpcsModule>("npcs");
   for (let i = 0; i < 300 && !s.msgs().length; i++) s.advance(100);
   const car = cars.spawn(AMBIENT_MODELS[0], "#fff", s.ben.p.x, s.ben.p.z, Math.PI / 2, "world", s.ben.id)!; // faces +x
@@ -131,8 +131,7 @@ test("Z15: pulled over, the cop walks up beside the car, not in front of it, and
   assert.ok(ahead < 0.5 && beside > 1.8, `beside the cab, not at the bonnet (ahead ${ahead.toFixed(1)}, beside ${beside.toFixed(1)})`);
   Object.assign(car, { speed: 12, seen: 12, lastMoveAt: (cars as unknown as { api: { now(): number } }).api.now() });
   Object.assign(cop, { x: car.x + 3, z: car.z }); // he steps out in front as you pull away
-  assert.equal(cars.runOver(s.ben.p, "npc", cop.id), false, "the stopping cop jumps clear");
-  assert.equal(s.wanted.stars(s.ben.id), 0);
+  assert.equal(cars.runOver(s.ben.p, "npc", cop.id), true, "cars can run anyone over (Jack, 2026-12-11)");
 });
 
 test("indoors (your home or any building) and in the daytime, nobody stops you", () => {

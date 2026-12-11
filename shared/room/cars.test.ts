@@ -192,6 +192,24 @@ test("taking a police car: its cop is pulled out once it has stopped; a stolen w
   assert.equal(s.of("car").at(-1)!.car.siren, undefined, "off when the driver gets out");
 });
 
+test("the Lucky Rover runs people over too, but never the crew riding inside it", () => {
+  const s = setup(), rv = s.mod<CarsModule>("cars").rv();
+  s.put(s.a, rv.x + 2, rv.z);
+  s.room.handle(s.a, { t: "car_enter", car: rv.id });
+  assert.equal(rv.driver, s.a);
+  const move = (z: number, speed: number) => s.room.handle(s.a, { t: "car_move", x: rv.x, z, ry: 0, speed });
+  s.advance(1000); move(rv.z - 0.4, 14); s.advance(100); move(rv.z + 1, 14);
+  s.put(s.b, rv.x, rv.z + 5);
+  s.room.handle(s.a, { t: "car_hit", kind: "player", id: s.b });
+  s.advance(300);
+  assert.equal(s.of("hurt").filter((h) => h.id === s.b).length, 1, "Ben on foot in front of it gets hit");
+  (s.players.get(s.b) as { aboard?: boolean }).aboard = true;
+  s.advance(1000);
+  s.room.handle(s.a, { t: "car_hit", kind: "player", id: s.b });
+  s.advance(300);
+  assert.equal(s.of("hurt").filter((h) => h.id === s.b).length, 1, "riding inside: no hit");
+});
+
 test("run-overs: the host checks the driver, speed and reach, then hurts and flings the person a beat later", () => {
   const s = setup();
   s.promote({ local: 3 });

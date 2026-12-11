@@ -49,7 +49,7 @@ export class CurfewModule implements RoomModule {
     this.world = { blocked: townBlocked, road: onRoad, pos: () => undefined, rng: () => api.rng() };
   }
 
-  /** The cop stopping pid (any stage, the pull-over grace too): a car hitting him there is no crime (Q7 #6). */
+  /** The cop stopping pid (any stage, the pull-over grace too). */
   stopping(pid: string, npcId: string): boolean {
     const s = this.stops.get(pid);
     return !!s && s.cop === npcId && s.stage !== "done";

@@ -25,8 +25,8 @@ function runOvers(dt: number) {
   const spec = st && carSpec(st.model);
   if (!car || !spec || st.driver !== ctx.net.myId) return;
   const sp = Math.abs(car.speed), sg = car.speed < 0 ? -1 : 1;
-  // people ahead of a speeding car scatter out of its path
-  if (sp > 9 && (panicT -= dt) <= 0) { panicT = 0.5; ctx.world.townLife.peds.panic(car.x + Math.sin(car.ry) * 7 * sg, car.z + Math.cos(car.ry) * 7 * sg, 6); }
+  // people just ahead of a speeding car flinch, too late to clear it: a driver who aims at them hits them (Jack, 2026-12-11)
+  if (sp > 9 && (panicT -= dt) <= 0) { panicT = 0.5; ctx.world.townLife.peds.panic(car.x + Math.sin(car.ry) * 4 * sg, car.z + Math.cos(car.ry) * 4 * sg, 3); }
   if (sp < RUN_OVER_MIN) return;
   pose.x = car.x; pose.z = car.z; pose.ry = car.ry; pose.len = spec.length; pose.wid = spec.width;
   const now = performance.now();
