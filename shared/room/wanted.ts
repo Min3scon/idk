@@ -58,6 +58,8 @@ export const CRIMES: Record<CrimeKind, { w: number; cap: number }> = {
   // curfew search; flee = running from a curfew stop
   fizz: { w: 100, cap: 1 }, curfew: { w: 100, cap: 2 }, flee: { w: 200, cap: 2 },
 };
+/** Holding up someone on the street (ROB1's mugging): lighter than a till ("rob" with a clerk victim). */
+export const MUG = { w: 100, cap: 2 };
 export const MAX_STARS = 6;
 /** A cop sees a crime: heat x2. */
 export const COP_SEEN = 2;
@@ -283,6 +285,8 @@ export class WantedModule implements RoomModule {
     if (!p) return;
     const r = CRIMES[c.kind] ?? { w: 40, cap: 2 };
     let w = r.w * mult, cap = r.cap, min = 0;
+    // A street hold-up is a GTA mugging: a star each, two at most; a till robbery is two at once (Q6 R8: 4 muggings = 4 stars)
+    if (c.kind === "rob" && (c.victim === "ped" || c.victim === "customer")) { w = MUG.w * mult; cap = MUG.cap; }
     if (c.victim === "cop" || c.victim === "army") { w += 100; cap = 5; if (c.dead) { cap = MAX_STARS; min = 4; } }
     else if (c.dead) { w += 100; cap = Math.max(cap, 3); }
     const h = this.of(p.id), top = Math.max(h.stars, cap);

@@ -6,3 +6,7 @@
 }
 .hm-waypoint b { font-family: "Bowlby One", Impact, sans-serif; font-weight: 400; color: #f2b632; }
 .hm-waypoint i { width: 0; height: 0; border: 9px solid transparent; border-bottom: 18px solid #f2b632; margin-top: -10px; transform-origin: 50% 70%; }
+/* Keep clear of the money corner (cash, crew bank, debt line) on small windows: a long order name ends in "…" (Q6 R20). */
+.hm-waypoint { max-width: max(220px, calc(100vw - 640px)); box-sizing: border-box; }
+.hm-waypoint b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hm-waypoint i, .hm-waypoint span { flex: none; }

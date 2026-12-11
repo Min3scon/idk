@@ -24,10 +24,18 @@ export function startUpdateWatcher(): void {
     el.style.cssText =
       "position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:100;padding:10px 18px;" +
       "background:#ffc83d;color:#1b0f2e;border:4px solid #1b0f2e;border-radius:8px;box-shadow:5px 5px 0 #1b0f2e;" +
-      "font:900 16px Nunito,system-ui,sans-serif;cursor:pointer";
+      "font:900 16px Nunito,system-ui,sans-serif;cursor:pointer;max-width:max(260px,calc(100vw - 640px))";
     el.textContent = "New version of the casino! Click to reload when you're ready (you'll stay in the same room)";
     el.onclick = () => location.reload();
+    // It sat over the money corner all session (Q6 R6): narrower, and it goes after 20 s or with the ✕
+    const x = document.createElement("span");
+    x.textContent = " ✕";
+    x.setAttribute("aria-label", "Dismiss");
+    x.style.cssText = "margin-left:10px;padding:0 4px";
+    x.onclick = (e) => { e.stopPropagation(); el.remove(); };
+    el.append(x);
     document.body.append(el);
+    setTimeout(() => el.remove(), 20_000);
   };
   setInterval(check, CHECK_MS);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) void check(); });

@@ -86,15 +86,15 @@ test("EMP2 word soup scrambles words but keeps their first and last letters", as
   assert.notEqual(out.join(" "), "Officer this bottle is totally fine");
 });
 
-test("E offers a potion only to ordinary street people: story cast, seated gamblers, The House and doors keep E (Q4 #4)", () => {
-  const ped = { kind: "ped", name: "Marge Sprocket", x: -30, z: 62, seated: false }, me = { x: -30, z: 61 };
-  assert.ok(streetBuyer(ped, me), "a stranger on Lucky Lane");
-  assert.ok(streetBuyer({ ...ped, kind: "customer" }, me), "a regular");
-  assert.ok(!streetBuyer({ ...ped, name: CAST.twinA.name }, me), "a Gravel twin: the story sale (talk)");
-  assert.ok(!streetBuyer({ ...ped, name: CAST.knuckles.name }, me), "Knuckles: pay him");
-  assert.ok(!streetBuyer({ ...ped, kind: "cop" }, me), "no cops");
-  assert.ok(!streetBuyer({ ...ped, seated: true }, me), "seated (a gambler, a diner)");
-  assert.ok(!streetBuyer({ ...ped, x: 0, z: 0 }, { x: 0, z: 1 }), "inside The House");
+test("E offers a potion only to ordinary street people: story cast, seated gamblers and The House keep E (Q4 #4), a door does not (Q6 R1)", () => {
+  const ped = { kind: "ped", name: "Marge Sprocket", x: -30, z: 62, seated: false };
+  assert.ok(streetBuyer(ped), "a stranger on Lucky Lane");
+  assert.ok(streetBuyer({ ...ped, kind: "customer" }), "a regular");
+  assert.ok(!streetBuyer({ ...ped, name: CAST.twinA.name }), "a Gravel twin: the story sale (talk)");
+  assert.ok(!streetBuyer({ ...ped, name: CAST.knuckles.name }), "Knuckles: pay him");
+  assert.ok(!streetBuyer({ ...ped, kind: "cop" }), "no cops");
+  assert.ok(!streetBuyer({ ...ped, seated: true }), "seated (a gambler, a diner)");
+  assert.ok(!streetBuyer({ ...ped, x: 0, z: 0 }), "inside The House");
   const d = DOORS.find((x) => x)!;
-  assert.ok(!streetBuyer({ ...ped, x: d.x + 1, z: d.z }, { x: d.x, z: d.z + 0.5 }), "at a building door: Enter wins");
+  assert.ok(streetBuyer({ ...ped, x: d.x + 1, z: d.z }), "next to a building door, looking at them: Offer wins (Q6 R1)");
 });

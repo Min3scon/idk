@@ -13,6 +13,7 @@ import { playSound } from "../../ui/sounds";
 import type { GameCtx } from "../context";
 import type { System } from "../system";
 import { npcNear } from "./npcs";
+import { timeOfDay } from "../../../shared/room/clock";
 
 let ctx: GameCtx;
 let mine: (() => void) | null = null;
@@ -21,6 +22,9 @@ let panel: ReturnType<typeof openShop> | null = null;
 let clerkId: string | null = null;
 let robbing: { b: number; k: number; next: number } | null = null;
 let tryRobAt = 0, tipsyUntil = 0, hicAt = 0, wob = { yaw: 0, pitch: 0 };
+/** building -> in-game day its till was emptied (from "robbed" and the host's "empty" answer): no Rob prompt, no aim hold-up. */
+const emptied = new Map<number, number>();
+const today = () => timeOfDay(ctx.net.state.clock, ctx.net.serverNow()).day;
 let bar: HTMLDivElement;
 const tipsy = new Map<string, number>();
 
@@ -92,11 +96,13 @@ function update(now: number) {
   const s = here();
   if (!s?.clerk) return;
   const d = Math.hypot(me.x - s.till.x, me.z - s.till.z);
-  if (armed() && d < ROB_R) {
+  const empty = (emptied.get(s.it.building) ?? -1) >= today();
+  if (armed() && d < ROB_R && !empty) {
     const rob = () => { tryRobAt = now + 1500; ctx.net.send({ t: "shop_rob" }); };
     if (input.down("aim") && now > tryRobAt && s.clerk.mood !== "cower") rob(); // pointing a weapon at the clerk is a hold-up
     else setLabel("Rob the till", rob);
   } else if (d < COUNTER_R) setLabel(stockOf(s.it).length ? `Shop at ${s.it.name}` : "Talk", open);
+  else if (armed() && d < ROB_R) setLabel("Till's empty (robbed today)", () => {});
   const act = mine as (() => void) | null;
   if (act && input.pressed("interact")) act();
 }
@@ -157,7 +163,9 @@ export const shopsSystem: System = {
         robbing.k = m.k;
         showBar(m.k);
         break;
+      case "empty": emptied.set(m.building, today()); ctx.toast("The till's empty. Come back tomorrow"); break;
       case "robbed": case "rob_stop":
+        if (m.ev === "robbed") emptied.set(m.building, today());
         if (m.by !== me) break;
         robbing = null;
         showBar(null);

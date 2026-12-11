@@ -3,6 +3,14 @@
 Newest first. Each: what, why, what else was considered. Made overnight on 2026-12-09 while Jack
 slept; he was asked these in chat with these defaults.
 
+## 0030 Q6 playtest fixes (ticket Z14)
+- 2026-12-11: a story mission never waits for something the crew already did before it started: whatever can't simply be done again is polled from the room's state (a dealer hired, the stash raided today, the debt already at $0, a home, lab gear, a mixed recipe, the cauldron), with one test per case.
+- 2026-12-11: street selling keeps the cop veto (any cop or soldier within 25 m), but it is said: the calm ones name the officer, the Offer prompt adds "(cop nearby: no sale)". A building door no longer turns Offer into "Talk to" when you're looking at the stranger.
+- 2026-12-11: looking at a crewmate (within ~60 degrees), Give beats the car behind them; F is still the car key.
+- 2026-12-11: a street mugging is 1 star, 2 at most (a till robbery stays 2 at once); the aim camera sits 0.95 m right at 1.9 m so your own head stays out of the way.
+- 2026-12-11: an emptied till is remembered by every client for the day (no Rob prompt, no aim hold-up); the host answers a late try with one "empty" event, not an error.
+- 2026-12-11: street NPC names are unique within 150 m (story cast excepted); the new-version banner leaves after 20 s or with its X.
+
 ## 0029 Q4/Q5 playtest logic (ticket Z11)
 - 2026-12-11: a player's knockout ends in one place (ScuffleModule.wake, which tells every client); busted, wasted and time-up all go through it.
 - 2026-12-11: riding in the walk-in Rover counts as inside a vehicle (inVehicle()): no run-overs, punches, shots, tasers, cuffs or curfew stops reach riders.

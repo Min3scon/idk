@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import { Room } from "../room";
 import type { Look, ServerMsg } from "../protocol";
 import type { RoomApi, RoomModule } from "./module";
-import { CAST, CAT_STOOL, CHAPTERS, STORY_DEBT_FIRST } from "../story";
+import { CAST, CAT_STOOL, CHAPTERS, STASH_BUILDING, STORY_DEBT_FIRST } from "../story";
+import { LISTINGS } from "../homes";
+import { interiorFor } from "../interiors";
+import type { InteriorsModule } from "./interiors";
 import { TABLES, VAULT } from "../layout";
 import type { StoryModule } from "./story";
 import type { EconomyModule } from "./economy";
@@ -308,3 +311,43 @@ test("reaching Fortune Bay after 16:00 skips to 08:00 the next morning, so the c
   s2.story().hit("rover_city");
   assert.equal(c2.clock.epoch, before);
 });
+
+// Q6 R17: a mission must not wait for an event the crew already caused before it started. Every mission whose event
+// can't simply be done again is polled from the room's state; each case sets that state up first, then jumps there.
+const already: [string, number, number, (s: ReturnType<typeof setup>, a: string) => void][] = [
+  ["a dealer hired before 'Hire your first dealer'", 3, 4, (s, a) => {
+    const pm = s.mod<PotionsModule>("potions");
+    pm.addRep(60);
+    s.p(a).cash = 600;
+    s.room.handle(a, { t: "potion_dealer", action: "hire" });
+    assert.equal(pm.dealers.length, 1);
+  }],
+  ["a mixed recipe found before 'Brew a mixed potion' (and the cauldron part)", 3, 2, (s) => {
+    const pm = s.mod<PotionsModule>("potions");
+    pm.recipes.push({ name: "Test Mix", base: "fizz", mix: ["a", "b"] } as never);
+    pm.cauldron = 1;
+  }],
+  ["a home bought before 'Buy a home'", 3, 0, (s, a) => {
+    const l = [...LISTINGS].sort((x, y) => x.price - y.price)[0];
+    Object.assign(s.p(a), { x: l.door.x, z: l.door.z, cash: l.price });
+    s.room.handle(a, { t: "home_buy", listing: l.id });
+  }],
+  ["the stash house raided earlier today", 4, 1, (s) => {
+    const day = timeOfDay(s.mod<ClockModule>("clock").clock, s.api().now()).day;
+    (s.mod<InteriorsModule>("interiors") as unknown as { looted: Map<string, number> }).looted.set(interiorFor(STASH_BUILDING).containers[0].id, day);
+  }],
+  ["the whole debt paid off before 'Pay Sal at his office'", 2, 4, (s) => { s.mod<EconomyModule>("economy").debt = 0; }],
+];
+for (const [what, ch, m, before] of already) {
+  test(`already done: ${what} finishes the mission on the next poll`, () => {
+    const s = setup();
+    const a = s.join("a");
+    s.start(a);
+    Object.assign(s.p(a), { x: 300, z: -300 });
+    before(s, a);
+    s.room.handle(a, { t: "story_jump", ch, m });
+    assert.deepEqual(s.at(), [ch, m]);
+    s.advance(1100);
+    assert.notDeepEqual(s.at(), [ch, m], "it moved on");
+  });
+}

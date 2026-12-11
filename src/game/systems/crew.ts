@@ -277,7 +277,8 @@ function onMessage(m: ServerMsg) {
       return;
     case "helped_up":
       ctx.avatarOf(m.by)?.emote("🤝");
-      if (m.id === ctx.net.myId) ctx.toast(`${name(m.by)} helped you up!`);
+      // everyone gets a line: the helper a confirmation, the crew a feed line (Q6 R5: only the one helped did)
+      ctx.toast(m.id === ctx.net.myId ? `${name(m.by)} helped you up!` : m.by === ctx.net.myId ? `You helped ${name(m.id)} up` : `${name(m.by)} helped ${name(m.id)} up`);
       return;
   }
 }
