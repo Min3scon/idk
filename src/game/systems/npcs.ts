@@ -15,6 +15,8 @@ import type { PedInfo } from "../../world/townlife-peds";
 import { oof, yelp } from "../../audio/voices";
 import { playSound } from "../../ui/sounds";
 import type { GameCtx } from "../context";
+import { TABLES } from "../../../shared/layout";
+import { wantedStars } from "./wanted";
 import type { System } from "../system";
 import { soft } from "../../world/soft";
 
@@ -41,6 +43,7 @@ export function npcNear(x: number, z: number, r: number, kind: string): { id: st
 const pool: Avatar[] = [];
 let active = 0, maxAvatars = 26, drawR = 70;
 let talkId: string | null = null;
+function nearATable(x: number, z: number) { for (const t of TABLES) if (Math.hypot(t.x - x, t.z - z) < t.reach + 2) return true; return false; }
 
 /** "Talk to <name>" when someone networked is right in front of me, else "". */
 export function npcTalkLabel(): string { return talkId ? `Talk to ${views.get(talkId)?.info.name ?? "them"}` : ""; }
@@ -260,7 +263,10 @@ export const npcsSystem: System = {
     const st = ctx.net.serverNow(), renderTime = st - RENDER_DELAY, me = ctx.me;
     ctx.world.townLife.traffic.renderAt = st - TRAFFIC_DELAY; // traffic samples are host steps: they need a deeper buffer
     const fx = Math.sin(me.ry), fz = Math.cos(me.ry);
-    let talkD = 2.6;
+    // Nobody to chat to while you're knocked out, tased or carried; the police don't chat while they're after you;
+    // and next to a table, the seat beats the waiters and gamblers walking past (Q5 #6, #7).
+    let talkD = ctx.knockedOut() || ctx.carriedBy() ? 0 : 2.6;
+    const atTable = nearATable(me.x, me.z), wanted = wantedStars() > 0;
     talkId = null;
     for (const [id, v] of views) {
       if (st - v.lastSnap > STALE_MS) { release(v); continue; } // out of my view
@@ -276,7 +282,7 @@ export const npcsSystem: System = {
       const av = v.av;
       if (!av) continue;
       const mood = v.info.mood;
-      if (d < talkD && mood !== "ko" && mood !== "dead" && mood !== "fight" && !ctx.myCarId() && inFront(pos.x - me.x, pos.z - me.z, d, fx, fz)) { talkD = d; talkId = id; }
+      if (d < talkD && mood !== "ko" && mood !== "dead" && mood !== "fight" && !atTable && !(wanted && (v.info.kind === "cop" || v.info.kind === "army")) && !ctx.myCarId() && inFront(pos.x - me.x, pos.z - me.z, d, fx, fz)) { talkD = d; talkId = id; }
       if (d > LOD_DIST && v.acc < LOD_STEP) continue;
       const speed = Math.hypot(pos.x - v.lastX, pos.z - v.lastZ) / Math.max(v.acc, 0.001);
       v.lastX = pos.x; v.lastZ = pos.z;
