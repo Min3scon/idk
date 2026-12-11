@@ -34,6 +34,7 @@ import { type HeldItem } from "./props";
 import { ACT_TRACKS, MIRROR_TRACKS, actEvents, actWeight, type ActEv, type ActProp, type ActTrack } from "./actions";
 import { ACT_PROP_PARTS } from "./act-props";
 import { createPotionLook, type PotionLook } from "./potion-look";
+import { screenClamp } from "./screen-clamp";
 import type { ActKind } from "../../shared/acts";
 import { avatarModelsReady, buildLook, loadAvatarModels } from "./look-parts";
 import { toon } from "../world/materials";
@@ -626,9 +627,13 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
   const emo = makeCanvasSprite(128, 128);
   emo.sprite.scale.set(0.7, 0.7, 1);
   emo.sprite.position.y = HEIGHT + 0.55;
+  screenClamp(emo.sprite, 64);
   root.add(emo.sprite);
+  // the bubble hangs from its tail tip, above the name tag (players.ts: HEIGHT + 0.35, 0.35 tall), not over it (Q4 R19)
   const bub = makeCanvasSprite(512, 192);
-  bub.sprite.position.y = HEIGHT + 0.6;
+  bub.sprite.center.set(0.5, 0);
+  bub.sprite.position.y = HEIGHT + 0.55;
+  screenClamp(bub.sprite, 110);
   root.add(bub.sprite);
   let emoT = 0;
   let bubT = 0;
@@ -1253,7 +1258,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
       bubT -= dt;
       if (bubT <= 0) bub.sprite.visible = false;
     }
-    if (bub.sprite.visible && emo.sprite.visible) emo.sprite.position.y += 0.55;
+    if (bub.sprite.visible && emo.sprite.visible) emo.sprite.position.y += 0.9; // over the bubble
   }
 
   function emote(emoji: string) {
