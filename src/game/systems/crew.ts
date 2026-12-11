@@ -233,14 +233,14 @@ function onMessage(m: ServerMsg) {
       if (m.id !== ctx.net.myId) ctx.avatarOf(m.id)?.playEmote(m.pose);
       return;
     case "high_five": {
-      const a = ctx.avatarOf(m.a);
+      const a = ctx.avatarOf(m.a) ?? npcAvatar(m.a); // CAS2: an NPC gambler can high-five you
       if (!m.b) { // a raised hand waiting for a slap
         if (m.a !== ctx.net.myId) a?.playEmote("wave");
         else { ctx.myAvatar.playEmote("wave"); ctx.reactUntil = performance.now() + 2500; }
         a?.emote("✋");
         return;
       }
-      const b = ctx.avatarOf(m.b);
+      const b = ctx.avatarOf(m.b) ?? (m.b ? npcAvatar(m.b) : undefined);
       for (const [av, id] of [[a, m.a], [b, m.b]] as const) {
         if (!av) continue;
         av.playEmote("cheer");

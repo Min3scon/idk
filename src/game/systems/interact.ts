@@ -90,7 +90,8 @@ function findNear() {
   let label = "";
   if (!panelTable && !challenge && nearTable) {
     const t = net.state.tables.find((x) => x.id === nearTable.id);
-    const full = t ? (t.seats as unknown[]).every((s) => (typeof s === "object" && s ? !!(s as { playerId: string | null }).playerId : !!s)) : false;
+    // an NPC gambler's seat counts as free: they get up for a player (CAS2)
+    const full = t ? (t.seats as unknown[]).every((s) => { const id = typeof s === "object" && s ? (s as { playerId: string | null }).playerId : (s as string | null); return !!id && !t.npcs?.[id]; }) : false;
     const name = TABLE_NAMES[nearTable.game ?? nearTable.kind] ?? "Table";
     label = full ? `Watch ${name}` : `Sit at ${name}`;
   }

@@ -3,6 +3,7 @@ import "./poker-panel.css";
 import { cardRank, cardSuit } from "../../shared/protocol";
 import type { PokerTable } from "../../shared/protocol";
 import type { Net } from "../net/types";
+import { seatName } from "../../shared/tables/gamblers";
 
 const CHIPS = [10, 50, 100, 250];
 const PHASE_MS = { ante: 15_000, deciding: 20_000, showdown: 6_000 } as const;
@@ -50,7 +51,7 @@ export function openPokerPanel(root: HTMLElement, tableId: string, net: Net): ()
   let errTimer = 0;
   const table = () => net.state.tables.find((t) => t.id === tableId) as PokerTable | undefined;
   const mySeat = (t: PokerTable) => t.seats.find((s) => s.playerId === net.myId);
-  const nameOf = (id: string) => net.state.players.find((p) => p.id === id)?.name ?? "?";
+  const nameOf = (id: string) => seatName(net.state, id) ?? "?"; // players and NPC gamblers
 
   const ante = () => net.send({ t: "pk_ante", table: tableId, amount: chip });
   const act = (action: "call" | "fold") => net.send({ t: "pk_action", table: tableId, action });
