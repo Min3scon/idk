@@ -328,7 +328,7 @@ export class Gamblers {
     if (!n) return;
     const win = back > staked, lost = back < staked, big = back >= staked * 2.5 || back - staked >= 500;
     g.losses = win ? 0 : lost ? g.losses + 1 : g.losses;
-    if (win || lost) { n.anim = win ? "cheer" : "sad"; g.animUntil = now + (big ? 1800 : 1200); }
+    // seated: no cheer/slump anim (none has a seated version; standing up for 1.5 s looked like leaving, Z10): the line says it
     if (win && this.rng() < 0.6) this.say(g, t.id, pick(g.p.win, this.rng));
     else if (lost && this.rng() < 0.25 + 0.3 * g.p.sore) this.say(g, t.id, pick(g.p.loss, this.rng));
     if (big && this.rng() < 0.5) {
@@ -358,7 +358,7 @@ export class Gamblers {
       if (!n || g.scared) continue;
       const d = Math.hypot(n.x - spot.x, n.z - spot.z);
       if (g.sat && d < 14) {
-        n.anim = "cheer"; g.animUntil = now + 1800;
+        // they stay seated (Z10): the show-off line and the high five are the cheer
         if (g.table !== spotId) continue;
         if (!spoke) { spoke = true; this.say(g, spotId, pick(SHOW_OFF, this.rng)); }
         if (by && this.rng() < 0.4) { this.api.send(null, { t: "high_five", a: g.id, b: by }); by = null; }
