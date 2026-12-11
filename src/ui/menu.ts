@@ -308,8 +308,13 @@ export function openLobby(root: HTMLElement, opts: { onReady(on: boolean): void;
   el.append(head, codeRow, list, ready, start, note, leave, hint);
   const close = mount(root, el);
   let amReady = false;
+  const more = () => list.classList.toggle("more", list.scrollTop + list.clientHeight < list.scrollHeight - 2);
+  list.addEventListener("scroll", more);
+  const ro = new ResizeObserver(more); // window resizes change how much of the list fits
+  ro.observe(list);
   return {
     update(s) {
+      requestAnimationFrame(more); // after the new rows lay out
       code.textContent = s.code;
       (head.lastElementChild as HTMLElement).textContent = `${s.crew.length} of 8`;
       list.replaceChildren(...s.crew.map((c) => {
@@ -328,7 +333,7 @@ export function openLobby(root: HTMLElement, opts: { onReady(on: boolean): void;
         ? s.waiting.length ? `Waiting for ${s.waiting.join(", ")} to get ready.` : s.crew.length > 1 ? "Everyone's in. Hit the road." : "Just you? Start whenever, friends can join later."
         : amReady ? "Waiting for the host to start." : "Press Ready when you are.";
     },
-    close,
+    close: () => { ro.disconnect(); close(); },
   };
 }
 
