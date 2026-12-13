@@ -2,10 +2,12 @@
 // (CHAPTER n and the mission, a crew mission's parts), the GPS pin on the mission, the reason as a phone text and a
 // subtitle, a ding when a mission is done (naming who did it), the story's scenes between chapters (cutscene.ts) with
 // the crew skip vote, the chapter card, the recap card for anyone who joins a story already going, E at story spots
-// (the vault, the Owner, Sal's office) and the phone's Story app. The story is a suggestion: the Story app hides the
-// goal panel and the pin (untrack), and a chapter's scene waits until the crew meets at its spot or votes to watch.
+// (the vault, the Owner, Sal's office) and the phone's Story app. Z21: each mission is a GTA Online style job: the Story
+// app shows its card (goal, pay, solo or with crew) and starts, joins or quits it; crewmates get an invite toast. The
+// goal panel, the pin, the reason text and the chapter's scene are only for the job crew: free roamers just get a small
+// "new job" toast.
 import { SHARK_OFFICE, DEBT_RANGE } from "../../../shared/room/economy";
-import { CAT_STOOL, CHAPTERS, END_MEET, FREE_PLAY, goalsOf, missionAt, NANA, SAL, CHAD, VELOURS, type Goal, type P2 } from "../../../shared/story";
+import { CAT_STOOL, CHAPTERS, FREE_PLAY, goalsOf, jobPay, missionAt, NANA, SAL, CHAD, VELOURS, type Goal, type P2 } from "../../../shared/story";
 import type { StoryPublic } from "../../../shared/room/story";
 import { VAULT } from "../../../shared/layout";
 import { RV_ID } from "../../../shared/rv";
@@ -36,6 +38,8 @@ export const recapHooks = { lines: (): string[] => [] };
 let pin: P2 | null = null;
 let pinAt = 0;
 let cutAt = -1, inScene = false;
+/** The job (ch.m) whose reason text I've had; a crewmate's job I was invited to and haven't joined. */
+let briefed = "", invited = false;
 /** Cards and texts held back while a film or a scene plays. */
 const queue: (() => void)[] = [];
 let card: HTMLElement | null = null, cardUntil = 0;
@@ -87,12 +91,14 @@ function target(ms: Pick<Goal, "at">): P2 | null {
   return null;
 }
 
-const meetOf = (st: StoryPublic) => (st.ch <= CHAPTERS.length ? CHAPTERS[st.ch - 1].meet : END_MEET) ?? null;
+/** I'm in the job that's running. */
+const inJob = (st: StoryPublic | undefined) => !!st?.job?.crew.includes(ctx.net.myId);
+const nameOf = (id: string) => ctx.net.state.players.find((p) => p.id === id)?.name ?? "A crewmate";
+const payText = (ch: number) => `${money(jobPay(ch, 1))} each (${money(jobPay(ch, 2))} with crew)`;
 
-/** Where the story points now: the chapter's meeting spot while its scene waits, else the first unfinished goal. */
+/** Where the story points now: the first unfinished goal of my job (nothing when I'm not in one). */
 function storyTarget(st: StoryPublic | undefined): P2 | null {
-  if (!st || !tracked) return null;
-  if (st.pending) return meetOf(st);
+  if (!st || !tracked || !inJob(st) || st.cut) return null;
   const ms = missionAt(st.ch, st.m);
   if (!ms) return null;
   const k = goalsOf(ms).findIndex((_, i) => (st.count[i] ?? 0) < (st.need[i] ?? 1));
@@ -112,16 +118,10 @@ function repin(st: StoryPublic | undefined) {
 /** "(2/3)", "($400 / $1,000)", or nothing for a one-off. */
 const prog = (g: Goal, count: number, need: number) => (need > 1 ? (g.ev === "pay_sal" ? ` (${money(count)} / ${money(need)})` : ` (${count}/${need})`) : "");
 
-/** The goal panel: the chapter's waiting scene, a crew mission's parts with their roles, or the one-step mission. */
+/** The goal panel, for the job crew only: a crew mission's parts with their roles, or the one-step mission. */
 function goal(st: StoryPublic) {
   const ms = missionAt(st.ch, st.m), c = CHAPTERS[st.ch - 1];
-  if (!tracked) return setGoal(null);
-  if (st.pending) {
-    const spot = meetOf(st), title = st.ch <= CHAPTERS.length ? `Chapter ${st.ch}: ${c!.title}` : "The finale";
-    return setGoal({ n: 0, of: 0, head: `CHAPTER ${Math.min(st.ch, CHAPTERS.length)} · WHEN YOU'RE READY`, text: title, key: "P",
-      hint: `Meet at ${spot?.name ?? "the marker"} (${st.pending.ready}/${st.pending.need}), or vote to watch: phone > Story` }, false);
-  }
-  if (!ms || !c) return setGoal(null);
+  if (!tracked || !inJob(st) || st.cut || !ms || !c) return setGoal(null);
   const head = `CHAPTER ${st.ch} · ${st.m + 1}/${c.missions.length}`;
   if (!ms.parts) return setGoal({ n: st.m + 1, of: c.missions.length, head, text: ms.title + prog(ms as Goal, st.count[0] ?? 0, st.need[0] ?? 1), key: ms.key, hint: ms.hint }, false);
   const parts = ms.parts.map((p, i) => { const done = (st.count[i] ?? 0) >= (st.need[i] ?? 1); return `${done ? "✓" : "•"} ${p.role ? p.role[0].toUpperCase() + p.role.slice(1) + ": " : ""}${p.title}${done ? "" : prog(p, st.count[i] ?? 0, st.need[i] ?? 1)}`; });
@@ -138,39 +138,43 @@ function setTracked(on: boolean) {
   repin(st);
 }
 
-/** The state changed: update the panel; a new mission gets its ding, card and reason. */
+/** The state changed: update the panel; a new job gets a small toast; joining one brings its card and reason. */
 function onStory() {
   const st = ctx.net.state.story;
   if (!st || ctx.net.state.phase !== "playing") return;
-  const key = `${st.ch}.${st.m}.${st.pending ? "p" : ""}`, full = `${key}.${st.count.join(",")}.${st.pending?.ready ?? ""}`;
+  const mine = inJob(st), key = `${st.ch}.${st.m}.${st.pending ?? ""}`, full = `${key}.${st.count.join(",")}.${mine}.${!!st.cut}`;
+  if (!st.job || mine) invited = false;
   if (full === shown) return;
   const first = shown === undefined, moved = key !== shownKey;
+  const ticked = !first && !moved && mine && shown!.split(".")[3] !== st.count.join(",");
   shown = full;
   goal(st);
-  if (!moved) return void (st.pending || playSound("coin"));
-  const was = shownKey.split(".").map(Number);
-  shownKey = key;
-  const ms = missionAt(st.ch, st.m), c = CHAPTERS[st.ch - 1];
   pin = null;
   repin(st);
-  if (st.pending) {
-    const meet = `When you're ready: meet at ${meetOf(st)?.name ?? "the marker"}, or phone > Story`;
-    if (first && late) { lateCard = true; queue.push(() => showCard("Previously on House Money", c ? `Chapter ${st.ch}: ${c.title}` : "The finale",
-      [...CHAPTERS.slice(0, st.ch - 1).map((x) => x.recap), `Now: the crew meets at ${meetOf(st)?.name ?? "the marker"} to carry on (or phone > Story).`].join(" "), 9000, recapHooks.lines())); }
-    else if (!first) queue.push(() => showCard(c ? `Chapter ${st.ch} unlocked` : "The finale", c?.title ?? "House Money", meet));
-    return;
+  if (ticked) playSound("coin");
+  const ms = missionAt(st.ch, st.m), c = CHAPTERS[st.ch - 1];
+  if (moved) {
+    shownKey = key;
+    if (first && late) {
+      lateCard = true;
+      queue.push(() => showCard("Previously on House Money", st.ch >= FREE_PLAY ? "Free play" : `Chapter ${st.ch}: ${c!.title}`,
+        [...CHAPTERS.slice(0, st.ch - 1).map((x) => x.recap), ...(ms ? [`Next job: ${ms.title} (phone > Story).`] : [])].join(" "), 9000, recapHooks.lines()));
+    } else if (ms || st.pending) {
+      const what = ms ? `${ms.title} · ${payText(st.ch)}` : "The finale scene is ready";
+      queue.push(() => ctx.toast(`${first ? "Job available" : "New job"}: ${what}. Phone (P) > Story to start it.`));
+    }
   }
-  if (first && late) {
-    if (st.ch === 1 && st.m === 0) queue.push(() => text(SAL, "New face. Your crew owes me money and now so do you. Tick tock."));
-    else { lateCard = true; queue.push(() => showCard("Previously on House Money", st.ch >= FREE_PLAY ? "Free play" : `Chapter ${st.ch}: ${c!.title}`,
-      [...CHAPTERS.slice(0, st.ch - 1).map((x) => x.recap), ...(ms ? [`Now: ${ms.title}.`] : [])].join(" "), 9000, recapHooks.lines())); }
-  } else if (st.m === 0 && c && (first || was[0] !== st.ch || Number.isNaN(was[2]))) queue.push(() => showCard(`Chapter ${st.ch}`, c.title, `${c.where} · starring ${crewNames()}`));
-  if (ms && !(first && late)) queue.push(() => text(ms.from, ms.text));
+  // In the job and past its scene: the chapter card (first job of a chapter) and the reason, once per job.
+  if (mine && !st.cut && ms && briefed !== key) {
+    briefed = key;
+    if (st.m === 0 && c && !first) queue.push(() => showCard(`Chapter ${st.ch}`, c.title, `${c.where} · starring ${crewNames()}`));
+    queue.push(() => text(ms.from, ms.text));
+  }
 }
 
 /** The host started or ended a scene. */
 function onCut() {
-  const cut = ctx.net.state.story?.cut;
+  const st = ctx.net.state.story, cut = inJob(st) ? st!.cut : null; // the job crew watches; free roamers never see it
   if (cut && cut.at !== cutAt && !filmOn()) {
     cutAt = cut.at;
     inScene = true;
@@ -184,14 +188,15 @@ function onCut() {
 }
 
 const crewNames = () => {
-  const n = ctx.net.state.players.filter((p) => p.connected).map((p) => p.name);
+  const job = ctx.net.state.story?.job;
+  const n = ctx.net.state.players.filter((p) => p.connected && (!job || job.crew.includes(p.id))).map((p) => p.name);
   return n.length > 1 ? `${n.slice(0, -1).join(", ")} & ${n[n.length - 1]}` : n[0] ?? "you";
 };
 
 /** E at a story spot: offered through interact.ts's hook when nothing else (homes' garage) wants it. */
 function spots() {
   if (interactHooks.first || ctx.modalOpen || ctx.myCarId()) return;
-  const net = ctx.net, st = net.state.story, ms = st && !st.pending && !st.cut ? missionAt(st.ch, st.m) : null;
+  const net = ctx.net, st = net.state.story, ms = st && inJob(st) && !st.cut ? missionAt(st.ch, st.m) : null;
   const wants = (ev: Goal["ev"]) => !!ms && goalsOf(ms).some((g, i) => g.ev === ev && (st!.count[i] ?? 0) < (st!.need[i] ?? 1));
   if (wants("vault") && near({ x: VAULT.x, z: VAULT.z + 1 }, 3)) interactHooks.first = { label: "Crack the Owner's vault", use: () => net.send({ t: "story_act", id: "vault" }) };
   else if (wants("cat") && near(CAT_STOOL, 3)) interactHooks.first = { label: "Face the Owner", use: () => net.send({ t: "story_act", id: "cat" }) };
@@ -209,14 +214,19 @@ export const storySystem: System = {
     Object.assign(storyHooks, {
       tracked: () => tracked,
       setTracked,
-      watch: () => ctx.net.send({ t: "story_watch", on: true }),
+      invited: () => invited,
+      act: (what: "start" | "join" | "quit") => ctx.net.send({ t: `story_${what}` }),
       info: () => {
         const st = ctx.net?.state.story;
         if (!st) return null;
-        const ms = missionAt(st.ch, st.m), c = CHAPTERS[st.ch - 1];
-        const lines = st.pending ? [`Waiting for the crew at ${meetOf(st)?.name ?? "the marker"}: ${st.pending.ready}/${st.pending.need}`]
-          : ms ? goalsOf(ms).map((g, i) => `${(st.count[i] ?? 0) >= (st.need[i] ?? 1) ? "✓" : "•"} ${g.role ? g.role + ": " : ""}${g.title}${prog(g, st.count[i] ?? 0, st.need[i] ?? 1)}`) : ["The story is done. The city is yours."];
-        return { title: c ? `Chapter ${st.ch}: ${c.title}` : "Free play", mission: st.pending ? "The chapter's scene is waiting" : ms?.title ?? "", lines, canWatch: !!st.pending };
+        const ms = missionAt(st.ch, st.m), c = CHAPTERS[st.ch - 1], mine = inJob(st);
+        const lines = ms ? goalsOf(ms).map((g, i) => `${(st.count[i] ?? 0) >= (st.need[i] ?? 1) ? "✓" : "•"} ${g.role ? g.role + ": " : ""}${g.title}${prog(g, st.count[i] ?? 0, st.need[i] ?? 1)}`)
+          : st.pending ? ["The story is done. Watch the finale scene with whoever wants to."] : ["The story is done. The city is yours."];
+        if (ms) lines.push(`Pays ${payText(st.ch)} · solo or with crew`);
+        if (st.pending && ms) lines.push("Starts with the chapter's scene (skippable)");
+        const act = !ms && !st.pending ? null : mine ? "quit" : st.job ? "join" : "start";
+        const label = act === "quit" ? "Quit job" : act === "join" ? `Join ${nameOf(st.job!.leader)}'s job` : ms ? "Start job" : "Watch the finale";
+        return { title: c ? `Chapter ${st.ch}: ${c.title}` : "Free play", mission: ms?.title ?? (st.pending ? "The finale" : ""), lines, act, label, mine };
       },
       gps: () => { const p = storyTarget(ctx.net?.state.story); if (p) setWaypoint(p); },
     });
@@ -231,8 +241,11 @@ export const storySystem: System = {
     }
     else if (m.t === "state") { onStory(); onCut(); }
     else if (m.t === "story" && m.ev === "done") {
-      feed(`Mission complete: ${m.title}${m.who.length ? ` (${m.who.join(", ")})` : ""}`, "money");
-      playSound("bigwin");
+      feed(`Job complete: ${m.title}${m.who.length ? ` (${m.who.join(", ")})` : ""}${m.pay ? `, ${money(m.pay)} each` : ""}`, "money");
+      if (inJob(ctx.net.state.story)) playSound("bigwin");
+    } else if (m.t === "story" && m.ev === "invite") {
+      invited = true;
+      ctx.toast(`${m.by} started a job: ${m.title}. Join: phone (P) > Story. Or ignore it.`);
     } else if (m.t === "story") text(m.who, m.text);
   },
   update(_dt, now) {
