@@ -2,7 +2,7 @@
 
 import type { ClientMsg, RouletteBet, RouletteTable } from "../protocol";
 import { RED_NUMBERS } from "../protocol";
-import type { TableSpot } from "../layout";
+import { tableMax, type TableSpot } from "../layout";
 import type { TableHost, TableLogic } from "./types";
 
 export const RL_BET_MS = 15_000;
@@ -84,6 +84,8 @@ export class RouletteLogic implements TableLogic {
     if (this.state.phase !== "betting") return "No more bets! Wait for the next spin.";
     if (!validBet(msg.bet)) return "Invalid bet.";
     if (!Number.isInteger(msg.amount) || msg.amount < RL_MIN_BET) return `Minimum bet is ${RL_MIN_BET}.`;
+    const mine = this.state.bets.reduce((a, b) => a + (b.playerId === playerId ? b.amount : 0), 0), max = tableMax(this.state.id);
+    if (mine + msg.amount > max) return `Table max $${max.toLocaleString("en-US")} a spin.`;
     if (!this.host.take(playerId, msg.amount, "roulette bet")) return "The wallet can't cover that bet!";
     this.state.bets.push({ playerId, bet: msg.bet.kind === "number" ? { kind: "number", n: msg.bet.n } : { kind: msg.bet.kind }, amount: msg.amount });
     this.send();

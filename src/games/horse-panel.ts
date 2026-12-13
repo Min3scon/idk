@@ -3,7 +3,7 @@ import "./horse-panel.css";
 import type { HorseTable } from "../../shared/protocol";
 import { horsePositions, HORSE_FINISH, HR_MIN_BET } from "../../shared/tables/horses";
 import type { Net } from "../net/types";
-import { maxBet } from "../../shared/story";
+import { tableMax } from "../../shared/layout";
 
 const CHIPS = [10, 50, 100, 250, 500];
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -14,7 +14,7 @@ export function openHorsePanel(root: HTMLElement, tableId: string, net: Net): ()
   el.className = "hp-panel";
   el.innerHTML = `
     <div class="hp-head">
-      <div class="hp-title">THE PONIES</div>
+      <div class="hp-title">THE PONIES · MAX $${tableMax(tableId).toLocaleString("en-US")}</div>
       <div class="hp-status"></div>
       <div class="hp-timer"></div>
       <button class="hp-btn hp-close" data-act="close" title="Close (Esc)">Close</button>
@@ -39,8 +39,8 @@ export function openHorsePanel(root: HTMLElement, tableId: string, net: Net): ()
 
   let selHorse = -1;
   let chip = 50;
-  /** Biggest bet: my cash, or the chapter's table limit (shared/story.ts). */
-  const cap = () => Math.min(Math.floor(net.state.money), maxBet(net.state.chapter ?? 1));
+  /** Biggest bet: my cash, or the table max (shared/layout.ts). */
+  const cap = () => Math.min(Math.floor(net.state.money), tableMax(tableId));
   let toastTimer = 0;
   let lastKey = "";
   const lanes: HTMLElement[] = [];

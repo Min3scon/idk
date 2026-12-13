@@ -27,11 +27,12 @@ export function pitStrike(rec: PitRecord, now: number): "warn" | "eject" {
 export const pitBanned = (rec: PitRecord, now: number) => now < rec.banUntil;
 
 // ---------------------------------------------------------------- progressive jackpot (shared, saved)
-export const JACKPOT_SEED = 25_000;
+export const JACKPOT_SEED = 10_000;
 /** Share of every slots bet that goes into the pot. */
-export const JACKPOT_RATE = 0.03;
+export const JACKPOT_RATE = 0.01;
 /** Chance per slots spin; a spin of JACKPOT_FULL_BET or more wins the whole pot, smaller spins a share. */
-export const JACKPOT_ODDS = 1 / 2500;
+/** Z20: the pot returns ~2% of slots bets (the rate + the house's seed); 1/2500 with a $25k seed paid ~13%. */
+export const JACKPOT_ODDS = 1 / 10_000;
 export const JACKPOT_FULL_BET = 100;
 export const JACKPOT_MAX = 1e9;
 const cents = (v: number) => Math.round(v * 100) / 100;
@@ -113,7 +114,8 @@ export const RR_POP_MS = 4_000;
 export const RR_DOUBLE_MS = 6_000;
 export const RR_MAX = 100;
 export const RR_MIN_BET = 10;
-export const RR_MAX_BET = 100_000;
+/** Z20: the shared screens are floor games, so the floor's $1,000 table max. */
+export const RR_MAX_BET = 1_000;
 
 /** Multiplier `ms` after launch, floored to cents. */
 export function rrMultiplier(ms: number): number {

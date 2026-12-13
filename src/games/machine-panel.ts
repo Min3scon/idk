@@ -5,7 +5,7 @@ import { CRASH_MAX, CRASH_MIN, PLINKO_ROWS, PLINKO_SLOTS, SLOT_SYMBOLS, WHEEL_SE
 import { ANIM_MS, COINFLIP_MULT, CRASH_EDGE, crashFlightMs, crashShown, CUPS_MULT, diceMultiplier, diceWinChance, highLowMultiplier, MIN_BET, PUSHER_PRIZES, SCRATCH_PAYS, SCRATCH_SYMBOLS } from "../../shared/tables/machines";
 import type { Net } from "../net/types";
 import { seatName } from "../../shared/tables/gamblers";
-import { maxBet } from "../../shared/story";
+import { tableMax } from "../../shared/layout";
 
 const CHIPS = [10, 50, 100, 250, 500];
 const TITLES: Record<MachineGame, string> = { slots: "Lucky Slots", coinflip: "Coin Flip", wheel: "Prize Wheel", highlow: "High-Low", dice: "Lucky Dice", plinko: "Plonko", crash: "Rocket Cashout", cups: "Shell Shuffle", pusher: "Coin Pusher", scratch: "Scratch Cards" };
@@ -33,8 +33,8 @@ export function openMachinePanel(root: HTMLElement, tableId: string, net: Net): 
   const chips = $(".mp-chips"), controls = $(".mp-controls"), toast = $(".mp-toast");
 
   let bet = 10;
-  /** Biggest bet: my cash, or the chapter's table limit (shared/story.ts). */
-  const cap = () => Math.min(Math.floor(net.state.money), maxBet(net.state.chapter ?? 1));
+  /** Biggest bet: my cash, or the machine's max (shared/layout.ts). */
+  const cap = () => Math.min(Math.floor(net.state.money), tableMax(tableId));
   let over = 7;
   let target = 2;
   let seenAt = -1;
@@ -176,7 +176,7 @@ export function openMachinePanel(root: HTMLElement, tableId: string, net: Net): 
     const t = table();
     if (!t) return;
     const spinning = animating();
-    title.textContent = TITLES[t.game];
+    title.textContent = `${TITLES[t.game]} · Max $${tableMax(tableId).toLocaleString("en-US")}`;
     wallet.innerHTML = `Cash <b>$${fmt(Math.floor(net.state.players.find((p) => p.id === net.myId)?.cash ?? 0))}</b>`;
     const who = seated();
     let st = "";

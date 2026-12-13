@@ -2,8 +2,7 @@
 // crew: chapter, mission and progress live here, are published in the room state and saved with the run. Missions
 // finish on story events spotted three ways: messages other modules send (observe), polls once a second, and story
 // acts (talking to a story character, the vault). It also runs the scenes between chapters (crew vote skip), the
-// story characters (NPCs it spawns where a mission is) and the casino's chapter limits (first in the module list, it
-// turns away bets over the chapter's cap before the tables see them).
+// story characters (NPCs it spawns where a mission is). The casino has no chapter limits (Z20: tables have fixed maxes).
 import type { ClientMsg, RoomState, ServerMsg } from "../protocol";
 import { TABLES, VAULT } from "../layout";
 import { inHighLimit } from "../house";
@@ -11,7 +10,7 @@ import { isLab } from "../lab";
 import { RANKS } from "../potions";
 import {
   CAMPER_SALE, CAST, CAST_IDLE, CAT_STOOL, CHAPTERS, END_MEET, FREE_PLAY, atFortunePark, NANA, SCENE_LEN, STASH_BUILDING, STORY_DEBT_FIRST,
-  goalsOf, maxBet, missionAt, needFor, type CastId, type SceneId, type StoryEv,
+  goalsOf, missionAt, needFor, type CastId, type SceneId, type StoryEv,
 } from "../story";
 import { clamp, num, type Player, type RoomApi, type RoomModule } from "./module";
 import type { EconomyModule } from "./economy";
@@ -49,10 +48,7 @@ export interface StoryPublic {
   pending: { id: SceneId; ready: number; need: number } | null;
 }
 
-/** Bet messages and where their stake is. */
-const BETS = new Set(["bj_bet", "rl_bet", "play", "horse_bet", "pk_ante", "rr_bet", "wofb_bet"]);
 const VAULT_PAY = 5000, VAULT_STARS = 3, ACT_R = 3.5, MEET_R = 10;
-const money = (n: number) => `$${n.toLocaleString("en-US")}`;
 
 export class StoryModule implements RoomModule {
   name = "story";
@@ -195,12 +191,6 @@ export class StoryModule implements RoomModule {
   // ---------------------------------------------------------------- messages
 
   handle(p: Player, msg: ClientMsg): boolean {
-    if (BETS.has(msg.t)) return this.capped(p, msg);
-    if (msg.t === "sit") {
-      const spot = TABLES.find((s) => s.id === msg.table);
-      if (spot?.zone === "high" && this.ch < 4) { this.api.error(p.id, "The high-limit room is closed. Come back later in the story"); return true; }
-      return false;
-    }
     if (msg.t === "npc_talk") return this.talk(p, msg.id);
     if (msg.t === "pay_debt") this.payers.add(p.id); // the economy takes it from here
     switch (msg.t) {
@@ -210,14 +200,6 @@ export class StoryModule implements RoomModule {
       case "story_jump": this.jump(p, msg.ch, msg.m); return true;
     }
     return false;
-  }
-
-  /** Chapter table limits: same odds, smaller stakes early on. */
-  private capped(p: Player, msg: ClientMsg): boolean {
-    const amount = (msg as { amount?: unknown }).amount, cap = maxBet(this.ch);
-    if (!num(amount) || amount <= cap) return false;
-    this.api.error(p.id, `Table limit in chapter ${this.ch}: ${money(cap)} a bet. The limits grow with the story`);
-    return true;
   }
 
   /** Talking to a story character is the mission (true = it was one of ours). */

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { Room } from "../room";
 import type { ClientMsg, Look, ServerMsg, Table } from "../protocol";
 import type { RoomApi, RoomModule } from "./module";
-import { SPAWN, TABLES } from "../layout";
+import { SPAWN, TABLES, tableMax } from "../layout";
 import type { StoryModule } from "./story";
 import type { TablesModule } from "./tables";
 import { WANT } from "./gamblers";
@@ -37,7 +37,7 @@ function setup(players = 1) {
   };
 }
 
-test("the casino fills with NPC gamblers who bet from their own bankroll within the chapter's limit", () => {
+test("the casino fills with NPC gamblers who bet from their own bankroll within the table max", () => {
   const s = setup(1);
   s.advance(2000);
   const all = s.tables().gamblers.list();
@@ -45,23 +45,22 @@ test("the casino fills with NPC gamblers who bet from their own bankroll within 
   assert.ok(sat.length >= 10, `seated ${sat.length}`);
   assert.equal(all.filter((g) => g.role === "watcher").length, 3);
   assert.equal(all.filter((g) => g.role === "waiter").length, 2);
-  assert.equal(s.npcsAt("hl-bj").length, 0, "the high-limit room is shut in chapter 1");
   for (const g of sat) assert.equal(s.table(g.table!).npcs?.[g.id], g.name);
   const unique = () => { const names = s.tables().gamblers.list().map((g) => g.name); assert.equal(new Set(names).size, names.length, `one name each (Q4 #17): ${names}`); };
   unique();
   const cash = s.p(s.ids[0]).cash;
-  const stakes: number[] = [];
-  for (const x of s.sent) if (x.msg.t === "table") for (const b of (x.msg.table as { bets?: { amount: number }[] }).bets ?? []) stakes.push(b.amount);
+  const stakes: [number, string][] = [];
+  for (const x of s.sent) if (x.msg.t === "table") for (const b of (x.msg.table as { bets?: { amount: number }[] }).bets ?? []) stakes.push([b.amount, x.msg.table.id]);
   s.advance(60_000);
   for (const x of s.sent) if (x.msg.t === "table") {
     const tb = x.msg.table;
-    if (tb.kind === "blackjack") for (const seat of tb.seats) if (seat.bet) stakes.push(seat.doubled ? seat.bet / 2 : seat.bet);
-    if (tb.kind === "roulette" || tb.kind === "horses") for (const b of tb.bets) stakes.push(b.amount);
-    if (tb.kind === "poker") for (const seat of tb.seats) if (seat.ante) stakes.push(seat.ante);
+    if (tb.kind === "blackjack") for (const seat of tb.seats) if (seat.bet) stakes.push([seat.doubled ? seat.bet / 2 : seat.bet, tb.id]);
+    if (tb.kind === "roulette" || tb.kind === "horses") for (const b of tb.bets) stakes.push([b.amount, tb.id]);
+    if (tb.kind === "poker") for (const seat of tb.seats) if (seat.ante) stakes.push([seat.ante, tb.id]);
   }
   assert.ok(stakes.length > 10, `bets ${stakes.length}`);
   unique();
-  assert.ok(stakes.every((a) => a >= 10 && a <= 25), `chapter 1 limit: ${[...new Set(stakes)]}`);
+  assert.ok(stakes.every(([a, id]) => a >= 10 && a <= tableMax(id)), `table max: ${stakes.filter(([a, id]) => a > tableMax(id))}`);
   assert.equal(s.p(s.ids[0]).cash, cash, "NPC bets never touch the crew's cash");
   assert.ok(!s.sent.some((x) => x.msg.t === "feed" && s.tables().gamblers.list().some((g) => (x.msg as { text: string }).text.includes(g.name))), "NPC wins stay off the feed");
 });

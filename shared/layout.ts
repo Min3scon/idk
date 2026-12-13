@@ -26,6 +26,13 @@ export interface TableSpot {
   seats: { x: number; z: number }[];
 }
 
+/** Z20: the biggest bet a table takes, like a real casino (no story limits): the high-limit room $50,000 a hand,
+ *  slots $100 a spin, everything else on the floor $1,000 a hand, spin or race. */
+export function tableMax(id: string): number {
+  const s = TABLES.find((t) => t.id === id);
+  return s?.zone === "high" ? 50_000 : s?.game === "slots" ? 100 : 1_000;
+}
+
 /** Seats on an arc around the table's +Z side (the side facing the camera), dealer at -Z. */
 function arcSeats(cx: number, cz: number, radius: number, n: number) {
   return Array.from({ length: n }, (_, i) => {
