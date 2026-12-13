@@ -163,6 +163,39 @@ test("stash: anyone in the crew puts cash and items in, only the owner takes the
   assert.equal(s.homes.home(s.l.id)?.items.length, 0);
 });
 
+test("house locks (Z20, GTA Online): the owner sets Just me / Crew / Everyone; the host refuses others at the door; saved with the run", () => {
+  const s = owner(), cal = s.join("Cal", "c");
+  for (const w of [s.ben, cal]) s.at(w, s.l.door.x, s.l.door.z);
+  const inside = (w: { id: string }) => (s.mod<{ buildingOf(id: string): number }>("interiors")).buildingOf(w.id) === s.l.building;
+  assert.equal(s.homes.home(s.l.id)?.lock, undefined, "Crew by default");
+  s.ben.send({ t: "home_lock", listing: s.l.id, lock: "me" });
+  assert.match(s.errors(s.ben.id).at(-1)!, /Only Ann/);
+  s.ann.send({ t: "home_lock", listing: s.l.id, lock: "nobody" as "me" });
+  assert.equal(s.homes.home(s.l.id)?.lock, undefined, "junk lock ignored");
+  s.ann.send({ t: "home_lock", listing: s.l.id, lock: "me" });
+  assert.equal(s.homes.home(s.l.id)?.lock, "me");
+  for (const w of [s.ben, cal]) {
+    w.send({ t: "enter", building: s.l.building });
+    assert.match(s.errors(w.id).at(-1)!, /Locked\. Ann keeps .* to themselves/);
+    assert.equal(inside(w), false);
+  }
+  const saved = JSON.parse(JSON.stringify(s.homes.saveRun()));
+  const t = setup();
+  t.homes.restoreRun(saved);
+  assert.equal(t.homes.home(s.l.id)?.lock, "me", "saved with the run");
+  t.homes.restoreRun({ owned: { [s.l.id]: { ...saved.owned[s.l.id], lock: "open sesame" } } });
+  assert.equal(t.homes.home(s.l.id)?.lock, undefined, "junk lock in a save falls back to Crew");
+  for (const lock of ["crew", "all"] as const) {
+    s.ann.send({ t: "home_lock", listing: s.l.id, lock });
+    for (const w of [s.ben, cal]) {
+      s.at(w, s.l.door.x, s.l.door.z);
+      w.send({ t: "enter", building: s.l.building });
+      assert.equal(inside(w), true, `${lock}: crewmates walk in`);
+      w.send({ t: "exit" });
+    }
+  }
+});
+
 test("ownership is saved and restored (junk in the save is ignored), and the owner is known again by their player key", () => {
   const s = owner();
   s.ann.p.cash = 300;

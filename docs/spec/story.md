@@ -53,7 +53,7 @@ sign, Nana Dot on the phone: "So you made it. Come and see me at The House. Tabl
 
 ## Chapter 2: Fortune Bay (the city, about 30 min)
 
-The casino opens at small limits ($50 a bet). Teaches: city customers, carjacking, robbing a shop, the police,
+Teaches: city customers, carjacking, robbing a shop, the police,
 paying Sal at his office.
 
 | # | Mission | Where | Why |
@@ -70,7 +70,7 @@ Card: CHAPTER 3.
 
 ## Chapter 3: Moving Up (about 35 min)
 
-Table limit $250. Teaches: homes, the home lab, mixing, the copper cauldron, regular customers.
+Teaches: homes, the home lab, mixing, the copper cauldron, regular customers.
 
 | # | Mission | Where | Why |
 |---|---|---|---|
@@ -86,7 +86,7 @@ Card: CHAPTER 4.
 
 ## Chapter 4: Mindset Fizz (rival crew, about 30 min)
 
-Table limit $1,000. The high-limit room opens (the old rule: $50,000 cash on you). Fights are knockouts and arrests
+Fights are knockouts and arrests
 only.
 
 | # | Mission | Where | Why |
@@ -102,7 +102,7 @@ in?" A purr. Nana: "Dears. Tonight we rob the Owner." Card: CHAPTER 5.
 
 ## Chapter 5: House Money (the finale, about 25 min)
 
-No table limit. Nana's VIP pass gets the crew past the velvet rope. GTA heist shape: scope out, preps, finale.
+Nana's VIP pass gets the crew past the velvet rope. GTA heist shape: scope out, preps, finale.
 
 | # | Mission | Where | Why |
 |---|---|---|---|
@@ -115,14 +115,14 @@ No table limit. Nana's VIP pass gets the crew past the velvet rope. GTA heist sh
 Finale scene **House Money** (about 20 s): the cat's ledger, Velours translating ("Mr. Whiskers says: well played.
 The House... respects you. Also, you are banned from the buffet."), Sal shrugging "Sal still loves you", Nana
 retiring for real (for a week), credits over a dawn flyover, then FREE PLAY: the city is yours. Debt stays cleared,
-the table limits are gone, and the crew keeps playing.
+and the crew keeps playing.
 
 ## How it plays
 
 - **The story is the expected path, never mandatory (GTA, Schedule 1).** Every system works off-story at any time:
   cars, shops, homes, potions, robbing, the map. Missions wait patiently: nothing times out and nothing is forced on
-  the crew mid-play (no surprise police tip-off, no scene in the middle of a chase). The only story gates are the
-  table limits and the high-limit room (Jack's choice). The goal panel and the GPS pin are a suggestion: phone >
+  the crew mid-play (no surprise police tip-off, no scene in the middle of a chase). The only story gate:
+  Nana's VIP pass opens the high-limit room from chapter 5 (anyone with $50,000 cash gets in before that). The goal panel and the GPS pin are a suggestion: phone >
   Story turns tracking off (saved per player) and back on, points the GPS at the story, or votes to watch a scene.
 - **Crew jobs.** One mission per chapter after the first is a crew job: parts different players do at the same time
   (one sells while one steals a car; one robs a till while one picks pockets; one brews while one buys the cauldron; muscle fights while sellers sell; a
@@ -151,6 +151,6 @@ the table limits are gone, and the crew keeps playing.
   the real city, the cast as avatars, subtitles, then the CHAPTER card. The crew watches together; holding Space
   votes to skip and the scene ends when more than half the crew voted.
 - **Late joiners** get a recap card (the story so far and the current mission) instead of the intro film.
-- **Chapter gating:** table max bet $25 in ch1, $50 ch2, $250 ch3, $1,000 ch4, no cap from ch5. The high-limit room is
-  closed until ch4, then needs $50,000 cash on you (the old rule), and from ch5 the crew walks in. Same odds as
-  before. Homes, cars and the map are never locked.
+- **Chapter gating:** none for the casino (Z20, DECISIONS 0034): every table has a fixed max like a real casino ($1,000
+  a hand on the floor, $100 a slots spin, high-limit room $1,000-$50,000) and the velvet rope opens to $50,000 cash on
+  you in any chapter; Nana's VIP pass lets the crew in from ch5. Homes, cars and the map are never locked.

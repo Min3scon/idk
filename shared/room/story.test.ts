@@ -54,34 +54,36 @@ test("a new run starts at chapter 1, mission 1 and the room state says so", () =
   assert.deepEqual(st.story, { ch: 1, m: 0, count: [0], need: [1], cut: null, pending: null, job: null });
 });
 
-test("bets over the chapter's limit are turned away; the host's jump to chapter 5 lifts it, a guest can't jump", () => {
+test("no chapter bet limits (Z20): the table max in chapter 1 already; a guest can't jump chapters", () => {
   const s = setup();
   const a = s.join("a"), b = s.join("b");
   s.start(a);
-  s.room.handle(a, { t: "rr_bet", amount: 26 });
-  assert.match(s.last("error", a)!.msg, /limit in chapter 1: \$25/);
+  Object.assign(s.p(a), { x: TABLES[0].x, z: TABLES[0].z + 3 }); // inside The House
+  s.room.handle(a, { t: "rr_bet", amount: 1_001 });
+  assert.match(s.last("error", a)!.msg, /Max bet is \$1,000/);
+  const before = s.sent.length;
+  s.room.handle(a, { t: "rr_bet", amount: 200 });
+  assert.ok(!s.sent.slice(before).some((x) => x.msg.t === "error"), "$200 in chapter 1 (the old limit was $25)");
   s.room.handle(b, { t: "story_jump", ch: 5, m: 0 });
   assert.deepEqual(s.at(), [1, 0]);
   s.room.handle(a, { t: "story_jump", ch: 5, m: 0 });
   assert.deepEqual(s.at(), [5, 0]);
-  const n = s.sent.length;
-  s.room.handle(a, { t: "rr_bet", amount: 5000 });
-  assert.ok(!s.sent.slice(n).some((x) => x.msg.t === "error" && /limit/.test(x.msg.msg)));
 });
 
-test("the high-limit tables: closed before chapter 4, $50,000 on you in chapter 4, open from chapter 5", () => {
+test("the high-limit tables: $50,000 on you in any chapter (Z20), Nana's VIP pass from chapter 5", () => {
   const s = setup();
   const a = s.join("a");
   s.start(a);
   const hl = TABLES.find((t) => t.zone === "high")!;
   Object.assign(s.p(a), { x: hl.x, z: hl.z + 1 });
   s.room.handle(a, { t: "sit", table: hl.id });
-  assert.match(s.last("error", a)!.msg, /closed/);
-  s.room.handle(a, { t: "story_jump", ch: 4, m: 0 });
-  const errs = s.sent.length;
-  s.room.handle(a, { t: "sit", table: hl.id });
   assert.match(s.last("error", a)!.msg, /50,000/);
-  assert.ok(s.sent.length > errs);
+  s.p(a).cash = 50_000;
+  const e1 = s.sent.filter((x) => x.msg.t === "error").length;
+  s.room.handle(a, { t: "sit", table: hl.id });
+  assert.equal(s.sent.filter((x) => x.msg.t === "error").length, e1, "$50k in chapter 1 gets you in");
+  s.room.handle(a, { t: "stand" });
+  s.p(a).cash = 0;
   s.room.handle(a, { t: "story_jump", ch: 5, m: 0 });
   const n = s.sent.filter((x) => x.msg.t === "error").length;
   s.room.handle(a, { t: "sit", table: hl.id });

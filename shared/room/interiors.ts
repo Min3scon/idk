@@ -103,6 +103,8 @@ export class InteriorsModule implements RoomModule {
     const d = DOORS[b]!;
     if (Math.hypot(p.x - d.x, p.z - d.z) > ENTER_RANGE) return this.api.error(p.id, "Walk up to the door");
     const it = interiorFor(b), homes = this.api.mod<HomesModule>("homes"), home = homes?.ownedAt(b) ?? false;
+    const locked = homes?.lockedOut(p, b);
+    if (locked) return this.api.error(p.id, locked);
     this.inside.set(p.id, b);
     this.searching.delete(p.id);
     Object.assign(p, { realm: it.bounds, x: it.exit.x, z: it.exit.z, ry: Math.PI, lastMoveAt: this.api.now() });

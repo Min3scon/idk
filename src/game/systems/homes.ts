@@ -5,7 +5,7 @@
 import "./homes.css";
 import { BoxGeometry, Mesh, MeshBasicMaterial } from "three";
 import { carSpec } from "../../../shared/cars";
-import { AGENCY_BUILDING, AGENCY_NAME, AGENT_NAME, CATALOGUE, CATALOGUE_BY, GARAGE_MAX, GARAGE_R, LISTINGS, LISTING_AT, LISTING_BY, agentSpot, canPlace, decorate, frontOf, homeSpots, pieceOf, snap, type HomeKind, type Listing, type SpotKind } from "../../../shared/homes";
+import { AGENCY_BUILDING, AGENCY_NAME, AGENT_NAME, HOME_LOCKS, LOCK_NAMES, CATALOGUE, CATALOGUE_BY, GARAGE_MAX, GARAGE_R, LISTINGS, LISTING_AT, LISTING_BY, agentSpot, canPlace, decorate, frontOf, homeSpots, pieceOf, snap, type HomeKind, type Listing, type SpotKind } from "../../../shared/homes";
 import { rrMultiplier } from "../../../shared/house";
 import { interiorFor } from "../../../shared/interiors";
 import { BOTTOMS, GLASSES, SHOES, TOPS } from "../../../shared/look";
@@ -158,6 +158,10 @@ function renderHome(root: Element, l: Listing, tab: "stash" | "furnish") {
   const tabs = el("div", "hh-filters", root);
   btn(tabs, "Stash", () => show({ kind: "home", l, tab: "stash" }), tab === "stash" ? "on" : "");
   btn(tabs, "Furniture", () => show({ kind: "home", l, tab: "furnish" }), tab === "furnish" ? "on" : "");
+  // Z20: the door lock (GTA Online): the owner picks, everyone sees it
+  const door = el("div", "hh-filters hh-lock", root), lock = o.lock ?? "crew";
+  if (owner) for (const k of HOME_LOCKS) btn(door, `Door: ${LOCK_NAMES[k]}`, () => send({ t: "home_lock", listing: l.id, lock: k }), k === lock ? "on" : "");
+  else el("small", "", door, `Door: ${LOCK_NAMES[lock]}`);
   if (tab === "stash") {
     el("div", "hh-big", root, `Stash ${money(o.stash)}`);
     el("small", "", root, `Safe from death and busts. On you: ${money(myCash())}.${owner ? "" : ` Only ${o.name} takes things out.`}`);

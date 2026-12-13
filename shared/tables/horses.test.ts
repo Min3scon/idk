@@ -27,7 +27,7 @@ function fakeHost(money = 10_000, seed = 42) {
   return h;
 }
 
-test("odds: house edge holds and RTP over 100k races is 85–95%", () => {
+test("odds: house edge holds and RTP over 100k races is 80–88%", () => {
   const rng = mulberry32(1234);
   let staked = 0;
   let returned = 0;
@@ -35,7 +35,7 @@ test("odds: house edge holds and RTP over 100k races is 85–95%", () => {
     const f = rollHorses(rng);
     assert.equal(f.horses.length, 6);
     assert.equal(new Set(f.horses.map((h) => h.name)).size, 6);
-    for (let i = 0; i < 6; i++) assert.ok(f.horses[i].odds >= 1.2 && f.horses[i].odds * f.probs[i] <= 0.92 + 1e-9);
+    for (let i = 0; i < 6; i++) assert.ok(f.horses[i].odds >= 1.2 && f.horses[i].odds * f.probs[i] <= 0.85 + 1e-9);
     const order = pickOrder(f.probs, f.strengths, rng);
     assert.equal(new Set(order).size, 6);
     const pick = Math.floor(rng() * 6); // a random punter
@@ -44,7 +44,7 @@ test("odds: house edge holds and RTP over 100k races is 85–95%", () => {
   }
   const rtp = returned / staked;
   console.log(`RTP ${(rtp * 100).toFixed(2)}%`);
-  assert.ok(rtp > 0.85 && rtp < 0.95, `RTP ${rtp}`);
+  assert.ok(rtp > 0.8 && rtp < 0.88, `RTP ${rtp}`);
 });
 
 test("full cycle: bet → race → payout → next race", () => {

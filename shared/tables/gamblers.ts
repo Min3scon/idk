@@ -43,7 +43,7 @@ export const WAITER = ["Lemonade? Sparkling water?", "Drinks! On the house!", "M
 export const pick = <T>(a: readonly T[], rng: () => number): T => a[Math.floor(rng() * a.length) % a.length];
 
 /** Their stake: table min x (1 + 4 x bold), x1.5 after two losses when they believe in luck, at most a quarter of
- *  their stack and the chapter's table limit (shared/story.ts maxBet), whole and rounded down to 5. 0 = can't cover it. */
+ *  their stack and the table max (shared/layout.ts tableMax), whole and rounded down to 5. 0 = can't cover it. */
 export function npcStake(p: Persona, min: number, cap: number, stack: number, losses: number): number {
   if (stack < min || cap < min) return 0;
   let b = min * (1 + 4 * p.bold);

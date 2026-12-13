@@ -34,6 +34,14 @@ export const VIEW_MS = 5 * 60_000;
 export const SLEEP_VOTE_MS = 90_000;
 export const MORNING_HOUR = 7;
 
+/** Z20: who the owner lets in at the door, GTA Online style. Crew is the default. */
+export const HOME_LOCKS = ["me", "crew", "all"] as const;
+export type HomeLock = (typeof HOME_LOCKS)[number];
+export const LOCK_NAMES: Record<HomeLock, string> = { me: "Just me", crew: "Crew", all: "Everyone" };
+/** The owner always gets in; "me" keeps everyone else out. One room is one crew (GLOSSARY), so Crew and Everyone
+ *  let the same players in today. shortcut: no strangers in a room yet; split crew from all if rooms ever get them. */
+export const homeLets = (lock: HomeLock | undefined, owner: boolean): boolean => owner || lock !== "me";
+
 const AT = new Map(TOWN_BUILDINGS.map((b, i) => [`${b.x},${b.z}`, i]));
 const frac = (n: number) => ((Math.imul(n | 0, 2654435761) >>> 0) % 10007) / 10007;
 const priced = (seed: number, lo: number, hi: number) => Math.round((lo + (hi - lo) * frac(seed)) / 500) * 500;

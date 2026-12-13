@@ -5,7 +5,7 @@
 
 import { carExitSpot, carSpec, type CarModel } from "../cars";
 import { RV_ID } from "../rv";
-import { AGENCY_BUILDING, AGENT_NAME, CATALOGUE_BY, FURN_MAX, canPlace, GARAGE_MAX, GARAGE_R, GARAGE_REACH, LISTING_AT, LISTING_BY, MORNING_HOUR, SIGN_RANGE, SLEEP_VOTE_MS, STASH_ITEMS, VIEW_MS, agentSpot, buyShares, type Listing, type Placed } from "../homes";
+import { AGENCY_BUILDING, AGENT_NAME, HOME_LOCKS, LOCK_NAMES, homeLets, type HomeLock, CATALOGUE_BY, FURN_MAX, canPlace, GARAGE_MAX, GARAGE_R, GARAGE_REACH, LISTING_AT, LISTING_BY, MORNING_HOUR, SIGN_RANGE, SLEEP_VOTE_MS, STASH_ITEMS, VIEW_MS, agentSpot, buyShares, type Listing, type Placed } from "../homes";
 import { interiorFor, type FurnitureKind } from "../interiors";
 import { ITEMS, type ItemStack } from "../items";
 import { isLab } from "../lab";
@@ -37,7 +37,9 @@ export type HomesClientMsg =
   /** In bed in a crew home (the first vote), or anywhere to agree. */
   | { t: "home_sleep"; on: boolean }
   /** Owner, inside: buy and place a piece, or remove one (half the price back). */
-  | { t: "home_furn"; listing: string; kind?: FurnitureKind; x?: number; z?: number; q?: number; remove?: number };
+  | { t: "home_furn"; listing: string; kind?: FurnitureKind; x?: number; z?: number; q?: number; remove?: number }
+  /** Owner, anywhere (in the home's panel or the phone): who gets in at the door (Z20). */
+  | { t: "home_lock"; listing: string; lock: HomeLock };
 
 export type HomesServerMsg =
   /** You talked to the estate agent: open the listings. */
@@ -54,12 +56,14 @@ export interface HomePub {
   items: ItemStack[];
   garage: GarageSlot[];
   furn: Placed[];
+  /** Who gets in at the door (Z20); missing = "crew". */
+  lock?: HomeLock;
   /** In state only: the owner's player id while they're here ("" when not). */
   by?: string;
 }
 export interface HomesState { owned: Record<string, HomePub>; /** Names of everyone who wants to sleep. */ sleep: string[] }
 
-const MSGS = new Set(["home_buy", "home_chip", "home_view", "home_stash", "home_garage", "home_sleep", "home_furn"]);
+const MSGS = new Set(["home_buy", "home_chip", "home_view", "home_stash", "home_garage", "home_sleep", "home_furn", "home_lock"]);
 const whole = (v: unknown): v is number => num(v) && Number.isInteger(v);
 const money = (n: number) => `$${n.toLocaleString("en-US")}`;
 
@@ -93,6 +97,11 @@ export class HomesModule implements RoomModule {
   ownedAt(building: number): boolean {
     const l = LISTING_AT.get(building);
     return !!l && this.owned.has(l.id);
+  }
+  /** Z20: the line a player hears when the owner's lock keeps them out of this building, or null. */
+  lockedOut(p: Player, building: number): string | null {
+    const l = LISTING_AT.get(building), h = l && this.owned.get(l.id);
+    return !h || homeLets(h.lock, this.mine(p, h)) ? null : `Locked. ${h.name} keeps ${l.name} to themselves (Just me)`;
   }
   /** Owned homes are open to the whole crew; a viewing lets you into one that's for sale. */
   opens(pid: string, building: number): boolean {
@@ -143,6 +152,7 @@ export class HomesModule implements RoomModule {
       case "home_stash": this.stash(p, l, mm); break;
       case "home_garage": this.garage(p, l, mm); break;
       case "home_furn": this.furnish(p, l, mm); break;
+      case "home_lock": this.lock(p, l, mm.lock); break;
     }
     return true;
   }
@@ -161,6 +171,16 @@ export class HomesModule implements RoomModule {
     this.pledges.delete(l.id);
     const helped = pays.filter(([id]) => id !== p.id).map(([id]) => this.api.player(id)?.name).filter(Boolean);
     this.api.send(null, { t: "feed", text: `${p.name} bought ${l.name} for ${money(l.price)}${helped.length ? ` (with help from ${helped.join(", ")})` : ""}! Crew's always welcome.`, kind: "big" });
+    this.api.sendState();
+  }
+
+  private lock(p: Player, l: Listing, lock: unknown) {
+    const h = this.owned.get(l.id);
+    if (!h) return this.api.error(p.id, `${l.name} isn't anyone's yet`);
+    if (!this.mine(p, h)) return this.api.error(p.id, `Only ${h.name} can change the lock`);
+    if (!HOME_LOCKS.includes(lock as HomeLock)) return;
+    h.lock = lock as HomeLock;
+    this.api.send(p.id, { t: "feed", text: `${l.name}: door set to ${LOCK_NAMES[h.lock]}`, kind: "info" });
     this.api.sendState();
   }
 
@@ -265,7 +285,7 @@ export class HomesModule implements RoomModule {
       for (const i of Array.isArray(h.items) ? (h.items as Partial<ItemStack>[]) : []) {
         if (items.length < STASH_ITEMS && i && typeof i.id === "string" && i.id in ITEMS && whole(i.n) && i.n > 0 && i.n <= 999) items.push(i.data && typeof i.data === "object" ? { id: i.id, n: i.n, data: { ...i.data } } : { id: i.id, n: i.n });
       }
-      this.owned.set(id, { owner: h.owner.slice(0, 64), name: h.name.slice(0, 24), stash: num(h.stash) && h.stash > 0 ? Math.floor(h.stash) : 0, items, garage: this.cleanGarage(h.garage), furn: this.cleanFurn(id, h.furn) });
+      this.owned.set(id, { owner: h.owner.slice(0, 64), name: h.name.slice(0, 24), stash: num(h.stash) && h.stash > 0 ? Math.floor(h.stash) : 0, items, garage: this.cleanGarage(h.garage), furn: this.cleanFurn(id, h.furn), ...(HOME_LOCKS.includes(h.lock as HomeLock) ? { lock: h.lock as HomeLock } : {}) });
     }
   }
   private cleanGarage(g: unknown): GarageSlot[] {

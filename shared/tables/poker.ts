@@ -11,8 +11,8 @@ export const PK_ANTE_MS = 15_000;
 export const PK_DECIDE_MS = 20_000;
 export const PK_SHOWDOWN_MS = 6_000;
 export const PK_MIN_ANTE = 10;
-/** Ante bonus multiplier by hand rank (High Card … Royal Flush) when the player beats a qualifying dealer. */
-export const PK_ANTE_PAYS = [1, 1, 1, 1, 2, 3, 4, 20, 50, 100];
+/** Z20: the real Casino Hold'em ante table (straight or less 1:1, flush 2:1, full house 3:1, quads 10:1, straight flush 20:1, royal 100:1), also when the dealer doesn't qualify. */
+export const PK_ANTE_PAYS = [1, 1, 1, 1, 1, 2, 3, 10, 20, 100];
 const BIG = 300;
 
 const emptySeat = (): PokerSeat => ({ playerId: null, ante: 0, call: 0, cards: [], status: "empty", payout: null, hand: null });
@@ -96,7 +96,7 @@ export function createPoker(spot: TableSpot, host: TableHost, opts: PokerOptions
       s.hand = h.name;
       let pay = 0;
       let msg = "";
-      if (!qualifies) { pay = s.ante * 2 + s.call; msg = "dealer didn't qualify"; }
+      if (!qualifies) { pay = s.ante * (1 + PK_ANTE_PAYS[h.rank]) + s.call; msg = "dealer didn't qualify"; }
       else {
         const c = compare(h, dHand);
         if (c > 0) { pay = s.ante * (1 + PK_ANTE_PAYS[h.rank]) + s.call * 2; msg = `${h.name} beats the dealer`; }

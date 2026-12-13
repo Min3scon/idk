@@ -28,16 +28,16 @@ function fakeHost(rolls: number[] = [], money = 10_000) {
 }
 const spot = (game: NonNullable<TableSpot["game"]>) => TABLES.find((t) => t.kind === "machine" && t.game === game)!;
 
-test("slots RTP by exact enumeration is 92-97%", () => {
+test("slots base RTP by exact enumeration is 89-92% (the jackpot adds ~2%)", () => {
   const T = SLOT_WEIGHTS.reduce((a, b) => a + b, 0);
   let ev = 0;
   for (let a = 0; a < 7; a++) for (let b = 0; b < 7; b++) for (let c = 0; c < 7; c++) ev += SLOT_WEIGHTS[a] * SLOT_WEIGHTS[b] * SLOT_WEIGHTS[c] * slotsPayout([a, b, c]);
   const rtp = ev / T ** 3;
   console.log("slots RTP", rtp);
-  assert.ok(rtp > 0.92 && rtp < 0.97, String(rtp));
+  assert.ok(rtp > 0.89 && rtp < 0.92, String(rtp));
   assert.equal(slotsPayout([6, 6, 6]), 50);
   assert.equal(slotsPayout([0, 0, 3]), 2);
-  assert.equal(slotsPayout([2, 0, 3]), 0.5);
+  assert.equal(slotsPayout([2, 0, 3]), 0.4);
   assert.equal(slotsPayout([1, 2, 3]), 0);
 });
 

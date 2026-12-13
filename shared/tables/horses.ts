@@ -10,7 +10,7 @@ export const HR_RESULT_MS = 5_000;
 export const HR_MIN_BET = 10;
 export const HR_HORSES = 6;
 /** House edge: odds = floor(100 × HR_RTP / p) / 100. */
-export const HR_RTP = 0.92;
+export const HR_RTP = 0.85; // a real track take (~15%)
 export const HR_MIN_ODDS = 1.2;
 /** Progress (0..1) at which the finish line sits; horses coast a little past it. */
 export const HORSE_FINISH = 0.92;

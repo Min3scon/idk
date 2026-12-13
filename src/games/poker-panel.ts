@@ -4,7 +4,7 @@ import { cardRank, cardSuit } from "../../shared/protocol";
 import type { PokerTable } from "../../shared/protocol";
 import type { Net } from "../net/types";
 import { seatName } from "../../shared/tables/gamblers";
-import { maxBet } from "../../shared/story";
+import { tableMax } from "../../shared/layout";
 
 const CHIPS = [10, 50, 100, 250];
 const PHASE_MS = { ante: 15_000, deciding: 20_000, showdown: 6_000 } as const;
@@ -28,7 +28,7 @@ export function openPokerPanel(root: HTMLElement, tableId: string, net: Net): ()
   const panel = el("div", "pk-panel");
   panel.innerHTML = `
     <button class="pk-close" title="Close (Esc)">Close</button>
-    <div class="pk-head"><span class="pk-title">Casino Hold'em</span><span class="pk-rules">Beat the dealer. Dealer needs 4s or better.</span></div>
+    <div class="pk-head"><span class="pk-title">Casino Hold'em</span><span class="pk-rules">Beat the dealer. Dealer needs 4s or better. Max ante $${tableMax(tableId).toLocaleString("en-US")}.</span></div>
     <div class="pk-timer"><div class="pk-timer-fill"></div><span class="pk-timer-label"></span></div>
     <div class="pk-top">
       <div class="pk-dealer"><div class="pk-label">Dealer</div><div class="pk-cards pk-dealer-cards"></div><div class="pk-dealer-hand"></div></div>
@@ -54,8 +54,8 @@ export function openPokerPanel(root: HTMLElement, tableId: string, net: Net): ()
   const mySeat = (t: PokerTable) => t.seats.find((s) => s.playerId === net.myId);
   const nameOf = (id: string) => seatName(net.state, id) ?? "?"; // players and NPC gamblers
 
-  /** Biggest ante: my cash, or the chapter's table limit (shared/story.ts). */
-  const cap = () => Math.min(net.state.money, maxBet(net.state.chapter ?? 1));
+  /** Biggest ante: my cash, or the table max (shared/layout.ts). */
+  const cap = () => Math.min(net.state.money, tableMax(tableId));
   const ante = () => net.send({ t: "pk_ante", table: tableId, amount: chip });
   const act = (action: "call" | "fold") => net.send({ t: "pk_action", table: tableId, action });
 
@@ -95,7 +95,7 @@ export function openPokerPanel(root: HTMLElement, tableId: string, net: Net): ()
     if (!me) {
       controls.appendChild(el("div", "pk-hint", "Spectating: sit at the table to play."));
     } else if (t.phase === "ante" && me.status === "waiting") {
-      if (chip > cap()) chip = CHIPS.filter((v) => v <= cap()).pop() ?? CHIPS[0]; // the $50 default is over chapter 1's $25 limit
+      if (chip > cap()) chip = CHIPS.filter((v) => v <= cap()).pop() ?? CHIPS[0];
       for (const v of CHIPS) {
         const b = el("button", `pk-chip pk-chip-${v}${v === chip ? " pk-sel" : ""}`, `$${v}`);
         b.disabled = !playing || v > cap();

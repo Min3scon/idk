@@ -8,7 +8,7 @@ import { ConeGeometry, InstancedMesh, Matrix4 } from "three";
 import type { ServerMsg } from "../../../shared/protocol";
 import { RR_SCREEN, WOFB_WHEEL } from "../../../shared/layout";
 import { ropeOpen } from "../../../shared/story";
-import { HIGH_LIMIT, HIGH_LIMIT_CASH, inHighLimit, RR_BET_MS, rrMultiplier, WOFB_BET_MS, WOFB_COLOURS, WOFB_PAYS, WOFB_SEGMENTS } from "../../../shared/house";
+import { HIGH_LIMIT, HIGH_LIMIT_CASH, inHighLimit, RR_BET_MS, RR_MAX_BET, rrMultiplier, WOFB_BET_MS, WOFB_COLOURS, WOFB_PAYS, WOFB_SEGMENTS } from "../../../shared/house";
 import { HEATER, inHouse, type HouseEvent, type HouseState } from "../../../shared/room/house";
 import { timeOfDay } from "../../../shared/room/clock";
 import { createHouseFloor, type HouseFloor } from "../../world/house-floor";
@@ -26,7 +26,7 @@ const m4 = new Matrix4();
 let stake = 100;
 let cash = 0, cashAt = 0, cardAt = 0, ropeToastAt = 0;
 let lastRrPhase = "", lastWofbPhase = "";
-const STAKES = [10, 100, 1_000, 10_000];
+const STAKES = [10, 100, 500, RR_MAX_BET];
 const HEX = ["#d7263d", "#2f6fdc", "#1fb55a", "#ffd23f"];
 const $ = (n: number) => "$" + Math.floor(n).toLocaleString("en-US");
 const short = (n: number) => (n >= 1000 ? `$${n / 1000}k` : `$${n}`);
@@ -88,7 +88,7 @@ function renderCard(now: number) {
   } else if (w.phase === "spinning" || w.phase === "result") wheel = `<div class="hs-h">🎡 WHEEL OF FORTUNE BAY</div><div class="hs-sub">${w.phase === "spinning" ? "Round and round..." : `<b style="color:${HEX[winColour(h)]}">${WOFB_COLOURS[winColour(h)]}</b> wins!`}</div>`;
   const heat = h.heat[myId] ?? 0;
   card.innerHTML = `<div class="hs-h">🚀 ROCKET ROVER</div>${rr}${wheel}` +
-    `<div class="hs-row hs-stakes">${STAKES.map((s) => `<button class="mp-btn${s === stake ? " hs-on" : ""}" data-act="stake" data-s="${s}">${short(s)}</button>`).join("")}</div>` +
+    `<div class="hs-row hs-stakes">${STAKES.map((s) => `<button class="mp-btn${s === stake ? " hs-on" : ""}" data-act="stake" data-s="${s}">${short(s)}</button>`).join("")}<span class="hs-sub">Max ${$(RR_MAX_BET)}</span></div>` +
     `<div class="hs-jp">JACKPOT ${$(h.pot)}</div>${heat >= HEATER ? `<div class="hs-heat">🔥 ON A HEATER ×${heat}</div>` : ""}` +
     (inHighLimit(ctx.me.x, ctx.me.z) ? `<div class="hs-sub">High-limit room · $50k+ wallets only</div>` : "");
 }
@@ -124,12 +124,12 @@ export const houseSystem: System = {
     const now = ctx.net.serverNow(), pnow = performance.now();
     if (pnow - cashAt > 250) { cashAt = pnow; cash = ctx.net.state.players.find((p) => p.id === ctx.net.myId)?.cash ?? 0; }
     const clock = ctx.net.state.clock;
-    const chapter = ctx.net.state.chapter ?? 4, open = ropeOpen(chapter, cash, HIGH_LIMIT_CASH);
+    const open = ropeOpen(ctx.net.state.chapter ?? 1, cash, HIGH_LIMIT_CASH);
     floor.update(dt, now, st, clock ? timeOfDay(clock, now).night : 0, open, ctx.camera.position);
-    // the velvet rope: closed before chapter 4, under $50k you bounce off it in chapter 4, open from chapter 5
+    // the velvet rope: under $50k cash you bounce off it (any chapter); Nana's VIP pass opens it from chapter 5
     if (!open && inHighLimit(ctx.me.x, ctx.me.z)) {
       ctx.me.z = HIGH_LIMIT.maxZ + 0.55;
-      if (pnow - ropeToastAt > 2500) { ropeToastAt = pnow; ctx.toast(chapter < 4 ? "Velvet rope: the high-limit room opens in chapter 4." : `Velvet rope: ${$(HIGH_LIMIT_CASH)} cash on you to get in.`); }
+      if (pnow - ropeToastAt > 2500) { ropeToastAt = pnow; ctx.toast(`Velvet rope: ${$(HIGH_LIMIT_CASH)} cash on you to get in.`); }
     }
     if (!st) return;
     // heater flames over everyone on a streak (one instanced draw)
