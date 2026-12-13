@@ -82,6 +82,8 @@ function pose(): Pose | null {
 const menuView = () => !ctx.net || ctx.net.state.phase === "lobby";
 /** Walking (or sitting) inside the Rover. */
 export const roverAboard = () => !!cabin && !!ctx?.net;
+/** Where the Rover is now, for the maps (Z22: they drew it at the camp forever, even after the crew drove it to town). */
+export const roverAt = (): { x: number; z: number } => (ctx?.net && ctx.world.vehicles.carObject(RV_ID)?.position) || RV_SPOT;
 /** My car-local spot inside the Rover (null: not inside). */
 export const cabinPose = () => (ctx?.net ? cabin : null);
 /** Sitting in the front passenger seat. */
