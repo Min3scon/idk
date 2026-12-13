@@ -18,6 +18,7 @@ function fakeHost(money = 10_000, seed = 42) {
     money,
     broadcasts: 0,
     feeds: [] as string[],
+    paid: [] as [string | null, number][],
     last: null as Table | null,
     host: null as unknown as TableHost,
   };
@@ -32,7 +33,8 @@ function fakeHost(money = 10_000, seed = 42) {
       h.money -= a;
       return true;
     },
-    give: (_p, a) => {
+    give: (p, a) => {
+      h.paid.push([p, a]);
       h.money += a;
     },
     broadcast: (t) => {
@@ -175,6 +177,7 @@ test("blackjack: leaving mid-hand auto-stands and still settles", () => {
   runUntil(h, bj, "payout"); // dealer 10+7 = 17 stands; a 19 wins, b 17 push
   assert.equal(st().seats[0].payout, 200);
   assert.equal(st().seats[1].payout, 100);
+  assert.deepEqual(h.paid, [["a", 200], ["b", 100]], "Z22: the win goes to the player who got up, not to no one");
   runUntil(h, bj, "betting");
   assert.equal(st().seats[0].status, "empty");
   assert.equal(bj.sit("c"), 0);
