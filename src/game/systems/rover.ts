@@ -273,7 +273,7 @@ function askDoor(goIn: boolean) {
 }
 
 /** In the job that drives the Rover to the city. */
-const cityJob = () => { const st = ctx.net.state.story; return !!st?.job?.crew.includes(ctx.net.myId) && !st.cut && missionAt(st.ch, st.m)?.ev === "rover_city"; };
+const cityJob = () => { const st = ctx.net?.state.story; return !!st?.job?.crew.includes(ctx.net.myId) && !st.cut && missionAt(st.ch, st.m)?.ev === "rover_city"; };
 
 /** Arrow to Fortune Bay while you're in the city job. */
 export function showWaypoint() {
