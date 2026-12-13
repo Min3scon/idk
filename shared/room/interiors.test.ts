@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { Room } from "../room";
 import type { ClientMsg, Look, ServerMsg } from "../protocol";
 import { DOORS, SEARCH_MS, interiorFor } from "../interiors";
-import { TOWN_BUILDINGS } from "../town";
+import { TOWN_BUILDINGS, offLand } from "../town";
+import { canUnstuck } from "./interiors";
 import type { RoomModule } from "./module";
 import type { NpcsModule } from "./npcs";
 import { DAY_MINUTES } from "./clock";
@@ -26,7 +27,7 @@ function setup(building = HOUSE) {
   const ev = (e: string) => sent.filter(({ msg }) => msg.t === "interior" && msg.ev === e).map(({ to, msg }) => ({ to, ...msg }) as Record<string, unknown>);
   const send = (m: ClientMsg) => room.handle(a, m);
   return {
-    room, me, a, door, ev, send, crimes, it: interiorFor(building),
+    room, me, a, door, ev, send, crimes, sent, it: interiorFor(building),
     npcs: (room as unknown as { modules: RoomModule[] }).modules.find((m) => m.name === "npcs") as NpcsModule,
     advance: (ms: number) => { for (let k = 0; k < ms; k += 100) { t += 100; room.tick(); } },
     jump: (ms: number) => { t += ms; room.tick(); },
@@ -140,4 +141,40 @@ test("every diner has a till and a clerk behind it (Dinah's Diner had none)", as
     const it = interiorFor(i);
     assert.ok(it.containers.some((c) => c.kind === "register"), it.name + " has a till");
   });
+});
+
+test("Z19: off the land for 2 s (the sea, or an interior's spot without being inside): washed up on a street, cash kept", () => {
+  const s = setup();
+  const feeds = () => s.sent.flatMap(({ msg }) => (msg.t === "feed" ? [msg.text] : []));
+  for (const [x, z, door] of [[1300, 900, null], [s.it.exit.x, s.it.exit.z, s.door]] as const) {
+    Object.assign(s.me, { x, z, cash: 777 });
+    s.advance(1000);
+    assert.deepEqual([s.me.x, s.me.z], [x, z], "not before 2 s");
+    s.advance(1500);
+    assert.ok(!offLand(s.me.x, s.me.z), `washed up on land, at ${s.me.x},${s.me.z}`);
+    if (door) assert.deepEqual([s.me.x, s.me.z], [door.x, door.z], "an interior's spot: its own front door");
+    assert.equal(s.me.cash, 777);
+  }
+  assert.ok(feeds().filter((t) => t.startsWith("Washed up at ")).length === 2);
+});
+
+test("Z19: Pause's Get unstuck: out of a building or onto the nearest street, once a minute, never as a getaway", () => {
+  const s = setup();
+  const w = (s.room as unknown as { modules: RoomModule[] }).modules.find((m) => m.name === "wanted") as RoomModule & { stars(): number; searching(): boolean };
+  let stars = 0, searching = false;
+  Object.assign(w, { stars: () => stars, searching: () => searching, searchable: () => 0 });
+  s.send({ t: "enter", building: HOUSE });
+  s.send({ t: "unstuck" });
+  assert.deepEqual([s.me.x, s.me.z], [s.door.x, s.door.z], "inside: out of the front door");
+  Object.assign(s.me, { x: s.door.x + 3, z: s.door.z });
+  s.send({ t: "unstuck" });
+  assert.deepEqual([s.me.x, s.me.z], [s.door.x + 3, s.door.z], "once a minute");
+  s.advance(60_000);
+  stars = 1;
+  s.send({ t: "unstuck" });
+  assert.deepEqual([s.me.x, s.me.z], [s.door.x + 3, s.door.z], "not while the cops can see you");
+  searching = true;
+  s.send({ t: "unstuck" });
+  assert.ok(Math.hypot(s.me.x - s.door.x, s.me.z - s.door.z) < 3, "1 star and they lost you: fine");
+  assert.ok(!canUnstuck(3, true) && !canUnstuck(2, false) && canUnstuck(2, true) && canUnstuck(0, false));
 });

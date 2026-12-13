@@ -2,9 +2,10 @@
 // Velocity-based with snappy acceleration, sprint, a visual-only jump, smooth turning with lean, and footstep phase.
 
 import { FLOOR } from "../shared/layout";
-import { DEALERSHIP, TOWN_BOUNDS, townCollidersNear } from "../shared/town";
+import { DEALERSHIP, TOWN_BOUNDS, offLand, townCollidersNear } from "../shared/town";
 import { DEALERSHIP_COLLIDERS } from "../shared/dealership";
 import { COLLIDERS, type Collider } from "../shared/colliders";
+import { terrainY } from "../shared/terrain";
 
 export interface Solid {
   x: number;
@@ -184,7 +185,8 @@ export class PlayerController {
       this.x = ox + (ddx / dd) * maxStep;
       this.z = oz + (ddz / dd) * maxStep;
     }
-    this.resolveStatic();
+    // Z19: the water walls keep you on land, never out of it: a step from the water up towards land goes through them.
+    this.resolveStatic(!this.realm && offLand(ox, oz) && terrainY(this.x, this.z) > terrainY(ox, oz));
 
     // Casino walls are colliders now (shared/town.ts), so the only hard limit is the edge of the town.
     const B = this.realm?.bounds ?? TOWN_BOUNDS;
@@ -263,10 +265,10 @@ export class PlayerController {
 
   /** Push out of static colliders (closest-point for boxes) and drop the inward velocity so we slide along edges.
    * A few iterations settle corners where two colliders meet without jitter. */
-  private resolveStatic() {
+  private resolveStatic(atSea = false) {
     for (let it = 0; it < RESOLVE_ITERS; it++) {
       let hit = false;
-      const near = collidersNear(this.x, this.z), town = townCollidersNear(this.x, this.z, RADIUS + 0.05);
+      const near = collidersNear(this.x, this.z), town = atSea ? NONE : townCollidersNear(this.x, this.z, RADIUS + 0.05);
       const dealer = this.realm ? this.realm.solids : Math.abs(this.x - DEALERSHIP.x) < 30 && Math.abs(this.z - DEALERSHIP.z) < 30 ? DEALERSHIP_COLLIDERS : NONE;
       const n1 = near.length, n2 = n1 + town.length;
       for (let k = 0; k < n2 + dealer.length; k++) {

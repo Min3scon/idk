@@ -2,6 +2,7 @@
 // icon: that place's door), right click to clear it. Redrawn only when something changes.
 
 import { PLACES, ROADS, RV_SPOT, TOWN_BOUNDS as B, type PlaceKind } from "../../shared/town";
+import { slotOf, street } from "../../shared/interiors";
 import type { GameCtx } from "../game/context";
 import { getRoute, getWaypoint, hudFlags, setWaypoint } from "./hud";
 import { BLIP, GUN_BLIP, HOME_BG, ICON, drawBlip, homeBlips, svgIcon } from "./icons";
@@ -129,7 +130,7 @@ export function createBigMap(ctx: GameCtx, onClose: () => void) {
     for (const [id, r] of ctx.remotes) {
       const p = ctx.net?.state.players.find((q) => q.id === id);
       if (!p) continue;
-      const [x, y] = toScreen(r.avatar.root.position.x, r.avatar.root.position.z);
+      const w = slotOf(p.x, p.z) >= 0 ? street(p.x, p.z) : r.avatar.root.position, [x, y] = toScreen(w.x, w.z); // inside: their door
       g.beginPath(); g.arc(x, y, 6, 0, Math.PI * 2); g.fillStyle = p.look.color; g.fill();
       g.lineWidth = 2; g.strokeStyle = "#fff1d6"; g.stroke();
       label(p.name, x, y - 15, "800 12px Nunito, sans-serif", "#fff1d6");
@@ -137,7 +138,7 @@ export function createBigMap(ctx: GameCtx, onClose: () => void) {
     const wp = getWaypoint();
     if (wp) { const [x, y] = toScreen(wp.x, wp.z); drawBlip(g, x, y, 11, ICON.pin, "#fff1d6", "#ff3d7f"); }
     // me
-    const [mx, my] = toScreen(ctx.me.x, ctx.me.z);
+    const mw = street(ctx.me.x, ctx.me.z), [mx, my] = toScreen(mw.x, mw.z); // Z19: inside a building, at its door
     g.save();
     g.translate(mx, my);
     g.rotate(Math.atan2(Math.cos(ctx.me.ry), Math.sin(ctx.me.ry)) + Math.PI / 2);
@@ -206,7 +207,8 @@ export function createBigMap(ctx: GameCtx, onClose: () => void) {
       open = true;
       hudFlags.overlay = true;
       root.classList.add("on");
-      view.cx = ctx.me.x; view.cz = ctx.me.z; view.scale = 0.75;
+      const at = street(ctx.me.x, ctx.me.z);
+      view.cx = at.x; view.cz = at.z; view.scale = 0.75;
       ctx.input.releaseMouse();
       ctx.modalOpen = true;
       resize();

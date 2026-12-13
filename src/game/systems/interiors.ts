@@ -3,8 +3,9 @@
 // and leaving by the door. The host (shared/room/interiors.ts) decides; this only asks and shows.
 
 import { BoxGeometry, InstancedMesh, Matrix4, Quaternion, Vector3 } from "three";
-import { DOORS, ENTER_RANGE, SEARCH_MS, SEARCH_RANGE, interiorFor, type Container, type Interior } from "../../../shared/interiors";
+import { DOORS, ENTER_RANGE, SEARCH_MS, SEARCH_RANGE, interiorFor, slotOf, type Container, type Interior } from "../../../shared/interiors";
 import { timeOfDay } from "../../../shared/room/clock";
+import { offLand } from "../../../shared/town";
 import { lootedSound, playSample, searchSound } from "../../audio/samples";
 import { playSound } from "../../ui/sounds";
 import { keyOf } from "../../ui/settings-logic";
@@ -78,7 +79,7 @@ function placeDoors() {
   doorMesh.instanceMatrix.needsUpdate = true;
 }
 
-let knocking = 0;
+let knocking = 0, wetSince = 0;
 function enterDoor(i: number) {
   // Homes get a knock first (you're seen doing it), then in you go; everything else just opens.
   if (!/house|apartment|mansion|trailer/.test(interiorFor(i).kind)) return doAct("openDoor"), ctx.net.send({ t: "enter", building: i });
@@ -91,6 +92,11 @@ function enterDoor(i: number) {
 function update(now: number) {
   const { me, input } = ctx;
   const it = ctx.world.interior.active;
+  // Z19: my own screen has me off the land (at sea, or an interior's spot with no room around me): ask the host
+  if (!me.realm && !ctx.myCarId() && !ctx.challenge && offLand(me.x, me.z)) {
+    wetSince ||= now;
+    if (now - wetSince > 3000) { wetSince = now; ctx.net.send({ t: "unstuck", auto: true }); }
+  } else wetSince = 0;
   if (!it && Math.hypot(me.x - doorsAt.x, me.z - doorsAt.z) > 10) placeDoors();
   doorMesh.visible = !it;
   mine = null;
@@ -146,6 +152,13 @@ export const interiorsSystem: System = {
     void now;
   },
   onMessage(m) {
+    if (m.t === "welcome") {
+      // Z19: a new host (or a reload the host hadn't noticed yet) may have me somewhere other than the room on my
+      // screen: follow it, else I'm walled into a room nobody else has, or clamped from an interior slot out to sea.
+      const p = m.state.players.find((q) => q.id === m.you), b = p ? slotOf(p.x, p.z) : -1;
+      if (p && b !== interiorStats.inside) interiorsSystem.onMessage!(b >= 0 ? { t: "interior", ev: "enter", building: b, x: p.x, z: p.z, looted: [] } : { t: "interior", ev: "exit", building: interiorStats.inside, x: p.x, z: p.z, ry: p.ry });
+      return;
+    }
     if (m.t !== "interior") return;
     const { me, world } = ctx;
     switch (m.ev) {
@@ -184,6 +197,10 @@ export const interiorsSystem: System = {
         break;
       case "noise":
         if (Math.hypot(m.x - me.x, m.z - me.z) < 60) playSound("alarm");
+        break;
+      case "moved":
+        blink(() => { me.x = m.x; me.z = m.z; me.vx = me.vz = 0; me.ry = m.ry; ctx.cam.yaw = m.ry + Math.PI; ctx.cam.snap = true; });
+        wetSince = 0;
         break;
     }
   },
