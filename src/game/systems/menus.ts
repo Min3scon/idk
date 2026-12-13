@@ -14,7 +14,6 @@ import { openCredits, openLobby, openPauseMenu, openSettings, openTitleScreen, t
 import { connectLocal } from "../../net/local";
 import { MAX_SLOTS, deleteSave, listSaves, localSaves } from "../../net/migrate";
 import { playFilm } from "./cutscene";
-import { showWaypoint } from "./rover";
 import { loadSettings } from "../../ui/settings";
 import { playSound } from "../../ui/sounds";
 import type { GameCtx } from "../context";
@@ -249,12 +248,9 @@ function enterPhase() {
   if (started) return;
   started = true;
   // The intro plays for everyone who was there when the run started; late joiners and reconnects skip it.
-  if (!sawLobby && !ctx.params.has("intro")) return void showWaypoint();
+  if (!sawLobby && !ctx.params.has("intro")) return;
   ctx.modalOpen = true;
-  playFilm(() => {
-    ctx.modalOpen = false;
-    showWaypoint();
-  });
+  playFilm(() => { ctx.modalOpen = false; });
 }
 
 function leave() {

@@ -119,20 +119,33 @@ and the crew keeps playing.
 
 ## How it plays
 
-- **The story is the expected path, never mandatory (GTA, Schedule 1).** Every system works off-story at any time:
-  cars, shops, homes, potions, robbing, the map. Missions wait patiently: nothing times out and nothing is forced on
-  the crew mid-play (no surprise police tip-off, no scene in the middle of a chase). The only story gate:
-  Nana's VIP pass opens the high-limit room from chapter 5 (anyone with $50,000 cash gets in before that). The goal panel and the GPS pin are a suggestion: phone >
-  Story turns tracking off (saved per player) and back on, points the GPS at the story, or votes to watch a scene.
+- **Every mission is an optional job (Z21, GTA Online; Jack after real multiplayer play: "no one really gave a fuck
+  about the story").** Nothing starts by itself: no scene, no goal panel, no GPS pin, no Fortune Bay arrow, no
+  reason text until a player opens phone > Story and taps **Start job**. The Story app shows the job card: name,
+  goal (the parts and their progress), pay each, "solo or with crew", and Start job / Join <leader>'s job / Quit job.
+  Whoever starts it leads; everyone else gets one invite toast ("Ann started a job: ... Join: phone (P) > Story. Or
+  ignore it."; the phone opens on Story while the invite is open) and can keep free-roaming. When a job unlocks,
+  everyone gets one small toast ("New job: Meet Nana Dot · $800 each ..."), nothing that stays on screen.
+- **Only the job crew counts and is paid.** A free roamer's sale, stolen car or payment to Sal never counts for the job;
+  polls of the crew's state (a home owned, the debt paid off) do. When it's done, everyone in the job gets the pay
+  (`JOB_PAY` per chapter: $400 / $800 / $1,200 / $2,000 / $2,000), +10% each when there were crewmates (CO1's crew
+  bonus). A chapter's jobs together pay about an hour of potion selling at that stage ($2k, $4k, $6k, $8k, $10k).
+  The job then ends; the next one waits to be started. Quitting keeps the progress; the last one out ends the job;
+  a member who reloads is still in it. A host reload drops the running job (one tap to start it again) but keeps
+  the progress.
 - **Crew jobs.** One mission per chapter after the first is a crew job: parts different players do at the same time
   (one sells while one steals a car; one robs a till while one picks pockets; one brews while one buys the cauldron; muscle fights while sellers sell; a
-  driver steals the getaway car while a high roller keeps Velours busy). Every part has a `role` label for the HUD
-  and for CO1's later teamwork bonuses; anyone can still do any part, and solo you do them in turn. Counts scale
-  with the crew (x 0.6 + 0.1 x players). The goal panel lists the parts with a tick each; MISSION COMPLETE names
-  everyone who did a part ("Get the business going (Ann, Ben, Cal)"), and the chapter card says "starring" the crew.
-- **Chapter scenes wait for the crew.** Finishing a chapter unlocks the next one: a card says where to meet (Nana's
-  table, Sal's office, downtown, the velvet rope; the finale by the Owner). The scene rolls when more than half
-  the crew is at that spot or has voted to watch (phone > Story); the next chapter's missions start after it.
+  driver steals the getaway car while a high roller keeps Velours busy). Every part has a `role` label for the HUD;
+  anyone in the job can do any part, and solo you do them in turn. Counts scale with the crew (x 0.6 + 0.1 x
+  players). The goal panel lists the parts with a tick each; the done line names everyone who did a part.
+- **Chapter scenes play only for the job crew.** Finishing a chapter unlocks the next one; its scene waits until
+  someone starts the chapter's first job, then plays for that job's crew (a crewmate who joins mid-scene sees the
+  rest). Holding Space votes to skip; more than half the job crew skips it. The finale scene is "Watch the finale"
+  in phone > Story. Free roamers never see a scene start. The old "meet at the spot / vote to watch" is gone.
+- **Nothing is gated by a chapter (Z21 item 4).** What was: the table limits and the high-limit room (Z20 removed
+  the limits; the velvet rope opens to $50,000 cash in any chapter, Nana's pass lets the crew in from ch5), the
+  high-limit NPC gamblers (now from the table max, Z20), and the Fortune Bay arrow (now only in the city job).
+  The RV lab, homes, cars, dealers, the cauldron, the city and the map were never locked.
 
 - **One story per crew, run by the host.** Chapter, mission and progress live in the story room module
   (shared/room/story.ts) and are saved with saveRun / restoreRun, so a reload or "Continue crew" keeps them.
@@ -145,12 +158,13 @@ and the crew keeps playing.
 - **Story characters are real NPCs** spawned by the host where the mission is (the twins at the motel, Knuckles at
   camp, the coaches, Chad). Talking to them (E) is the mission action. Casino staff (Nana Dot, Velours, the cat)
   are the casino's own characters: talking to them sends a story act.
-- **The HUD goal panel** shows CHAPTER n and the mission, the key and a hint; the GPS pin goes to the mission spot;
-  the reason arrives as a phone text and a subtitle; a ding and MISSION COMPLETE when it's done.
+- **The HUD goal panel** (job crew only) shows CHAPTER n and the job, the key and a hint; the GPS pin goes to the
+  job's spot; the reason arrives as a phone text and a subtitle when you're in the job and past its scene; a coin
+  ding per step and a feed line ("Job complete: ... $880 each") for everyone when it's done.
 - **Story moments** are short in-engine scenes on the intro film's tech (timeline.ts): letterbox, camera moves over
-  the real city, the cast as avatars, subtitles, then the CHAPTER card. The crew watches together; holding Space
-  votes to skip and the scene ends when more than half the crew voted.
-- **Late joiners** get a recap card (the story so far and the current mission) instead of the intro film.
+  the real city, the cast as avatars, subtitles, then the CHAPTER card. Only the job crew watches.
+- **Late joiners** get a recap card (the story so far and the next job) instead of the intro film. The intro film still
+  plays when a new crew starts (skippable as before); after it, the first job is only offered.
 - **Chapter gating:** none for the casino (Z20, DECISIONS 0034): every table has a fixed max like a real casino ($1,000
   a hand on the floor, $100 a slots spin, high-limit room $1,000-$50,000) and the velvet rope opens to $50,000 cash on
   you in any chapter; Nana's VIP pass lets the crew in from ch5. Homes, cars and the map are never locked.

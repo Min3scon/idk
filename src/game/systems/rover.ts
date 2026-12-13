@@ -9,6 +9,7 @@ import { ConeGeometry, CylinderGeometry, Group, Mesh, PointLight, Quaternion, Sp
 import type { Collider } from "../../../shared/colliders";
 import { RV_BEHIND_WHEEL, RV_CABIN, RV_CABIN_SOLIDS, RV_ENTER_MAX_SPEED, RV_FLOOR, RV_ID, RV_IN, besideDoor, cabinAction, canReachWheel, doorAction, toLocal, toWorld } from "../../../shared/rv";
 import { RV_SPOT } from "../../../shared/town";
+import { missionAt } from "../../../shared/story";
 import { sfxBus } from "../../ui/sounds";
 import { RV_PASSENGER_SEAT, RV_SIT_Y, createRvMesh, type RvMesh } from "../../vehicles/rv-mesh";
 import { brakeToStop } from "../../vehicles/drive-input";
@@ -271,7 +272,10 @@ function askDoor(goIn: boolean) {
   predictDoor(goIn);
 }
 
-/** Arrow to Fortune Bay after the intro, until you get there. */
+/** In the job that drives the Rover to the city. */
+const cityJob = () => { const st = ctx.net?.state.story; return !!st?.job?.crew.includes(ctx.net.myId) && !st.cut && missionAt(st.ch, st.m)?.ev === "rover_city"; };
+
+/** Arrow to Fortune Bay while you're in the city job. */
 export function showWaypoint() {
   waypoint?.remove();
   waypoint = document.createElement("div");
@@ -577,10 +581,11 @@ export const roverSystem: System = {
     prevPos.copy(camera.position);
     prevQuat.copy(camera.quaternion);
 
+    if (!waypoint && cityJob()) showWaypoint();
     if (waypoint) {
       const d = Math.hypot(CITY.x - me.x, CITY.z - me.z);
-      // On until the crew has parked by Fortune Park (chapter 2 starts): the city is big (Q4 #7: it vanished at the outskirts).
-      if ((ctx.net.state.story?.ch ?? 1) > 1) { waypoint.remove(); waypoint = null; return; }
+      // Only while I'm in the "Drive the Rover to Fortune Bay" job (Z21: nothing the story points at is forced on everyone).
+      if (!cityJob()) { waypoint.remove(); waypoint = null; return; }
       camera.getWorldDirection(_v);
       // Follow the GPS route to Fortune Bay (the goal pins it) rather than straight across the sand.
       const wp = getWaypoint(), route = wp && Math.hypot(wp.x - CITY.x, wp.z - CITY.z) < 200 ? getRoute() : null;

@@ -3,14 +3,17 @@
 // finish on story events spotted three ways: messages other modules send (observe), polls once a second, and story
 // acts (talking to a story character, the vault). It also runs the scenes between chapters (crew vote skip), the
 // story characters (NPCs it spawns where a mission is). The casino has no chapter limits (Z20: tables have fixed maxes).
+// Z21: every mission is a GTA Online style job. Nothing counts and no scene plays until a player starts the job (phone >
+// Story); the others get an invite and can join or keep free-roaming. Only the job crew's doings count, only they see
+// its scene and lines, and everyone in it is paid when it's done.
 import type { ClientMsg, RoomState, ServerMsg } from "../protocol";
 import { TABLES, VAULT } from "../layout";
 import { inHighLimit } from "../house";
 import { isLab } from "../lab";
 import { RANKS } from "../potions";
 import {
-  CAMPER_SALE, CAST, CAST_IDLE, CAT_STOOL, CHAPTERS, END_MEET, FREE_PLAY, atFortunePark, NANA, SCENE_LEN, STASH_BUILDING, STORY_DEBT_FIRST,
-  goalsOf, missionAt, needFor, type CastId, type SceneId, type StoryEv,
+  CAMPER_SALE, CAST, CAST_IDLE, CAT_STOOL, CHAPTERS, FREE_PLAY, atFortunePark, NANA, SCENE_LEN, STASH_BUILDING, STORY_DEBT_FIRST,
+  goalsOf, jobPay, missionAt, needFor, type CastId, type SceneId, type StoryEv,
 } from "../story";
 import { clamp, num, type Player, type RoomApi, type RoomModule } from "./module";
 import type { EconomyModule } from "./economy";
@@ -30,25 +33,33 @@ export type StoryClientMsg =
   | { t: "story_act"; id: string }
   /** Vote to skip the scene that's playing (on = holding skip). */
   | { t: "story_skip"; on: boolean }
-  /** Vote to watch the chapter's waiting scene now (instead of meeting at its spot). */
-  | { t: "story_watch"; on: boolean }
+  /** Start the current job (its chapter scene first, if one waits); joins it if a crewmate already runs it. */
+  | { t: "story_start" }
+  /** Accept a crewmate's job invite. */
+  | { t: "story_join" }
+  /** Leave the job (the last one out ends it; progress is kept). */
+  | { t: "story_quit" }
   /** Host only (debug): jump to a chapter and mission. */
   | { t: "story_jump"; ch: number; m: number };
 export type StoryServerMsg =
   | { t: "story"; ev: "line"; who: string; text: string }
   /** A mission is done; who = the crew members who did a part of it. */
-  | { t: "story"; ev: "done"; title: string; who: string[] };
+  | { t: "story"; ev: "done"; title: string; who: string[]; pay: number }
+  /** A crewmate started a job: join it (phone > Story) or ignore it. */
+  | { t: "story"; ev: "invite"; by: string; title: string };
 
 export interface StoryPublic {
   /** Progress per goal: one for a one-step mission, one per part for a crew mission. */
   ch: number; m: number; count: number[]; need: number[];
-  /** The scene everyone is watching: started at room time `at`; votes to skip of `need`. */
+  /** The scene the job crew is watching: started at room time `at`; votes to skip of `need`. */
   cut: { id: SceneId; at: number; votes: number; need: number } | null;
-  /** The chapter's scene, waiting: `ready` crew members are at its spot or voted to watch, of `need`. */
-  pending: { id: SceneId; ready: number; need: number } | null;
+  /** The chapter's scene, waiting for whoever starts the chapter's first job. */
+  pending: SceneId | null;
+  /** The job running now: who started it and who is in it (player ids). */
+  job: { leader: string; crew: string[] } | null;
 }
 
-const VAULT_PAY = 5000, VAULT_STARS = 3, ACT_R = 3.5, MEET_R = 10;
+const VAULT_PAY = 5000, VAULT_STARS = 3, ACT_R = 3.5;
 
 export class StoryModule implements RoomModule {
   name = "story";
@@ -58,10 +69,10 @@ export class StoryModule implements RoomModule {
   count: number[] = [0];
   need: number[] = [1];
   private cut: { id: SceneId; at: number; votes: Set<string> } | null = null;
-  /** The chapter's scene waiting for the crew, and who voted to watch it now. */
+  /** The chapter's scene, waiting for the next job to start. */
   pending: SceneId | null = null;
-  private watch = new Set<string>();
-  private ready = 0;
+  /** The job running now (not saved: after a host reload it's one tap to start again; progress is saved). */
+  job: { leader: string; crew: Set<string> } | null = null;
   /** Names of the crew members who did part of the current mission (the done line names them). */
   private who = new Set<string>();
   /** npc id -> who, for the story characters out in the world. */
@@ -93,13 +104,20 @@ export class StoryModule implements RoomModule {
   private playing() { return this.api.mod<EconomyModule>("economy")?.phase === "playing"; }
   private crew() { return [...this.api.players()].filter((p) => p.connected); }
   private line(to: string | null, who: string, text: string) { this.api.send(to, { t: "story", ev: "line", who, text }); }
+  /** A story line for the job crew only: free roamers are never interrupted. */
+  private toCrew(who: string, text: string) { for (const id of this.job?.crew ?? []) this.line(id, who, text); }
+  /** In the job (true for a by-less event: the crew's state, a collection). */
+  private can(p: Player | string | null | undefined) { return !!this.job && (!p || this.job.crew.has(typeof p === "string" ? p : p.id)); }
+  /** The job crew who are online. */
+  private members() { return this.crew().filter((p) => this.job?.crew.has(p.id)); }
 
   state(): Partial<RoomState> {
     const c = this.cut;
     return { chapter: this.ch, story: {
       ch: this.ch, m: this.m, count: [...this.count], need: [...this.need],
       cut: c && { id: c.id, at: c.at, votes: c.votes.size, need: this.skipNeed() },
-      pending: this.pending && { id: this.pending, ready: this.ready, need: this.skipNeed() },
+      pending: this.pending,
+      job: this.job && { leader: this.job.leader, crew: [...this.job.crew] },
     } };
   }
 
@@ -111,11 +129,12 @@ export class StoryModule implements RoomModule {
     return !!ms && goalsOf(ms).some((g, k) => g.ev === ev && this.count[k] < this.need[k]);
   }
 
-  /** A story event happened (amount = how much of it; by = the player who did it, if one did). Missions wait while
-   *  the chapter's scene waits or plays. */
+  /** A story event happened (amount = how much of it; by = the player who did it, if one did). Only while a job runs,
+   *  and only the job crew's doings: a free roamer's sale or stolen car never counts. Missions wait while a scene plays. */
   hit(ev: StoryEv, amount = 1, by?: string | null) {
     const ms = this.mission;
-    if (!ms || this.cut || this.pending || !this.playing()) return;
+    if (!ms || !this.job || this.cut || this.pending || !this.playing()) return;
+    if (by && this.api.player(by) && !this.job.crew.has(by)) return;
     const k = goalsOf(ms).findIndex((g, i) => g.ev === ev && this.count[i] < this.need[i]);
     if (k < 0) return;
     this.count[k] = Math.min(this.need[k], this.count[k] + amount);
@@ -125,17 +144,18 @@ export class StoryModule implements RoomModule {
     else this.api.sendState();
   }
 
+  /** The job is done: everyone in it is paid (CO1's 10% crew bonus when there were several), and the next job waits. */
   private complete() {
-    const ms = this.mission!;
-    this.api.send(null, { t: "story", ev: "done", title: ms.title, who: [...this.who] });
-    if (ms.done) this.line(null, ms.done[0], ms.done[1]);
+    const ms = this.mission!, ids = [...this.job!.crew].filter((id) => this.api.player(id)), pay = jobPay(this.ch, ids.length);
+    for (const id of ids) this.api.give(id, pay, "story job");
+    this.api.send(null, { t: "story", ev: "done", title: ms.title, who: [...this.who], pay });
+    if (ms.done) this.toCrew(ms.done[0], ms.done[1]);
+    this.job = null;
     this.m++;
     if (this.m >= (CHAPTERS[this.ch - 1]?.missions.length ?? 0)) {
       this.ch++;
       this.m = 0;
       this.pending = (this.ch <= CHAPTERS.length ? CHAPTERS[this.ch - 1].scene : "end") ?? null;
-      this.watch.clear();
-      this.ready = 0;
       if (this.ch === 2) this.daylight();
       this.api.send(null, { t: "feed", text: this.ch <= CHAPTERS.length ? `Chapter ${this.ch}: ${CHAPTERS[this.ch - 1].title}` : "The story is done. The city is yours.", kind: "big" });
     }
@@ -162,9 +182,6 @@ export class StoryModule implements RoomModule {
     this.who.clear();
     this.counted.clear();
     this.lastDebt = this.api.mod<EconomyModule>("economy")?.debt ?? -1;
-    // Nana vouches for the crew, so the dealer mission never waits on a rank they haven't reached.
-    const pm = this.api.mod<PotionsModule>("potions");
-    if (this.wants("hire") && pm && pm.rep < RANKS[1].rep) pm.addRep(RANKS[1].rep - pm.rep);
     this.syncCast();
     this.api.sendState();
   }
@@ -196,7 +213,9 @@ export class StoryModule implements RoomModule {
     switch (msg.t) {
       case "story_act": this.act(p, msg.id); return true;
       case "story_skip": this.vote(p, msg.on === true); return true;
-      case "story_watch": if (this.pending && !this.cut) { if (msg.on === true) this.watch.add(p.id); else this.watch.delete(p.id); this.meet(); } return true;
+      case "story_start": this.start(p); return true;
+      case "story_join": this.join(p); return true;
+      case "story_quit": this.quit(p); return true;
       case "story_jump": this.jump(p, msg.ch, msg.m); return true;
     }
     return false;
@@ -210,7 +229,7 @@ export class StoryModule implements RoomModule {
     if (!n || Math.hypot(n.x - p.x, n.z - p.z) > TALK_RANGE) return true;
     const say = (text: string) => { npcs!.say(n.id, text); this.line(p.id, CAST[who].name, text); };
     if (n.mood === "busy" && !n.y) n.ry = Math.atan2(p.x - n.x, p.z - n.z);
-    if ((who === "twinA" || who === "twinB") && this.wants("camper") && !this.pending) {
+    if ((who === "twinA" || who === "twinB") && this.wants("camper") && this.can(p) && !this.pending) {
       const inv = this.api.mod<InventoryModule>("inventory"), s = inv?.inHand(p.id);
       if (s?.id === "potion") {
         inv.takeHand(p.id, 1);
@@ -220,7 +239,7 @@ export class StoryModule implements RoomModule {
         this.hit("camper", 1, p.id);
         return true;
       }
-    } else if (who === "knuckles" && this.wants("knuckles") && !this.pending) {
+    } else if (who === "knuckles" && this.wants("knuckles") && this.can(p) && !this.pending) {
       const eco = this.api.mod<EconomyModule>("economy");
       if (this.api.take(p.id, STORY_DEBT_FIRST, "paid Knuckles")) {
         eco.debt = Math.max(0, eco.debt - STORY_DEBT_FIRST);
@@ -231,7 +250,7 @@ export class StoryModule implements RoomModule {
       }
       say(`$${STORY_DEBT_FIRST} cash, please. Sell some fizz first. I'll wait. *sniff*`);
       return true;
-    } else if (who === "chad" && this.wants("chad_talk") && !this.pending) {
+    } else if (who === "chad" && this.wants("chad_talk") && this.can(p) && !this.pending) {
       say("Okay, okay! I talk! Stop looking at me like that!");
       this.hit("chad_talk", 1, p.id);
       return true;
@@ -242,7 +261,7 @@ export class StoryModule implements RoomModule {
 
   private act(p: Player, id: unknown) {
     const near = (o: { x: number; z: number }, r = ACT_R) => Math.hypot(o.x - p.x, o.z - p.z) <= r;
-    if (this.pending || this.cut) return;
+    if (this.pending || this.cut || !this.can(p)) return;
     if (id === "nana" && this.wants("nana")) {
       const t = TABLES.find((s) => s.id === "bj-2");
       if (t && near(t, t.reach + 1.5)) this.hit("nana", 1, p.id);
@@ -265,32 +284,54 @@ export class StoryModule implements RoomModule {
     this.hit("vault", 1, p.id);
   }
 
-  private skipNeed() { return Math.floor(this.crew().length / 2) + 1; }
+  private skipNeed() { return Math.floor(this.members().length / 2) + 1; }
+
+  // ---------------------------------------------------------------- jobs
+
+  /** Start the job (a player chose to): the chapter's scene first if one waits, an invite for everyone else. A job a
+   *  crewmate is already running is joined instead. */
+  private start(p: Player) {
+    if (!this.playing() || this.job?.crew.has(p.id)) return;
+    if (this.job && this.members().length) return this.join(p);
+    if (!this.mission && !this.pending) return;
+    this.job = { leader: p.id, crew: new Set([p.id]) };
+    if (this.pending) { this.cut = { id: this.pending, at: this.api.now(), votes: new Set() }; this.pending = null; }
+    // Nana vouches for the crew, so the dealer mission never waits on a rank they haven't reached.
+    const pm = this.api.mod<PotionsModule>("potions");
+    if (this.wants("hire") && pm && pm.rep < RANKS[1].rep) pm.addRep(RANKS[1].rep - pm.rep);
+    const title = this.mission?.title ?? "The finale";
+    for (const q of this.crew()) if (q.id !== p.id) this.api.send(q.id, { t: "story", ev: "invite", by: p.name, title });
+    this.api.sendState();
+  }
+
+  private join(p: Player) {
+    if (!this.job || this.job.crew.has(p.id)) return;
+    if (!this.members().length) this.job.leader = p.id; // everyone else went offline: it's yours now
+    this.job.crew.add(p.id);
+    this.api.sendState();
+  }
+
+  /** Leave the job; the last one out ends it (progress stays for next time). */
+  private quit(p: Player) {
+    if (!this.job?.crew.delete(p.id)) return;
+    this.cut?.votes.delete(p.id);
+    if (!this.job.crew.size) { this.job = null; this.cut = null; }
+    else if (this.job.leader === p.id) this.job.leader = [...this.job.crew][0];
+    this.api.sendState();
+  }
 
   private vote(p: Player, on: boolean) {
-    if (!this.cut) return;
+    if (!this.cut || !this.can(p)) return;
     if (on) this.cut.votes.add(p.id); else this.cut.votes.delete(p.id);
     if (this.cut.votes.size >= this.skipNeed()) this.endCut();
     else this.api.sendState();
   }
 
+  /** The scene is over; the job carries on with its mission (the finale's job ends with it). */
   private endCut() {
     this.cut = null;
+    if (!this.mission) this.job = null;
     this.api.sendState();
-  }
-
-  /** Most of the crew is at the chapter's spot or voted to watch: roll the scene (missions wait for it). */
-  private meet() {
-    if (!this.pending || this.cut) return;
-    const spot = this.ch <= CHAPTERS.length ? CHAPTERS[this.ch - 1].meet : END_MEET;
-    const crew = this.crew(), ready = crew.filter((p) => this.watch.has(p.id) || (!!spot && !p.realm && Math.hypot(p.x - spot.x, p.z - spot.z) <= MEET_R)).length;
-    if (ready >= this.skipNeed()) {
-      this.cut = { id: this.pending, at: this.api.now(), votes: new Set() };
-      this.pending = null;
-      this.watch.clear();
-      this.ready = 0;
-      this.api.sendState();
-    } else if (ready !== this.ready) { this.ready = ready; this.api.sendState(); }
   }
 
   private jump(p: Player, ch: unknown, m: unknown) {
@@ -310,12 +351,13 @@ export class StoryModule implements RoomModule {
       case "shop": if (m.ev === "robbed") this.hit("rob", 1, m.by); break;
       case "escaped": this.hit("escape", 1, m.id); break;
       case "busted":
-        if (this.wants("escape") && !this.pending && !this.cut) { this.line(null, NANA, "Busted? On my watch? Pay the fine, dear, and let's call that a lesson."); this.hit("escape", 1, m.id); }
+        if (this.wants("escape") && this.can(m.id) && !this.pending && !this.cut) { this.toCrew(NANA, "Busted? On my watch? Pay the fine, dear, and let's call that a lesson."); this.hit("escape", 1, m.id); }
         break;
       case "interior": if (m.ev === "looted" && this.api.mod<InteriorsModule>("interiors")?.buildingOf(m.by) === STASH_BUILDING) this.hit("loot_stash", 1, m.by); break;
     }
   }
 
+  /** A job member who drops out stays in the job (a reload comes back to it); only their skip vote goes. */
   onLeave(p: Player) { if (this.cut?.votes.delete(p.id)) this.api.sendState(); }
 
   // ---------------------------------------------------------------- the clock
@@ -326,11 +368,10 @@ export class StoryModule implements RoomModule {
     this.nextPoll = now + 1000;
     if (this.castFor !== this.ch + "." + this.m) this.syncCast();
     else if (this.mission?.cast) this.keepCast();
-    this.payments(); // keeps the debt mark current; hit() ignores it while a scene waits or plays
-    if (this.pending) return this.meet();
+    this.payments(); // keeps the debt mark current; hit() ignores it while no job runs or a scene plays
     const ms = this.mission;
-    if (!ms || this.cut) return;
-    const crew = this.crew();
+    if (!ms || this.cut || this.pending || !this.job) return;
+    const crew = this.members();
     goalsOf(ms).forEach((g, k) => { if (this.count[k] < this.need[k]) this.poll(g.ev, crew); });
   }
 
@@ -341,7 +382,7 @@ export class StoryModule implements RoomModule {
     const ko = goalsOf(this.mission).some((g) => g.ev === "ko_coach" || g.ev === "ko_chad");
     for (const [id, who] of this.cast) {
       const n = npcs.get(id);
-      if (ko && (!n || n.mood === "ko" || n.mood === "dead") && !this.counted.has(id)) {
+      if (ko && this.job && (!n || n.mood === "ko" || n.mood === "dead") && !this.counted.has(id)) {
         this.counted.add(id);
         this.hit(who === "chad" ? "ko_chad" : "ko_coach");
       }
@@ -353,8 +394,10 @@ export class StoryModule implements RoomModule {
   /** Money off the debt counts for "pay Sal": the office, the crew bank's wire, a collection. */
   private payments() {
     const eco = this.api.mod<EconomyModule>("economy");
-    if (eco && this.lastDebt >= 0 && eco.debt < this.lastDebt) {
-      const [first, ...more] = this.payers;
+    // Money off the debt counts when the job crew paid it, or nobody did (a collection); a free roamer's payment doesn't.
+    const ids = [...this.payers].filter((id) => this.can(id));
+    if (eco && this.lastDebt >= 0 && eco.debt < this.lastDebt && (ids.length || !this.payers.size)) {
+      const [first, ...more] = ids;
       for (const id of more) { const q = this.api.player(id); if (q && this.wants("pay_sal")) this.who.add(q.name); }
       this.hit("pay_sal", this.lastDebt - eco.debt, first);
     }
@@ -401,7 +444,7 @@ export class StoryModule implements RoomModule {
     if (this.count.every((c, k) => c >= this.need[k])) this.count[0] = this.need[0] - 1; // done missions finish on the next event
     const scenes: unknown[] = ["ch2", "ch3", "ch4", "ch5", "end"];
     this.pending = scenes.includes(d.pending) ? (d.pending as SceneId) : null;
-    this.watch.clear();
+    this.job = null;
     this.who.clear();
     this.cut = null;
     for (const id of this.cast.keys()) this.api.mod<NpcsModule>("npcs")?.remove(id);

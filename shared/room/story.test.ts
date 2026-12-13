@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { Room } from "../room";
 import type { Look, ServerMsg } from "../protocol";
 import type { RoomApi, RoomModule } from "./module";
-import { CAST, CAT_STOOL, CHAPTERS, STASH_BUILDING, STORY_DEBT_FIRST } from "../story";
+import { CAST, CAT_STOOL, CHAPTERS, JOB_PAY, STASH_BUILDING, STORY_DEBT_FIRST, jobPay } from "../story";
 import { LISTINGS } from "../homes";
 import { interiorFor } from "../interiors";
 import type { InteriorsModule } from "./interiors";
@@ -37,6 +37,8 @@ function setup() {
     start: (host: string) => { for (const q of room.fullState().players) if (q.id !== host) room.handle(q.id, { t: "ready", on: true }); room.handle(host, { t: "start" }); room.nextEventAt = Number.MAX_SAFE_INTEGER; },
     advance: (ms: number) => { for (let k = 0; k < ms; k += 250) { t += 250; room.tick(); } },
     at: () => [story().ch, story().m],
+    /** `lead` starts the current job (phone > Story), the others accept the invite. */
+    job: (lead: string, ...more: string[]) => { room.handle(lead, { t: "story_start" }); for (const q of more) room.handle(q, { t: "story_join" }); },
     last: <T extends ServerMsg["t"]>(type: T, to?: string | null) => [...sent].reverse().find((s) => s.msg.t === type && (to === undefined || s.to === to))?.msg as Extract<ServerMsg, { t: T }> | undefined,
     castOf: (who: string) => [...(mod<NpcsModule>("npcs") as unknown as { npcs: Map<string, { id: string; name: string; x: number; z: number; mood: string }> }).npcs.values()].filter((n) => n.name === who),
   };
@@ -49,7 +51,7 @@ test("a new run starts at chapter 1, mission 1 and the room state says so", () =
   assert.deepEqual(s.at(), [1, 0]);
   const st = s.room.fullState();
   assert.equal(st.chapter, 1);
-  assert.deepEqual(st.story, { ch: 1, m: 0, count: [0], need: [1], cut: null, pending: null });
+  assert.deepEqual(st.story, { ch: 1, m: 0, count: [0], need: [1], cut: null, pending: null, job: null });
 });
 
 test("no chapter bet limits (Z20): the table max in chapter 1 already; a guest can't jump chapters", () => {
@@ -93,11 +95,15 @@ test("chapter 1: taste-test, sell to the Gravel Twins with a potion in hand, pay
   const a = s.join("a");
   s.start(a);
   s.room.handle(a, { t: "story_jump", ch: 1, m: 1 });
+  s.api().send(null, { t: "potion_fx", id: a, fx: ["burps"], ms: 1000 }); // no job started: it doesn't count
+  assert.deepEqual(s.at(), [1, 1]);
+  s.job(a);
   s.api().send(null, { t: "potion_fx", id: "npc-9", fx: ["burps"], ms: 1000 }); // someone else drinking doesn't count
   assert.deepEqual(s.at(), [1, 1]);
   s.api().send(null, { t: "potion_fx", id: a, fx: ["burps"], ms: 1000 });
   assert.deepEqual(s.at(), [1, 2]);
   s.advance(1100);
+  s.job(a);
   const twin = s.castOf(CAST.twinA.name)[0];
   assert.ok(twin, "the twins are at the motel");
   assert.equal(s.castOf(CAST.twinB.name).length, 1);
@@ -117,6 +123,7 @@ test("chapter 1: taste-test, sell to the Gravel Twins with a potion in hand, pay
   s.room.handle(a, { t: "npc_talk", id: twin.id });
   assert.deepEqual(s.at(), [1, 3], "on to Knuckles");
   s.advance(1100);
+  s.job(a);
   assert.equal(s.castOf(CAST.twinA.name).length, 0, "the twins go home");
   const k = s.castOf(CAST.knuckles.name)[0];
   Object.assign(s.p(a), { x: k.x + 1, z: k.z, cash: STORY_DEBT_FIRST - 1 });
@@ -126,37 +133,47 @@ test("chapter 1: taste-test, sell to the Gravel Twins with a potion in hand, pay
   s.p(a).cash = 1000;
   s.room.handle(a, { t: "npc_talk", id: k.id });
   assert.equal(eco.debt, debt - STORY_DEBT_FIRST);
-  assert.equal(s.p(a).cash, 1000 - STORY_DEBT_FIRST);
+  assert.equal(s.p(a).cash, 1000 - STORY_DEBT_FIRST + JOB_PAY[0], "paid Knuckles, then paid for the job");
   assert.deepEqual(s.at(), [1, 4]);
 });
 
-test("a chapter's scene waits until most of the crew meets at its spot or votes to watch; skip is a crew vote", () => {
+test("Z21: a chapter's scene never starts by itself: it plays when a player starts the chapter's first job, for the job crew; skip is their vote", () => {
   const s = setup();
   const a = s.join("a"), b = s.join("b");
   s.start(a);
   Object.assign(s.p(a), { x: 300, z: -300 });
   Object.assign(s.p(b), { x: 300, z: -300 });
   s.room.handle(a, { t: "story_jump", ch: 1, m: 4 });
+  s.job(a);
   s.story().hit("rover_city");
   assert.deepEqual(s.at(), [2, 0]);
+  assert.equal(s.room.fullState().story!.job, null, "the job is over");
   assert.equal(s.room.fullState().story!.cut, null, "no scene forced on anyone mid-play");
-  assert.equal(s.room.fullState().story!.pending!.id, "ch2");
-  s.advance(60_000);
-  assert.equal(s.room.fullState().story!.cut, null, "it waits patiently");
-  s.story().hit("nana"); // the chapter's missions wait for its scene
-  assert.deepEqual(s.at(), [2, 0]);
-  s.room.handle(a, { t: "story_watch", on: true });
-  assert.deepEqual([s.room.fullState().story!.pending!.ready, s.room.fullState().story!.pending!.need], [1, 2]);
+  assert.equal(s.room.fullState().story!.pending, "ch2");
   const meet = CHAPTERS[1].meet!;
-  Object.assign(s.p(b), { x: meet.x + 2, z: meet.z, realm: null });
-  s.advance(1100);
-  assert.equal(s.room.fullState().story!.cut!.id, "ch2", "one voted, one walked in: the scene rolls");
-  assert.equal(s.room.fullState().story!.pending, null);
+  for (const q of [a, b]) Object.assign(s.p(q), { x: meet.x + 1, z: meet.z, realm: null });
+  s.advance(60_000);
+  assert.equal(s.room.fullState().story!.cut, null, "the whole crew standing at the old meeting spot starts nothing");
+  s.story().hit("nana"); // no job: nothing counts
+  assert.deepEqual([s.at(), s.story().count], [[2, 0], [0]]);
+  const sent = s.sent.length;
+  s.job(b);
+  const st = s.room.fullState().story!;
+  assert.equal(st.cut!.id, "ch2", "b chose to start it: the scene rolls");
+  assert.deepEqual(st.job, { leader: b, crew: [b] });
+  assert.equal(st.pending, null);
+  const inv = s.last("story", a) as { ev: string; by: string; title: string };
+  assert.deepEqual([inv.ev, inv.by, inv.title], ["invite", "b", CHAPTERS[1].missions[0].title]);
+  assert.ok(!s.sent.slice(sent).some((x) => x.to === b && x.msg.t === "story"), "no invite to the leader");
+  s.room.handle(a, { t: "story_skip", on: true }); // not in the job: no vote
+  assert.equal(s.room.fullState().story!.cut!.votes, 0);
+  s.room.handle(a, { t: "story_join" });
   s.room.handle(a, { t: "story_skip", on: true });
-  assert.equal(s.room.fullState().story!.cut!.votes, 1);
+  assert.deepEqual([s.room.fullState().story!.cut!.votes, s.room.fullState().story!.cut!.need], [1, 2]);
   s.room.handle(b, { t: "story_skip", on: true });
   assert.equal(s.room.fullState().story!.cut, null);
-  // and a scene nobody skips ends on its own (paying Sal at the office names who paid)
+  assert.deepEqual(s.room.fullState().story!.job!.crew, [b, a], "the job carries on after its scene");
+  // paying Sal at the office names who paid; a scene nobody skips ends on its own
   s.room.handle(a, { t: "story_jump", ch: 2, m: 4 });
   const eco = s.mod<EconomyModule>("economy");
   s.advance(1100);
@@ -165,11 +182,11 @@ test("a chapter's scene waits until most of the crew meets at its spot or votes 
   s.room.handle(b, { t: "pay_debt", amount: 500 });
   assert.ok(eco.debt > 0);
   s.advance(1100);
-  const done = [...s.sent].reverse().find((x) => x.msg.t === "story" && x.msg.ev === "done")!.msg as { title: string; who: string[] };
+  const done = [...s.sent].reverse().find((x) => x.msg.t === "story" && x.msg.ev === "done")!.msg as { title: string; who: string[]; pay: number };
   assert.match(done.title, /Pay Sal/);
   assert.deepEqual([...done.who].sort(), ["a", "b"]);
-  s.room.handle(a, { t: "story_watch", on: true });
-  s.room.handle(b, { t: "story_watch", on: true });
+  assert.equal(done.pay, jobPay(2, 2));
+  s.job(a);
   assert.equal(s.room.fullState().story!.cut!.id, "ch3");
   s.advance(14_000);
   assert.equal(s.room.fullState().story!.cut, null);
@@ -181,6 +198,7 @@ test("'lose the cops' waits for the crew's own chase: nobody gets a star forced 
   s.start(a);
   Object.assign(s.p(a), { x: 300, z: -300 });
   s.room.handle(a, { t: "story_jump", ch: 2, m: 3 });
+  s.job(a);
   s.advance(30_000);
   assert.equal(s.mod<WantedModule>("wanted").stars(a), 0);
   assert.deepEqual(s.at(), [2, 3]);
@@ -193,7 +211,9 @@ test("crew jobs: parts different players do at once, counts scale with the crew,
   const a = s.join("a"), b = s.join("b"), c = s.join("c");
   s.start(a);
   const pm = s.mod<PotionsModule>("potions");
+  [a, b, c].forEach((q, i) => Object.assign(s.p(q), { x: 300 + i * 100, z: -300 })); // apart: no CO1 lookout cuts
   s.room.handle(a, { t: "story_jump", ch: 2, m: 1 });
+  s.job(a, b, c);
   assert.deepEqual(s.story().need, [3, 1], "sell 3 x 0.9 for three players, one car");
   s.api().send(b, { t: "car_promoted", local: 1, id: "c1" }); // b drives
   assert.deepEqual(s.story().count, [0, 1]);
@@ -202,16 +222,19 @@ test("crew jobs: parts different players do at once, counts scale with the crew,
   pm.emit({ ev: "sale", by: a, cash: 50, street: true, first: true }); // a and c sell
   pm.emit({ ev: "sale", by: c, cash: 50, street: true, first: false });
   assert.deepEqual(s.at(), [2, 1]);
+  const cash = [a, b, c].map((q) => s.p(q).cash);
   pm.emit({ ev: "sale", by: a, cash: 50, street: true, first: false });
   assert.deepEqual(s.at(), [2, 2]);
   const done = [...s.sent].reverse().find((x) => x.msg.t === "story" && x.msg.ev === "done")!.msg as { title: string; who: string[] };
   assert.equal(done.title, "Get the business going");
   assert.deepEqual([...done.who].sort(), ["a", "b", "c"]);
+  assert.deepEqual([a, b, c].map((q, i) => s.p(q).cash - cash[i]), [880, 880, 880], "everyone in the job: $800 + 10% crew bonus");
   // solo: one player does both parts in turn
   const s2 = setup();
   const d = s2.join("d");
   s2.start(d);
   s2.room.handle(d, { t: "story_jump", ch: 2, m: 1 });
+  s2.job(d);
   for (let i = 0; i < s2.story().need[0]; i++) s2.mod<PotionsModule>("potions").emit({ ev: "sale", by: d, cash: 50, street: true, first: i === 0 });
   assert.deepEqual(s2.at(), [2, 1]);
   s2.api().send(d, { t: "car_promoted", local: 1, id: "c1" });
@@ -223,6 +246,7 @@ test("the heist: cracking the vault clears the debt, pays out and brings the pol
   const a = s.join("a");
   s.start(a);
   s.room.handle(a, { t: "story_jump", ch: 5, m: 2 });
+  s.job(a);
   Object.assign(s.p(a), { x: VAULT.x + 10, z: VAULT.z + 1 });
   s.room.handle(a, { t: "story_act", id: "vault" });
   assert.deepEqual(s.at(), [5, 2], "too far");
@@ -230,16 +254,21 @@ test("the heist: cracking the vault clears the debt, pays out and brings the pol
   const cash = s.p(a).cash;
   s.room.handle(a, { t: "story_act", id: "vault" });
   assert.equal(s.mod<EconomyModule>("economy").debt, 0);
-  assert.equal(s.p(a).cash, cash + 5000);
+  assert.equal(s.p(a).cash, cash + 5000 + JOB_PAY[4], "the vault's $5,000 and the job's pay");
   assert.equal(s.mod<WantedModule>("wanted").stars(a), 3);
   assert.deepEqual(s.at(), [5, 3]);
-  // the last mission ends the story: the finale plays (the crew is at the Owner) and free play follows
+  // the last mission ends the story: the finale plays when someone chooses to watch it, then free play
   s.room.handle(a, { t: "story_jump", ch: 5, m: 4 });
+  s.job(a);
   Object.assign(s.p(a), { x: CAT_STOOL.x + 1, z: CAT_STOOL.z, realm: null });
   s.room.handle(a, { t: "story_act", id: "cat" });
   assert.deepEqual(s.at(), [6, 0]);
   s.advance(1100);
+  assert.equal(s.room.fullState().story!.cut, null);
+  s.job(a);
   assert.equal(s.room.fullState().story!.cut!.id, "end");
+  s.advance(27_000);
+  assert.deepEqual([s.room.fullState().story!.cut, s.room.fullState().story!.job], [null, null], "the finale's job ends with it");
 });
 
 test("ROB1 hooks: quick cash is a shop robbery plus a pinched pocket", () => {
@@ -247,6 +276,7 @@ test("ROB1 hooks: quick cash is a shop robbery plus a pinched pocket", () => {
   const a = s.join("a"), b = s.join("b");
   s.start(a);
   s.room.handle(a, { t: "story_jump", ch: 2, m: 2 });
+  s.job(a, b);
   s.mod<RobbingModule>("robbing").hooks.onEvent({ ev: "pinch", by: b, npc: "npc-1", loot: { kind: "cash", cash: 12 } as never, first: true });
   assert.deepEqual(s.story().count, [0, 1]);
   s.api().send(null, { t: "shop", ev: "robbed", building: 1, by: a, clerk: "npc-2", cash: 300 });
@@ -258,6 +288,7 @@ test("progress is saved and restored; junk is clamped", () => {
   const a = s.join("a");
   s.start(a);
   s.room.handle(a, { t: "story_jump", ch: 3, m: 3 });
+  s.job(a);
   s.story().hit("sell");
   const data = s.story().saveRun();
   const s2 = setup();
@@ -267,7 +298,7 @@ test("progress is saved and restored; junk is clamped", () => {
   s.room.handle(a, { t: "story_jump", ch: 3, m: 2 });
   s.story().hit("cauldron");
   s2.story().restoreRun({ ...s.story().saveRun(), pending: "ch3" });
-  assert.deepEqual([s2.story().m, s2.story().count, s2.story().pending], [2, [0, 1], "ch3"]);
+  assert.deepEqual([s2.story().m, s2.story().count, s2.story().pending, s2.story().job], [2, [0, 1], "ch3", null]);
   s2.story().restoreRun({ ch: 99, m: -3, count: 1e9, need: "x", pending: "nope" });
   assert.deepEqual([s2.story().ch, s2.story().m, s2.story().count, s2.story().pending], [6, 0, [0], null]);
   s2.story().restoreRun({ ch: 2, m: 1, count: 4, need: 9 }); // an old save (one number): the first part keeps it
@@ -282,9 +313,11 @@ test("EMP1 hooks: potion sales count for sell missions, Nana vouches for the dea
   s.start(a);
   const pm = s.mod<PotionsModule>("potions");
   s.room.handle(a, { t: "story_jump", ch: 3, m: 3 });
+  s.job(a);
   const need = s.story().need[0];
   for (let i = 0; i < need; i++) pm.emit({ ev: "sale", by: a, cash: 50, street: true, first: i === 0 });
   assert.deepEqual(s.at(), [3, 4]);
+  s.job(a);
   assert.ok(pm.rep >= 60, "rank Corner Brewer: one dealer slot");
   pm.emit({ ev: "dealer", by: a, name: "Dee" });
   assert.deepEqual(s.at(), [4, 0]);
@@ -297,6 +330,7 @@ test("reaching Fortune Bay after 16:00 skips to 08:00 the next morning, so the c
   const clock = s.mod<ClockModule>("clock");
   const hourIs = (h: number) => { clock.clock = { epoch: 1_000_000 - (h / 24) * clock.clock.dayMs, dayMs: clock.clock.dayMs }; };
   s.room.handle(a, { t: "story_jump", ch: 1, m: CHAPTERS[0].missions.length - 1 });
+  s.job(a);
   hourIs(20);
   s.story().hit("rover_city");
   assert.deepEqual(s.at(), [2, 0]);
@@ -308,6 +342,7 @@ test("reaching Fortune Bay after 16:00 skips to 08:00 the next morning, so the c
   s2.start(b);
   const c2 = s2.mod<ClockModule>("clock");
   s2.room.handle(b, { t: "story_jump", ch: 1, m: CHAPTERS[0].missions.length - 1 });
+  s2.job(b);
   c2.clock = { epoch: 1_000_000 - (11 / 24) * c2.clock.dayMs, dayMs: c2.clock.dayMs };
   const before = c2.clock.epoch;
   s2.story().hit("rover_city");
@@ -350,6 +385,67 @@ for (const [what, ch, m, before] of already) {
     s.room.handle(a, { t: "story_jump", ch, m });
     assert.deepEqual(s.at(), [ch, m]);
     s.advance(1100);
+    assert.deepEqual(s.at(), [ch, m], "no job started: it waits");
+    s.job(a);
+    s.advance(1100);
     assert.notDeepEqual(s.at(), [ch, m], "it moved on");
   });
 }
+
+// Z21: the story as GTA Online style jobs.
+test("Z21: no job starts by itself; one player starts it, one accepts, one ignores and free-roams: only the job crew counts and is paid", () => {
+  const s = setup();
+  const a = s.join("a"), b = s.join("b"), c = s.join("c");
+  s.start(a);
+  const pm = s.mod<PotionsModule>("potions");
+  [a, b, c].forEach((q, i) => Object.assign(s.p(q), { x: 300 + i * 100, z: -300 })); // apart: no CO1 lookout cuts
+  s.room.handle(a, { t: "story_jump", ch: 2, m: 1 });
+  s.advance(120_000);
+  for (const q of [a, b, c]) pm.emit({ ev: "sale", by: q, cash: 50, street: true, first: false });
+  s.api().send(c, { t: "car_promoted", local: 1, id: "c1" });
+  assert.deepEqual([s.story().count, s.room.fullState().story!.job, s.room.fullState().story!.cut], [[0, 0], null, null], "free roam: nothing counts, nothing starts");
+  s.job(a);
+  for (const q of [b, c]) assert.equal((s.last("story", q) as { ev: string }).ev, "invite");
+  s.room.handle(b, { t: "story_join" });
+  assert.deepEqual(s.room.fullState().story!.job, { leader: a, crew: [a, b] });
+  const n = s.sent.length;
+  pm.emit({ ev: "sale", by: c, cash: 50, street: true, first: false }); // c ignored the invite: free-roaming, not counted
+  s.api().send(c, { t: "car_promoted", local: 1, id: "c2" });
+  assert.deepEqual(s.story().count, [0, 0]);
+  s.api().send(b, { t: "car_promoted", local: 1, id: "c3" });
+  const cash = [a, b, c].map((q) => s.p(q).cash);
+  for (let i = 0; i < s.story().need[0]; i++) pm.emit({ ev: "sale", by: a, cash: 50, street: true, first: false });
+  assert.deepEqual(s.at(), [2, 2]);
+  assert.deepEqual([a, b, c].map((q, i) => s.p(q).cash - cash[i]), [jobPay(2, 2), jobPay(2, 2), 0]);
+  assert.ok(!s.sent.slice(n).some((x) => x.to === c && x.msg.t === "story" && x.msg.ev === "line"), "no story lines for the free roamer");
+  assert.equal(s.room.fullState().story!.job, null, "a job ends when it's done; the next one waits to be started");
+  // c starting while a crewmate runs a job joins it instead of starting another
+  s.job(b);
+  s.room.handle(c, { t: "story_start" });
+  assert.deepEqual(s.room.fullState().story!.job, { leader: b, crew: [b, c] });
+});
+
+test("Z21: quitting: the leader hands over, the last one out ends the job and its progress is kept; a reload stays in", () => {
+  const s = setup();
+  const a = s.join("a"), b = s.join("b");
+  s.start(a);
+  s.room.handle(a, { t: "story_jump", ch: 2, m: 1 });
+  s.job(a, b);
+  s.api().send(b, { t: "car_promoted", local: 1, id: "c1" });
+  s.room.disconnect(b); // a reload: still in the job
+  s.join("b");
+  assert.deepEqual(s.room.fullState().story!.job!.crew, [a, b]);
+  s.room.handle(a, { t: "story_quit" });
+  assert.deepEqual(s.room.fullState().story!.job, { leader: b, crew: [b] });
+  s.room.handle(b, { t: "story_quit" });
+  assert.equal(s.room.fullState().story!.job, null);
+  assert.deepEqual(s.story().count, [0, 1], "progress kept for next time");
+  s.job(a);
+  assert.deepEqual(s.story().count, [0, 1]);
+});
+
+test("Z21: job pay: a chapter's jobs pay about an hour of potion selling at that stage, +10% each with crewmates", () => {
+  assert.deepEqual([1, 2, 3, 4, 5].map((ch) => jobPay(ch, 1) * CHAPTERS[ch - 1].missions.length), [2000, 4000, 6000, 8000, 10000]);
+  assert.equal(jobPay(3, 4), 1320);
+  assert.equal(jobPay(6, 2), 0, "free play has no jobs");
+});

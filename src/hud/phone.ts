@@ -33,9 +33,11 @@ let isOpen = () => false;
 export const storyHooks = {
   tracked: () => true,
   setTracked: (_on: boolean) => {},
-  watch: () => {},
+  /** A crewmate's job invite is waiting: the phone opens on the Story app. */
+  invited: () => false,
+  act: (_what: "start" | "join" | "quit") => {},
   gps: () => {},
-  info: (): { title: string; mission: string; lines: string[]; canWatch: boolean } | null => null,
+  info: (): { title: string; mission: string; lines: string[]; act: "start" | "join" | "quit" | null; label: string; mine: boolean } | null => null,
 };
 
 export const phone = {
@@ -305,17 +307,19 @@ export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings
         break;
       }
       case "story": {
-        // ST1: the story is a suggestion: where it's at, track it (goal panel + GPS) or not, watch a waiting scene now
+        // ST1/Z21: the story's jobs: the job card (goal, pay, solo or with crew), start / join / quit, track it or not
         const list = bar("Story", "#b8860b"), S = storyHooks.info();
         if (!S) { h("div", "hm-empty", list, "The story starts with the crew's first run."); break; }
         const info = (r: Element, title: string, sub: string) => { const d = h("div", "", r); h("b", "", d, title); h("small", "", d, sub); };
         info(h("div", "hm-row", list), S.title, S.mission);
         for (const l of S.lines) h("div", "hm-row", list, l);
+        const act = S.act;
+        if (act) info(button("hm-row", "", list, () => { storyHooks.act(act); if (act === "quit") render(); else close(); }), S.label,
+          act === "start" ? "You lead it; your crew gets an invite and can join or keep playing" : act === "join" ? "Help out and get paid too" : "Back to free roam; progress is kept");
         const on = storyHooks.tracked();
-        info(button("hm-row", "", list, () => { storyHooks.setTracked(!on); render(); }), on ? "Tracking: on" : "Tracking: off", on ? "Tap to hide the goal and its GPS pin" : "Tap to show the goal and its GPS pin again");
-        if (on) info(button("hm-row", "", list, () => { storyHooks.gps(); close(); }), "Show on GPS", "Point the GPS at the story again");
-        if (S.canWatch) info(button("hm-row", "", list, () => { storyHooks.watch(); close(); }), "Watch the scene now", "Vote to start it: most of the crew has to agree (or meet at the marker)");
-        h("div", "hm-empty", list, "Free roam any time: missions wait for you.");
+        if (S.mine) info(button("hm-row", "", list, () => { storyHooks.setTracked(!on); render(); }), on ? "Tracking: on" : "Tracking: off", on ? "Tap to hide the goal and its GPS pin" : "Tap to show the goal and its GPS pin again");
+        if (S.mine && on) info(button("hm-row", "", list, () => { storyHooks.gps(); close(); }), "Show on GPS", "Point the GPS at the job again");
+        h("div", "hm-empty", list, "Free roam any time: jobs wait until someone starts them.");
         break;
       }
       case "jobs": {
@@ -451,7 +455,7 @@ export function createPhone(ctx: GameCtx, hooks: { openMap(): void; openSettings
     frame.classList.add("on");
     ctx.modalOpen = true;
     ctx.input.releaseMouse();
-    at = app === "bank" ? { app: "bank" } : app === "messages" ? { app: "messages" } : { app: "home" };
+    at = app === "bank" ? { app: "bank" } : app === "messages" ? { app: "messages" } : !app && storyHooks.invited() ? { app: "story" } : { app: "home" };
     render();
   }
   function close() {
