@@ -8,7 +8,7 @@ import type { ClientMsg } from "../protocol";
 import { ITEMS, type ItemId } from "../items";
 import { copLook, cuffSpot } from "../npc/cop";
 import { npcName, steer, type Npc, type NpcWorld } from "../npc/sim";
-import { onRoad, townBlocked } from "../town";
+import { isIndoors, onRoad, townBlocked } from "../town";
 import { timeOfDay, type ClockModule } from "./clock";
 import type { InteriorsModule } from "./interiors";
 import type { InventoryModule } from "./inventory";
@@ -68,7 +68,7 @@ export class CurfewModule implements RoomModule {
   }
   private npcs() { return this.api.mod<NpcsModule>("npcs"); }
   private wanted() { return this.api.mod<WantedModule>("wanted"); }
-  private outside(p: Player) { return !p.realm && !p.aboard && !p.challenge && (this.api.mod<InteriorsModule>("interiors")?.buildingOf(p.id) ?? -1) < 0; }
+  private outside(p: Player) { return !p.realm && !p.aboard && !p.challenge && !isIndoors(p.x, p.z) && (this.api.mod<InteriorsModule>("interiors")?.buildingOf(p.id) ?? -1) < 0; }
   private say(n: Npc, text: string) { this.npcs()?.say(n.id, text); }
   private tell(p: Player, ev: CurfewServerMsg["ev"], text: string, more: { bribe?: number; cop?: string } = {}) { this.api.send(p.id, { t: "curfew", ev, text, ...more }); }
 

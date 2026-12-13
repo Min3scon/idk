@@ -145,6 +145,14 @@ test("indoors (your home or any building) and in the daytime, nobody stops you",
   assert.equal(d.curfew.status(d.ben.id).stop, null);
 });
 
+test("Z22: The House counts as indoors: nobody at a casino table is stopped or fined at night", () => {
+  const s = night(23);
+  Object.assign(s.ben.p, { x: -13, z: 9 }); // the blackjack tables on the casino floor
+  s.advance(200_000);
+  assert.deepEqual(s.msgs(), []);
+  assert.equal(s.ben.p.cash, 200);
+});
+
 test("lots of potions in public near a cop: a stop and a pat-down first (never an instant star), at any hour; a few don't", () => {
   const s = night(12), npcs = s.mod<NpcsModule>("npcs");
   npcs.spawn("cop", s.ben.p.x + 3, s.ben.p.z);
