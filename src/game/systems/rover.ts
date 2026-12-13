@@ -9,6 +9,7 @@ import { ConeGeometry, CylinderGeometry, Group, Mesh, PointLight, Quaternion, Sp
 import type { Collider } from "../../../shared/colliders";
 import { RV_BEHIND_WHEEL, RV_CABIN, RV_CABIN_SOLIDS, RV_ENTER_MAX_SPEED, RV_FLOOR, RV_ID, RV_IN, besideDoor, cabinAction, canReachWheel, doorAction, toLocal, toWorld } from "../../../shared/rv";
 import { RV_SPOT } from "../../../shared/town";
+import { street } from "../../../shared/interiors";
 import { missionAt } from "../../../shared/story";
 import { sfxBus } from "../../ui/sounds";
 import { RV_PASSENGER_SEAT, RV_SIT_Y, createRvMesh, type RvMesh } from "../../vehicles/rv-mesh";
@@ -583,6 +584,7 @@ export const roverSystem: System = {
 
     if (!waypoint && cityJob()) showWaypoint();
     if (waypoint) {
+      const me = street(ctx.me.x, ctx.me.z); // Z22: inside a building, from its door (not its far-off slot)
       const d = Math.hypot(CITY.x - me.x, CITY.z - me.z);
       // Only while I'm in the "Drive the Rover to Fortune Bay" job (Z21: nothing the story points at is forced on everyone).
       if (!cityJob()) { waypoint.remove(); waypoint = null; return; }
