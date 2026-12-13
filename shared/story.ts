@@ -217,6 +217,15 @@ export function needFor(m: Goal, players: number): number {
 
 export const missionAt = (ch: number, m: number): Mission | null => CHAPTERS[ch - 1]?.missions[m] ?? null;
 
+/** What a story job pays each player who took part, by chapter (Z21): a chapter's jobs together pay about an hour of
+ *  potion selling at that stage (DECISIONS 0015 balance: ~$2k/h in the desert, ~$5-8k/h hands-on in town, ~$8k+ with
+ *  dealers). Ch5's vault pays its cracker $5,000 on top. */
+export const JOB_PAY = [400, 800, 1200, 2000, 2000];
+/** CO1's crew bonus: a job done with crewmates pays everyone in it 10% more. */
+export function jobPay(ch: number, players: number): number {
+  return Math.round((JOB_PAY[ch - 1] ?? 0) * (players > 1 ? 1.1 : 1));
+}
+
 /** Biggest single bet at the tables and machines by chapter: the casino opens up with the story. */
 export function maxBet(ch: number): number {
   return ch <= 1 ? 25 : ch === 2 ? 50 : ch === 3 ? 250 : ch === 4 ? 1000 : Infinity;
