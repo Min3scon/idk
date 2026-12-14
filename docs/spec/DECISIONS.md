@@ -3,6 +3,9 @@
 Newest first. Each: what, why, what else was considered. Made overnight on 2026-12-09 while Jack
 slept; he was asked these in chat with these defaults.
 
+## 0036 Bug hunt fixes that change a rule (ticket Z22)
+- 2026-12-10: The House counts as indoors for the curfew: nobody on the casino floor is stopped, warned or fined at night (it said "Indoors is safe" and still fined players at the tables). A blackjack hand left mid-round still settles to the player who played it (it paid no one). Considered: refunding the stake on leaving (blackjack has no surrender; the hand plays out as stood).
+
 ## 0035 The story is optional GTA Online style jobs (ticket Z21, docs/spec/story.md)
 - 2026-12-11: every story mission is a job a player chooses to start (phone > Story > Start job); nothing story-related starts by itself (no scene, goal panel, GPS pin, Fortune Bay arrow or reason text). The leader's crewmates get one invite toast and can join (phone > Story) or keep free-roaming; a new job unlocking is one small toast. Jack picked this after real multiplayer play. Considered: keeping the "more than half the crew at the spot" auto start (it pulled free roamers into scenes), a world marker with E (skipped: most job spots move, the phone is GTA's way too).
 - 2026-12-11: only the job crew's doings count (crew-state polls still do), only they get its lines, scene and skip vote, and everyone in the job is paid when it's done: $400 / $800 / $1,200 / $2,000 / $2,000 per job by chapter (a chapter's jobs = about an hour of potion selling then), +10% each with crewmates (CO1's bonus). Quitting keeps progress; a reload stays in the job; a host reload drops the running job, not its progress.

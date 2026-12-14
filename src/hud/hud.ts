@@ -8,9 +8,9 @@ import { BufferAttribute, BufferGeometry, Mesh, MeshBasicMaterial, type Scene } 
 import { WEAPON, type WeaponId } from "../../shared/combat/weapons";
 import { timeOfDay } from "../../shared/room/clock";
 import { nearestHighway } from "../../shared/terrain";
-import { PLACES, RV_SPOT, districtOf, isIndoors, nearestRoad } from "../../shared/town";
+import { PLACES, districtOf, isIndoors, nearestRoad } from "../../shared/town";
 import { slotOf, street as outside } from "../../shared/interiors";
-import { roverAboard } from "../game/systems/rover";
+import { roverAboard, roverAt } from "../game/systems/rover";
 import type { ServerMsg } from "../../shared/protocol";
 import type { GameCtx } from "../game/context";
 import { CHALLENGE_NAMES } from "../../shared/layout";
@@ -344,7 +344,7 @@ function build(ctx: GameCtx) {
         g.stroke();
       }
     }
-    const rv = at(RV_SPOT.x, RV_SPOT.z, true);
+    const rvAt = roverAt(), rv = at(rvAt.x, rvAt.z, true);
     if (rv) drawBlip(g, rv[0], rv[1], 9, ICON.rover, "#f2b632", "#1b0f2e");
     if (waypoint) {
       const s = at(waypoint.x, waypoint.z, true);

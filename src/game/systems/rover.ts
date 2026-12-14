@@ -9,6 +9,7 @@ import { ConeGeometry, CylinderGeometry, Group, Mesh, PointLight, Quaternion, Sp
 import type { Collider } from "../../../shared/colliders";
 import { RV_BEHIND_WHEEL, RV_CABIN, RV_CABIN_SOLIDS, RV_ENTER_MAX_SPEED, RV_FLOOR, RV_ID, RV_IN, besideDoor, cabinAction, canReachWheel, doorAction, toLocal, toWorld } from "../../../shared/rv";
 import { RV_SPOT } from "../../../shared/town";
+import { street } from "../../../shared/interiors";
 import { missionAt } from "../../../shared/story";
 import { sfxBus } from "../../ui/sounds";
 import { RV_PASSENGER_SEAT, RV_SIT_Y, createRvMesh, type RvMesh } from "../../vehicles/rv-mesh";
@@ -81,6 +82,8 @@ function pose(): Pose | null {
 const menuView = () => !ctx.net || ctx.net.state.phase === "lobby";
 /** Walking (or sitting) inside the Rover. */
 export const roverAboard = () => !!cabin && !!ctx?.net;
+/** Where the Rover is now, for the maps (Z22: they drew it at the camp forever, even after the crew drove it to town). */
+export const roverAt = (): { x: number; z: number } => (ctx?.net && ctx.world.vehicles.carObject(RV_ID)?.position) || RV_SPOT;
 /** My car-local spot inside the Rover (null: not inside). */
 export const cabinPose = () => (ctx?.net ? cabin : null);
 /** Sitting in the front passenger seat. */
@@ -583,6 +586,7 @@ export const roverSystem: System = {
 
     if (!waypoint && cityJob()) showWaypoint();
     if (waypoint) {
+      const me = street(ctx.me.x, ctx.me.z); // Z22: inside a building, from its door (not its far-off slot)
       const d = Math.hypot(CITY.x - me.x, CITY.z - me.z);
       // Only while I'm in the "Drive the Rover to Fortune Bay" job (Z21: nothing the story points at is forced on everyone).
       if (!cityJob()) { waypoint.remove(); waypoint = null; return; }

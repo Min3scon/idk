@@ -20,6 +20,8 @@ export class BlackjackLogic implements TableLogic {
   readonly state: BlackjackTable;
   private shoe: number[] = [];
   private hole = -1;
+  /** Seats whose player got up mid-hand: the hand still settles to them (seat index -> player id). */
+  private gone = new Map<number, string>();
 
   constructor(
     spot: TableSpot,
@@ -80,7 +82,8 @@ export class BlackjackLogic implements TableLogic {
       this.send();
       return;
     }
-    // Mid-hand: auto-stand, the hand still settles (into the shared wallet).
+    // Mid-hand: auto-stand, the hand still settles to whoever played it (Z22: it used to pay no one).
+    this.gone.set(i, playerId);
     seat.playerId = null;
     if (seat.status === "playing") {
       seat.status = "stood";
@@ -191,8 +194,9 @@ export class BlackjackLogic implements TableLogic {
     const st = this.state;
     const d = handValue(st.dealer);
     const dealerBj = st.dealer.length === 2 && d === 21;
-    for (const s of st.seats) {
+    for (const [i, s] of st.seats.entries()) {
       if (s.bet <= 0 || s.cards.length === 0) continue;
+      const pid = s.playerId ?? this.gone.get(i) ?? null;
       const v = handValue(s.cards);
       let pay = 0;
       if (s.status === "bust") pay = 0;
@@ -201,9 +205,9 @@ export class BlackjackLogic implements TableLogic {
       else if (d > 21 || v > d) pay = s.bet * 2;
       else if (v === d) pay = s.bet;
       s.payout = pay;
-      if (pay > 0) this.host.give(s.playerId, pay, "blackjack payout");
+      if (pay > 0) this.host.give(pid, pay, "blackjack payout");
       const net = pay - s.bet;
-      const who = s.playerId ? this.host.nameOf(s.playerId) : "Someone";
+      const who = pid ? this.host.nameOf(pid) : "Someone";
       if (net >= BIG) this.host.feed(`${who} won ${net} at blackjack!`, s.status === "blackjack" ? "big" : "win");
       else if (net <= -BIG) this.host.feed(`${who} lost ${-net} at blackjack`, "loss");
     }
@@ -219,6 +223,7 @@ export class BlackjackLogic implements TableLogic {
     st.dealer = [];
     st.turn = -1;
     st.deadline = 0;
+    this.gone.clear();
     this.hole = -1;
     st.seats = st.seats.map((s) => (s.playerId ? { ...emptySeat(), playerId: s.playerId, status: "waiting" } : emptySeat()));
     this.send();

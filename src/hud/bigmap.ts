@@ -1,10 +1,11 @@
 // Big map (M): the whole of Fortune Bay, north up. Drag to pan, wheel to zoom, click to set a waypoint (on a place
 // icon: that place's door), right click to clear it. Redrawn only when something changes.
 
-import { PLACES, ROADS, RV_SPOT, TOWN_BOUNDS as B, type PlaceKind } from "../../shared/town";
+import { PLACES, ROADS, TOWN_BOUNDS as B, type PlaceKind } from "../../shared/town";
 import { slotOf, street } from "../../shared/interiors";
 import type { GameCtx } from "../game/context";
 import { getRoute, getWaypoint, hudFlags, setWaypoint } from "./hud";
+import { roverAt } from "../game/systems/rover";
 import { BLIP, GUN_BLIP, HOME_BG, ICON, drawBlip, homeBlips, svgIcon } from "./icons";
 import { MAP_COL, districtLabels, drawWorld } from "./maplayer";
 import { project, unproject, type MapView } from "./mapview";
@@ -124,7 +125,7 @@ export function createBigMap(ctx: GameCtx, onClose: () => void) {
       const [x, y] = toScreen(p.x, p.z);
       drawBlip(g, x, y, 11, ICON.house, HOME_BG, "#1b0f2e");
     }
-    const [rx, ry] = toScreen(RV_SPOT.x, RV_SPOT.z);
+    const rvAt = roverAt(), [rx, ry] = toScreen(rvAt.x, rvAt.z);
     drawBlip(g, rx, ry, 11, ICON.rover, "#f2b632", "#1b0f2e");
     if (view.scale >= 0.6) label("Lucky Rover", rx, ry + 21, "800 12px Nunito, sans-serif", "#f2b632");
     for (const [id, r] of ctx.remotes) {
