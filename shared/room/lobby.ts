@@ -144,6 +144,8 @@ export class LobbyModule implements RoomModule {
     let out = besideDoor(rv);
     for (let k = 1; k < 6 && [...this.api.players()].some((q) => q !== p && !q.aboard && Math.hypot(q.x - out.x, q.z - out.z) < 0.8); k++) out = besideDoor(rv, k);
     Object.assign(p, { x: out.x, z: out.z, ry: rv.ry - Math.PI / 2, lastMoveAt: this.api.now(), anim: "idle" });
+    // Beside the door is inside the moving van's hit box: its driver ran every jumper over (downed, lying flat)
+    this.cars.spare(p.id, 2000);
     this.api.send(null, { t: "rv_door", id: p.id, in: false, x: quant(p.x), z: quant(p.z), ry: quant(p.ry), ...(speed > RV_TUMBLE_SPEED ? { tumble: quant(speed) } : {}) });
   }
 

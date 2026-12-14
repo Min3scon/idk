@@ -6,6 +6,7 @@
 // menu and play, and the waypoint to Fortune Bay.
 import "../../ui/waypoint.css";
 import { ConeGeometry, CylinderGeometry, Group, Mesh, PointLight, Quaternion, SphereGeometry, BoxGeometry, Vector3, type Object3D } from "three";
+import type { Avatar } from "../../avatar/avatar";
 import type { Collider } from "../../../shared/colliders";
 import { RV_BEHIND_WHEEL, RV_CABIN, RV_CABIN_SOLIDS, RV_ENTER_MAX_SPEED, RV_FLOOR, RV_ID, RV_IN, besideDoor, cabinAction, canReachWheel, doorAction, toLocal, toWorld } from "../../../shared/rv";
 import { RV_SPOT } from "../../../shared/town";
@@ -623,10 +624,7 @@ export const roverSystem: System = {
       doorUntil = now + 900;
       if (m.id !== ctx.net.myId) {
         const av = ctx.avatarOf(m.id);
-        if (m.tumble && av && p) {
-          av.ragdoll({ x: Math.sin(p.ry) * m.tumble * 0.15 - Math.cos(p.ry) * 1.2, y: 2.6, z: Math.cos(p.ry) * m.tumble * 0.15 + Math.sin(p.ry) * 1.2 });
-          setTimeout(() => av.getUp(), 1300);
-        }
+        if (m.tumble && av && p) tumble(av, p.ry, m.tumble);
         return;
       }
       const { me, cam } = ctx;
@@ -635,10 +633,7 @@ export const roverSystem: System = {
       if (mine && mine.in === m.in) { // what I already did: only correct the spot if the host put me elsewhere
         if (m.in && cabin && far(Math.hypot(cabin.x - m.x, cabin.z - m.z))) Object.assign(cabin, { x: m.x, z: m.z });
         if (!m.in && far(Math.hypot(me.x - m.x, me.z - m.z))) { me.x = m.x; me.z = m.z; }
-        if (!m.in && m.tumble && p) {
-          ctx.myAvatar.ragdoll({ x: Math.sin(p.ry) * m.tumble * 0.15 - Math.cos(p.ry) * 1.2, y: 2.6, z: Math.cos(p.ry) * m.tumble * 0.15 + Math.sin(p.ry) * 1.2 });
-          setTimeout(() => ctx.myAvatar.getUp(), 1300);
-        }
+        if (!m.in && m.tumble && p) tumble(ctx.myAvatar, p.ry, m.tumble);
         return;
       }
       if (m.in) {
@@ -655,13 +650,16 @@ export const roverSystem: System = {
         return;
       }
       stepOut(m.x, m.z, m.ry);
-      if (m.tumble && p) {
-        ctx.myAvatar.ragdoll({ x: Math.sin(p.ry) * m.tumble * 0.15 - Math.cos(p.ry) * 1.2, y: 2.6, z: Math.cos(p.ry) * m.tumble * 0.15 + Math.sin(p.ry) * 1.2 });
-        setTimeout(() => ctx.myAvatar.getUp(), 1300);
-      }
+      if (m.tumble && p) tumble(ctx.myAvatar, p.ry, m.tumble);
     }
   },
 };
+
+/** Jumped out of the rolling Rover: thrown out sideways and along, up again 1.3 s later on the avatar's own clock,
+ *  the same on every screen (Z23: a setTimeout getUp once left the jumper lying flat on her own screen). */
+function tumble(av: Avatar, ry: number, speed: number) {
+  av.ragdoll({ x: Math.sin(ry) * speed * 0.15 - Math.cos(ry) * 1.2, y: 2.6, z: Math.cos(ry) * speed * 0.15 + Math.sin(ry) * 1.2 }, 1.3);
+}
 
 /** Debug: where am I relative to the Rover (car-local metres)? */
 export const roverDebug = () => {
