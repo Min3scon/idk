@@ -60,6 +60,12 @@ test("pose blending stays finite through every anim, emote and one-shot", () => 
   const f = a.root.children[0];
   assert.ok(Math.abs(f.position.x) + Math.abs(f.position.y) + Math.abs(f.position.z) < 1e-3, "flopper not reset");
   assert.ok(Math.abs(f.quaternion.w) > 0.999, "still tilted after getUp");
+  // Z23: a timed tumble (jumping out of the Rover) gets up by itself, no getUp() call
+  a.ragdoll({ x: 3, y: 2.6, z: 1 }, 1.3);
+  run(a, 0.5, 0, "timed ragdoll"); // run() averages ~1.7x game time: ~0.85 s in, still down
+  assert.ok(Math.abs(f.quaternion.w) < 0.99, "timed ragdoll never fell");
+  run(a, 2, 0, "timed getUp");
+  assert.ok(Math.abs(f.quaternion.w) > 0.999, "timed ragdoll still lying");
 });
 
 test("walking cancels an emote", () => {

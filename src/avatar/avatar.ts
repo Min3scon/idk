@@ -80,8 +80,9 @@ export interface Avatar {
   reload(): void;
   /** Flinch away from a hit coming from local yaw `dir` (0 = from the front, PI/2 = from the avatar's +X side). */
   flinch(dir: number): void;
-  /** Physics-y tumble from a world-space impulse (m/s): bounces, flails, settles on its back/front until getUp(). */
-  ragdoll(impulse: { x: number; y: number; z: number }): void;
+  /** Physics-y tumble from a world-space impulse (m/s): bounces, flails, settles on its back/front until getUp(),
+   *  or by itself `upAfter` s of its own animation later (no timer to lose or throttle). */
+  ragdoll(impulse: { x: number; y: number; z: number }, upAfter?: number): void;
   getUp(): void;
   /** Full-body emote; loops or plays once (EMOTES[i].loop). Walking (speed > 0.6) cancels it. */
   playEmote(id: EmoteId): void;
@@ -805,7 +806,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
   const COM = 0.75;
   let rd = 0;
   const rdC = new Vector3(), rdV = new Vector3(), rdAxis = new Vector3(1, 0, 0), rdC0 = new Vector3(), tv = new Vector3();
-  let rdAng = 0, rdW = 0, rdE = 0, rdT = 0, rdAng0 = 0;
+  let rdAng = 0, rdW = 0, rdE = 0, rdT = 0, rdAng0 = 0, rdUp = 0;
   // emote particles (cash / tears / steam): one instanced mesh, made on first use
   const FXN = 14;
   const fxP = new Float32Array(FXN * 7); // x y z vx vy vz life
@@ -835,8 +836,17 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
   let glT = 0, glX = 0, glZ = 0;
   const dummy = new Object3D();
 
+  function getUp() {
+    if (rd !== 1 && rd !== 2) return;
+    rd = 3;
+    rdT = 0;
+    rdUp = 0;
+    rdAng0 = Math.atan2(Math.sin(rdAng), Math.cos(rdAng)); // shortest way back upright
+    rdC0.copy(rdC);
+  }
   function updateRagdoll(dt: number) {
     rdT += dt;
+    if (rdUp > 0 && rdT >= rdUp) getUp();
     if (rd === 1) {
       rdV.y -= 18 * dt;
       rdC.addScaledVector(rdV, dt);
@@ -1356,7 +1366,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     throwThing() { play("throw"); },
     reload() { play("reload"); },
     flinch(dir: number) { flinchDir = dir; flinchT = 0; sqVel -= 1.5; },
-    ragdoll(imp: { x: number; y: number; z: number }) {
+    ragdoll(imp: { x: number; y: number; z: number }, upAfter = 0) {
       // world -> root-local (the root only ever yaws)
       const c = Math.cos(root.rotation.y), s = Math.sin(root.rotation.y);
       const lx = imp.x * c - imp.z * s, lz = imp.x * s + imp.z * c;
@@ -1371,18 +1381,13 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
       rdW += hl * 1.6 + 5;
       rd = 1;
       rdT = 0;
+      rdUp = upAfter;
       sqVel -= 2;
       emOn = false;
       shot = null;
       endAct();
     },
-    getUp() {
-      if (rd !== 1 && rd !== 2) return;
-      rd = 3;
-      rdT = 0;
-      rdAng0 = Math.atan2(Math.sin(rdAng), Math.cos(rdAng)); // shortest way back upright
-      rdC0.copy(rdC);
-    },
+    getUp,
     playEmote,
     stopEmote() { emOn = false; },
     emoteId: () => (emOn ? emId : null),
