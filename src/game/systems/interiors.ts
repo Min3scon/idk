@@ -3,6 +3,7 @@
 // and leaving by the door. The host (shared/room/interiors.ts) decides; this only asks and shows.
 
 import { BoxGeometry, InstancedMesh, Matrix4, Quaternion, Vector3 } from "three";
+import { LISTING_AT, homeLets } from "../../../shared/homes";
 import { DOORS, ENTER_RANGE, SEARCH_MS, SEARCH_RANGE, interiorFor, slotOf, type Container, type Interior } from "../../../shared/interiors";
 import { timeOfDay } from "../../../shared/room/clock";
 import { offLand } from "../../../shared/town";
@@ -40,13 +41,21 @@ function doorsNear(x: number, z: number, r: number, out: (i: number) => void) {
       for (const i of grid.get((gx + 512) * 4096 + gz + 512) ?? []) out(i);
 }
 
-function setLabel(label: string, act: () => void) {
+/** No act: a plain label with no key, and E does nothing. */
+function setLabel(label: string, act?: () => void) {
   const btn = ctx.promptBtn;
   if (btn.classList.contains("on") && !mine) return; // something nearer (a car, a table...) owns E
-  const k = keyOf(ctx.input.bindings, "interact");
-  if (btn.dataset.label !== label + k) { btn.dataset.label = label + k; btn.innerHTML = `${label} <kbd>${k}</kbd>`; }
+  const k = act ? keyOf(ctx.input.bindings, "interact") : "";
+  if (btn.dataset.label !== label + k) { btn.dataset.label = label + k; btn.innerHTML = act ? `${label} <kbd>${k}</kbd>` : label; }
   btn.classList.add("on");
-  mine = act;
+  mine = act ?? noop;
+}
+const noop = () => {};
+
+/** Z23: the owner's lock refuses me at this door (the host still decides if I knock anyway). */
+function lockedOut(building: number) {
+  const l = LISTING_AT.get(building), o = l && ctx.net.state.homes?.owned[l.id];
+  return !!o && !homeLets(o.lock, o.by === ctx.net.myId);
 }
 
 function blink(work: () => void) {
@@ -104,7 +113,7 @@ function update(now: number) {
   if (!it) {
     let best = -1, bd = ENTER_RANGE - 0.4;
     doorsNear(me.x, me.z, ENTER_RANGE, (i) => { const d = DOORS[i]!, dd = Math.hypot(d.x - me.x, d.z - me.z); if (dd < bd) { bd = dd; best = i; } });
-    if (best >= 0) setLabel(`Enter ${interiorFor(best).name}`, () => enterDoor(best));
+    if (best >= 0) lockedOut(best) ? setLabel("Locked") : setLabel(`Enter ${interiorFor(best).name}`, () => enterDoor(best));
   } else if (searching) {
     const c = searching.c, k = (now - searching.start) / searching.ms;
     bar.firstElementChild!.setAttribute("style", `width:${Math.min(100, k * 100)}%`);
