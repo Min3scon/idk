@@ -212,6 +212,11 @@ export class CarsModule implements RoomModule {
     return true;
   }
 
+  /** Z23: no car runs player `id` over for the next `ms` (thrown clear of the Rover they just jumped out of). */
+  spare(id: string, ms: number) {
+    this.hitAt.set(id, this.api.now() + ms - 800); // runOver's 0.8 s per-target cooldown then runs until now + ms
+  }
+
   private landFlings(now: number) {
     for (let i = this.flings.length - 1; i >= 0; i--) {
       const f = this.flings[i];

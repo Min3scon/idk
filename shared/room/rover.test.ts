@@ -179,6 +179,15 @@ test("walk-in Rover: the crew inside ride along as it drives (car-local in snaps
   assert.equal(s.aboard(b), null);
   assert.equal(jumped.in, false);
   assert.equal(jumped.tumble, 10);
+  // Z23: beside the door is in the van's hit box; its driver doesn't run the jumper over (downed, lying flat)
+  const cars = (s.room as unknown as { modules: RoomModule[] }).modules.find((m) => m.name === "cars") as unknown as { runOver(p: Player, kind: "player", id: string): boolean };
+  const driver = (s.room as unknown as { players: Map<string, Player> }).players.get(a)!;
+  assert.equal(cars.runOver(driver, "player", b), false, "spared just after jumping out");
+  s.advance(2100);
+  s.room.handle(a, { t: "car_move", x: RV_SPOT.x + 10, z: RV_SPOT.z, ry: RV_SPOT.ry + 0.3, speed: 10 });
+  const d1 = besideDoor(s.rv());
+  s.place(b, d1.x, d1.z);
+  assert.equal(cars.runOver(driver, "player", b), true, "fair game again 2 s later");
   // stopped: the driver stands up into the cabin; then b walks back in and takes the wheel from the front
   s.advance(1000);
   s.room.handle(a, { t: "car_move", x: RV_SPOT.x + 10, z: RV_SPOT.z, ry: RV_SPOT.ry + 0.3, speed: 0 });
