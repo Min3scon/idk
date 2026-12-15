@@ -251,7 +251,8 @@
 /* the options scroll, DONE and SEND FEEDBACK stay on screen (at 960x540 DONE sat 80 px under the fold) */
 .lm-settings { display: flex; flex-direction: column; overflow: hidden; }
 .lm-settings .lm-tab-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
-.lm-settings > .lm-btn { flex-shrink: 0; align-self: flex-start; }
+.lm-settings > .lm-btn, .lm-set-links { flex-shrink: 0; align-self: flex-start; }
+.lm-set-links { display: flex; gap: 10px; }
 .lm-tabs { flex-wrap: wrap; }
 .lm-tab { font-size: 14px; padding: 6px 10px; }
 /* 640x360: the tabs wrapped to two rows and the options got 0 px (Q7 #5): one tab row, small title, and SEND FEEDBACK
@@ -263,8 +264,9 @@
   .lm-settings .lm-tabs { flex-wrap: nowrap; overflow-x: auto; margin: 0 -14px 4px; padding: 0 14px; }
   .lm-settings .lm-tab { font-size: 12px; min-height: 30px; padding: 4px 8px; flex: none; }
   .lm-settings .lm-tab-body { padding-top: 2px; }
-  .lm-settings > .lm-reset, .lm-settings > .lm-done { height: 36px; min-height: 0; padding-top: 0; padding-bottom: 0; }
-  .lm-settings > .lm-reset { margin: 6px 0 -36px; }
+  .lm-set-links .lm-reset, .lm-settings > .lm-done { height: 36px; min-height: 0; padding-top: 0; padding-bottom: 0; }
+  .lm-settings > .lm-set-links { margin: 6px 0 -36px; }
+  .lm-set-links .lm-reset { margin-top: 0; }
   .lm-settings > .lm-done { margin: 0 0 0 auto; align-self: flex-end; font-size: 18px; }
 }
 .lm-binds { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 28px; max-height: 46vh; overflow: auto; padding-right: 6px; }
@@ -418,3 +420,38 @@
 .lm-credit-list dt { color: #c9b8e8; }
 .lm-joke { color: #c9b8e8; opacity: 1; }
 @keyframes lm-pop { from { opacity: 0; transform: translateY(12px) scale(0.97); } }
+
+/* Z25 Updates board: the lists scroll, BACK stays on screen */
+.lm-updates { width: min(560px, calc(100vw - 40px)); display: flex; flex-direction: column; overflow: hidden; }
+.lm-updates > * { flex-shrink: 0; }
+.lm-up-status { font-weight: 800; color: #c9b8e8; min-height: 1.3em; }
+.lm-up-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.lm-up-sec h3 { font: 400 18px var(--display); color: #f2b632; margin: 12px 0 4px; }
+.lm-up-list { list-style: none; margin: 0; padding: 0; }
+.lm-up-list li { display: flex; align-items: center; gap: 10px; padding: 6px 2px; border-bottom: 1px solid #33264f; font-size: 16px; }
+.lm-up-list a { flex: 1; min-width: 0; color: #fff1d6; text-decoration: none; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.lm-up-list a:hover, .lm-up-list a:focus-visible { color: #f2b632; text-decoration: underline; outline: none; }
+.lm-up-ago { flex: none; font-size: 14px; color: #a897c9; }
+.lm-up-empty { color: #a897c9; }
+.lm-chip { flex: none; font-size: 13px; font-weight: 800; padding: 2px 8px; border-radius: 999px; white-space: nowrap; background: #2a1d45; color: #c9b8e8; }
+.lm-chip-progress { background: #f2b632; color: #1b0f2e; }
+.lm-chip-testing { background: #6b5a91; color: #fff1d6; }
+.lm-chip-fixed { background: #1f6b3a; color: #dfffe9; }
+.lm-updates .lm-done { margin-top: 12px; }
+@media (max-height: 420px) {
+  .lm-dim:has(.lm-updates) { padding: 8px; }
+  .lm-card.lm-updates { max-height: calc(100dvh - 16px); padding: 8px 14px 10px; }
+  .lm-updates .lm-card-title { font-size: 20px; margin-bottom: 2px; }
+  .lm-up-status { font-size: 13px; }
+  .lm-up-sec h3 { font-size: 15px; margin: 4px 0 0; }
+  .lm-up-list li { padding: 3px 2px; font-size: 14px; gap: 8px; }
+  .lm-chip { font-size: 11px; padding: 1px 6px; }
+  .lm-updates .lm-done { margin-top: 6px; height: 36px; min-height: 0; padding-top: 0; padding-bottom: 0; font-size: 18px; }
+}
+/* title: "🔨 2 being fixed · ✅ 5 fixed this week" in the foot, which is pinned to the bottom, so showing it moves nothing above */
+.hm-foot { flex-wrap: wrap; }
+.hm-news { flex-basis: 100%; text-align: left; font: 800 15px var(--body); color: #fff1d6; background: #2a1d45; border: 0; border-left: 4px solid #f2b632; border-radius: 4px; padding: 6px 10px; cursor: pointer; }
+.hm-news:hover, .hm-news:focus-visible { color: #f2b632; outline: none; }
+/* pause: Updates sits beside Send feedback's short subtitle, so the 30 px title keeps its one line */
+.hm-split { position: relative; }
+.hm-split .hm-small { position: absolute; right: 0; bottom: 2px; margin: 0; padding: 2px 10px; }

@@ -4,6 +4,7 @@ import { ACTIONS, type Action } from "../input";
 import { loadSettings, onSettingsChange, saveSettings, type Settings } from "./settings";
 import { PRESETS, conflicts, keyLabel, rebind, resetBindings } from "./settings-logic";
 import type { SaveSlot } from "../net/migrate";
+import { CHIPS, boardSections, type Board, type BoardRow } from "./updates-logic";
 
 type Close = () => void;
 
@@ -85,7 +86,7 @@ export function openFeedbackBox(root: HTMLElement): Close {
   const github = button("SEND ON GITHUB", "lm-primary", () => {
     if (empty()) return;
     window.open(feedbackUrl(...vals()), "_blank", "noopener");
-    status.textContent = "Opened GitHub in a new tab (it asks you to sign in).";
+    status.textContent = "Opened GitHub in a new tab (sign in to send). We review every report. Follow it on GitHub or in Updates: the label shows where it is.";
   });
   const copy = button("COPY TEXT", "lm-primary", () => {
     if (empty()) return;
@@ -126,6 +127,84 @@ function button(label: string, cls: string, onClick: () => void, onHover?: () =>
     b.addEventListener("focus", () => onHover());
   }
   return b;
+}
+
+/* ---------------------------------------------------------------- updates */
+
+const ISSUES_API = "https://api.github.com/repos/Min3scon/idk/issues?state=all&per_page=50&sort=updated";
+let updates: { at: number; p: Promise<Board> } | null = null;
+/** Z25: the issue desk's status labels, fetched only when the board or the title line shows, at most once a minute
+ *  (GitHub allows 60 unauthenticated calls an hour). A failure is not cached, so the next open tries again. */
+export function fetchUpdates(): Promise<Board> {
+  if (updates && Date.now() - updates.at < 60_000) return updates.p;
+  const p = fetch(ISSUES_API).then(async (r) => {
+    if (!r.ok) throw new Error(`GitHub ${r.status}`);
+    const list: unknown = await r.json();
+    if (!Array.isArray(list)) throw new Error("not a list");
+    return boardSections(list);
+  });
+  updates = { at: Date.now(), p };
+  p.catch(() => { if (updates?.p === p) updates = null; });
+  return p;
+}
+
+/** Z25 Updates board: what's being fixed and what got fixed from player reports. Titles are player text: textContent
+ *  only, and only for reports that passed review (in progress / testing / fixed); the rest are counts. */
+export function openUpdatesBoard(root: HTMLElement): Close {
+  const prev = document.activeElement as HTMLElement | null;
+  const el = h("div", "lm-screen lm-dim");
+  const card = h("div", "lm-card lm-updates");
+  card.setAttribute("role", "dialog");
+  card.setAttribute("aria-label", "Updates");
+  const status = h("div", "lm-up-status", "Loading updates...");
+  status.setAttribute("aria-live", "polite");
+  const body = h("div", "lm-up-body");
+  let close: Close = () => undefined;
+  const back = button("BACK", "lm-primary lm-done", () => close());
+  card.append(h("div", "lm-card-title", "UPDATES"), status, body, back);
+  const section = (head: string, rows: BoardRow[], empty: string, when: boolean) => {
+    const ul = h("ul", "lm-up-list");
+    for (const r of rows) {
+      const a = h("a", "lm-nav");
+      a.href = `https://github.com/Min3scon/idk/issues/${r.number}`;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      a.textContent = r.title || `Report #${r.number}`;
+      const li = h("li");
+      li.append(h("span", "lm-chip lm-chip-" + r.status, CHIPS[r.status]), a);
+      if (when) li.append(h("span", "lm-up-ago", ago(r.closedAt)));
+      ul.append(li);
+    }
+    if (!rows.length) ul.append(h("li", "lm-up-empty", empty));
+    const sec = h("section", "lm-up-sec");
+    sec.append(h("h3", "", head), ul);
+    return sec;
+  };
+  fetchUpdates().then((b) => {
+    status.textContent = [`${b.waiting} report${b.waiting === 1 ? "" : "s"} waiting`, `${b.reviewing} being reviewed`, b.onHold ? `${b.onHold} on hold` : ""].filter(Boolean).join(" · ");
+    body.append(section("Being fixed", b.fixing, "Nothing right now.", false), section("Fixed recently", b.fixed, "Nothing yet.", true));
+  }, () => { status.textContent = "Couldn't load updates right now. Try again in a minute."; });
+  el.appendChild(card);
+  el.addEventListener("pointerdown", (e) => { if (e.target === el) close(); });
+  const unmount = mount(root, el);
+  back.focus();
+  const onKey = (e: KeyboardEvent) => {
+    if (!isTop(el)) return;
+    if (e.key === "Escape" || e.key === "Backspace") {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      close();
+      return;
+    }
+    navKeys(card, e);
+  };
+  addEventListener("keydown", onKey, true);
+  close = () => {
+    removeEventListener("keydown", onKey, true);
+    unmount();
+    if (prev?.isConnected) prev.focus();
+  };
+  return close;
 }
 
 /* ------------------------------------------------------------------ title */
@@ -255,7 +334,16 @@ export function openTitleScreen(root: HTMLElement, opts: TitleOpts): Close {
     item("Credits", "Who to blame.", () => opts.onCredits(), opts.onHover),
   );
   const foot = h("div", "hm-foot");
-  foot.append(h("span", "", `v${opts.version}`), h("span", "", "Play money only. No real gambling."));
+  const news = h("button", "hm-news lm-nav");
+  news.type = "button";
+  news.hidden = true;
+  news.title = "Updates: what we're fixing from your reports";
+  news.addEventListener("click", () => openUpdatesBoard(root));
+  fetchUpdates().then((b) => {
+    news.textContent = [b.fixing.length && `🔨 ${b.fixing.length} being fixed`, b.fixedThisWeek && `✅ ${b.fixedThisWeek} fixed this week`].filter(Boolean).join(" · ") || "📋 See what we're fixing";
+    news.hidden = false;
+  }, () => undefined);
+  foot.append(news, h("span", "", `v${opts.version}`), h("span", "", "Play money only. No real gambling."));
   el.append(logo(), menu, foot);
   const close = mount(root, el);
   (cont ?? play).focus();
@@ -370,7 +458,11 @@ export function openSettings(root: HTMLElement, opts: { onClose(): void }): Clos
   const done = button("DONE", "lm-primary lm-done", () => opts.onClose());
   const feedback = button("SEND FEEDBACK", "lm-reset", () => openFeedbackBox(root));
   feedback.title = "A short form: send it on GitHub or copy it for Jack";
-  card.append(title, tabs, body, feedback, done);
+  const upd = button("UPDATES", "lm-reset", () => openUpdatesBoard(root));
+  upd.title = "What we're fixing from your reports";
+  const links = h("div", "lm-set-links");
+  links.append(feedback, upd);
+  card.append(title, tabs, body, links, done);
   el.appendChild(card);
   el.addEventListener("pointerdown", (e) => {
     if (e.target === el) opts.onClose();
@@ -641,11 +733,17 @@ export function openPauseMenu(root: HTMLElement, opts: PauseOpts): Close {
     opts.onLeave();
   }, opts.onHover);
   leave.classList.add("hm-danger");
+  const feedbackRow = h("div", "hm-split");
+  const upd = h("button", "hm-small lm-nav", "Updates");
+  upd.type = "button";
+  upd.title = "What we're fixing from your reports";
+  upd.addEventListener("click", () => openUpdatesBoard(root));
+  feedbackRow.append(item("Send feedback", "Tell us what to fix or add.", () => openFeedbackBox(root), opts.onHover), upd);
   pages.menu.append(
     item("Resume", "Back into it.", () => opts.onResume(), opts.onHover),
     item("Settings", "Controls, graphics, sound.", () => opts.onSettings(), opts.onHover),
     item("Achievements", "What you've pulled off so far.", () => opts.onAchievements(), opts.onHover),
-    item("Send feedback", "Tell us what to fix or add.", () => openFeedbackBox(root), opts.onHover),
+    feedbackRow,
     item("Stuck? Get unstuck", "Back to the nearest street. Once a minute, not with the cops on you.", () => opts.onUnstuck(), opts.onHover),
     leave,
   );

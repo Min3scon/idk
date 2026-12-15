@@ -5,6 +5,12 @@ labels: ["feedback"]
 body:
   - type: markdown
     attributes:
+      value: |
+        **What happens next:** a review team checks every report. Then its label moves
+        🕒 queued → 👀 reviewing → 🔨 in progress → 🧪 testing → ✅ fixed (live), and we comment with what changed.
+        You can also follow it in the game: Settings or Pause → Updates.
+  - type: markdown
+    attributes:
       value: Thanks for playing! Anything helps, even one line.
   - type: input
     id: name
