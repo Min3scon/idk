@@ -64,6 +64,8 @@ test("hangSpot: waits HANG_R out on its own side, moves round the ring off a roa
   const road = (_x: number, z: number) => z < -1; // the street is south of the player on the pavement
   const off = hangSpot(0.5, -8, 0, 0, road);
   assert.ok(!road(off.x, off.z) && Math.abs(Math.hypot(off.x, off.z) - HANG_R) < 1e-9, JSON.stringify(off));
+  const o = { x: 0, z: 0 };
+  assert.equal(hangSpot(0, 10, 0, 0, () => false, o), o, "writes into the out object (no allocation per tick)");
   const all = hangSpot(0, -8, 0, 0, () => true);
   assert.ok(Math.abs(all.x) < 1e-9 && Math.abs(all.z + HANG_R) < 1e-9, JSON.stringify(all));
 });
