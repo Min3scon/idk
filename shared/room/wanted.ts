@@ -13,7 +13,7 @@ import { radioLine, type RadioEv } from "../npc/radio";
 export { street };
 import { PLACES, ROADS, onRoad, townBlocked } from "../town";
 import { carExitSpot, carSpec, type CarModel } from "../cars";
-import { COP_SPACE, chaseStep, copLook, cuffSpot, driveStep, onto, roadAhead, roadNet, type Drive, type RoadNet } from "../npc/cop";
+import { COP_CLOSE, COP_RUN, COP_SEARCH, COP_SPACE, SWAT_RUN, chaseStep, closeLimit, copLook, cuffSpot, hangSpot, driveStep, onto, roadAhead, roadNet, type Drive, type RoadNet } from "../npc/cop";
 import { npcName, steer, type Npc, type NpcWorld } from "../npc/sim";
 import { COMBAT_DEBUG, type CombatModule } from "./combat";
 import type { CarsModule } from "./cars";
@@ -202,7 +202,10 @@ export class WantedModule implements RoomModule {
   private bustN = 0;
   /** Per tick: how many cuffing slots round each player are taken. */
   private slots = new Map<string, number>();
+  /** Per tick: how near a cop must be to a wanted player to close in (the CLOSE_MAX nearest); the rest hang back. */
+  private closeD = new Map<string, number>();
   private foot: Npc[] = [];
+  private near: Npc[] = [];
 
   init(api: RoomApi) {
     this.api = api;
@@ -521,6 +524,19 @@ export class WantedModule implements RoomModule {
     }
     // Units no longer needed head off (one after the same player first, else any of the model); missing ones arrive.
     this.slots.clear();
+    this.closeD.clear();
+    // Only the player's own chasers on foot that can see them count, so a friend's cops or one stuck behind a wall don't hold the rest back.
+    const npcs = this.api.mod<NpcsModule>("npcs"), near = this.near;
+    for (const [pid, h] of this.heat) {
+      const p = h.stars && npcs ? this.api.player(pid) : undefined;
+      if (!p) continue;
+      near.length = 0;
+      for (const u of this.units) if (u.foot && u.for === pid) for (const id of u.cops) {
+        const n = npcs!.get(id);
+        if (n && up(n) && Math.abs(n.x - p.x) < 12 && Math.abs(n.z - p.z) < 12 && clearLine(n.x, n.z, p.x, p.z)) near.push(n);
+      }
+      this.closeD.set(pid, closeLimit(p.x, p.z, near));
+    }
     for (const u of this.units) {
       if (u.post || u.leaving) continue;
       let i = need.findIndex((n) => n.model === u.model && n.pid === u.for);
@@ -736,11 +752,15 @@ export class WantedModule implements RoomModule {
         if (onFoot && h!.aim === n.id) { n.anim = "aimPistol"; n.ry = Math.atan2(p!.x - n.x, p!.z - n.z); continue; } // taser: stand still and aim
         let gx = backToCar ? car!.x : tx, gz = backToCar ? car!.z : tz;
         // Close in on a slot in front of them (fanned out, round them, never through them), at a walk for the last bit.
-        if (onFoot) { const k = this.slot(p!.id); if (pd < 12) { cuffSpot(n.x, n.z, p!.x, p!.z, p!.ry, k, SPOT); gx = SPOT.x; gz = SPOT.z; } }
-        const d = Math.hypot(gx - n.x, gz - n.z), speed = !chasing ? 3.2 : pd < 3.5 ? 2.4 : u.model === "swat" ? 4.8 : 4.4;
+        // Only the nearest few do: the rest wait HANG_R back, so ten cops never pile onto one player (GitHub #32).
+        if (onFoot && pd < 12) {
+          if (pd <= (this.closeD.get(p!.id) ?? Infinity)) { cuffSpot(n.x, n.z, p!.x, p!.z, p!.ry, this.slot(p!.id), SPOT); gx = SPOT.x; gz = SPOT.z; }
+          else { hangSpot(n.x, n.z, p!.x, p!.z, onRoad, SPOT); gx = SPOT.x; gz = SPOT.z; }
+        }
+        const d = Math.hypot(gx - n.x, gz - n.z), speed = !chasing ? COP_SEARCH : pd < 3.5 ? COP_CLOSE : u.model === "swat" ? SWAT_RUN : COP_RUN;
         if (d > 0.3) { n.anim = speed > 3 ? "run" : "walk"; steer(n, this.world, (gx - n.x) / d, (gz - n.z) / d, Math.min(speed, d / dt), dt, false); }
         else n.anim = "idle";
-        if (onFoot && pd < 3.5 && d <= 0.3) n.ry = Math.atan2(p!.x - n.x, p!.z - n.z);
+        if (onFoot && pd < 12 && d <= 0.3) n.ry = Math.atan2(p!.x - n.x, p!.z - n.z);
       }
       if (backToCar && car && Math.hypot(car.x - cops[0].x, car.z - cops[0].z) < 3) {
         u.foot = false; u.drive = onto(this.roads(), car.x, car.z, car.ry);

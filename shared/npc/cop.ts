@@ -100,6 +100,31 @@ export function roadAhead(net: RoadNet, x: number, z: number, hx: number, hz: nu
 export const COP_SPACE = 1.1;
 /** Where a cop stops to cuff you: this far off, fanned out in front of you (slot 0 dead ahead). */
 export const CUFF_R = 1.4;
+/** Cops on foot (m/s): searching, the last few metres, chasing (SWAT a touch quicker). The chase speeds stay under a
+ *  player's 4.6 m/s walk (src/player.ts WALK_SPEED), so walking keeps your lead and a sprint (6.0) loses them (GitHub #32). */
+export const COP_SEARCH = 3.2, COP_CLOSE = 2.4, COP_RUN = 4.2, SWAT_RUN = 4.4;
+/** At most CLOSE_MAX cops come to arm's length round one player; the rest wait HANG_R m back, past taser range (GitHub #32). */
+export const CLOSE_MAX = 3, HANG_R = 6;
+/** How near a cop must be to (x, z) to be one of the CLOSE_MAX nearest (Infinity when there are fewer; an exact tie lets a 4th in). */
+export function closeLimit(x: number, z: number, cops: readonly { x: number; z: number }[]): number {
+  let a = Infinity, b = Infinity, c = Infinity; // CLOSE_MAX = 3 nearest, no allocation
+  for (let i = 0; i < cops.length; i++) {
+    const d = Math.hypot(cops[i].x - x, cops[i].z - z);
+    if (d < a) { c = b; b = a; a = d; } else if (d < b) { c = b; b = d; } else if (d < c) c = d;
+  }
+  return c;
+}
+/** Where a cop at (nx, nz) waits HANG_R from a player at (px, pz): on its own side, else the nearest bit of the ring off
+ *  the road (traffic stops for anyone standing in it, so a cop there jams the street); in the road only if all of it is. */
+export function hangSpot(nx: number, nz: number, px: number, pz: number, road: (x: number, z: number) => boolean, out = { x: 0, z: 0 }) {
+  const a = Math.atan2(nx - px, nz - pz);
+  for (let i = 0; i <= SLOTS.length; i++) {
+    const t = a + (i < SLOTS.length ? SLOTS[i] : 0);
+    out.x = px + Math.sin(t) * HANG_R; out.z = pz + Math.cos(t) * HANG_R;
+    if (i === SLOTS.length || !road(out.x, out.z)) return out;
+  }
+  return out;
+}
 const SLOTS = [0, 0.9, -0.9, 1.8, -1.8, 2.7, -2.7];
 const wrap = (a: number) => ((a + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
 /** Where cop (nx, nz) heads to take slot k in front of a player at (px, pz) facing pry. Within 4 m and on the wrong
