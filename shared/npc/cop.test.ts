@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CLOSE_MAX, COP_RUN, COP_SPACE, CUFF_R, HANG_R, SWAT_RUN, closeLimit, cuffSpot, driveStep, onto, roadNet } from "./cop";
+import { CLOSE_MAX, COP_RUN, COP_SPACE, CUFF_R, HANG_R, SWAT_RUN, closeLimit, cuffSpot, hangSpot, driveStep, onto, roadNet } from "./cop";
 import { TASER_R } from "../room/wanted";
 import { ROADS } from "../town";
 
@@ -56,4 +56,14 @@ test("closeLimit: only the 3 nearest cops are inside it; fewer than 3 means ever
   assert.equal(cops.filter((c) => Math.hypot(c.x, c.z) <= lim).length, 3);
   assert.equal(closeLimit(0, 0, [{ x: 1, z: 1 }, { x: 5, z: 0 }]), Infinity);
   assert.equal(closeLimit(0, 0, []), Infinity);
+});
+
+test("hangSpot: waits HANG_R out on its own side, moves round the ring off a road, and stays put if it's all road (GitHub #32)", () => {
+  const own = hangSpot(0, 10, 0, 0, () => false);
+  assert.ok(Math.abs(own.x) < 1e-9 && Math.abs(own.z - HANG_R) < 1e-9, JSON.stringify(own));
+  const road = (_x: number, z: number) => z < -1; // the street is south of the player on the pavement
+  const off = hangSpot(0.5, -8, 0, 0, road);
+  assert.ok(!road(off.x, off.z) && Math.abs(Math.hypot(off.x, off.z) - HANG_R) < 1e-9, JSON.stringify(off));
+  const all = hangSpot(0, -8, 0, 0, () => true);
+  assert.ok(Math.abs(all.x) < 1e-9 && Math.abs(all.z + HANG_R) < 1e-9, JSON.stringify(all));
 });

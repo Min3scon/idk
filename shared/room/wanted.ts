@@ -13,7 +13,7 @@ import { radioLine, type RadioEv } from "../npc/radio";
 export { street };
 import { PLACES, ROADS, onRoad, townBlocked } from "../town";
 import { carExitSpot, carSpec, type CarModel } from "../cars";
-import { COP_CLOSE, COP_RUN, COP_SEARCH, COP_SPACE, HANG_R, SWAT_RUN, chaseStep, closeLimit, copLook, cuffSpot, driveStep, onto, roadAhead, roadNet, type Drive, type RoadNet } from "../npc/cop";
+import { COP_CLOSE, COP_RUN, COP_SEARCH, COP_SPACE, SWAT_RUN, chaseStep, closeLimit, copLook, cuffSpot, hangSpot, driveStep, onto, roadAhead, roadNet, type Drive, type RoadNet } from "../npc/cop";
 import { npcName, steer, type Npc, type NpcWorld } from "../npc/sim";
 import { COMBAT_DEBUG, type CombatModule } from "./combat";
 import type { CarsModule } from "./cars";
@@ -755,7 +755,7 @@ export class WantedModule implements RoomModule {
         // Only the nearest few do: the rest wait HANG_R back, so ten cops never pile onto one player (GitHub #32).
         if (onFoot && pd < 12) {
           if (pd <= (this.closeD.get(p!.id) ?? Infinity)) { cuffSpot(n.x, n.z, p!.x, p!.z, p!.ry, this.slot(p!.id), SPOT); gx = SPOT.x; gz = SPOT.z; }
-          else if (pd > 0.01) { gx = p!.x + (n.x - p!.x) / pd * HANG_R; gz = p!.z + (n.z - p!.z) / pd * HANG_R; }
+          else { hangSpot(n.x, n.z, p!.x, p!.z, onRoad, SPOT); gx = SPOT.x; gz = SPOT.z; }
         }
         const d = Math.hypot(gx - n.x, gz - n.z), speed = !chasing ? COP_SEARCH : pd < 3.5 ? COP_CLOSE : u.model === "swat" ? SWAT_RUN : COP_RUN;
         if (d > 0.3) { n.anim = speed > 3 ? "run" : "walk"; steer(n, this.world, (gx - n.x) / d, (gz - n.z) / d, Math.min(speed, d / dt), dt, false); }

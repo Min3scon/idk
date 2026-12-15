@@ -114,6 +114,17 @@ export function closeLimit(x: number, z: number, cops: readonly { x: number; z: 
   }
   return c;
 }
+/** Where a cop at (nx, nz) waits HANG_R from a player at (px, pz): on its own side, else the nearest bit of the ring off
+ *  the road (traffic stops for anyone standing in it, so a cop there jams the street); in the road only if all of it is. */
+export function hangSpot(nx: number, nz: number, px: number, pz: number, road: (x: number, z: number) => boolean, out = { x: 0, z: 0 }) {
+  const a = Math.atan2(nx - px, nz - pz);
+  for (let i = 0; i <= SLOTS.length; i++) {
+    const t = a + (i < SLOTS.length ? SLOTS[i] : 0);
+    out.x = px + Math.sin(t) * HANG_R; out.z = pz + Math.cos(t) * HANG_R;
+    if (i === SLOTS.length || !road(out.x, out.z)) return out;
+  }
+  return out;
+}
 const SLOTS = [0, 0.9, -0.9, 1.8, -1.8, 2.7, -2.7];
 const wrap = (a: number) => ((a + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
 /** Where cop (nx, nz) heads to take slot k in front of a player at (px, pz) facing pry. Within 4 m and on the wrong
