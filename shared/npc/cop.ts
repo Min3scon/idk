@@ -103,9 +103,9 @@ export const CUFF_R = 1.4;
 /** Cops on foot (m/s): searching, the last few metres, chasing (SWAT a touch quicker). The chase speeds stay under a
  *  player's 4.6 m/s walk (src/player.ts WALK_SPEED), so walking keeps your lead and a sprint (6.0) loses them (GitHub #32). */
 export const COP_SEARCH = 3.2, COP_CLOSE = 2.4, COP_RUN = 4.2, SWAT_RUN = 4.4;
-/** At most CLOSE_MAX cops come to arm's length round one player; the rest ring them HANG_R m out, past taser range (GitHub #32). */
+/** At most CLOSE_MAX cops come to arm's length round one player; the rest wait HANG_R m back, past taser range (GitHub #32). */
 export const CLOSE_MAX = 3, HANG_R = 6;
-/** How near a cop must be to (x, z) to be one of the CLOSE_MAX nearest (Infinity when there are fewer). */
+/** How near a cop must be to (x, z) to be one of the CLOSE_MAX nearest (Infinity when there are fewer; an exact tie lets a 4th in). */
 export function closeLimit(x: number, z: number, cops: readonly { x: number; z: number }[]): number {
   let a = Infinity, b = Infinity, c = Infinity; // CLOSE_MAX = 3 nearest, no allocation
   for (let i = 0; i < cops.length; i++) {

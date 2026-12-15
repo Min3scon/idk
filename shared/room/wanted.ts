@@ -205,6 +205,7 @@ export class WantedModule implements RoomModule {
   /** Per tick: how near a cop must be to a wanted player to close in (the CLOSE_MAX nearest); the rest hang back. */
   private closeD = new Map<string, number>();
   private foot: Npc[] = [];
+  private near: Npc[] = [];
 
   init(api: RoomApi) {
     this.api = api;
@@ -524,7 +525,18 @@ export class WantedModule implements RoomModule {
     // Units no longer needed head off (one after the same player first, else any of the model); missing ones arrive.
     this.slots.clear();
     this.closeD.clear();
-    for (const [pid, h] of this.heat) { const p = h.stars ? this.api.player(pid) : undefined; if (p) this.closeD.set(pid, closeLimit(p.x, p.z, this.foot)); } // last tick's cops on foot
+    // Only the player's own chasers on foot that can see them count, so a friend's cops or one stuck behind a wall don't hold the rest back.
+    const npcs = this.api.mod<NpcsModule>("npcs"), near = this.near;
+    for (const [pid, h] of this.heat) {
+      const p = h.stars && npcs ? this.api.player(pid) : undefined;
+      if (!p) continue;
+      near.length = 0;
+      for (const u of this.units) if (u.foot && u.for === pid) for (const id of u.cops) {
+        const n = npcs!.get(id);
+        if (n && up(n) && Math.abs(n.x - p.x) < 12 && Math.abs(n.z - p.z) < 12 && clearLine(n.x, n.z, p.x, p.z)) near.push(n);
+      }
+      this.closeD.set(pid, closeLimit(p.x, p.z, near));
+    }
     for (const u of this.units) {
       if (u.post || u.leaving) continue;
       let i = need.findIndex((n) => n.model === u.model && n.pid === u.for);
@@ -740,7 +752,7 @@ export class WantedModule implements RoomModule {
         if (onFoot && h!.aim === n.id) { n.anim = "aimPistol"; n.ry = Math.atan2(p!.x - n.x, p!.z - n.z); continue; } // taser: stand still and aim
         let gx = backToCar ? car!.x : tx, gz = backToCar ? car!.z : tz;
         // Close in on a slot in front of them (fanned out, round them, never through them), at a walk for the last bit.
-        // Only the nearest few do: the rest ring them HANG_R out, so ten cops never pile onto one player (GitHub #32).
+        // Only the nearest few do: the rest wait HANG_R back, so ten cops never pile onto one player (GitHub #32).
         if (onFoot && pd < 12) {
           if (pd <= (this.closeD.get(p!.id) ?? Infinity)) { cuffSpot(n.x, n.z, p!.x, p!.z, p!.ry, this.slot(p!.id), SPOT); gx = SPOT.x; gz = SPOT.z; }
           else if (pd > 0.01) { gx = p!.x + (n.x - p!.x) / pd * HANG_R; gz = p!.z + (n.z - p!.z) / pd * HANG_R; }
