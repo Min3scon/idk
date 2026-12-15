@@ -31,9 +31,9 @@ export type CarsClientMsg =
   /** Driver only: the car's new position (instead of "move" while driving). speed in m/s. */
   | { t: "car_move"; x: number; z: number; ry: number; speed: number; /** driver's performance.now() when the car was there */ at?: number }
   /** Driver only: impact energy (kJ) my car took since the last report, and the side the biggest hit landed on (crash.ts Side). */
-  | { t: "car_crash"; kj: number; side?: number }
+  | { t: "car_crash"; kj: number; side?: number; /** flip speed of that hit (m/s): no more than the closing speed */ v?: number }
   /** Driver only (Z24): my car hit car `car`, which no player drives (a cop's, a parked one): the energy it took and where. */
-  | { t: "car_ram"; car: string; kj: number; side: number }
+  | { t: "car_ram"; car: string; kj: number; side: number; v?: number }
   /** Z24: push car `car` (lying on its side or roof) back onto its wheels: its driver (Space) or anyone beside it (F). */
   | { t: "car_right"; car: string }
   /** Driver only: my car hit this player / networked NPC (the host checks speed and reach, then hurts and flings them). */
@@ -278,13 +278,14 @@ export class CarsModule implements RoomModule {
 
   /** A crash of `kj` on `side` (Z24): damage the way the client sim counts wreckage (kJ / spec.hp of the bar, at most 30% a
    *  report), a dent on that side, and a big enough hit rolls or flips it (crash.ts; never the Rover). */
-  private crash(c: Car, kj: number, side: unknown) {
+  private crash(c: Car, kj: number, side: unknown, v?: unknown) {
     const spec = carSpec(c.model)!, now = this.api.now();
     c.crashAt = now;
     const share = Math.min(0.3, (kj * CRASH_DAMAGE) / spec.hp);
     if (isSide(side) && !c.wreck && c.hp !== 0) {
       c.dents = addDent(c.dents, side, share);
-      c.flip ??= rollFlip(spec, Math.sqrt((2000 * kj) / spec.mass), side, now, () => this.api.rng()) ?? undefined;
+      const vk = Math.sqrt((2000 * kj) / spec.mass); // the impact speed the energy stands for; the driver's v caps it
+      c.flip ??= rollFlip(spec, num(v) && v >= 0 ? Math.min(vk, v) : vk, side, now, () => this.api.rng()) ?? undefined;
     }
     this.damage(c.id, share * CAR_HP, null);
   }
@@ -546,7 +547,7 @@ export class CarsModule implements RoomModule {
       case "car_crash": {
         const car = p.inCar ? this.cars.get(p.inCar) : undefined;
         if (!car || car.driver !== p.id || !num(msg.kj) || msg.kj <= 0 || now - car.crashAt < 200) return;
-        return this.crash(car, msg.kj, msg.side);
+        return this.crash(car, msg.kj, msg.side, msg.v);
       }
       case "car_ram": {
         // A car no player drives can't report its own crash: the driver who hit it does, from beside it.
@@ -555,7 +556,7 @@ export class CarsModule implements RoomModule {
         if (c.driver && !c.driver.startsWith("n:")) return;
         const ms = carSpec(mine.model)!, cs = carSpec(c.model)!;
         if (Math.hypot(c.x - mine.x, c.z - mine.z) > (ms.length + cs.length) / 2 + 4) return;
-        return this.crash(c, msg.kj, msg.side);
+        return this.crash(c, msg.kj, msg.side, msg.v);
       }
       case "car_right": {
         const car = this.cars.get(String(msg.car)), spec = car && carSpec(car.model);

@@ -369,3 +369,14 @@ test("Z24: dents and a car lying on its roof survive a reload; the mechanic deli
   const fixed = m.cars()[0];
   assert.deepEqual([fixed.dents, fixed.hp, fixed.flip], [undefined, undefined, undefined], "delivered fixed up");
 });
+
+test("Z24: the flip speed is capped by the driver's closing speed: nosing a parked bus at 9 m/s doesn't launch you", () => {
+  const s = setup();
+  s.promote();
+  s.room.handle(s.a, { t: "car_crash", kj: wallHit(1200, 18), side: 2, v: 9 });
+  assert.equal(s.cars()[0].flip, undefined);
+  assert.ok(s.cars()[0].dents![2] > 0.3, "still a big dent");
+  s.advance(1000);
+  s.room.handle(s.a, { t: "car_crash", kj: wallHit(1200, 18), side: 2, v: 18 });
+  assert.ok(s.cars()[0].flip, "18 m/s into its flank rolls it");
+});

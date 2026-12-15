@@ -130,7 +130,7 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
   let sendT = 0, lastSent = { x: Infinity, z: 0, ry: 0, speed: 0 }, rclock = 0;
   let engine: Engine | null = null, engineTried = false;
   let siren: ReturnType<typeof startSiren> = null, sirenOn = false;
-  let impactAcc = 0, bonkCooldown = 0, lastLocalHonk = 0, lights = false, crashKj = 0, crashSide: Side = 0;
+  let impactAcc = 0, bonkCooldown = 0, lastLocalHonk = 0, lights = false, crashKj = 0, crashSide: Side = 0, crashV = 0;
   const idle: DriveInput = { throttle: 0, steer: 0, brake: false, honk: false };
   // other cars my car can hit this frame (pooled)
   const bodyPool: CarBody[] = [];
@@ -545,6 +545,7 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
           const kj = sim.step(dt, inp, collide, bodyPool, nBodies);
           if (kj > 0) {
             if (kj > crashKj) crashSide = hitSide(sim.ry, sim.hitX, sim.hitZ, sim.spec.length, sim.spec.width);
+            crashV = Math.max(crashV, sim.hitV);
             crashKj += kj;
           }
           for (let k = 0; k < sim.nHits; k++) {
@@ -552,13 +553,14 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
             if (h.tag >= 0) { opts.knock?.(h.tag, h.jx, h.jz, h.px, h.pz); continue; }
             const o = cars.get(ramIds[-2 - h.tag]), b = bodyPool[-2 - h.tag];
             if (!o || !b) continue;
-            const dv = Math.hypot(h.jx, h.jz) / b.mass, os = carSpec(o.model)!; // the speed it was knocked to
+            // its "impact" the way the sim counts mine (closing speed x mass share x 2), flip speed never past the closing speed
+            const dv = h.speed * (sim.spec.mass / (sim.spec.mass + b.mass)) * 2, os = carSpec(o.model)!;
             if (dv < 1.5) continue;
             const side = hitSide(o.ry, h.px - o.x, h.pz - o.z, os.length, os.width);
             if (performance.now() - o.fxAt > 250) crashFx(o, side, dv);
             if (o.state.driver && !o.state.driver.startsWith("n:")) continue; // a player driving it reports their own
             const r = rams.get(o.state.id) ?? { kj: 0, side, best: 0 };
-            if (dv > r.best) { r.best = dv; r.side = side; }
+            if (Math.min(dv, h.speed) > r.best) { r.best = Math.min(dv, h.speed); r.side = side; }
             r.kj += (0.5 * os.mass * dv * dv) / 1000;
             rams.set(o.state.id, r);
           }
@@ -573,8 +575,8 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
           sendT -= dt;
           if (sendT <= 0) {
             sendT += SEND_EVERY; if (sendT < 0) sendT = SEND_EVERY; sendMove(false);
-            if (crashKj > 0) { opts.send({ t: "car_crash", kj: Math.round(crashKj * 10) / 10, side: crashSide }); crashKj = 0; }
-            for (const [oid, r] of rams) opts.send({ t: "car_ram", car: oid, kj: Math.round(r.kj * 10) / 10, side: r.side });
+            if (crashKj > 0) { opts.send({ t: "car_crash", kj: Math.round(crashKj * 10) / 10, side: crashSide, v: Math.round(crashV * 10) / 10 }); crashKj = crashV = 0; }
+            for (const [oid, r] of rams) opts.send({ t: "car_ram", car: oid, kj: Math.round(r.kj * 10) / 10, side: r.side, v: Math.round(r.best * 10) / 10 });
             rams.clear();
           }
           if (!engine && !engineTried) {
