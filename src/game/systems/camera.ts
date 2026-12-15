@@ -12,6 +12,7 @@ import { roverAboard, roverSolids } from "./rover";
 import { peopleNear } from "./npcs";
 import type { GameCtx } from "../context";
 import { actFrame } from "./acts";
+import { tankAim } from "./tank";
 import type { System } from "../system";
 
 let ctx: GameCtx;
@@ -97,6 +98,10 @@ function resize() {
   camera.updateProjectionMatrix();
 }
 
+/** Shoe shop fitting room: the camera drops to your feet and slowly walks round them (shops.ts). */
+let fitting = false;
+export const setFitting = (on: boolean) => { fitting = on; };
+
 function placeCamera(dt: number) {
   const { camera, cam, me, net, challenge } = ctx;
   if (roverAboard()) return void (cam.snap = true); // inside the Rover: rover.ts flies the camera in the van's frame
@@ -104,10 +109,12 @@ function placeCamera(dt: number) {
   const mine = net && ctx.myCarId() ? vehicles.myCar() : null;
   if (mine) {
     const st = vehicles.state(mine.id);
-    chaseCamera(camera, mine, dt, 0, st ? carSpec(st.model)?.length : undefined);
+    // a tank's driver aims the turret with the mouse: the camera swings round to look down the barrel (tank.ts)
+    const gun = st?.model === "tank" && st.driver === net!.myId ? tankAim(cam.yaw, mine.ry) : 0;
+    chaseCamera(camera, mine, dt, gun, st ? carSpec(st.model)?.length : undefined);
     camTarget.set(mine.x, 1.55 + groundY(mine.x, mine.z), mine.z);
     collide(camTarget, camera.position, dt);
-    cam.yaw = mine.ry + Math.PI;
+    cam.yaw = mine.ry + gun + Math.PI;
     return;
   }
   const seat = net ? ctx.mySeat() : null;
@@ -148,6 +155,11 @@ function placeCamera(dt: number) {
     pz = me.z + (tk.z - me.z) * 0.5;
     py -= 0.6; // look a little low: their face sits above the talk panel
     dist = Math.min(dist, 4.5);
+  }
+  if (fitting && !table) {
+    px = me.x; pz = me.z; py = 0.45 + groundY(me.x, me.z);
+    pitch = 0.32; dist = 2.6;
+    cam.yaw += dt * 0.45;
   }
   if (!net) cam.yaw += dt * 0.06; // slow orbit behind the title screen
   frame += (actFrame() - frame) * Math.min(1, dt * 4);

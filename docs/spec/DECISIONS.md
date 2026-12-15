@@ -3,6 +3,9 @@
 Newest first. Each: what, why, what else was considered. Made overnight on 2026-12-09 while Jack
 slept; he was asked these in chat with these defaults.
 
+## 0038 Downed players stay out of vehicles; wasted always ends on foot (GitHub #29)
+- 2026-12-15: a downed (shot, blasted, run over) or knocked-out player can't get into a car, steal a traffic car, walk into the Rover or take its wheel: the host refuses it, and on foot the game shows no prompts and ignores E / F while you're down. Being wasted takes you out of your car first, so you wake at the hospital on foot on every screen (it used to leave you in the driver's seat where the car was). Considered: letting downed players ride as passengers (GTA doesn't; a crewmate's revive is the way back up).
+
 ## 0037 Crashes dent, smoke and flip cars, the same on every screen (ticket Z24, GitHub #28)
 - 2026-12-10: the host owns crash damage. A crash report carries the side it hit (nose / tail / either flank, from where the hit landed on the car) and the hit's flip speed; the host adds a dent to that side (0..1, 3x the health share it took) and may start a flip. Dents and the flip ride in the car's state (CarState.dents / flip), so a late joiner and a host reload get them too, and a repair (the phone mechanic, a Rover respawn) clears them. Health still drives smoke: grey under 50%, dark under 25%, flames near the end.
 - 2026-12-10: a flip is one host-picked record (start time, roll or end-over-end, direction, whole turns, lands on wheels / side / roof, when it rights itself); every screen computes the pose from it and the shared clock, so a tumble costs nothing per snapshot. Light cars flip at a lower speed (12.5 m/s for a 1200 kg car, scaled by the cube root of mass); nose and tail hits need 1.35x more. The flip speed is capped by the closing speed, so nosing a parked heavy car never launches you. The Rover dents and smokes but never flips.

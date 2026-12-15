@@ -451,3 +451,19 @@ test("reload: a car a crewmate was driving (stolen, even a cop car) comes back p
   const js = j.room.fullState().cars.filter((c) => c.id !== RV_ID);
   assert.ok(js.length > 0 && js.length < 30 && js.every((c) => c.model === "sedan" && c.x <= TOWN_BOUNDS.maxX), "junk dropped, capped, in bounds");
 });
+
+test("GitHub #29: nobody downed crawls into the Rover or takes its wheel", () => {
+  const s = setup();
+  const [a, b] = ["Al", "Bo"].map((n) => s.room.join("s", join(n))!);
+  s.started([a, b]);
+  const door = besideDoor(s.rv());
+  s.place(a, door.x, door.z);
+  const mods = (s.room as unknown as { modules: RoomModule[] }).modules, combat = mods.find((m) => m.name === "combat") as CombatModule;
+  const players = (s.room as unknown as { players: Map<string, Player> }).players;
+  combat.damage(players.get(a)!, 999, null, "fists");
+  s.room.handle(a, { t: "rv_door", in: true });
+  assert.equal(s.aboard(a), null, "not in at the door");
+  s.room.handle(a, { t: "car_enter", car: RV_ID });
+  assert.equal(s.rv().driver, null, "not at the wheel");
+  assert.equal(s.me(a).inCar, null);
+});

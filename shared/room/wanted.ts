@@ -763,7 +763,10 @@ export class WantedModule implements RoomModule {
       if (d > 80) return;
       const x = p.x + (this.api.rng() - 0.5) * 4, z = p.z + (this.api.rng() - 0.5) * 4;
       this.shells.push({ x, z, at: now + 1500 });
-      this.api.send(null, { t: "shot", by: n.id, weapon: "launcher", ox: quant(n.x), oy: 2.4, oz: quant(n.z), ex: quant(x), ey: 0, ez: quant(z), hit: true });
+      const car = u.car ? this.api.mod<CarsModule>("cars")?.get(u.car) : undefined;
+      // the turret swings round and the gun goes off on every screen (the shell lands in 1.5 s, dodge it)
+      if (car) this.api.send(null, { t: "tank", car: car.id, yaw: quant(Math.atan2(x - car.x, z - car.z)), fire: { x: quant(x), z: quant(z), ms: 1500 } });
+      else this.api.send(null, { t: "shot", by: n.id, weapon: "launcher", ox: quant(n.x), oy: 2.4, oz: quant(n.z), ex: quant(x), ey: 0, ez: quant(z), hit: true });
       if (npcs && this.api.rng() < 0.5) this.api.send(null, { t: "npc", ev: "say", id: n.id, text: "KA-BLOOEY!" });
       return;
     }

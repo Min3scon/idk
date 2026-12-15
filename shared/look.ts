@@ -10,7 +10,7 @@ export const MOUTHS = ["smile", "grin", "flat", "open", "smirk", "gap"] as const
 export const HAIRS = ["bald", "buzz", "messy", "quiff", "bob", "ponytail", "afro", "mohawk"] as const;
 export const TOPS = ["none", "tee", "hoodie", "shirt", "tank", "puffer", "suit"] as const;
 export const BOTTOMS = ["none", "jeans", "shorts", "trackies", "skirt", "suit"] as const;
-export const SHOES = ["none", "sneakers", "boots", "flipflops", "dress"] as const;
+export const SHOES = ["none", "sneakers", "boots", "flipflops", "dress", "heels"] as const;
 export const GLASSES = ["none", "shades", "round", "visor"] as const;
 export type BodyId = (typeof BODIES)[number];
 export type EyesId = (typeof EYES)[number];
@@ -20,8 +20,8 @@ export type TopId = (typeof TOPS)[number];
 export type BottomId = (typeof BOTTOMS)[number];
 export type ShoesId = (typeof SHOES)[number];
 export type GlassesId = (typeof GLASSES)[number];
-/** hat: paints the hat this colour (police caps; POL4). */
-export interface LookColors { skin: string; top: string; bottom: string; hair?: string; hat?: string }
+/** hat: paints the hat this colour (police caps; POL4). shoes: the shoes' main colour (shoe shops); unset = as made. */
+export interface LookColors { skin: string; top: string; bottom: string; hair?: string; hat?: string; shoes?: string }
 
 export const SKINS = [...COLORS, "#f1b98a", "#c98a5e", "#8d5a3b", "#ffd8b8"] as const;
 export const CLOTH_COLORS = ["#ff6b8b", "#3b7dd8", "#ffd23f", "#2fa79b", "#6b3fa0", "#e0772b", "#4a6a9a", "#26346b", "#f4f4f4", "#3a3742", "#8fe0c0", "#d7263d"] as const;
@@ -31,6 +31,8 @@ export const HAIR_COLORS = ["#3b2418", "#1d1a22", "#c9762e", "#f2d27a", "#6b3b22
 export interface Outfit {
   body: BodyId; eyes: EyesId; mouth: MouthId; hair: HairId; hat: Look["hat"]; top: TopId; bottom: BottomId;
   shoes: ShoesId; glasses: GlassesId; skin: string; topColor: string; bottomColor: string; hairColor: string; hatColor: string;
+  /** "" = the shoes' own colour. */
+  shoeColor: string;
 }
 
 const OLD_OUTFITS: Record<Look["outfit"], [TopId, BottomId, string, string]> = {
@@ -62,8 +64,9 @@ export function normalizeLook(l: unknown): Look | null {
   }
   if (o.colors !== undefined) {
     const c = o.colors as Record<string, unknown> | null;
-    if (!c || typeof c !== "object" || !isHex(c.skin) || !isHex(c.top) || !isHex(c.bottom) || (c.hair !== undefined && !isHex(c.hair)) || (c.hat !== undefined && !isHex(c.hat))) return null;
-    out.colors = { skin: c.skin, top: c.top, bottom: c.bottom, ...(c.hair !== undefined ? { hair: c.hair } : {}), ...(c.hat !== undefined ? { hat: c.hat } : {}) };
+    if (!c || typeof c !== "object" || !isHex(c.skin) || !isHex(c.top) || !isHex(c.bottom) || (c.hair !== undefined && !isHex(c.hair)) || (c.hat !== undefined && !isHex(c.hat))
+      || (c.shoes !== undefined && !isHex(c.shoes))) return null;
+    out.colors = { skin: c.skin, top: c.top, bottom: c.bottom, ...(c.hair !== undefined ? { hair: c.hair } : {}), ...(c.hat !== undefined ? { hat: c.hat } : {}), ...(c.shoes !== undefined ? { shoes: c.shoes } : {}) };
   }
   return out as unknown as Look;
 }
@@ -81,15 +84,24 @@ export function resolveLook(l: Look): Outfit {
     body: l.body ?? "bean", eyes: l.eyes ?? "shiny", mouth: l.mouth ?? "grin", hair: l.hair ?? "messy", hat: l.hat,
     top: l.top ?? top, bottom: l.bottom ?? bottom, shoes: l.shoes ?? "sneakers", glasses: l.glasses ?? OLD_GLASSES[l.accessory] ?? "none",
     skin: l.colors?.skin ?? l.color, topColor: l.colors?.top ?? topColor, bottomColor: l.colors?.bottom ?? bottomColor,
-    hairColor: l.colors?.hair ?? HAIR_COLORS[hash(l.color) % 6], hatColor: l.colors?.hat ?? "",
+    hairColor: l.colors?.hair ?? HAIR_COLORS[hash(l.color) % 6], hatColor: l.colors?.hat ?? "", shoeColor: l.colors?.shoes ?? "",
   };
+}
+
+/** A look with one slot changed (shops, try-on). For shoes, colour = their colourway ("" or none = as made). */
+export function withSlot(l: Look, slot: "top" | "bottom" | "shoes" | "glasses" | "hat" | "hair", value: string, colour?: string): Look {
+  const out = { ...l, [slot]: value } as Look;
+  if (slot !== "shoes") return out;
+  const o = resolveLook(l), { shoes: _, ...rest } = l.colors ?? { skin: o.skin, top: o.topColor, bottom: o.bottomColor, hair: o.hairColor };
+  out.colors = colour ? { ...rest, shoes: colour } : rest;
+  return out;
 }
 
 /** What witnesses remember about your clothes (wanted ticket): hat, top, bottom, shoes, glasses and their colours.
  *  Faces and hair don't count. Change any of it out of sight and the police lose you faster. */
 export function outfitSignature(l: Look): string {
   const o = resolveLook(l);
-  return [o.hat, o.top, o.topColor, o.bottom, o.bottomColor, o.shoes, o.glasses].join("|");
+  return [o.hat, o.top, o.topColor, o.bottom, o.bottomColor, o.shoes, o.shoeColor, o.glasses].join("|");
 }
 
 /** A random, fully dressed look (level-1 hats only) for new players and the creator's Randomise. */

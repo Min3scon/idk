@@ -6,7 +6,7 @@
 import type { Look, ServerMsg } from "../protocol";
 import { DOORS, interiorFor, type Interior } from "../interiors";
 import { ITEMS, type ItemId } from "../items";
-import { normalizeLook } from "../look";
+import { normalizeLook, withSlot } from "../look";
 import { FIGHT_MS, type Npc } from "../npc/sim";
 import { ALARM_MS, COUNTER_R, DUFFEL_BONUS, ROB_IDLE_MS, ROB_R, SILENT, TILL, TIPSY_MS, fightsBack, fillRate, pawnPrice, shopKindOf, stockOf, type ShopKind } from "../shops/catalog";
 import { pub, type Player, type RoomApi, type RoomModule } from "./module";
@@ -114,7 +114,7 @@ export class ShopsModule implements RoomModule {
     if (w.armour) {
       if (!this.api.mod<CombatModule>("combat")?.wear(p.id)) return refund("Your armour is still fine");
     } else if (w.look) {
-      p.look = normalizeLook({ ...p.look, [w.look[0]]: w.look[1] }) ?? p.look;
+      p.look = normalizeLook(withSlot(p.look, w.look[0], w.look[1], w.colour)) ?? p.look;
       this.api.send(null, { t: "player", player: pub(p) });
     } else if (w.item) {
       const inv = this.api.mod<InventoryModule>("inventory"), n = w.n ?? 1, left = inv.add(p.id, w.item, n);

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { normalizeLook, randomLook, resolveLook } from "./look";
+import { normalizeLook, outfitSignature, randomLook, resolveLook, withSlot } from "./look";
 
 const OLD = { color: "#ff6b8b", hat: "cap", outfit: "suit", accessory: "shades" };
 
@@ -29,7 +29,20 @@ test("new slots win over the old fields", () => {
   const l = normalizeLook({ ...OLD, body: "round", eyes: "star", mouth: "gap", hair: "afro", top: "none", bottom: "none",
     shoes: "none", glasses: "visor", colors: { skin: "#8d5a3b", top: "#ffd23f", bottom: "#2fa79b", hair: "#1d1a22" } });
   assert.deepEqual(resolveLook(l!), { body: "round", eyes: "star", mouth: "gap", hair: "afro", hat: "cap", top: "none", bottom: "none",
-    shoes: "none", glasses: "visor", skin: "#8d5a3b", topColor: "#ffd23f", bottomColor: "#2fa79b", hairColor: "#1d1a22", hatColor: "" });
+    shoes: "none", glasses: "visor", skin: "#8d5a3b", topColor: "#ffd23f", bottomColor: "#2fa79b", hairColor: "#1d1a22", hatColor: "", shoeColor: "" });
+});
+
+test("shoe colourways: kept, validated, and withSlot sets or clears them", () => {
+  const base = normalizeLook({ ...OLD, colors: { skin: "#8d5a3b", top: "#ffd23f", bottom: "#2fa79b" } })!;
+  const red = normalizeLook(withSlot(base, "shoes", "heels", "#d7263d"))!;
+  assert.equal(resolveLook(red).shoes, "heels");
+  assert.equal(resolveLook(red).shoeColor, "#d7263d");
+  assert.equal(resolveLook(normalizeLook(withSlot(red, "shoes", "boots"))!).shoeColor, "", "a classic pair drops the colourway");
+  assert.equal(resolveLook(withSlot(red, "top", "hoodie")).shoeColor, "#d7263d", "other slots keep it");
+  assert.equal(normalizeLook({ ...base, colors: { ...base.colors!, shoes: "red" } }), null);
+  assert.notEqual(outfitSignature(red), outfitSignature(withSlot(red, "shoes", "heels", "#2fa79b")), "witnesses notice new shoes");
+  // an old look without colours gets them filled in from its outfit
+  assert.equal(normalizeLook(withSlot(OLD as never, "shoes", "sneakers", "#8fe0c0"))?.colors?.shoes, "#8fe0c0");
 });
 
 test("every field is validated: unknown ids, bad colours and junk are rejected", () => {

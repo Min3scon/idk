@@ -25,7 +25,7 @@ import { npcTalkLabel, talkNpc } from "./npcs";
 import { atCounter } from "./shops";
 import type { World } from "./world";
 import { nearPickup } from "./pickups";
-import { crewDown } from "./combat";
+import { crewDown, meDown } from "./combat";
 import { inv } from "../../hud/inventory";
 import { phone } from "../../hud/phone";
 import { ITEMS } from "../../../shared/items";
@@ -301,10 +301,12 @@ export const interactSystem: System = {
   },
   update() {
     if (!ctx.net) return;
-    if (ctx.mode === "challenge" || (ctx.mode === "onFoot" && ctx.knockedOut())) ctx.promptBtn.classList.remove("on");
+    // Downed or knocked out on foot: no prompts and no E / F (GitHub #29: a downed player got in a car and drove off).
+    const out = ctx.mode === "onFoot" && (ctx.knockedOut() || meDown());
+    if (ctx.mode === "challenge" || out) ctx.promptBtn.classList.remove("on");
     else findNear();
-    if (ctx.input.pressed("interact")) interact();
-    if (ctx.input.pressed("enterVehicle")) enterVehicle();
+    if (!out && ctx.input.pressed("interact")) interact();
+    if (!out && ctx.input.pressed("enterVehicle")) enterVehicle();
     dealershipUi?.update();
   },
   onMessage(m) {

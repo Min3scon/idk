@@ -357,8 +357,13 @@ export class CarsModule implements RoomModule {
     return p.x >= r.minX - 0.5 && p.x <= r.maxX + 0.5 && p.z >= r.minZ - 0.5 && p.z <= r.maxZ + 0.5;
   }
 
-  /** p gets out of their car and stands beside it. */
-  private leaveCar(p: Player) {
+  /** Downed or knocked out: no getting into a car or the Rover (GitHub #29). */
+  down(p: Player, now: number) {
+    return !!this.api.mod<CombatModule>("combat")?.isDowned(p.id) || p.koUntil > now;
+  }
+
+  /** p gets out of their car and stands beside it (combat.wasted moves them on to the hospital). */
+  leaveCar(p: Player) {
     const car = p.inCar ? this.cars.get(p.inCar) : undefined;
     p.inCar = null;
     if (!car) return;
@@ -417,7 +422,7 @@ export class CarsModule implements RoomModule {
       m = { ...m, model: tc.model, color: tc.color, x: tc.x, z: tc.z, ry: Math.atan2(tc.fx, tc.fz), speed: tc.v, occupied: true, locked: false };
     }
     if (!AMBIENT_MODELS.includes(m.model)) return;
-    if (p.inCar || p.seat || p.challenge || p.carrying || p.carriedBy || p.koUntil > now) return;
+    if (p.inCar || p.seat || p.challenge || p.carrying || p.carriedBy || this.down(p, now)) return;
     const spec = carSpec(m.model)!;
     if (Math.hypot(m.x - p.x, m.z - p.z) > CAR_ENTER_RANGE + spec.length / 2 + PROMOTE_SLACK) return err("Walk up to the car");
     // A crewmate already took this one (parked cars are the same on every screen): just get in.
@@ -506,7 +511,7 @@ export class CarsModule implements RoomModule {
       }
       case "car_enter": {
         const car = this.cars.get(String(msg.car));
-        if (!car || p.inCar || p.seat || p.challenge || p.carrying || p.carriedBy) return;
+        if (!car || p.inCar || p.seat || p.challenge || p.carrying || p.carriedBy || this.down(p, now)) return; // GitHub #29: downed players drove off
         // No seats in the lobby: the crew waits outside the Rover (R1 handed one out and Jack got stuck in it).
         if (this.api.mod<EconomyModule>("economy").phase === "lobby") return;
         if (car.wreck) return err("It's a smoking wreck");

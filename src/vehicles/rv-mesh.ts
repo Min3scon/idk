@@ -101,6 +101,7 @@ export function createRvMesh(): RvMesh {
     },
     setSteer(a) { steer = a; syncWheels(); },
     setPlate() {},
+    setTurret() {},
     setDoor(k) {
       open = k;
       if (door) door.rotation.y = k * DOOR_OPEN; // hinge at the node origin (front edge), opens outwards (-x)

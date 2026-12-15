@@ -18,6 +18,7 @@ import {
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Material } from "three";
 import { CARS, type CarModel } from "../../shared/cars";
+import { TANK_TURRET } from "../../shared/room/combat";
 import { load, MODELS, peek, type ModelName } from "../assets/models";
 import { toon } from "../world/materials";
 import { createRvMesh } from "./rv-mesh";
@@ -61,6 +62,8 @@ export interface CarMesh {
   plate: string;
   /** Swing door 0 (left, the driver's) or 1 (right) open by angle rad about its hinge; 0 shuts it. No-op without doors. */
   setDoor(i: number, angle: number): void;
+  /** Tanks: turn the turret to yaw rad from straight ahead (+ = towards +X), barrel pushed back by recoil 0..1. No-op otherwise. */
+  setTurret(yaw: number, recoil?: number): void;
   dispose(): void;
 }
 
@@ -792,6 +795,7 @@ function bakeGlb(model: CarModel, q: Quality, scene: Object3D): Baked {
   return out;
 }
 
+const TURRET_Z = TANK_TURRET.z;
 let lampMat: MeshBasicMaterial | null = null, glowMat: MeshBasicMaterial | null = null, smokeMat: MeshBasicMaterial | null = null, darkSmokeMat: MeshBasicMaterial | null = null;
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const SOOT = new Color(0x2a2430).convertSRGBToLinear(), HOLE_C = new Color(HOLE).convertSRGBToLinear();
@@ -873,6 +877,37 @@ export function createCarMesh(model: CarModel, color: string, quality: Quality =
     bodyCol.needsUpdate = true;
   };
   const doorAng = k.doors.map(() => 0), doorRest = k.doors.map(() => 0);
+  // --- tank turret: the body's vertices above the hull deck (dome, barrel, hatch, aerial) turn about the turret ring
+  let turretV: Uint32Array | null = null, barrelV: Uint8Array | null = null, turretYaw = 0, recoilK = 0;
+  if (model === "tank") {
+    // whole pieces (connected vertex islands) whose middle is above the deck, so nothing is half turned
+    const idx = k.body.index, deck = glb ? 1.45 : 1.55, nv = basePos.length / 3, up = new Int32Array(nv).map((_, i) => i);
+    const find = (i: number): number => { while (up[i] !== i) { up[i] = up[up[i]]; i = up[i]; } return i; };
+    const at = (t: number) => (idx ? idx.getX(t) : t), nt = idx ? idx.count : nv, same = new Map<string, number>();
+    for (let t = 0; t < nt; t += 3) { const a = find(at(t)); up[find(at(t + 1))] = a; up[find(at(t + 2))] = a; }
+    if (!idx) for (let i = 0; i < nv; i++) { // procedural bodies aren't indexed: weld corners that sit on the same spot
+      const key = `${basePos[i * 3].toFixed(4)},${basePos[i * 3 + 1].toFixed(4)},${basePos[i * 3 + 2].toFixed(4)}`, o = same.get(key);
+      if (o === undefined) same.set(key, i); else up[find(i)] = find(o);
+    }
+    const sumY = new Float64Array(nv), cnt = new Uint32Array(nv), on = new Uint8Array(nv);
+    for (let i = 0; i < nv; i++) { const r = find(i); sumY[r] += basePos[i * 3 + 1]; cnt[r]++; }
+    for (let i = 0; i < nv; i++) { const r = find(i); on[i] = sumY[r] / cnt[r] > deck ? 1 : 0; }
+    const list: number[] = [];
+    on.forEach((v, i) => { if (v) list.push(i); });
+    turretV = Uint32Array.from(list);
+    barrelV = Uint8Array.from(list, (i) => (basePos[i * 3 + 2] - TURRET_Z > 1.25 && Math.abs(basePos[i * 3]) < 0.3 ? 1 : 0));
+  }
+  /** Turret vertices (and normals) turned by turretYaw from the base shape into p, the barrel pushed back by recoilK. */
+  const turn = (p: Float32Array) => {
+    if (!turretV) return;
+    const c = Math.cos(turretYaw), sn = Math.sin(turretYaw), nn = bodyNor.array as Float32Array, back = recoilK * 0.55;
+    for (let j = 0; j < turretV.length; j++) {
+      const v = turretV[j], x = basePos[v * 3], z = basePos[v * 3 + 2] - TURRET_Z - (barrelV![j] ? back : 0), nx = baseNor[v * 3], nz = baseNor[v * 3 + 2];
+      p[v * 3] = x * c + z * sn; p[v * 3 + 1] = basePos[v * 3 + 1]; p[v * 3 + 2] = TURRET_Z - x * sn + z * c;
+      nn[v * 3] = nx * c + nz * sn; nn[v * 3 + 2] = -nx * sn + nz * c;
+    }
+    bodyNor.needsUpdate = true;
+  };
   /** Door i's vertices (and normals) swung about its hinge by doorAng[i], from the base shape into p. */
   const swing = (i: number, p: Float32Array) => {
     const d = k.doors[i], t = i === 0 ? -doorAng[i] : doorAng[i], c = Math.cos(t), sn = Math.sin(t), nn = bodyNor.array as Float32Array;
@@ -900,6 +935,7 @@ export function createCarMesh(model: CarModel, color: string, quality: Quality =
       }
     });
     for (let i = 0; i < k.doors.length; i++) if (doorAng[i]) swing(i, a);
+    if (turretV && (turretYaw || recoilK)) turn(a);
     if (dented) crumple(a, a, 0, a.length / 3);
     bodyPos.needsUpdate = true;
   };
@@ -1046,6 +1082,13 @@ export function createCarMesh(model: CarModel, color: string, quality: Quality =
       ctx.fillText(text, 64, 21, 118);
       plateTex.needsUpdate = true;
     },
+    setTurret(yaw, recoil = 0) {
+      if (!turretV || (Math.abs(yaw - turretYaw) < 0.002 && Math.abs(recoil - recoilK) < 0.01)) return;
+      turretYaw = yaw; recoilK = recoil;
+      if (dented) return shape();
+      turn(bodyPos.array as Float32Array);
+      bodyPos.needsUpdate = true;
+    },
     setDoor(i, angle) {
       const d = k.doors[i];
       if (!d) return;
@@ -1067,7 +1110,7 @@ export function createCarMesh(model: CarModel, color: string, quality: Quality =
   if (!glb) loadCarModels().then(() => {
     if (gone) return;
     const up = createCarMesh(model, color, quality), setPlate = up.setPlate;
-    up.setPlate(mesh.plate); up.setLights({ ...lit }); up.setDamage(damage); up.setDents(dents);
+    up.setPlate(mesh.plate); up.setLights({ ...lit }); up.setDamage(damage); up.setDents(dents); up.setTurret(turretYaw, recoilK);
     mesh.dispose();
     root.clear();
     root.add(...up.root.children);
