@@ -152,3 +152,17 @@ test("talking while you're downed: they notice; talk again and they don't repeat
   assert.ok(heard.every((l) => downed.has(l)), heard.join(" | "));
   assert.equal(new Set(heard).size, 4, "no repeats");
 });
+
+test("Z24: a hard knock dents a traffic car on the side it was hit; the snapshot flags carry it", async () => {
+  const { carFlags } = await import("../npc/traffic");
+  const s = setup();
+  s.advance(12_000);
+  const me = s.players.get(s.a)!, c = [...s.traffic.all()][0];
+  Object.assign(me, { x: c.x + 3, z: c.z, inCar: "c1" });
+  s.room.handle(s.a, { t: "traffic_knock", id: c.id, vx: c.fx * 1, vz: c.fz * 1 });
+  assert.equal(c.dent, 0, "a nudge leaves no mark");
+  s.room.handle(s.a, { t: "traffic_knock", id: c.id, vx: c.fx * 10, vz: c.fz * 10 }); // rear-ended: shoved forward
+  assert.ok(c.dent > 0.5 && c.dentSide === 1, `tail dent ${c.dent} side ${c.dentSide}`);
+  const f = carFlags(c);
+  assert.deepEqual([(f >> 3) & 3, (f >> 5) & 3], [Math.round(c.dent * 3), 1]);
+});

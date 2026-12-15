@@ -7,7 +7,7 @@ import { TOWN_BOUNDS, DEALERSHIP, nearestRoad } from "../town";
 import { RUN_OVER_MIN, carHits, runOverDamage } from "../cars";
 import { AMBIENT_MODELS, CAR_CAP, CAR_ENTER_RANGE, CAR_RESALE, CRASH_DAMAGE, MAX_CAR_SPEED, MAX_CARS, carExitSpot, carSpec, type CarModel } from "../cars";
 import { CAR_HP } from "../combat/weapons";
-import { FLIP_REST_MS, addDent, flipDone, flipMs, isSide, rollFlip, type Flip } from "../crash";
+import { DENT_PER_HP, FLIP_REST_MS, addDent, flipDone, flipMs, isSide, rollFlip, type Flip } from "../crash";
 import { clamp, moveCredit, num, pub, quant, validLook, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
 import type { EconomyModule } from "./economy";
 import { RV_COLOR, RV_ID, RV_RESPAWN_MS, canBoard } from "../rv";
@@ -437,6 +437,7 @@ export class CarsModule implements RoomModule {
     const x = clamp(m.x, TOWN_BOUNDS.minX, TOWN_BOUNDS.maxX), z = clamp(m.z, TOWN_BOUNDS.minZ, TOWN_BOUNDS.maxZ);
     const color = spec.colors.includes(m.color) ? m.color : spec.colors[0];
     const car = this.add({ model: spec.model, color, x, z, ry: m.ry % (Math.PI * 2), driver: null, passengers: [], owner: "world" as CarOwner, hp: CAR_HP, speed: 0, lastMoveAt: now });
+    if (tc && tc.dent > 0 && isSide(tc.dentSide)) car.dents = addDent(undefined, tc.dentSide, tc.dent / DENT_PER_HP); // a knocked-about car keeps its dent
     this.api.send(null, { t: "car", car: carPub(car) });
     this.api.send(p.id, { t: "car_promoted", local: m.local, id: car.id });
     if (m.locked) {
