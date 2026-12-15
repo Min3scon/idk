@@ -48,6 +48,8 @@ let myDownedUntil = 0;
 const downed = new Map<string, number>();
 /** A crewmate is down (interact.ts: no give prompt over the revive). */
 export const crewDown = (id: string) => downed.has(id);
+/** I'm downed (shot, blasted, run over) and waiting for a revive. */
+export const meDown = () => myDownedUntil > 0;
 let reviving: string | null = null;
 let reviveStart = 0;
 let lastDownText = "";
