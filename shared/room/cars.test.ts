@@ -237,3 +237,135 @@ test("run-overs: the host checks the driver, speed and reach, then hurts and fli
   assert.equal(s.of("hurt").filter((h) => h.id === s.b).length, 1, "nobody gets hit from 30 m away");
   assert.ok(s.mod<CarsModule>("cars").blocks(car.x, car.z + 2, 0.4), "walkers can't stand in a car");
 });
+
+// ---- Z24: crashes dent the side they hit, big hits flip the car, all on the host
+const wallHit = (mass: number, v: number) => (0.5 * mass * v * v) / 1000; // kJ the client sim reports
+
+test("Z24: a crash dents the side it hit, for everyone; a bump barely shows; a bad side still damages", () => {
+  const s = setup();
+  s.promote();
+  const id = s.cars()[0].id;
+  s.room.handle(s.a, { t: "car_crash", kj: wallHit(1200, 13), side: 0 });
+  const c = s.of("car").at(-1)!.car;
+  assert.equal(c.id, id);
+  assert.deepEqual(c.dents, [0.41, 0, 0, 0], "a 13 m/s nose hit dents the nose");
+  assert.equal(c.hp, 260);
+  assert.equal(c.flip, undefined, "13 m/s head-on doesn't flip a sedan");
+  s.advance(1000);
+  s.room.handle(s.a, { t: "car_crash", kj: wallHit(1200, 3), side: 3 });
+  assert.deepEqual(s.of("car").at(-1)!.car.dents, [0.41, 0, 0, 0.02], "a 3 m/s scrape: a scratch");
+  s.advance(1000);
+  s.room.handle(s.a, { t: "car_crash", kj: wallHit(1200, 13), side: 7 as never });
+  assert.deepEqual(s.of("car").at(-1)!.car.dents, [0.41, 0, 0, 0.02], "no such side: no dent");
+  assert.ok(s.of("car").at(-1)!.car.hp! < 240, "but it still hurt the car");
+});
+
+test("Z24: a T-bone rolls a sedan onto its side; no getting in till it's pushed back; it rights itself for everyone", () => {
+  const s = setup();
+  s.promote();
+  const id = s.cars()[0].id;
+  s.rig.roll = 0.1; // lands on its side
+  s.room.handle(s.a, { t: "car_crash", kj: wallHit(1200, 13), side: 2 });
+  const f = s.of("car").at(-1)!.car.flip!;
+  assert.ok(f, "flipped");
+  assert.deepEqual([f.ax, f.dir, f.land, f.at], [0, 1, 1, s.now()]);
+  s.room.handle(s.a, { t: "car_crash", kj: wallHit(1200, 20), side: 3 });
+  s.rig.roll = null;
+  s.room.handle(s.a, { t: "car_exit" });
+  s.advance(2000); // landed, lying on its side
+  s.room.handle(s.b, { t: "car_enter", car: id });
+  assert.equal(s.players.get(s.b)!.inCar, null, "can't get into a car lying on its side");
+  s.put(s.b, 300, -512);
+  s.room.handle(s.b, { t: "car_right", car: id });
+  assert.ok(s.cars()[0].flip!.up > s.now(), "not from across the street");
+  s.put(s.b, s.cars()[0].x + 2, s.cars()[0].z);
+  s.room.handle(s.b, { t: "car_right", car: id });
+  assert.equal(s.of("car").at(-1)!.car.flip!.up, s.now(), "pushed back over, on every screen");
+  s.advance(2000);
+  assert.equal(s.cars()[0].flip, undefined, "upright again: the host forgets the flip");
+  s.room.handle(s.b, { t: "car_enter", car: id });
+  assert.equal(s.players.get(s.b)!.inCar, id);
+});
+
+test("Z24: left alone, a car on its roof rolls back over by itself after a few seconds", () => {
+  const s = setup();
+  s.promote();
+  s.rig.roll = 0.9; // roof
+  s.room.handle(s.a, { t: "car_crash", kj: wallHit(1200, 14), side: 3 });
+  s.rig.roll = null;
+  assert.equal(s.cars()[0].flip!.land, 2);
+  s.advance(4000);
+  assert.ok(s.cars()[0].flip, "still on its roof");
+  s.advance(4000);
+  assert.equal(s.cars()[0].flip, undefined, "back on its wheels");
+});
+
+test("Z24: the Lucky Rover gets dents but never flips; a respawned Rover is clean", () => {
+  const s = setup();
+  const cars = s.mod<CarsModule>("cars"), rv = cars.rv();
+  s.put(s.a, rv.x + 3, rv.z);
+  s.room.handle(s.a, { t: "car_enter", car: rv.id });
+  assert.equal(rv.driver, s.a);
+  s.room.handle(s.a, { t: "car_crash", kj: wallHit(6000, 30), side: 2 });
+  assert.ok(rv.dents![2] > 0, "dented");
+  assert.equal(rv.flip, undefined, "never flips");
+  cars.damage(rv.id, 1e9, null);
+  s.advance(BURN_MS + 1000);
+  assert.equal(rv.wreck, true);
+  s.advance(5 * 60_000);
+  assert.equal(rv.wreck, false, "respawned");
+  assert.equal(rv.dents, undefined, "clean");
+});
+
+test("Z24: ramming a cop's car or a parked one dents it (the rammer reports it); not a player's car, not from afar", () => {
+  const s = setup();
+  s.promote();
+  const cars = s.mod<CarsModule>("cars"), me = s.players.get(s.a)!;
+  const cop = cars.spawn("police", "#1b0f2e", me.x + 4, me.z, 0, "police", "n:7")!;
+  s.room.handle(s.a, { t: "car_ram", car: cop.id, kj: wallHit(1700, 15), side: 2 });
+  assert.ok(cop.dents![2] > 0.3, "the cop car's flank caved in");
+  assert.ok(cop.flip, "a 15 m/s T-bone rolls a cruiser");
+  const far = cars.spawn("taxi", "#ffc83d", me.x + 40, me.z, 0, "world", null)!;
+  s.room.handle(s.a, { t: "car_ram", car: far.id, kj: 100, side: 0 });
+  assert.equal(far.dents, undefined, "40 m away: no");
+  const bens = cars.spawn("taxi", "#ffc83d", me.x + 3, me.z, 0, "world", s.b)!;
+  s.room.handle(s.a, { t: "car_ram", car: bens.id, kj: 100, side: 0 });
+  assert.equal(bens.dents, undefined, "Ben's own sim reports his crashes");
+  s.advance(1000);
+  s.room.handle(s.b, { t: "car_ram", car: cop.id, kj: 100, side: 0 });
+  assert.equal(cop.dents![0], 0, "Ben is on foot: he can't report rams");
+});
+
+test("Z24: dents and a car lying on its roof survive a reload; the mechanic delivers it fixed", () => {
+  const s = setup();
+  s.promote();
+  s.rig.roll = 0.9;
+  s.room.handle(s.a, { t: "car_crash", kj: wallHit(1200, 14), side: 3 });
+  s.rig.roll = null;
+  const before = s.cars()[0];
+  assert.equal(before.flip!.land, 2);
+  const r = setup();
+  r.room.restoreRun(JSON.parse(JSON.stringify(s.room.save())));
+  const back = r.cars()[0];
+  assert.deepEqual(back.dents, before.dents, "dents came back");
+  assert.deepEqual([back.flip!.ax, back.flip!.dir, back.flip!.land], [before.flip!.ax, before.flip!.dir, 2], "on its roof again");
+  assert.ok(back.flip!.at < r.now() && back.flip!.up > r.now(), "already landed, resting, will roll back");
+  const j = setup();
+  j.room.restoreRun({ cars: { driven: [{ model: "sedan", x: 0, z: -512, ry: 0, dents: [9, "x", 0], flip: { ax: 5 } }, { model: "taxi", x: 9, z: -512, ry: 0, dents: [9, 0.5, -1, 0] }] } });
+  assert.deepEqual(j.cars().map((c) => [c.model, c.dents, c.flip]), [["sedan", undefined, undefined], ["taxi", [1, 0.5, 0, 0], undefined]], "junk is dropped, numbers clamped");
+  // the phone mechanic brings a crew car fixed up
+  const m = setup();
+  m.put(m.a, 60, 104);
+  m.room.handle(m.a, { t: "buy_car", model: "putt", color: "#7ef0c8" });
+  const bought = m.cars()[0];
+  m.put(m.a, bought.x + 2, bought.z);
+  m.room.handle(m.a, { t: "car_enter", car: bought.id });
+  m.room.handle(m.a, { t: "car_crash", kj: wallHit(400, 8), side: 0 });
+  m.room.handle(m.a, { t: "car_exit" });
+  assert.ok(m.cars()[0].dents);
+  m.put(m.a, 0, -512);
+  m.mod<{ give(id: string, n: number, why: string): void }>("economy").give(m.a, 100, "test"); // the putt took her last dollar
+  m.room.handle(m.a, { t: "car_deliver" });
+  const fixed = m.cars()[0];
+  assert.deepEqual([fixed.dents, fixed.hp, fixed.flip], [undefined, undefined, undefined], "delivered fixed up");
+});
