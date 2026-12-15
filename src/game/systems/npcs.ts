@@ -5,7 +5,7 @@
 
 import type { Object3D } from "three";
 import type { Anim, Look, ServerMsg } from "../../../shared/protocol";
-import { rayCircle } from "../../../shared/combat/weapons";
+import { rayCircle, wallSafePush } from "../../../shared/combat/weapons";
 import type { NpcState } from "../../../shared/npc/sim";
 import type { PromoteReason } from "../../../shared/room/npcs";
 import { TRAFFIC_DELAY } from "../../../shared/room/traffic";
@@ -216,7 +216,8 @@ function onEvent(m: Extract<ServerMsg, { t: "npc" }>) {
       if (m.by !== ctx.net.myId) ctx.avatarOf(m.by)?.punch();
       if (!av || !at) return;
       if (m.kind === "car") { // run over: thrown along the car's path, back up after a beat unless it put them down
-        av.ragdoll({ x: m.dx * 6, y: 4 + Math.hypot(m.dx, m.dz) * 2, z: m.dz * 6 });
+        const imp = { x: m.dx * 6, y: 4 + Math.hypot(m.dx, m.dz) * 2, z: m.dz * 6 };
+        av.ragdoll(imp, 0, wallSafePush(at.x, at.z, imp));
         setTimeout(() => { if (v.info.mood !== "ko" && v.info.mood !== "dead") av.getUp(); }, 1600);
         playSound("punch");
         return;
@@ -233,7 +234,7 @@ function onEvent(m: Extract<ServerMsg, { t: "npc" }>) {
     case "wake": v.info.mood = "flee"; v.anim = ""; av?.setKO(false); av?.getUp(); return;
     case "die":
       v.info.mood = "dead"; v.deadAt = performance.now();
-      av?.ragdoll({ x: m.dx * 6, y: 5, z: m.dz * 6 });
+      if (av && at) { const imp = { x: m.dx * 6, y: 5, z: m.dz * 6 }; av.ragdoll(imp, 0, wallSafePush(at.x, at.z, imp)); }
       if (at) puffs.puff(at.x, 1, at.z, 0.35, 6);
       return;
     case "say": av?.say(m.text); return;
