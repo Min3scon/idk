@@ -118,7 +118,7 @@ export const playersSystem: System = {
     const mySeatPos = carId ? vehicles.seatPosition(carId, net.myId) : null;
     myAvatar.root.position.set(me.x, mySeatPos ? mySeatPos.y : ctx.challenge ? 0 : groundY(me.x, me.z) + me.y, me.z);
     myAvatar.root.scale.setScalar(mySeatPos ? mySeatPos.scale : 1);
-    myAvatar.root.rotation.y = me.ry;
+    myAvatar.root.rotation.set(mySeatPos?.rx ?? 0, me.ry, mySeatPos?.rz ?? 0, "YXZ"); // in a flipping car: tumble with it (Z24)
     if (cabin && !carId) drawAboard(myAvatar.root, cabin.x, cabin.z, cabin.ry, me.y, roverSitting());
     if (mySeatPos) driverPose(myAvatar, mySeatPos.steer, mySeatPos.lean); // hands on the wheel, leaning out of the turn
     else myAvatar.setLean?.(ctx.challenge ? 0 : -me.lean);
@@ -177,7 +177,7 @@ export const playersSystem: System = {
       }
       r.avatar.root.position.set(x, rs ? rs.y : groundY(x, z), z);
       r.avatar.root.scale.setScalar(rs ? rs.scale : 1);
-      r.avatar.root.rotation.y = ry;
+      r.avatar.root.rotation.set(rs?.rx ?? 0, ry, rs?.rz ?? 0, "YXZ");
       if (aboard && !rs && !drawAboard(r.avatar.root, x, z, ry, 0, r.anim === "sit")) r.avatar.root.position.y = -50; // no van drawn yet
       r.avatar.update(dt, speed);
     }

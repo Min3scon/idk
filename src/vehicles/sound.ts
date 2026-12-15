@@ -2,7 +2,7 @@
 // Honks are goofy and different per model; the engine hum is for the car I drive only and stays quiet.
 import { carSpec, type CarModel } from "../../shared/cars";
 import { radioGain } from "../audio/mix";
-import { engineClassOf, engineRate } from "../audio/logic";
+import { distGain, engineClassOf, engineRate } from "../audio/logic";
 import { playSample, startLoop, type LoopHandle, type SampleId } from "../audio/samples";
 import { getSfxVolume, isMuted } from "../ui/sounds";
 
@@ -140,19 +140,20 @@ export function playHonk(model: CarModel, vol = 1): void {
   for (const [freqs, at, dur] of h.blasts) for (const f of freqs) note(f, t + at, dur, h.type, h.vol * vol, h.bend ?? 1, (Math.random() - 0.5) * 12);
 }
 
-/** Thud for hitting a wall: strength in m/s of speed lost. */
-export function playBonk(strength: number): void {
+/** Crunch for a crash: strength in m/s of speed lost (louder and deeper the harder), dist (m) from the listener. */
+export function playBonk(strength: number, dist = 0): void {
   if (isMuted()) return;
   const c = ensure();
   if (!c || !out || !noise) return;
   applyVol();
-  const v = Math.min(1, strength / 12), t = c.currentTime + 0.005;
-  if (playSample(strength > 7 ? "car_crash" : "car_bonk", { vol: 0.4 + v * 0.6 })) return;
-  note(140 - v * 50, t, 0.18, "sine", 0.25 * v + 0.05, 0.5);
+  const v = Math.min(1, strength / 16), t = c.currentTime + 0.005, far = distGain(dist);
+  if (far < 0.05) return;
+  if (playSample(strength > 7 ? "car_crash" : "car_bonk", { vol: 0.3 + v * 0.7, rate: 1.2 - v * 0.4, dist })) return;
+  note(140 - v * 50, t, 0.18, "sine", (0.25 * v + 0.05) * far, 0.5);
   const src = c.createBufferSource(), f = c.createBiquadFilter(), gn = c.createGain();
   src.buffer = noise;
   f.type = "lowpass"; f.frequency.value = 700;
-  gn.gain.setValueAtTime(0.25 * v + 0.04, t);
+  gn.gain.setValueAtTime((0.25 * v + 0.04) * far, t);
   gn.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
   src.connect(f); f.connect(gn); gn.connect(out);
   src.start(t); src.stop(t + 0.22);

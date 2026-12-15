@@ -225,6 +225,7 @@ export function createTraffic(graph: RoadGraph, count: number, rand: () => numbe
   // ---- real car meshes for the cars close by, pooled by model + colour
   const meshPool = new Map<string, CarMesh[]>();
   const lit: CarLightState = { head: false, brake: false };
+  const dentBuf = [0, 0, 0, 0];
   let night = false;
   function takeMesh(c: Car) {
     const key = c.model + c.color;
@@ -621,6 +622,10 @@ export function createTraffic(graph: RoadGraph, count: number, rand: () => numbe
       m.root.rotation.y = ry;
       m.bodyRoll.rotation.x = c.pitch;
       m.setWheelSpin(c.v, dt);
+      // Z24: a host car's dent from the flags (bits 3-4 level, 5-6 side); setDents only rebuilds on a change
+      dentBuf.fill(0);
+      if (c.tid >= 0) dentBuf[(c.flags >> 5) & 3] = ((c.flags >> 3) & 3) / 3;
+      m.setDents(dentBuf);
       lit.head = night && !c.parked; lit.brake = c.braking && !c.parked;
       m.setLights(lit);
       return;

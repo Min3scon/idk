@@ -41,6 +41,11 @@ export interface CarSim {
   yawRate: number;
   /** Strongest wall hit this step (m/s of speed lost into the wall), 0 if none. */
   impact: number;
+  /** Where that hit landed: world offset (m) from the car's centre (shared/crash.ts hitSide turns it into a side). */
+  hitX: number;
+  hitZ: number;
+  /** Its flip speed (m/s): the impact, but never more than the closing speed (a parked bus is a wall, not a launch ramp). */
+  hitV: number;
   /** Wreckage 0..1 from hits (impact energy / spec.hp). Survives reset(); assign it to sync from the server. */
   damage: number;
   /** True while the tyres are sliding (handbrake or big slip): spawn skid puffs. */
@@ -112,7 +117,7 @@ export function createCarSim(spec: CarSpec, opts: { bounds?: Bounds; x?: number;
   const hits: CarHit[] = Array.from({ length: MAX_HITS }, () => ({ tag: 0, jx: 0, jz: 0, px: 0, pz: 0, speed: 0 }));
 
   const sim: CarSim = {
-    x: opts.x ?? 0, z: opts.z ?? 0, ry: opts.ry ?? 0, speed: 0, slip: 0, steerAngle: 0, yawRate: 0, impact: 0, skidding: false, damage: 0, burnout: false, braking: false, reversing: false, wheelSpeed: 0,
+    x: opts.x ?? 0, z: opts.z ?? 0, ry: opts.ry ?? 0, speed: 0, slip: 0, steerAngle: 0, yawRate: 0, impact: 0, hitX: 0, hitZ: 0, hitV: 0, skidding: false, damage: 0, burnout: false, braking: false, reversing: false, wheelSpeed: 0,
     spec, circles: { n, r, offsets }, spinV: 0, hits, nHits: 0,
     reset(x, z, ry, speed = 0) {
       sim.x = x; sim.z = z; sim.ry = ry; sim.speed = speed; sim.slip = 0; sim.steerAngle = 0; sim.yawRate = 0; sim.spinV = 0; drift = 0;
@@ -226,7 +231,7 @@ export function createCarSim(spec: CarSpec, opts: { bounds?: Bounds; x?: number;
             }
           }
           sim.x += nx * pen; sim.z += nz * pen;
-          hitWall(nx, nz);
+          hitWall(nx, nz, fx * offsets[i] - nx * r, fz * offsets[i] - nz * r);
           moved = true;
         }
       }
@@ -244,10 +249,10 @@ export function createCarSim(spec: CarSpec, opts: { bounds?: Bounds; x?: number;
     hitN = false;
     if (bounds) {
       const m = spec.length / 2;
-      if (sim.x < bounds.minX + m) { sim.x = bounds.minX + m; hitWall(1, 0); }
-      if (sim.x > bounds.maxX - m) { sim.x = bounds.maxX - m; hitWall(-1, 0); }
-      if (sim.z < bounds.minZ + m) { sim.z = bounds.minZ + m; hitWall(0, 1); }
-      if (sim.z > bounds.maxZ - m) { sim.z = bounds.maxZ - m; hitWall(0, -1); }
+      if (sim.x < bounds.minX + m) { sim.x = bounds.minX + m; hitWall(1, 0, -m, 0); }
+      if (sim.x > bounds.maxX - m) { sim.x = bounds.maxX - m; hitWall(-1, 0, m, 0); }
+      if (sim.z < bounds.minZ + m) { sim.z = bounds.minZ + m; hitWall(0, 1, 0, -m); }
+      if (sim.z > bounds.maxZ - m) { sim.z = bounds.maxZ - m; hitWall(0, -1, 0, m); }
     }
 
     // never faster than the spec (slides included)
@@ -287,7 +292,8 @@ export function createCarSim(spec: CarSpec, opts: { bounds?: Bounds; x?: number;
     // torque about my centre from the contact point: yaw + turns +Z towards +X, so tau = rz*Jx - rx*Jz
     const rx = cx - sim.x, rz = cz - sim.z;
     sim.spinV += ((rz * j * nx - rx * j * nz) / inertia) * Math.min(1, h * 60);
-    sim.impact = Math.max(sim.impact, -vn * (b.mass / (spec.mass + b.mass)) * 2);
+    const imp = -vn * (b.mass / (spec.mass + b.mass)) * 2;
+    if (imp > sim.impact) { sim.impact = imp; sim.hitX = cx - sim.x; sim.hitZ = cz - sim.z; sim.hitV = Math.min(imp, -vn); }
     if (sim.nHits < MAX_HITS) {
       const o = hits[sim.nHits++];
       o.tag = b.tag; o.jx = -j * nx; o.jz = -j * nz; o.px = cx; o.pz = cz; o.speed = -vn;
@@ -296,11 +302,12 @@ export function createCarSim(spec: CarSpec, opts: { bounds?: Bounds; x?: number;
     sim.slip = vx * fz - vz * fx;
   }
 
-  function hitWall(nx: number, nz: number) {
+  /** (dx, dz): where the car touched, as an offset from its centre. */
+  function hitWall(nx: number, nz: number, dx: number, dz: number) {
     hitN = true; wnx = nx; wnz = nz;
     const vn = vx * nx + vz * nz;
     if (vn >= 0) return;
-    sim.impact = Math.max(sim.impact, -vn);
+    if (-vn > sim.impact) { sim.impact = sim.hitV = -vn; sim.hitX = dx; sim.hitZ = dz; }
     // remove the velocity into the wall (plus a little bounce), scrub some of the rest
     vx -= nx * vn * (1 + WALL_BOUNCE);
     vz -= nz * vn * (1 + WALL_BOUNCE);

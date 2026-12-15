@@ -85,14 +85,15 @@ export function createRvMesh(): RvMesh {
   });
 
   const mesh: RvMesh = {
-    root, bodyRoll, wheels, frontWheels, wheelRadius: 0.45, seats: SEATS, windowCount: 0, plate: "LUCKY",
+    root, bodyRoll, wheels, frontWheels, wheelRadius: 0.45, seats: SEATS, windowCount: 0, plate: "LUCKY", height: 3.3,
     syncWheels,
     setLights(on) {
       if (typeof on === "boolean") lit.head = on;
       else for (const k of ["head", "brake", "reverse"] as const) if (on[k] !== undefined) lit[k] = on[k]!;
       relight();
     },
-    setDamage() {}, // shortcut: no dents/smoke on the Rover yet (car damage isn't synced either)
+    setDamage() {}, // its smoke comes from the vehicles manager's puffs (Z24)
+    setDents() {}, // shortcut: no dents on the Rover's Blender body; add a crumple pass like models.ts if testers ask
     setWindowBroken() {},
     setWheelSpin(speed, dt) {
       spin += (speed / 0.45) * dt;

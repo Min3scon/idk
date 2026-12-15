@@ -55,10 +55,12 @@ export const vehiclesSystem: System = {
         me.ry = seat.ry;
       }
       me.speed = 0;
-      const bump = vehicles.takeImpact();
-      if (bump > 4) ctx.juice.shake(Math.min(0.6, bump * 0.03), 0.25);
       runOvers(dt);
     } else if (!ctx.myCarId()) vehicles.update(dt);
+    // Z24: a crash shakes the camera by how hard it was: mine, a car I ride in, a big one close by
+    const bump = vehicles.takeImpact();
+    if (bump > 2) ctx.juice.shake(Math.min(0.85, bump * 0.04), 0.2 + Math.min(0.4, bump * 0.02));
+    if (bump > 12) ctx.juice.punch(Math.min(6, bump * 0.25), 0.3);
   },
   onMessage(m) {
     const vehicles = ctx.world.vehicles;

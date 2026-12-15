@@ -11,6 +11,7 @@ import type { Clock } from "./room/clock";
 import type { RoomSettings, SettingsClientMsg } from "./room/settings";
 import type { ChallengesClientMsg, ChallengesServerMsg } from "./room/challenges";
 import type { CarsClientMsg, CarsServerMsg } from "./room/cars";
+import type { Flip } from "./crash";
 import type { ScuffleClientMsg, ScuffleServerMsg } from "./room/scuffle";
 import type { SocialClientMsg, SocialServerMsg } from "./room/social";
 import type { CombatClientMsg, CombatPublic, CombatServerMsg } from "./room/combat";
@@ -113,6 +114,10 @@ export interface CarState {
   smashed?: boolean;
   /** Car alarm wailing until this server time (ms); 0 or missing = quiet. */
   alarm?: number;
+  /** Z24: crash dents 0..1 per side [nose, tail, +X flank, -X flank] (crash.ts). Missing = no dents. */
+  dents?: number[];
+  /** Z24: rolling over, or lying on its side or roof (crash.ts flipPose draws it the same on every screen). */
+  flip?: Flip;
 }
 
 export type CarOwner = "crew" | "world" | "police";

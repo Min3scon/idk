@@ -9,6 +9,7 @@
 import { AMBIENT_MODELS, carExitSpot, carSpec, runOverDamage, type CarModel } from "../cars";
 import { buildRoadGraph, edgeLookup } from "../roadgraph";
 import { ROADS, districtOf } from "../town";
+import { hitSide } from "../crash";
 import { SHOUT } from "../npc/life";
 import { carFlags, knockCar, lane, lightNodes, lightStage, makeCar, placeCar, sMax, sMin, stepCar, type CarEvent, type Obstacle, type TCar } from "../npc/traffic";
 import { citizen, type LifeModule } from "./life";
@@ -197,6 +198,9 @@ export class TrafficModule implements RoomModule {
     if (!c || !p.inCar || !num(msg.vx) || !num(msg.vz) || Math.hypot(c.x - p.x, c.z - p.z) > 12) return true;
     const k = Math.min(1, 12 / (Math.hypot(msg.vx, msg.vz) || 1)); // no flinging cars across town
     knockCar(c, msg.vx * k, msg.vz * k, this.api.now());
+    // Z24: a hard knock dents it on the side it came from (the push points away from the hit)
+    const dv = Math.hypot(msg.vx, msg.vz) * k;
+    if (dv > 2) { c.dent = Math.min(1, c.dent + dv / 16); c.dentSide = hitSide(Math.atan2(c.fx, c.fz), -msg.vx, -msg.vz, c.len, carSpec(c.model)?.width ?? 1.9); }
     return true;
   }
 

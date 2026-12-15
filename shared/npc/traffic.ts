@@ -39,6 +39,8 @@ export interface TCar {
   brake: boolean; stuck: number; honkAt: number; panicUntil: number; ghostUntil: number;
   /** Knocked by a crash: slides with (kvx, kvz) m/s until knockUntil, then eases back onto its lane. */
   knockUntil: number; kvx: number; kvz: number;
+  /** Z24: how dented (0..1) and on which side (shared/crash.ts Side) from players' knocks. */
+  dent: number; dentSide: number;
 }
 /** Something in the road: a person (player or pedestrian) or a car that isn't traffic. */
 export interface Obstacle {
@@ -73,7 +75,7 @@ export function makeCar(id: number, model: CarModel, color: string, driver: Driv
   return {
     id, model, color, len: carSpec(model)?.length ?? 4.2, driver, edge: 0, dir: 0, s: 0, turning: false, tu: 0, tLen: 1, nEdge: 0, nDir: 0,
     p0x: 0, p0z: 0, c1x: 0, c1z: 0, c2x: 0, c2z: 0, p1x: 0, p1z: 0, x: 0, z: 0, fx: 0, fz: 1, v: 0, vmax,
-    off: 0, offT: 0, aroundUntil: 0, next: -1, ind: 0, straight: false, sawAt: 0, hitAt: 0, brake: false, stuck: 0, honkAt: 0, panicUntil: 0, ghostUntil: 0, knockUntil: 0, kvx: 0, kvz: 0,
+    off: 0, offT: 0, aroundUntil: 0, next: -1, ind: 0, straight: false, sawAt: 0, hitAt: 0, brake: false, stuck: 0, honkAt: 0, panicUntil: 0, ghostUntil: 0, knockUntil: 0, kvx: 0, kvz: 0, dent: 0, dentSide: 0,
   };
 }
 
@@ -216,5 +218,5 @@ export function stepCar(c: TCar, g: RoadGraph, lights: Int16Array, stage: number
   return ev;
 }
 
-/** Snapshot flags: 1 braking, 2 indicating left, 4 indicating right. */
-export const carFlags = (c: TCar) => (c.brake ? 1 : 0) | (c.ind < 0 ? 2 : c.ind > 0 ? 4 : 0);
+/** Snapshot flags: 1 braking, 2 indicating left, 4 indicating right; bits 3-4 dent level 0..3, bits 5-6 its side. */
+export const carFlags = (c: TCar) => (c.brake ? 1 : 0) | (c.ind < 0 ? 2 : c.ind > 0 ? 4 : 0) | (Math.round(c.dent * 3) << 3) | ((c.dentSide & 3) << 5);

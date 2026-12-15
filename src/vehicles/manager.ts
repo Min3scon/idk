@@ -2,9 +2,13 @@
 // the car I drive (sends car_move at 12 Hz, crash energy as car_crash), wheel spin/steer, body roll, dust puffs,
 // honks, engine hum. Health comes from the host (CarState.hp): smoke and dents, fire at 0, a charred wreck after
 // the explosion. Alarms flash and honk; a carjack swings the driver's door open; a smashed window shatters.
-import { BoxGeometry, Color, DynamicDrawUsage, InstancedMesh, Matrix4, Mesh, Object3D, Quaternion, Scene, SphereGeometry, Vector3 } from "three";
+// Z24 crashes: sparks and flying bits (one pooled instanced mesh), a crunch by force and distance, a jolt of the car,
+// camera shake for whoever is in it (a little for anyone close); dents per side (CarState.dents) and arcade flips
+// (CarState.flip, drawn from the same record on every screen).
+import { BoxGeometry, Color, DynamicDrawUsage, Euler, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Object3D, Quaternion, Scene, SphereGeometry, Vector3 } from "three";
 import { CAR_HP } from "../../shared/combat/weapons";
-import { carSpec, type CarModel } from "../../shared/cars";
+import { CRASH_DAMAGE, carSpec, type CarModel } from "../../shared/cars";
+import { DENT_PER_HP, flipMs, flipPose, hitSide, type FlipPose, type Side } from "../../shared/crash";
 import type { ClientMsg, CarState } from "../../shared/protocol";
 import { groundY } from "../../shared/terrain";
 import { TOWN_BOUNDS, townCollidersNear } from "../../shared/town";
@@ -69,11 +73,13 @@ export interface Vehicles {
   nearestCar(x: number, z: number): { id: string; d: number } | null;
   carObject(id: string): Object3D | undefined;
   /** Where to draw a seated player: root position, facing, and avatar scale (small cars fit a smaller, lower rider). */
-  seatPosition(carId: string, playerId: string): { x: number; y: number; z: number; ry: number; scale: number; /** -1..1, + = right (driver only, else 0) */ steer: number; /** body lean out of the turn, for setLean */ lean: number } | null;
+  seatPosition(carId: string, playerId: string): { x: number; y: number; z: number; ry: number; scale: number; /** -1..1, + = right (driver only, else 0) */ steer: number; /** body lean out of the turn, for setLean */ lean: number; /** the car's pitch and roll (Euler YXZ with ry): riders tumble with a flipping car */ rx: number; rz: number } | null;
   /** Collision circles of every networked car within r of (x, z) (people on foot can't walk through cars). No allocation. */
   solids(x: number, z: number, r: number, add: (x: number, z: number, r: number) => void, skip?: string | null): void;
-  /** Strongest wall hit of my car since the last call (m/s), for screen shake. */
+  /** Strongest crash I felt since the last call (m/s: my car's hits, a car I ride in, a big one close by), for screen shake. */
   takeImpact(): number;
+  /** Z24: car `id` is lying on its side or roof (push it back over: car_right). */
+  lying(id: string): boolean;
   /** Car state as last received (driver, passengers...). */
   state(id: string): CarState | undefined;
   setLights(on: boolean): void;
@@ -94,6 +100,8 @@ interface Car {
   // visuals
   spin: number; steer: number; roll: number; pitch: number; prevRy: number; prevSpeed: number; puffT: number; damage: number;
   alarmT: number; smashed: boolean;
+  /** Z24: dents and hp as last seen (a rise in a dent is a crash to show), when this screen last showed one, the jolt */
+  seenDents: number[]; seenHp: number; fxAt: number; jolt: number; joltT: number; landed: number;
   /** -1..1 share of full lock, + = right; the steering wheel everyone sees (null: the Rover has its own, software tier none) */
   steerN: number; wheel: Mesh | null;
   /** Dark underbody between the wheels: riders sunk under a low roof would show their hips below the sills (null: none) */
@@ -122,7 +130,7 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
   let sendT = 0, lastSent = { x: Infinity, z: 0, ry: 0, speed: 0 }, rclock = 0;
   let engine: Engine | null = null, engineTried = false;
   let siren: ReturnType<typeof startSiren> = null, sirenOn = false;
-  let impactAcc = 0, bonkCooldown = 0, lastLocalHonk = 0, lights = false, crashKj = 0;
+  let impactAcc = 0, bonkCooldown = 0, lastLocalHonk = 0, lights = false, crashKj = 0, crashSide: Side = 0, crashV = 0;
   const idle: DriveInput = { throttle: 0, steer: 0, brake: false, honk: false };
   // other cars my car can hit this frame (pooled)
   const bodyPool: CarBody[] = [];
@@ -163,6 +171,90 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
     puffMesh.instanceMatrix.needsUpdate = true;
   }
 
+  // ---- Z24 crash debris: sparks and flying bits, one instanced box mesh for every car (hidden while none fly)
+  const BITS = quality === "low" ? 48 : 96;
+  const bitMesh = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial({ toneMapped: false }), BITS);
+  bitMesh.instanceMatrix.setUsage(DynamicDrawUsage);
+  bitMesh.frustumCulled = false;
+  bitMesh.count = 0;
+  bitMesh.visible = false;
+  scene.add(bitMesh);
+  const bAge = new Float32Array(BITS).fill(99), bLife = new Float32Array(BITS), bX = new Float32Array(BITS), bY = new Float32Array(BITS), bZ = new Float32Array(BITS);
+  const bVx = new Float32Array(BITS), bVy = new Float32Array(BITS), bVz = new Float32Array(BITS), bS = new Float32Array(BITS), bSpin = new Float32Array(BITS), bSpark = new Uint8Array(BITS);
+  let bNext = 0, bitsLive = false;
+  const sparkCol = [new Color(0xfff2a8), new Color(0xffc83d), new Color(0xff8a1a)], trimCol = new Color(0x2b2830), _bc = new Color(), _e = new Euler();
+  function bit(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, life: number, spark: boolean, col: Color) {
+    const i = bNext; bNext = (bNext + 1) % BITS;
+    bAge[i] = 0; bLife[i] = life; bX[i] = x; bY[i] = y; bZ[i] = z; bVx[i] = vx; bVy[i] = vy; bVz[i] = vz; bS[i] = size; bSpin[i] = Math.random() * 20 - 10; bSpark[i] = spark ? 1 : 0;
+    bitMesh.setColorAt(i, col);
+    if (bitMesh.instanceColor) bitMesh.instanceColor.needsUpdate = true;
+    bitsLive = true;
+  }
+  function updateBits(dt: number) {
+    if (!bitsLive) return;
+    let any = false;
+    for (let i = 0; i < BITS; i++) {
+      if (bAge[i] >= bLife[i]) { _m.makeScale(0, 0, 0); bitMesh.setMatrixAt(i, _m); continue; }
+      any = true;
+      bAge[i] += dt;
+      bVy[i] -= (bSpark[i] ? 6 : 14) * dt;
+      bX[i] += bVx[i] * dt; bY[i] += bVy[i] * dt; bZ[i] += bVz[i] * dt;
+      const gy = groundY(bX[i], bZ[i]) + bS[i] * 0.5;
+      if (bY[i] < gy) { bY[i] = gy; bVy[i] *= -0.35; bVx[i] *= 0.6; bVz[i] *= 0.6; bSpin[i] *= 0.5; if (bSpark[i]) bAge[i] = bLife[i]; } // sparks die on the road, bits bounce and skid
+      const t = bAge[i] / bLife[i], sz = bS[i] * (bSpark[i] ? 1 - t : t > 0.8 ? (1 - t) * 5 : 1);
+      if (bSpark[i]) { // a streak along its flight
+        const sp = Math.hypot(bVx[i], bVy[i], bVz[i]) || 1;
+        _q.setFromUnitVectors(_s.set(0, 0, 1), _v.set(bVx[i] / sp, bVy[i] / sp, bVz[i] / sp));
+        _m.compose(_v.set(bX[i], bY[i], bZ[i]), _q, _s.set(sz, sz, sz * 5));
+      } else {
+        _q.setFromEuler(_e.set(bAge[i] * bSpin[i], bAge[i] * bSpin[i] * 0.7, 0));
+        _m.compose(_v.set(bX[i], bY[i], bZ[i]), _q, _s.set(sz, sz * 0.35, sz * 0.8));
+      }
+      bitMesh.setMatrixAt(i, _m);
+    }
+    bitMesh.count = any ? BITS : 0;
+    bitMesh.visible = bitsLive = any;
+    bitMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  let shakeAcc = 0;
+  const SIDE_X = [0, 0, 1, -1], SIDE_Z = [1, -1, 0, 0];
+  /** A crash on car c's `side` at v m/s, on this screen: sparks and bits there, a crunch, a jolt, and a shake for whoever is
+   *  in the car (a little for anyone close). Small bumps stay small. */
+  function crashFx(c: Car, side: Side, v: number) {
+    if (v < 1.5) return;
+    const spec = carSpec(c.model)!, me = opts.myId(), inIt = c.state.driver === me || c.state.passengers.includes(me);
+    c.fxAt = performance.now();
+    const fx = Math.sin(c.ry), fz = Math.cos(c.ry), lx = SIDE_X[side] * spec.width * 0.5, lz = SIDE_Z[side] * spec.length * 0.5;
+    const px = c.x + fz * lx + fx * lz, pz = c.z - fx * lx + fz * lz, py = groundY(px, pz) + 0.55; // car-local +X is (cos ry, -sin ry)
+    const ox = fz * SIDE_X[side] + fx * SIDE_Z[side], oz = -fx * SIDE_X[side] + fz * SIDE_Z[side]; // outward from that side
+    const lowQ = quality === "low" ? 0.5 : 1, sparks = Math.round(Math.min(16, 2 + v * 0.8) * lowQ), bits = v > 7 ? Math.round(Math.min(7, (v - 6) * 0.6) * lowQ) : 0;
+    for (let i = 0; i < sparks; i++) {
+      const a = Math.random() * Math.PI * 2, sp = 2 + Math.random() * (2 + v * 0.35);
+      bit(px, py, pz, ox * sp * 0.6 + Math.cos(a) * sp * 0.6, 1 + Math.random() * 3, oz * sp * 0.6 + Math.sin(a) * sp * 0.6, 0.05, 0.3 + Math.random() * 0.25, true, sparkCol[i % 3]);
+    }
+    _bc.set(c.color);
+    for (let i = 0; i < bits; i++) {
+      const a = Math.random() * Math.PI * 2, sp = 1.5 + Math.random() * (1 + v * 0.18);
+      bit(px, py + 0.2, pz, ox * sp + Math.cos(a) * sp * 0.5, 2 + Math.random() * 3, oz * sp + Math.sin(a) * sp * 0.5, 0.14 + Math.random() * 0.14, 1.6 + Math.random(), false, i % 3 ? _bc : trimCol);
+    }
+    if (v > 4) for (let i = 0; i < Math.min(5, v / 3); i++) puff(px + (Math.random() - 0.5), pz + (Math.random() - 0.5), 0.35 + v * 0.012, 0.7, false);
+    // the jolt: bounce up and lean away from the hit (sideways hits roll it, nose and tail hits pitch it)
+    c.jolt = Math.min(0.28, v * 0.016); c.joltT = 0;
+    const k = Math.min(0.3, v * 0.018);
+    c.roll += SIDE_X[side] * k; c.pitch -= SIDE_Z[side] * k * 0.6;
+    const l = listenerPos(), d = inIt || !l ? 0 : Math.hypot(l.x - px, l.z - pz);
+    if (bonkCooldown <= 0 || inIt) { playBonk(v, d); bonkCooldown = 0.12; }
+    shakeAcc = Math.max(shakeAcc, inIt ? v : d < 30 ? v * 0.4 * (1 - d / 30) : 0);
+  }
+  const fp: FlipPose = { angle: 0, hop: 0, busy: false, resting: false };
+  const _fv = new Vector3(), _dents = [0, 0, 0, 0];
+  const flipIn: DriveInput = { throttle: 0, steer: 0, brake: true, honk: false };
+  let rightAt = 0, wasBrake = false;
+  // the cars my car can ram this frame (tag -2 - k): a hit on one nobody drives is reported to the host (car_ram)
+  const ramIds: string[] = [];
+  const rams = new Map<string, { kj: number; side: Side; best: number }>();
+
   // ---- the carjack door: the jacked car's own door (mesh.setDoor), 0 = left / driver's side
   let doorCar: Car | null = null, doorT = 0, doorIx = 0;
 
@@ -174,6 +266,7 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
       state: st, mesh, model: st.model, color: st.color, x: st.x, z: st.z, ry: st.ry, speed: 0,
       bt: new Float64Array(BUF), bx: new Float64Array(BUF), bz: new Float64Array(BUF), bry: new Float64Array(BUF), bs: new Float64Array(BUF), bn: 0, bi: 0,
       spin: 0, steer: 0, roll: 0, pitch: 0, prevRy: st.ry, prevSpeed: 0, puffT: 0, damage: 0, alarmT: 0, smashed: false,
+      seenDents: [...(st.dents ?? [0, 0, 0, 0])], seenHp: st.hp ?? CAR_HP, fxAt: 0, jolt: 0, joltT: 9, landed: st.flip?.at ?? 0,
       steerN: 0, wheel: st.model !== "rv" && quality !== "low" ? makeSteeringWheel() : null,
       under: ROOF[st.model] && quality !== "low" ? new Mesh((underGeo ??= new BoxGeometry(1, 1, 1).translate(0, 0.5, 0)), (underMat ??= toon(0x15121c))) : null,
     };
@@ -256,10 +349,29 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
     const spec = carSpec(c.model)!;
     const m = c.mesh;
     // sit on the ground, pitched and rolled to the slope under the wheels
-    const fx = Math.sin(c.ry), fz = Math.cos(c.ry), hl = spec.length * 0.4, hw = spec.width * 0.4;
-    m.root.position.set(c.x, groundY(c.x, c.z), c.z);
-    m.root.rotation.set(-Math.atan2(groundY(c.x + fx * hl, c.z + fz * hl) - groundY(c.x - fx * hl, c.z - fz * hl), 2 * hl), c.ry,
-      Math.atan2(groundY(c.x + fz * hw, c.z - fx * hw) - groundY(c.x - fz * hw, c.z + fx * hw), 2 * hw), "YXZ");
+    const fx = Math.sin(c.ry), fz = Math.cos(c.ry), hl = spec.length * 0.4, hw = spec.width * 0.4, gy = groundY(c.x, c.z);
+    const slopeX = -Math.atan2(groundY(c.x + fx * hl, c.z + fz * hl) - groundY(c.x - fx * hl, c.z - fz * hl), 2 * hl);
+    const slopeZ = Math.atan2(groundY(c.x + fz * hw, c.z - fx * hw) - groundY(c.x - fz * hw, c.z + fx * hw), 2 * hw);
+    const f = c.state.flip;
+    if (f) flipPose(f, mine ? opts.serverNow() : rclock, fp);
+    if (f && (fp.hop > 0 || Math.cos(fp.angle) < 0.9999)) {
+      // Z24 flip: turn about the body's middle, lifted so the lowest corner touches the road
+      const a = fp.angle * f.dir, hc = m.height / 2, ext = (f.ax ? spec.length : spec.width) / 2;
+      m.root.rotation.set(slopeX + (f.ax ? a : 0), c.ry, slopeZ + (f.ax ? 0 : a), "YXZ");
+      _fv.set(0, hc, 0).applyEuler(m.root.rotation);
+      m.root.position.set(c.x - _fv.x, gy + Math.abs(Math.cos(fp.angle)) * hc + Math.abs(Math.sin(fp.angle)) * ext + fp.hop - _fv.y, c.z - _fv.z);
+    } else {
+      m.root.position.set(c.x, gy, c.z);
+      m.root.rotation.set(slopeX, c.ry, slopeZ, "YXZ");
+    }
+    if (f && c.landed !== f.at && (opts.serverNow() >= f.at + flipMs(f))) { // touchdown: a thump and dust
+      c.landed = f.at;
+      if (opts.serverNow() - f.at - flipMs(f) < 1000) {
+        for (let i = 0; i < 5; i++) puff(c.x + (Math.random() - 0.5) * spec.width, c.z + (Math.random() - 0.5) * spec.length, 0.5, 0.8, false);
+        const l = listenerPos();
+        playBonk(5, l ? Math.hypot(l.x - c.x, l.z - c.z) : 0);
+      }
+    }
     // signed speed: snaps carry |speed|; guess direction from motion for remote cars
     const sp = mine && sim ? sim.speed : c.speed;
     let dRy = c.ry - c.prevRy;
@@ -299,6 +411,12 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
     m.setLights(lit);
     const dmg = c.state.wreck ? 1 : mine && sim ? sim.damage : 1 - (c.state.hp ?? CAR_HP) / CAR_HP;
     if (dmg !== c.damage) m.setDamage(c.damage = dmg);
+    const dn = c.state.dents;
+    for (let i = 0; i < 4; i++) _dents[i] = Math.max(dn?.[i] ?? 0, c.state.wreck ? 0.6 : 0); // a wreck is crumpled all round
+    m.setDents(_dents);
+    // the Rover's Blender body has no smoke of its own: puff it out of the bonnet
+    if (c.model === "rv" && dmg >= 0.5 && Math.random() < (dmg >= 0.75 ? 10 : 5) * dt)
+      puff(c.x + fx * spec.length * 0.42, c.z + fz * spec.length * 0.42, dmg >= 0.75 ? 0.75 : 0.5, 1.3, dmg >= 0.75 ? sootCol : skidCol, gy + 1.9);
     if (c.smashed !== !!c.state.smashed) { c.smashed = !!c.state.smashed; if (m.windowCount) m.setWindowBroken(0, c.smashed); }
     if (alarm && (c.alarmT -= dt) <= 0) {
       c.alarmT = 0.55;
@@ -322,8 +440,9 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
     c.roll += (wantRoll - c.roll) * k;
     c.pitch += (wantPitch - c.pitch) * k;
     m.bodyRoll.rotation.set(c.pitch, 0, c.roll);
-    // monster truck bounces a bit, everything jiggles when moving
-    m.bodyRoll.position.y = Math.abs(sp) > 1 ? Math.sin(c.spin * 1.7) * (c.model === "monster" ? 0.05 : 0.012) : 0;
+    // monster truck bounces a bit, everything jiggles when moving; a crash bounces it once (Z24)
+    c.joltT += dt;
+    m.bodyRoll.position.y = (Math.abs(sp) > 1 ? Math.sin(c.spin * 1.7) * (c.model === "monster" ? 0.05 : 0.012) : 0) + (c.joltT < 1 ? c.jolt * Math.abs(Math.sin(c.joltT * 16)) * Math.exp(-c.joltT * 7) : 0);
     // puffs
     const skidding = mine && sim ? sim.skidding : Math.abs(lat) > 40;
     c.puffT -= dt;
@@ -351,6 +470,15 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
       if (!c) { c = makeCar(st); cars.set(st.id, c); }
       const wasDriver = c.state.driver;
       c.state = st;
+      // a dent got deeper: that's a crash to show (the driver who hit it showed it already, moments ago)
+      const spec = carSpec(st.model)!, drop = Math.max(0, c.seenHp - (st.hp ?? CAR_HP)) / CAR_HP;
+      let rise = 0, side: Side = 0;
+      for (let i = 0; i < 4; i++) { const d = (st.dents?.[i] ?? 0) - c.seenDents[i]; if (d > rise) { rise = d; side = i as Side; } c.seenDents[i] = st.dents?.[i] ?? 0; }
+      c.seenHp = st.hp ?? CAR_HP;
+      if (rise > 0.004 && st.id !== simId && performance.now() - c.fxAt > 500) {
+        const share = Math.max(drop, rise / DENT_PER_HP);
+        crashFx(c, side, Math.sqrt((2000 * share * spec.hp) / CRASH_DAMAGE / spec.mass));
+      }
       const me = opts.myId();
       if (st.driver === me) {
         if (simId !== st.id) {
@@ -397,22 +525,51 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
       bonkCooldown -= dt;
       for (const [id, c] of cars) {
         if (id === simId && sim) {
-          const inp = input ?? idle;
+          let inp = input ?? idle;
           // networked cars (tag -1: their own driver resolves their side; empty ones sit on the handbrake, twice as heavy)
           nBodies = 0;
           for (const [oid, o] of cars) {
             if (oid === id || Math.abs(o.x - sim.x) > 14 || Math.abs(o.z - sim.z) > 14) continue;
             const os = carSpec(o.model);
-            if (os) addBody(-1, o.x, o.z, o.ry, Math.sin(o.ry) * o.speed, Math.cos(o.ry) * o.speed, os.mass * (o.state.driver ? 1 : 2), os.length, os.width);
+            if (!os) continue;
+            ramIds[nBodies] = oid; // networked cars: tag -2 - k (their own driver resolves their side; empty ones sit on the handbrake, twice as heavy)
+            addBody(-2 - nBodies, o.x, o.z, o.ry, Math.sin(o.ry) * o.speed, Math.cos(o.ry) * o.speed, os.mass * (o.state.driver ? 1 : 2), os.length, os.width);
           }
           opts.bodies?.(sim.x, sim.z, 14, addBody);
-          crashKj += sim.step(dt, inp, collide, bodyPool, nBodies);
-          for (let k = 0; k < sim.nHits; k++) { const h = sim.hits[k]; if (h.tag >= 0) opts.knock?.(h.tag, h.jx, h.jz, h.px, h.pz); }
+          // Z24: tumbling or lying on its side or roof, the wheels do nothing; Space while it lies there pushes it back over
+          if (c.state.flip && flipPose(c.state.flip, opts.serverNow(), fp).busy) {
+            if (fp.resting && inp.brake && !wasBrake && performance.now() - rightAt > 800) { rightAt = performance.now(); opts.send({ t: "car_right", car: id }); }
+            wasBrake = inp.brake;
+            inp = flipIn;
+          } else wasBrake = inp.brake;
+          const kj = sim.step(dt, inp, collide, bodyPool, nBodies);
+          if (kj > 0) {
+            if (kj > crashKj) crashSide = hitSide(sim.ry, sim.hitX, sim.hitZ, sim.spec.length, sim.spec.width);
+            crashV = Math.max(crashV, sim.hitV);
+            crashKj += kj;
+          }
+          for (let k = 0; k < sim.nHits; k++) {
+            const h = sim.hits[k];
+            if (h.tag >= 0) { opts.knock?.(h.tag, h.jx, h.jz, h.px, h.pz); continue; }
+            const o = cars.get(ramIds[-2 - h.tag]), b = bodyPool[-2 - h.tag];
+            if (!o || !b) continue;
+            // its "impact" the way the sim counts mine (closing speed x mass share x 2), flip speed never past the closing speed
+            const dv = h.speed * (sim.spec.mass / (sim.spec.mass + b.mass)) * 2, os = carSpec(o.model)!;
+            if (dv < 1.5) continue;
+            const side = hitSide(o.ry, h.px - o.x, h.pz - o.z, os.length, os.width);
+            if (performance.now() - o.fxAt > 250) crashFx(o, side, dv);
+            if (o.state.driver && !o.state.driver.startsWith("n:")) continue; // a player driving it reports their own
+            const r = rams.get(o.state.id) ?? { kj: 0, side, best: 0 };
+            if (Math.min(dv, h.speed) > r.best) { r.best = Math.min(dv, h.speed); r.side = side; }
+            // the same crash energy my car takes from this contact (equal and opposite): a T-boned cop caves in like my nose does
+            const mine = h.speed * 2 * (b.mass / (sim.spec.mass + b.mass));
+            r.kj += (0.5 * sim.spec.mass * mine * mine) / 1000;
+            rams.set(o.state.id, r);
+          }
           c.x = sim.x; c.z = sim.z; c.ry = sim.ry; c.speed = sim.speed;
           if (sim.impact > 0) {
             impactAcc = Math.max(impactAcc, sim.impact);
-            if (sim.impact > 2.5 && bonkCooldown <= 0) { playBonk(sim.impact); bonkCooldown = 0.25; }
-            if (sim.impact > 4) { const h = sim.spec.length / 2; for (let i = 0; i < 4; i++) puff(sim.x + Math.sin(sim.ry) * h * (Math.random() * 2 - 1), sim.z + Math.cos(sim.ry) * h * (Math.random() * 2 - 1), 0.4, 0.6, false); }
+            if (sim.impact > 2.5 && performance.now() - c.fxAt > 250) crashFx(c, hitSide(sim.ry, sim.hitX, sim.hitZ, sim.spec.length, sim.spec.width), sim.impact);
           }
           // H: emergency cars switch their siren and light bar (everyone sees it), the rest honk
           if (inp.honk && SIRENS.has(c.model)) { const on = !c.state.siren; c.state = { ...c.state, siren: on }; opts.send({ t: "car_siren", on }); }
@@ -420,7 +577,9 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
           sendT -= dt;
           if (sendT <= 0) {
             sendT += SEND_EVERY; if (sendT < 0) sendT = SEND_EVERY; sendMove(false);
-            if (crashKj > 0) { opts.send({ t: "car_crash", kj: Math.round(crashKj * 10) / 10 }); crashKj = 0; }
+            if (crashKj > 0) { opts.send({ t: "car_crash", kj: Math.round(crashKj * 10) / 10, side: crashSide, v: Math.round(crashV * 10) / 10 }); crashKj = crashV = 0; }
+            for (const [oid, r] of rams) opts.send({ t: "car_ram", car: oid, kj: Math.round(r.kj * 10) / 10, side: r.side, v: Math.round(r.best * 10) / 10 });
+            rams.clear();
           }
           if (!engine && !engineTried) {
             engine = startEngine(c.model); engineTried = !!engine;
@@ -436,6 +595,7 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
         }
       }
       updatePuffs(dt);
+      updateBits(dt);
     },
     myCar() {
       if (!sim || !simId) return null;
@@ -466,7 +626,7 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
       c.mesh.root.updateMatrixWorld();
       const scale = riderLocal(c, idx);
       c.mesh.bodyRoll.localToWorld(_v);
-      return { x: _v.x, y: _v.y, z: _v.z, ry: c.ry, scale, steer: idx === 0 ? c.steerN : 0, lean: Math.max(-0.35, Math.min(0.35, -c.roll * 2.5)) };
+      return { x: _v.x, y: _v.y, z: _v.z, ry: c.ry, scale, steer: idx === 0 ? c.steerN : 0, lean: Math.max(-0.35, Math.min(0.35, -c.roll * 2.5)), rx: c.mesh.root.rotation.x, rz: c.mesh.root.rotation.z };
     },
     solids(x, z, r, add, skip) {
       for (const [id, c] of cars) {
@@ -477,7 +637,8 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
         for (let i = 0; i < n; i++) { const o = -span + (2 * span * i) / (n - 1); add(c.x + fx * o, c.z + fz * o, cr); }
       }
     },
-    takeImpact() { const v = impactAcc; impactAcc = 0; return v; },
+    takeImpact() { const v = Math.max(impactAcc, shakeAcc); impactAcc = shakeAcc = 0; return v; },
+    lying(id) { const f = cars.get(id)?.state.flip; return !!f && flipPose(f, opts.serverNow(), fp).resting; },
     state(id) { return cars.get(id)?.state; },
     setLights(on) { lights = on; for (const c of cars.values()) c.mesh.setLights(on); },
     fx(carId, kind) {
@@ -503,6 +664,8 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
       for (const id of [...cars.keys()]) removeCar(id);
       scene.remove(puffMesh);
       puffMesh.dispose();
+      scene.remove(bitMesh);
+      bitMesh.dispose();
     },
   };
   return api;

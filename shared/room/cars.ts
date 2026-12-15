@@ -7,6 +7,7 @@ import { TOWN_BOUNDS, DEALERSHIP, nearestRoad } from "../town";
 import { RUN_OVER_MIN, carHits, runOverDamage } from "../cars";
 import { AMBIENT_MODELS, CAR_CAP, CAR_ENTER_RANGE, CAR_RESALE, CRASH_DAMAGE, MAX_CAR_SPEED, MAX_CARS, carExitSpot, carSpec, type CarModel } from "../cars";
 import { CAR_HP } from "../combat/weapons";
+import { DENT_PER_HP, FLIP_REST_MS, addDent, flipDone, flipMs, isSide, rollFlip, type Flip } from "../crash";
 import { clamp, moveCredit, num, pub, quant, validLook, type Player, type RoomApi, type RoomModule, type SnapshotBuilder } from "./module";
 import type { EconomyModule } from "./economy";
 import { RV_COLOR, RV_ID, RV_RESPAWN_MS, canBoard } from "../rv";
@@ -29,8 +30,12 @@ export type CarsClientMsg =
   | { t: "car_siren"; on: boolean }
   /** Driver only: the car's new position (instead of "move" while driving). speed in m/s. */
   | { t: "car_move"; x: number; z: number; ry: number; speed: number; /** driver's performance.now() when the car was there */ at?: number }
-  /** Driver only: impact energy (kJ) my car took since the last report. */
-  | { t: "car_crash"; kj: number }
+  /** Driver only: impact energy (kJ) my car took since the last report, and the side the biggest hit landed on (crash.ts Side). */
+  | { t: "car_crash"; kj: number; side?: number; /** flip speed of that hit (m/s): no more than the closing speed */ v?: number }
+  /** Driver only (Z24): my car hit car `car`, which no player drives (a cop's, a parked one): the energy it took and where. */
+  | { t: "car_ram"; car: string; kj: number; side: number; v?: number }
+  /** Z24: push car `car` (lying on its side or roof) back onto its wheels: its driver (Space) or anyone beside it (F). */
+  | { t: "car_right"; car: string }
   /** Driver only: my car hit this player / networked NPC (the host checks speed and reach, then hurts and flings them). */
   | { t: "car_hit"; kind: "player" | "npc"; id: string }
   /** Take ambient car `local` (my traffic / parked car): it becomes a world car and I get in. occupied = someone was driving it
@@ -65,7 +70,7 @@ export const ALARM_MS = 20_000;
 export const ALARM_ODDS = 1; // C3: a smashed window always sets the alarm off (playtest: stealing felt silent)
 /** Slack for a moving car (it rolls on a little after you grabbed it on your screen). */
 const PROMOTE_SLACK = 3;
-const MSGS = new Set<string>(["buy_car", "sell_car", "car_enter", "car_exit", "car_move", "car_crash", "car_hit", "car_promote", "honk", "car_deliver", "car_siren"]);
+const MSGS = new Set<string>(["buy_car", "sell_car", "car_enter", "car_exit", "car_move", "car_crash", "car_ram", "car_right", "car_hit", "car_promote", "honk", "car_deliver", "car_siren"]);
 /** Phone: what the mechanic charges (cash) to bring a parked crew car to the road next to you. */
 export const MECHANIC_FEE = 50;
 
@@ -85,7 +90,22 @@ export function carPub(c: CarState): CarState {
   if (c.locked) o.locked = true;
   if (c.smashed) o.smashed = true;
   if (c.alarm) o.alarm = c.alarm;
+  if (c.dents) o.dents = [...c.dents];
+  if (c.flip) o.flip = { ...c.flip };
   return o;
+}
+
+/** Saved dents / flip (untrusted): four 0..1 numbers; a car lying on its side or roof lands there again and rests (Z24). */
+const RESTORED_REST_MS = 5 * FLIP_REST_MS;
+
+function restoreCrash(o: { dents?: unknown; flip?: unknown }, now: number): Pick<CarState, "dents" | "flip"> {
+  const d = Array.isArray(o.dents) && o.dents.length === 4 && o.dents.every(num) ? (o.dents as number[]).map((v) => clamp(v, 0, 1)) : undefined;
+  const f = o.flip as Partial<Flip> | null | undefined;
+  const ok = !!f && typeof f === "object" && (f.ax === 0 || f.ax === 1) && (f.dir === 1 || f.dir === -1) && (f.turns === 0 || f.turns === 1) && (f.land === 1 || f.land === 2);
+  // rests long enough that the crew, back from the reload, finds it as it was; then it rights itself or gets pushed
+  const flip = ok ? { ax: f!.ax!, dir: f!.dir!, turns: f!.turns!, land: f!.land!, at: 0, up: now + RESTORED_REST_MS } : undefined;
+  if (flip) flip.at = now - flipMs(flip);
+  return { dents: d?.some((v) => v > 0) ? d : undefined, flip };
 }
 
 export class CarsModule implements RoomModule {
@@ -108,7 +128,7 @@ export class CarsModule implements RoomModule {
   private parkRv() {
     const now = this.api.now();
     const rv: Car = this.cars.get(RV_ID) ?? { id: RV_ID, model: "rv" as CarModel, color: RV_COLOR, x: 0, z: 0, ry: 0, driver: null, passengers: [], owner: "crew", speed: 0, lastMoveAt: now, seenAt: now, burnAt: 0, wreckAt: 0, crashAt: 0 };
-    Object.assign(rv, { x: RV_SPOT.x, z: RV_SPOT.z, ry: RV_SPOT.ry, speed: 0, lastMoveAt: now, wreck: false, hp: carSpec("rv")!.hp });
+    Object.assign(rv, { x: RV_SPOT.x, z: RV_SPOT.z, ry: RV_SPOT.ry, speed: 0, lastMoveAt: now, wreck: false, hp: carSpec("rv")!.hp, dents: undefined, flip: undefined });
     this.cars.set(RV_ID, rv);
     return rv;
   }
@@ -126,7 +146,7 @@ export class CarsModule implements RoomModule {
 
   /** Reload / host migration: the Rover where the crew left it (heading, hp, wreck) and the dealership cars. */
   saveRun() {
-    const keep = (c: Car) => ({ model: c.model, color: c.color, x: c.x, z: c.z, ry: c.ry, hp: c.hp, wreck: !!c.wreck });
+    const keep = (c: Car) => ({ model: c.model, color: c.color, x: c.x, z: c.z, ry: c.ry, hp: c.hp, wreck: !!c.wreck, ...(c.dents && { dents: c.dents }), ...(c.flip && { flip: c.flip }) });
     const all = [...this.cars.values()];
     // driven: a crewmate's stolen car (a cop car too) comes back parked where they left it, not gone (Z18)
     return { rv: keep(this.rv()), bought: all.filter((c) => c.bought).map(keep), driven: all.filter((c) => !c.bought && c.id !== RV_ID && c.driver && !c.driver.startsWith("n:")).map(keep) };
@@ -140,7 +160,8 @@ export class CarsModule implements RoomModule {
       const o = v as Partial<Record<keyof CarState, unknown>> | null;
       if (!o || typeof o !== "object" || !num(o.x) || !num(o.z) || !num(o.ry)) return false;
       const hp = num(o.hp) ? clamp(o.hp, 0, maxHp) : maxHp, wreck = o.wreck === true || hp === 0;
-      Object.assign(car, { x: clamp(o.x, B.minX, B.maxX), z: clamp(o.z, B.minZ, B.maxZ), ry: o.ry % (Math.PI * 2), hp: wreck ? 0 : hp, wreck, wreckAt: now, speed: 0, driver: null, passengers: [], lastMoveAt: now });
+      Object.assign(car, { x: clamp(o.x, B.minX, B.maxX), z: clamp(o.z, B.minZ, B.maxZ), ry: o.ry % (Math.PI * 2), hp: wreck ? 0 : hp, wreck, wreckAt: now, speed: 0, driver: null, passengers: [], lastMoveAt: now, ...restoreCrash(o, now) });
+      if (car.model === "rv") delete car.flip;
       return true;
     };
     put(this.rv(), d.rv, carSpec("rv")!.hp);
@@ -258,6 +279,25 @@ export class CarsModule implements RoomModule {
   }
   private boomBy = new Map<string, string | null>();
 
+  /** A crash of `kj` on `side` (Z24): damage the way the client sim counts wreckage (kJ / spec.hp of the bar, at most 30% a
+   *  report), a dent on that side, and a big enough hit rolls or flips it (crash.ts; never the Rover). */
+  private crash(c: Car, kj: number, side: unknown, v?: unknown) {
+    const spec = carSpec(c.model)!, now = this.api.now();
+    c.crashAt = now;
+    const share = Math.min(0.3, (kj * CRASH_DAMAGE) / spec.hp);
+    if (isSide(side) && !c.wreck && c.hp !== 0) {
+      c.dents = addDent(c.dents, side, share);
+      const vk = Math.sqrt((2000 * kj) / spec.mass); // the impact speed the energy stands for; the driver's v caps it
+      c.flip ??= rollFlip(spec, num(v) && v >= 0 ? Math.min(vk, v) : vk, side, now, () => this.api.rng()) ?? undefined;
+    }
+    this.damage(c.id, share * CAR_HP, null);
+  }
+
+  /** Lying on its side or roof (not tumbling, not already rolling back). */
+  private lying(c: Car, now: number) {
+    return !!c.flip && c.flip.land > 0 && now >= c.flip.at + flipMs(c.flip) && now < c.flip.up;
+  }
+
   /** A car the host drives (police units): driver may be an NPC id. null at the cap. */
   spawn(model: CarModel, color: string, x: number, z: number, ry: number, owner: CarOwner, driver: string | null): CarState | null {
     if (this.cars.size >= CAR_CAP) return null;
@@ -287,6 +327,7 @@ export class CarsModule implements RoomModule {
         else if (now - c.seenAt >= KEEP_MS) this.remove(c);
       }
       if (c.alarm && now >= c.alarm) { c.alarm = 0; if (this.cars.has(c.id)) this.api.send(null, { t: "car", car: carPub(c) }); }
+      if (c.flip && flipDone(c.flip, now) && this.cars.has(c.id)) { delete c.flip; this.changed(c.id); } // back on its wheels on every screen already
     }
     this.tickRv(now);
   }
@@ -396,6 +437,7 @@ export class CarsModule implements RoomModule {
     const x = clamp(m.x, TOWN_BOUNDS.minX, TOWN_BOUNDS.maxX), z = clamp(m.z, TOWN_BOUNDS.minZ, TOWN_BOUNDS.maxZ);
     const color = spec.colors.includes(m.color) ? m.color : spec.colors[0];
     const car = this.add({ model: spec.model, color, x, z, ry: m.ry % (Math.PI * 2), driver: null, passengers: [], owner: "world" as CarOwner, hp: CAR_HP, speed: 0, lastMoveAt: now });
+    if (tc && tc.dent > 0 && isSide(tc.dentSide)) car.dents = addDent(undefined, tc.dentSide, tc.dent / DENT_PER_HP); // a knocked-about car keeps its dent
     this.api.send(null, { t: "car", car: carPub(car) });
     this.api.send(p.id, { t: "car_promoted", local: m.local, id: car.id });
     if (m.locked) {
@@ -469,6 +511,7 @@ export class CarsModule implements RoomModule {
         if (this.api.mod<EconomyModule>("economy").phase === "lobby") return;
         if (car.wreck) return err("It's a smoking wreck");
         if (car.locked) return err("It's locked");
+        if (this.lying(car, now)) return err("Flip it back over first");
         const spec = carSpec(car.model)!;
         // Measured to the car's footprint (long cars can be entered from the side), plus jitter slack.
         if (Math.hypot(car.x - p.x, car.z - p.z) > CAR_ENTER_RANGE + spec.length / 2 + 1) return err("Walk up to the car");
@@ -508,11 +551,23 @@ export class CarsModule implements RoomModule {
       case "car_crash": {
         const car = p.inCar ? this.cars.get(p.inCar) : undefined;
         if (!car || car.driver !== p.id || !num(msg.kj) || msg.kj <= 0 || now - car.crashAt < 200) return;
-        car.crashAt = now;
-        // kJ -> hp the way the client sim counts wreckage (kJ / spec.hp of the whole bar); one report takes at most 35%.
-        const spec = carSpec(car.model)!;
-        this.damage(car.id, Math.min(CAR_HP * 0.3, ((msg.kj * CRASH_DAMAGE) / spec.hp) * CAR_HP), null);
-        return;
+        return this.crash(car, msg.kj, msg.side, msg.v);
+      }
+      case "car_ram": {
+        // A car no player drives can't report its own crash: the driver who hit it does, from beside it.
+        const mine = p.inCar ? this.cars.get(p.inCar) : undefined, c = this.cars.get(String(msg.car));
+        if (!mine || mine.driver !== p.id || !c || c === mine || !num(msg.kj) || msg.kj <= 0 || now - c.crashAt < 200) return;
+        if (c.driver && !c.driver.startsWith("n:")) return;
+        const ms = carSpec(mine.model)!, cs = carSpec(c.model)!;
+        if (Math.hypot(c.x - mine.x, c.z - mine.z) > (ms.length + cs.length) / 2 + 4) return;
+        return this.crash(c, msg.kj, msg.side, msg.v);
+      }
+      case "car_right": {
+        const car = this.cars.get(String(msg.car)), spec = car && carSpec(car.model);
+        if (!car || !spec || !this.lying(car, now)) return;
+        if (p.inCar !== car.id && Math.hypot(car.x - p.x, car.z - p.z) > CAR_ENTER_RANGE + spec.length / 2 + 1) return err("Walk up to the car");
+        car.flip!.up = now;
+        return this.changed(car.id);
       }
       case "car_siren": {
         const car = p.inCar ? this.cars.get(p.inCar) : undefined;
@@ -572,6 +627,8 @@ export class CarsModule implements RoomModule {
         car.ry = horiz ? Math.PI / 2 : 0;
         car.speed = 0;
         car.lastMoveAt = now;
+        // Z24: and fixed up on the way (dents, health, right way up); a wreck stays a wreck
+        if (!car.wreck) { delete car.hp; delete car.dents; delete car.flip; }
         this.api.send(null, { t: "car", car: carPub(car) });
         this.api.sendState();
         return;
