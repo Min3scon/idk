@@ -72,4 +72,5 @@ test("#30: a knocked-down body stops at walls instead of sliding through them", 
   const it = interiorFor(0), o = it.exit, t = bodyRoom(o.x, o.z, 0, -1, 99);
   assert.equal(rayWall(o.x, o.z, 0, -1, 99), 99, "no town walls out in the interior slots");
   assert.ok(t < o.z - it.bounds.minZ + 1e-6, `stops inside the room (${t} vs back wall ${o.z - it.bounds.minZ})`);
+  assert.ok(bodyRoom(o.x, o.z, 0, 1, 99) <= it.bounds.maxZ - o.z + 1e-6, "not out through the front door's gap");
 });

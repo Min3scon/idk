@@ -14,6 +14,7 @@ import {
   type Material,
   Object3D,
   Vector3,
+  Quaternion,
   Matrix4,
   Skeleton,
   SkinnedMesh,
@@ -808,7 +809,11 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
   let rd = 0;
   const rdC = new Vector3(), rdV = new Vector3(), rdAxis = new Vector3(1, 0, 0), rdC0 = new Vector3(), tv = new Vector3();
   let rdAng = 0, rdW = 0, rdE = 0, rdT = 0, rdAng0 = 0, rdUp = 0;
-  let rdUx = 0, rdUz = 0, rdMax = Infinity; // push direction (root-local) and how far along it the body may slide
+  // The tumble runs in the frame of the root's yaw when it fell (rdYaw), so the body stays put in the world while the
+  // root turns. Its middle slides at most rdMax from where the root was pushed (rdO) along the push: rdU in that frame,
+  // rdG in the world.
+  let rdYaw = 0, rdUx = 0, rdUz = 0, rdGx = 0, rdGz = 0, rdOx = 0, rdOz = 0, rdMax = Infinity;
+  const yawQ = new Quaternion(), UP = new Vector3(0, 1, 0);
   // emote particles (cash / tears / steam): one instanced mesh, made on first use
   const FXN = 14;
   const fxP = new Float32Array(FXN * 7); // x y z vx vy vz life
@@ -848,15 +853,16 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
   }
   function updateRagdoll(dt: number) {
     rdT += dt;
+    let yk = 1; // how much of the root's turn since the fall to undo (eases off while getting up)
     if (rdUp > 0 && rdT >= rdUp) getUp();
     if (rd === 1) {
       rdV.y -= 18 * dt;
       rdC.addScaledVector(rdV, dt);
-      const over = rdC.x * rdUx + rdC.z * rdUz - rdMax;
+      const over = rdC.x * rdUx + rdC.z * rdUz + (root.position.x - rdOx) * rdGx + (root.position.z - rdOz) * rdGz - rdMax;
       if (over > 0) { // hit the wall: stop there with a little bounce back
         rdC.x -= rdUx * over; rdC.z -= rdUz * over;
         const vu = rdV.x * rdUx + rdV.z * rdUz;
-        if (vu > 0) { rdV.x -= rdUx * vu * 1.3; rdV.z -= rdUz * vu * 1.3; }
+        if (vu > 0) { rdV.x -= rdUx * vu * 1.15; rdV.z -= rdUz * vu * 1.15; }
       }
       rdAng += rdW * dt;
       const h = 0.36 + 0.39 * Math.abs(Math.cos(rdAng)); // centre height resting on the ground at this tilt
@@ -877,6 +883,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
       }
     } else if (rd === 3) {
       const u = Math.min(1, rdT / 0.8);
+      yk = u < 0.3 ? 1 : 1 - (u - 0.3) / 0.7;
       if (u < 0.3) rdAng = rdAng0 + Math.sin(rdT * 34) * 0.06 * (u / 0.3); // wriggle
       else {
         const a = (u - 0.3) / 0.7, b = a - 1;
@@ -888,7 +895,10 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     rdE += ((rd === 1 ? Math.min(1, 0.3 + rdV.length() * 0.25 + Math.abs(rdW) * 0.12) : 0) - rdE) * Math.min(1, dt * (rd === 1 ? 10 : 3));
     flopper.quaternion.setFromAxisAngle(rdAxis, rdAng);
     tv.set(0, COM, 0).applyQuaternion(flopper.quaternion);
-    flopper.position.copy(rdC).sub(tv);
+    const dy = rdYaw - root.rotation.y;
+    yawQ.setFromAxisAngle(UP, Math.atan2(Math.sin(dy), Math.cos(dy)) * yk);
+    flopper.position.copy(rdC).sub(tv).applyQuaternion(yawQ);
+    flopper.quaternion.premultiply(yawQ);
     // limbs flail with energy, settle into a starfish, hand back to the pose while getting up
     const e = rdE, L = rd === 3 ? Math.max(0, 1 - rdT / 0.5) : 1;
     const tw = rd === 2 ? Math.pow(Math.max(0, Math.sin(t * 1.9)), 30) : 0;
@@ -1375,8 +1385,9 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     reload() { play("reload"); },
     flinch(dir: number) { flinchDir = dir; flinchT = 0; sqVel -= 1.5; },
     ragdoll(imp: { x: number; y: number; z: number }, upAfter = 0, reach = Infinity) {
-      // world -> root-local (the root only ever yaws)
-      const c = Math.cos(root.rotation.y), s = Math.sin(root.rotation.y);
+      if (rd === 0) rdYaw = root.rotation.y;
+      // world -> the tumble's frame (the root only ever yaws)
+      const c = Math.cos(rdYaw), s = Math.sin(rdYaw);
       const lx = imp.x * c - imp.z * s, lz = imp.x * s + imp.z * c;
       const hl = Math.hypot(lx, lz);
       if (rd === 0) {
@@ -1386,7 +1397,10 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
         if (hl > 0.01) rdAxis.set(lz / hl, 0, -lx / hl); else rdAxis.set(1, 0, 0); // tip toward the push
       }
       rdV.set(lx, Math.max(2.5, imp.y), lz);
-      if (hl > 0.01) { rdUx = lx / hl; rdUz = lz / hl; rdMax = reach; } else rdMax = Infinity;
+      if (hl > 0.01) {
+        rdUx = lx / hl; rdUz = lz / hl; rdGx = imp.x / hl; rdGz = imp.z / hl; rdOx = root.position.x; rdOz = root.position.z;
+        rdMax = Math.max(reach, rdC.x * rdUx + rdC.z * rdUz); // already lying further along: don't yank it back
+      } else rdMax = Infinity;
       rdW += hl * 1.6 + 5;
       rd = 1;
       rdT = 0;

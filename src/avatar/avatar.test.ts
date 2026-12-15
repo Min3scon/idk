@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { Object3D } from "three";
+import { Vector3, type Object3D } from "three";
 import { ANIMS, BODY_EMOTES, type Anim } from "../../shared/protocol";
 import { EMOTE_DEFS } from "./poses";
 
@@ -77,16 +77,22 @@ test("walking cancels an emote", () => {
   assert.equal(a.emoteId(), null);
 });
 
-test("#30: a ragdoll's middle slides no further than its reach along the push", () => {
+test("#30: a ragdoll's middle slides no further than its reach along the push, even while its root turns and moves", () => {
   const a = createAvatar({ color: "#ff4f6d", hat: "none", outfit: "tee", accessory: "none" }, "low");
-  const f = a.root.children[0];
-  const middle = () => { const q = f.quaternion, x = 0.75 * 2 * (q.x * q.y - q.w * q.z); return f.position.x + x; }; // COM point's x
+  const f = a.root.children[0], p = new Vector3();
+  const middle = () => { a.root.updateMatrixWorld(true); return f.localToWorld(p.set(0, 0.75, 0)); }; // the body's centre of mass, world
   a.ragdoll({ x: 6, y: 5, z: 0 });
   run(a, 3, 0, "free slide");
-  assert.ok(middle() > 2, `free: slides metres (${middle()})`);
+  assert.ok(middle().x > 2, `free: slides metres (${middle().x})`);
   a.getUp(); run(a, 2, 0, "up");
   a.ragdoll({ x: 6, y: 5, z: 0 }, 0, 0.8);
-  let most = 0;
-  for (let i = 0; i < 180; i++) { run(a, 1 / 60, 0, "walled"); most = Math.max(most, middle()); }
+  let most = 0, side = 0;
+  for (let i = 0; i < 180; i++) {
+    if (i === 3) { a.root.rotation.y = 2.5; a.root.position.x = 0.3; } // the root turns away and is shoved along the push too
+    run(a, 1 / 60, 0, "walled");
+    most = Math.max(most, middle().x);
+    side = Math.max(side, Math.abs(middle().z));
+  }
   assert.ok(most <= 0.8 + 1e-6, `walled: stopped at 0.8 m (${most})`);
+  assert.ok(side < 0.05, `the root's turn doesn't swing the body round (${side})`);
 });

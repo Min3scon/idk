@@ -4,6 +4,7 @@
 import { townCollidersNear } from "../town";
 import type { Collider } from "../colliders";
 import { interiorFor, slotOf } from "../interiors";
+import { DEALERSHIP_COLLIDERS } from "../dealership";
 
 export const WEAPON_IDS = ["fists", "bat", "knife", "pistol", "smg", "shotgun", "rifle", "launcher"] as const;
 export type WeaponId = (typeof WEAPON_IDS)[number];
@@ -144,17 +145,24 @@ export function rayWall(ox: number, oz: number, dx: number, dz: number, maxT: nu
   return best;
 }
 
-/** t along (dx, dz) of the first wall a knocked-down body meets: town colliders, or inside an interior (its slot far
- *  off the map) that room's walls and furniture; maxT if none. */
-export function bodyRoom(ox: number, oz: number, dx: number, dz: number, maxT: number): number {
-  const i = slotOf(ox, oz);
-  if (i < 0) return rayWall(ox, oz, dx, dz, maxT);
-  let best = maxT;
-  for (const c of interiorFor(i).solids) {
+function rayList(list: readonly Collider[], ox: number, oz: number, dx: number, dz: number, best: number): number {
+  for (const c of list) {
     const t = c.kind === "box" ? rayBox(ox, oz, dx, dz, c) : rayCircle(ox, oz, dx, dz, c.x, c.z, c.r);
     if (t >= 0 && t < best) best = t;
   }
   return best;
+}
+
+/** t along (dx, dz) of the first wall a knocked-down body meets: town colliders and the dealership's walls, or inside
+ *  an interior (its slot far off the map) that room's walls and furniture and its outer edge (the front door is a gap);
+ *  maxT if none. */
+export function bodyRoom(ox: number, oz: number, dx: number, dz: number, maxT: number): number {
+  const i = slotOf(ox, oz);
+  if (i < 0) return rayList(DEALERSHIP_COLLIDERS, ox, oz, dx, dz, rayWall(ox, oz, dx, dz, maxT));
+  const it = interiorFor(i), b = it.bounds;
+  const tx = dx > 1e-9 ? (b.maxX - ox) / dx : dx < -1e-9 ? (b.minX - ox) / dx : maxT;
+  const tz = dz > 1e-9 ? (b.maxZ - oz) / dz : dz < -1e-9 ? (b.minZ - oz) / dz : maxT;
+  return rayList(it.solids, ox, oz, dx, dz, Math.max(0, Math.min(maxT, tx, tz)));
 }
 
 /** A body lying along its push reaches about this far past its middle (head first). */
