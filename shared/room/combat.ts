@@ -358,6 +358,7 @@ export class CombatModule implements RoomModule {
     this.api.mod<EconomyModule>("economy")?.wasted?.(p.id, why);
     this.api.mod<WantedModule>("wanted")?.clear(p.id);
     Object.assign(f, { hp: MAX_HP, armour: 0, downedUntil: 0, reviving: null });
+    if (p.inCar) this.api.mod<CarsModule>("cars")?.leaveCar(p); // out of the car first, or the hospital is where the car is (GitHub #29)
     p.x = best.x;
     p.z = best.z;
     p.lastMoveAt = now;

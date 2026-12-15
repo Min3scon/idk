@@ -135,7 +135,7 @@ export class LobbyModule implements RoomModule {
     const rv = this.rv;
     if (this.phase !== "playing" || p.inCar || p.seat || p.challenge || p.carriedBy || p.carrying) return;
     if (goIn) {
-      if (p.aboard || p.realm || rv.wreck || doorAction(rv, p.x, p.z) !== "enter") return;
+      if (p.aboard || p.realm || rv.wreck || this.cars.down(p, this.api.now()) || doorAction(rv, p.x, p.z) !== "enter") return;
       return this.board(p, RV_IN);
     }
     if (!p.aboard || cabinAction(p.aboard.x, p.aboard.z) !== "exit") return;

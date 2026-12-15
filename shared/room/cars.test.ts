@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import { Room } from "../room";
 import type { ClientMsg, Look, ServerMsg } from "../protocol";
 import { CAR_CAP } from "../cars";
-import type { RoomModule } from "./module";
+import type { Player, RoomModule } from "./module";
 import { ALARM_MS, BURN_MS, KEEP_MS, WRECK_MS, type CarsModule } from "./cars";
-import { CAR_HP } from "../combat/weapons";
+import { CAR_HP, DOWNED_MS } from "../combat/weapons";
+import { PLACES } from "../town";
+import type { CombatModule } from "./combat";
 
 const look: Look = { color: "#5ad1ff", hat: "cap", outfit: "tee", accessory: "none" };
 const join = (name: string, key: string): Extract<ClientMsg, { t: "join" }> => ({ t: "join", room: "CARS", name, look, level: 1, key });
@@ -18,7 +20,7 @@ function setup() {
   const crimes: { kind: string; by: string }[] = [];
   const rig: { roll: number | null } = { roll: null };
   let seed = 1;
-  const wanted = { name: "wanted", crime: (c: { kind: string; by: string }) => crimes.push(c), alarm: (c: { kind: string; by: string }) => crimes.push(c) } as RoomModule & { crime(c: unknown): void };
+  const wanted = { name: "wanted", crime: (c: { kind: string; by: string }) => crimes.push(c), alarm: (c: { kind: string; by: string }) => crimes.push(c), clear: () => {} } as RoomModule & { crime(c: unknown): void };
   const room = new Room({ code: "CARS", now: () => t, rng: () => rig.roll ?? ((seed = (seed * 16807) % 2147483647) / 2147483647), send: (to, msg) => sent.push({ to, msg }), modules: [wanted] });
   const players = (room as unknown as { players: Map<string, { x: number; z: number; inCar: string | null }> }).players;
   const a = room.join("s1", join("Ann", "ka"))!;
@@ -381,4 +383,31 @@ test("Z24: the flip speed is capped by the driver's closing speed: nosing a park
   s.advance(1000);
   s.room.handle(s.a, { t: "car_crash", kj: wallHit(1200, 18), side: 2, v: 18 });
   assert.ok(s.cars()[0].flip, "18 m/s into its flank rolls it");
+});
+
+test("GitHub #29: a downed player can't get into or steal a car, and wasted takes them out of one to the hospital", () => {
+  const s = setup();
+  s.promote();
+  const [car] = s.cars();
+  s.room.handle(s.a, { t: "car_exit" });
+  const combat = s.mod<CombatModule>("combat"), ann = s.players.get(s.a)! as unknown as Player;
+  combat.damage(ann, 999, null, "fists");
+  assert.ok(combat.isDowned(s.a), "Ann is down");
+  s.room.handle(s.a, { t: "car_enter", car: car.id });
+  assert.equal(s.players.get(s.a)!.inCar, null, "no getting in while down");
+  s.promote({ local: 9, x: ann.x + 2, z: ann.z + 4 });
+  assert.equal(s.players.get(s.a)!.inCar, null, "no stealing a traffic car while down");
+  assert.equal(s.cars().length, 1);
+  // Already at the wheel when it happened (an older build let you in): the timer runs out, they wake at the hospital on foot.
+  const c = s.mod<CarsModule>("cars").get(car.id)!;
+  c.driver = s.a;
+  s.players.get(s.a)!.inCar = car.id;
+  s.advance(DOWNED_MS + 1000);
+  const w = s.of("wasted").pop()!;
+  assert.equal(w.id, s.a);
+  assert.equal(s.players.get(s.a)!.inCar, null, "out of the car");
+  assert.equal(s.cars()[0].driver, null, "the seat is empty on every screen");
+  assert.ok(PLACES.some((p) => p.kind === "hospital" && p.door.x === w.x && p.door.z === w.z), "at a hospital door");
+  assert.deepEqual([ann.x, ann.z], [w.x, w.z], "and really there, not beside the car");
+  assert.ok(s.of("player").some((m) => m.player.id === s.a && m.player.inCar === null), "everyone is told they're on foot");
 });
