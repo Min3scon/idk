@@ -68,7 +68,7 @@ type Parts = BufferGeometry[];
 type Col = number | Color;
 interface Wheel { x: number; z: number; r: number; w: number; front: boolean }
 interface Seat { x: number; y: number; z: number }
-const _m = new Matrix4(), _q = new Quaternion(), _s = new Vector3(), _p = new Vector3(), _c = new Color(), _e = new Euler();
+const _m = new Matrix4(), _q = new Quaternion(), _s = new Vector3(), _p = new Vector3(), _c = new Color(), _e = new Euler(), _q2 = new Quaternion(), UP = new Vector3(0, 1, 0);
 
 // paint roles: build() uses these instead of real colours so one cached geometry serves every paint job
 const PAINT = new Color(), DARK = new Color(), LIGHT = new Color();
@@ -696,7 +696,7 @@ function bake(model: CarModel, q: Quality): Baked {
   const puffParts: Parts = [];
   for (const [col2, x, y, z, s] of [[0xd8d4e0, 0.1, 0.3, 0, 0.32], [0xbcb8c6, -0.2, 0.7, -0.1, 0.42], [0xe6e2ee, 0.18, 1.1, 0.05, 0.48], [0xa8a4b2, -0.05, 1.6, 0, 0.58]]) add(puffParts, g.sph, col2, x, y, z, 0, 0, 0, s);
   const flameParts: Parts = [];
-  for (const [col2, x, y, z, s] of [[0x4a4552, 0.1, 0.3, 0, 0.36], [0x3a3642, -0.2, 0.75, -0.1, 0.5], [0x55505e, 0.18, 1.2, 0.05, 0.58], [0x2e2a34, -0.05, 1.75, 0, 0.7]]) add(flameParts, g.sph, col2, x, y, z, 0, 0, 0, s);
+  for (const [col2, x, y, z, s] of [[0xb0acb8, 0.1, 0.3, 0, 0.36], [0xa09ca8, -0.2, 0.75, -0.1, 0.5], [0xbab6c2, 0.18, 1.2, 0.05, 0.58], [0x908c98, -0.05, 1.75, 0, 0.7]]) add(flameParts, g.sph, col2, x, y, z, 0, 0, 0, s);
   for (const [col2, x, z, s, h] of [[0xff6b00, 0, 0, 0.36, 0.9], [GOLD, 0.16, 0.1, 0.2, 0.55], [0xff3b3b, -0.18, -0.06, 0.22, 0.6]]) add(flameParts, g.cone, col2, x, h / 2, z, 0, 0, 0, s, h, s);
 
   let plate: BufferGeometry | null = null;
@@ -847,10 +847,10 @@ export function createCarMesh(model: CarModel, color: string, quality: Quality =
       zones(x, z);
       const low = y < B.y0 + 0.42 * H ? 1 : 0, wob = Math.sin(x * 7.3 + y * 5.1), wz = Math.sin(z * 6.1 + y * 4.7);
       let ox = 0, oy = 0, oz = 0;
-      if (f > 0 && zw[0] > 0) { const q = f * zw[0] * zw[0]; oz -= q * (0.5 + 0.12 * wob); oy -= q * (0.12 - 0.07 * wob); ox += q * 0.12; oy -= low * hangF * 0.28 * zw[0]; } // bonnet folds, bumper hangs
-      if (r > 0 && zw[1] > 0) { const q = r * zw[1] * zw[1]; oz += q * (0.45 + 0.12 * wob); oy -= q * (0.1 - 0.06 * wob); ox -= q * 0.1; oy -= low * hangR * 0.28 * zw[1]; }
-      if (px > 0 && zw[2] > 0) { const q = px * zw[2]; ox -= q * (0.32 + 0.08 * wz); oy += q * 0.05 * wz; }
-      if (nx > 0 && zw[3] > 0) { const q = nx * zw[3]; ox += q * (0.32 + 0.08 * wz); oy += q * 0.05 * wz; }
+      if (f > 0 && zw[0] > 0) { const q = f * zw[0] * zw[0]; oz -= q * (0.72 + 0.2 * wob); oy -= q * (0.18 - 0.1 * wob); ox += q * 0.16; oy -= low * hangF * 0.28 * zw[0]; } // bonnet folds, bumper hangs
+      if (r > 0 && zw[1] > 0) { const q = r * zw[1] * zw[1]; oz += q * (0.62 + 0.18 * wob); oy -= q * (0.15 - 0.09 * wob); ox -= q * 0.14; oy -= low * hangR * 0.28 * zw[1]; }
+      if (px > 0 && zw[2] > 0) { const q = px * zw[2]; ox -= q * (0.45 + 0.12 * wz); oy += q * 0.08 * wz; }
+      if (nx > 0 && zw[3] > 0) { const q = nx * zw[3]; ox += q * (0.45 + 0.12 * wz); oy += q * 0.08 * wz; }
       dst[v * 3] = x + ox; dst[v * 3 + 1] = Math.max(Math.min(y, 0.03), y + oy); dst[v * 3 + 2] = z + oz;
     }
   };
@@ -867,7 +867,7 @@ export function createCarMesh(model: CarModel, color: string, quality: Quality =
       const x = basePos[i * 3], z = basePos[i * 3 + 2];
       zones(x, z);
       const sc = Math.max(dents[0] * zw[0], dents[1] * zw[1], dents[2] * zw[2], dents[3] * zw[3]);
-      if (sc > 0) { const m = 1 - 0.55 * sc * (0.6 + 0.4 * Math.sin(x * 13 + z * 11 + basePos[i * 3 + 1] * 9)); a[i * 3] *= m; a[i * 3 + 1] *= m; a[i * 3 + 2] *= m; }
+      if (sc > 0) { const m = 1 - 0.65 * sc * (0.6 + 0.4 * Math.sin(x * 13 + z * 11 + basePos[i * 3 + 1] * 9)); a[i * 3] *= m; a[i * 3 + 1] *= m; a[i * 3 + 2] *= m; }
     }
     if (!glassGeo) for (const i of broken) { const w = k.windows[i]; for (let v = w.start; v < w.start + w.count; v++) HOLE_C.toArray(a, v * 3); }
     bodyCol.needsUpdate = true;
@@ -942,7 +942,7 @@ export function createCarMesh(model: CarModel, color: string, quality: Quality =
 
   // --- smoke + fire (shared geometry and materials, swapped by damage stage: grey, thick and dark, dark with flames)
   smokeMat ??= new MeshBasicMaterial({ vertexColors: true });
-  darkSmokeMat ??= new MeshBasicMaterial({ vertexColors: true, color: 0x58525e });
+  darkSmokeMat ??= new MeshBasicMaterial({ vertexColors: true, color: 0xa29cab });
   const smoke = new Mesh(k.puffs, smokeMat);
   smoke.position.copy(k.engine);
   smoke.visible = false;
@@ -950,7 +950,9 @@ export function createCarMesh(model: CarModel, color: string, quality: Quality =
   let smokeK = 1;
   smoke.onBeforeRender = () => {
     const t = performance.now() / 1000, s = smokeK * (1 + 0.1 * Math.sin(t * 7));
-    smoke.rotation.y = t * 1.3;
+    // always rises, even from a car on its side or roof (Z24): undo the car's own turn, then the slow swirl
+    bodyRoll.getWorldQuaternion(_q).invert();
+    smoke.quaternion.copy(_q).multiply(_q2.setFromAxisAngle(UP, t * 1.3));
     smoke.scale.set(s, smokeK * (1 + 0.15 * Math.sin(t * 5.3)), s);
   };
 
@@ -1003,7 +1005,7 @@ export function createCarMesh(model: CarModel, color: string, quality: Quality =
       smoke.visible = d >= 0.5;
       smoke.geometry = d >= 0.9 ? k.smoke : k.puffs;
       smoke.material = d >= 0.75 && d < 0.9 ? darkSmokeMat! : smokeMat!;
-      smokeK = d >= 0.75 ? 1.4 : 1;
+      smokeK = d >= 0.75 ? 1.25 : 1;
     },
     setDents(nd) {
       let same = true;
