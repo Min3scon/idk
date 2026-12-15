@@ -1,0 +1,30 @@
+# Forces a Render redeploy (which restarts the game server) on every push to main, so the live
+# servers always run the latest code even if Render's own auto-deploy is off.
+# One-time setup: in Render, open the lucky-lobby service > Settings > Deploy Hook, copy the URL,
+# then add it as a repo secret named RENDER_DEPLOY_HOOK_URL
+# (Settings > Secrets and variables > Actions > Secrets). Without the secret this job does nothing.
+name: Redeploy server on Render
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: render-deploy
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Render deploy hook
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$HOOK" ]; then
+            echo "::warning::RENDER_DEPLOY_HOOK_URL is not set, so Render was not redeployed."
+            exit 0
+          fi
+          curl -fsS -X POST "$HOOK" > /dev/null
+          echo "Render redeploy triggered."

@@ -3,6 +3,8 @@ services:
     name: lucky-lobby
     runtime: node
     plan: free
+    autoDeploy: true # redeploy (and restart) on every push to main
+    branch: main
     buildCommand: npm ci && npm run build
     startCommand: npx tsx server/index.ts
     envVars:
