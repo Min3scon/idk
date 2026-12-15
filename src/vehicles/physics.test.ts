@@ -268,3 +268,18 @@ test("a car T-boning me from the side shoves me sideways", () => {
   assert.ok(sim.x > 0.3, `pushed along +X (x ${sim.x.toFixed(2)})`);
   assert.ok(sim.damage > 0, "and hurt");
 });
+
+test("Z24: the sim says where a hit landed: a wall dead ahead is the nose, a car T-boning the -X flank is that flank", async () => {
+  const { hitSide } = await import("../../shared/crash");
+  const spec = carSpec("sedan")!, wall: Collider[] = [{ kind: "box", minX: -20, maxX: 20, minZ: 30, maxZ: 30.5 }];
+  const sim = createCarSim(spec);
+  let side = -1, best = 0;
+  for (let t = 0; t < 12; t += DT) { sim.step(DT, GAS, () => wall); if (sim.impact > best) { best = sim.impact; side = hitSide(sim.ry, sim.hitX, sim.hitZ, spec.length, spec.width); } }
+  assert.equal(side, 0, "nose");
+  const t2 = createCarSim(spec);
+  t2.reset(0, 0, 0, 0);
+  const other = body("pickup", -2.2, 0, Math.PI / 2, 14, 0);
+  side = -1; best = 0;
+  for (let t = 0; t < 0.3; t += DT) { t2.step(DT, { throttle: 0, steer: 0, brake: false }, open, [other], 1); if (t2.impact > best) { best = t2.impact; side = hitSide(t2.ry, t2.hitX, t2.hitZ, spec.length, spec.width); } }
+  assert.equal(side, 3, "hit from -X: the -X flank");
+});

@@ -44,8 +44,14 @@ export interface CarMesh {
   windowCount: number;
   /** `true`/`false` = headlights (old API). Siren flashes on its own while on. */
   setLights(on: boolean | CarLightState): void;
-  /** 0..1: panels tilt off from ~0.12, smoke from 0.4, fire from 0.85, paint chars towards 1. */
+  /** 0..1 (1 - hp share): panels tilt off from ~0.12, paint chars from 0.45, smoke from 0.5, thick dark smoke from 0.75,
+   *  a little fire from 0.9. */
   setDamage(d: number): void;
+  /** Z24 crash dents 0..1 per side [nose, tail, +X flank, -X flank] (shared/crash.ts); null = none. That end squashes in,
+   *  sags and wrinkles, its paint scuffs; a caved nose kills the headlights, a hanging bumper sags; a caved flank springs its door. */
+  setDents(d: readonly number[] | null | undefined): void;
+  /** Body height (m) from the ground line, for flips (pivot about the middle). */
+  height: number;
   setWindowBroken(i: number, broken?: boolean): void;
   /** Roll every wheel: speed m/s at the tyre (CarSim.wheelSpeed) over dt seconds. Syncs the wheels. */
   setWheelSpin(speed: number, dt: number): void;
@@ -639,7 +645,7 @@ function build(model: CarModel, g: Geos): Raw {
   return r;
 }
 
-interface Range { start: number; count: number; cx: number; cy: number; cz: number; hx: number }
+interface Range { start: number; count: number; cx: number; cy: number; cz: number; hx: number; y0: number; y1: number; z0: number; z1: number }
 interface Door { start: number; count: number; x: number; z: number }
 interface Baked {
   body: BufferGeometry; roles: Uint8Array; panels: Range[]; windows: Range[];
@@ -648,7 +654,11 @@ interface Baked {
   lamps: BufferGeometry; lampCh: Uint8Array; glow: BufferGeometry; glowCh: Uint8Array;
   puffs: BufferGeometry; smoke: BufferGeometry; engine: Vector3;
   plate: BufferGeometry | null; wheels: Wheel[]; seats: Seat[];
+  /** Body bounds in car space (crumple zones). */
+  box: Box;
 }
+interface Box { x0: number; x1: number; y0: number; y1: number; z0: number; z1: number }
+const boxOf = (g: BufferGeometry): Box => { const r = span(g.getAttribute("position").array, 0, g.getAttribute("position").count); return { x0: r.cx - r.hx, x1: r.cx + r.hx, y0: r.y0, y1: r.y1, z0: r.z0, z1: r.z1 }; };
 const baked = new Map<string, Baked>();
 
 /** Per-part values expanded to one per vertex (parts are merged in order). */
@@ -685,7 +695,8 @@ function bake(model: CarModel, q: Quality): Baked {
   // smoke: puffs first, then flames, so the puff-only version is a prefix
   const puffParts: Parts = [];
   for (const [col2, x, y, z, s] of [[0xd8d4e0, 0.1, 0.3, 0, 0.32], [0xbcb8c6, -0.2, 0.7, -0.1, 0.42], [0xe6e2ee, 0.18, 1.1, 0.05, 0.48], [0xa8a4b2, -0.05, 1.6, 0, 0.58]]) add(puffParts, g.sph, col2, x, y, z, 0, 0, 0, s);
-  const flameParts: Parts = [...puffParts];
+  const flameParts: Parts = [];
+  for (const [col2, x, y, z, s] of [[0x4a4552, 0.1, 0.3, 0, 0.36], [0x3a3642, -0.2, 0.75, -0.1, 0.5], [0x55505e, 0.18, 1.2, 0.05, 0.58], [0x2e2a34, -0.05, 1.75, 0, 0.7]]) add(flameParts, g.sph, col2, x, y, z, 0, 0, 0, s);
   for (const [col2, x, z, s, h] of [[0xff6b00, 0, 0, 0.36, 0.9], [GOLD, 0.16, 0.1, 0.2, 0.55], [0xff3b3b, -0.18, -0.06, 0.22, 0.6]]) add(flameParts, g.cone, col2, x, h / 2, z, 0, 0, 0, s, h, s);
 
   let plate: BufferGeometry | null = null;
@@ -703,7 +714,7 @@ function bake(model: CarModel, q: Quality): Baked {
     lamps: mergeGeometries(r.lamps), lampCh: perVertex(r.lamps, r.lampCh),
     glow: mergeGeometries(r.glow), glowCh: perVertex(r.glow, r.glowCh),
     puffs: mergeGeometries(puffParts), smoke: mergeGeometries(flameParts), engine: new Vector3(0, ey, ez),
-    plate, wheels: r.wheels, seats: r.seats, glass: null, glassMat: null, doors: [], wheelGeo: null,
+    plate, wheels: r.wheels, seats: r.seats, glass: null, glassMat: null, doors: [], wheelGeo: null, box: boxOf(body),
   };
   baked.set(key, out);
   return out;
@@ -717,7 +728,7 @@ function span(pos: ArrayLike<number>, start: number, count: number): Range {
     y0 = Math.min(y0, pos[v * 3 + 1]); y1 = Math.max(y1, pos[v * 3 + 1]);
     z0 = Math.min(z0, pos[v * 3 + 2]); z1 = Math.max(z1, pos[v * 3 + 2]);
   }
-  return { start, count, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, cz: (z0 + z1) / 2, hx: (x1 - x0) / 2 };
+  return { start, count, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, cz: (z0 + z1) / 2, hx: (x1 - x0) / 2, y0, y1, z0, z1 };
 }
 
 const glbName = (m: CarModel) => `car/${m}` as ModelName;
@@ -775,13 +786,14 @@ function bakeGlb(model: CarModel, q: Quality, scene: Object3D): Baked {
   const seats = ["seat_driver", ...pro.seats.map((_, i) => `seat_${i}`).slice(1)].map((nm) => scene.getObjectByName(nm)!.position).map(({ x, y, z }) => ({ x, y, z }));
   const out: Baked = {
     ...pro, body, roles, panels: [], windows, glass, glassMat: winMs.length ? (winMs[0].material as Material) : null, doors,
-    lamps: mergeGeometries(lampParts), lampCh: perVertex(lampParts, lampMs.map((m) => LIGHT_CH[m.name])), wheels, seats, wheelGeo,
+    lamps: mergeGeometries(lampParts), lampCh: perVertex(lampParts, lampMs.map((m) => LIGHT_CH[m.name])), wheels, seats, wheelGeo, box: boxOf(body),
   };
   baked.set(key, out);
   return out;
 }
 
-let lampMat: MeshBasicMaterial | null = null, glowMat: MeshBasicMaterial | null = null, smokeMat: MeshBasicMaterial | null = null;
+let lampMat: MeshBasicMaterial | null = null, glowMat: MeshBasicMaterial | null = null, smokeMat: MeshBasicMaterial | null = null, darkSmokeMat: MeshBasicMaterial | null = null;
+const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const SOOT = new Color(0x2a2430).convertSRGBToLinear(), HOLE_C = new Color(HOLE).convertSRGBToLinear();
 const VANITY = ["LUCKY 7", "BIG WIN", "ALL IN", "NO BRAKES", "GO BRRR", "HONK 2X", "LOL OK", "BRB"];
 
@@ -816,6 +828,32 @@ export function createCarMesh(model: CarModel, color: string, quality: Quality =
   for (const rc of roleCol) rc.convertSRGBToLinear();
   const broken = new Set<number>();
   let damage = 0;
+  // --- Z24 crumple zones: dents [nose, tail, +X, -X] squash that end in (body, glass, lamps and plate alike) and scuff its paint
+  const dents = [0, 0, 0, 0], B = k.box, L = Math.max(1, B.z1 - B.z0), W = Math.max(0.5, B.x1 - B.x0), H = Math.max(0.5, B.y1 - B.y0);
+  const zoneL = Math.min(1.4, L * 0.3), zoneW = W * 0.38, zc = (B.z0 + B.z1) / 2;
+  let dented = false;
+  /** How deep in each crumple zone a point is (into zw). */
+  const zw = [0, 0, 0, 0];
+  const zones = (x: number, z: number) => {
+    const bell = 0.35 + 0.65 * clamp01(1 - ((2 * (z - zc)) / L) ** 2); // a flank caves most in the middle
+    zw[0] = clamp01((z - (B.z1 - zoneL)) / zoneL); zw[1] = clamp01((B.z0 + zoneL - z) / zoneL);
+    zw[2] = clamp01((x - (B.x1 - zoneW)) / zoneW) * bell; zw[3] = clamp01((B.x0 + zoneW - x) / zoneW) * bell;
+  };
+  /** Crumple points src[start .. start + count) into dst (may be the same array). */
+  const crumple = (dst: Float32Array, src: ArrayLike<number>, start: number, count: number) => {
+    const [f, r, px, nx] = dents, hangF = clamp01((f - 0.45) / 0.35), hangR = clamp01((r - 0.45) / 0.35);
+    for (let v = start; v < start + count; v++) {
+      const x = src[v * 3], y = src[v * 3 + 1], z = src[v * 3 + 2];
+      zones(x, z);
+      const low = y < B.y0 + 0.42 * H ? 1 : 0, wob = Math.sin(x * 7.3 + y * 5.1), wz = Math.sin(z * 6.1 + y * 4.7);
+      let ox = 0, oy = 0, oz = 0;
+      if (f > 0 && zw[0] > 0) { const q = f * zw[0] * zw[0]; oz -= q * (0.5 + 0.12 * wob); oy -= q * (0.12 - 0.07 * wob); ox += q * 0.12; oy -= low * hangF * 0.28 * zw[0]; } // bonnet folds, bumper hangs
+      if (r > 0 && zw[1] > 0) { const q = r * zw[1] * zw[1]; oz += q * (0.45 + 0.12 * wob); oy -= q * (0.1 - 0.06 * wob); ox -= q * 0.1; oy -= low * hangR * 0.28 * zw[1]; }
+      if (px > 0 && zw[2] > 0) { const q = px * zw[2]; ox -= q * (0.32 + 0.08 * wz); oy += q * 0.05 * wz; }
+      if (nx > 0 && zw[3] > 0) { const q = nx * zw[3]; ox += q * (0.32 + 0.08 * wz); oy += q * 0.05 * wz; }
+      dst[v * 3] = x + ox; dst[v * 3 + 1] = Math.max(Math.min(y, 0.03), y + oy); dst[v * 3 + 2] = z + oz;
+    }
+  };
   const paintBody = () => {
     const a = bodyCol.array as Float32Array, soot = Math.min(1, Math.max(0, damage - 0.45) * 1.5);
     a.set(baseCol);
@@ -825,11 +863,30 @@ export function createCarMesh(model: CarModel, color: string, quality: Quality =
       const rc = roleCol[role - 1];
       a[i * 3] = rc.r + (SOOT.r - rc.r) * soot; a[i * 3 + 1] = rc.g + (SOOT.g - rc.g) * soot; a[i * 3 + 2] = rc.b + (SOOT.b - rc.b) * soot;
     }
+    if (dented) for (let i = 0; i < k.roles.length; i++) { // scuffed, patchy darker paint where it was hit
+      const x = basePos[i * 3], z = basePos[i * 3 + 2];
+      zones(x, z);
+      const sc = Math.max(dents[0] * zw[0], dents[1] * zw[1], dents[2] * zw[2], dents[3] * zw[3]);
+      if (sc > 0) { const m = 1 - 0.55 * sc * (0.6 + 0.4 * Math.sin(x * 13 + z * 11 + basePos[i * 3 + 1] * 9)); a[i * 3] *= m; a[i * 3 + 1] *= m; a[i * 3 + 2] *= m; }
+    }
     if (!glassGeo) for (const i of broken) { const w = k.windows[i]; for (let v = w.start; v < w.start + w.count; v++) HOLE_C.toArray(a, v * 3); }
     bodyCol.needsUpdate = true;
   };
-  const dent = () => {
+  const doorAng = k.doors.map(() => 0), doorRest = k.doors.map(() => 0);
+  /** Door i's vertices (and normals) swung about its hinge by doorAng[i], from the base shape into p. */
+  const swing = (i: number, p: Float32Array) => {
+    const d = k.doors[i], t = i === 0 ? -doorAng[i] : doorAng[i], c = Math.cos(t), sn = Math.sin(t), nn = bodyNor.array as Float32Array;
+    for (let v = d.start; v < d.start + d.count; v++) {
+      const x = basePos[v * 3] - d.x, z = basePos[v * 3 + 2] - d.z, nx = baseNor[v * 3], nz = baseNor[v * 3 + 2];
+      p[v * 3] = d.x + x * c + z * sn; p[v * 3 + 1] = basePos[v * 3 + 1]; p[v * 3 + 2] = d.z - x * sn + z * c;
+      nn[v * 3] = nx * c + nz * sn; nn[v * 3 + 2] = -nx * sn + nz * c;
+    }
+    bodyNor.needsUpdate = true;
+  };
+  /** Rebuild the body's shape: base, loose panels (procedural cars), open doors (Blender cars), crumple zones. */
+  const shape = () => {
     const a = bodyPos.array as Float32Array;
+    a.set(basePos);
     k.panels.forEach((p, i) => {
       const amt = Math.min(1, Math.max(0, (damage - (0.12 + 0.18 * (i % 4))) / 0.25));
       const side = i % 2 ? 1 : -1, px = p.cx + side * p.hx;
@@ -842,7 +899,17 @@ export function createCarMesh(model: CarModel, color: string, quality: Quality =
         a[v * 3] = px + x1; a[v * 3 + 1] = p.cy + y1 * cx - dz * sx - drop; a[v * 3 + 2] = p.cz + y1 * sx + dz * cx;
       }
     });
+    for (let i = 0; i < k.doors.length; i++) if (doorAng[i]) swing(i, a);
+    if (dented) crumple(a, a, 0, a.length / 3);
     bodyPos.needsUpdate = true;
+  };
+  const shapeGlass = () => {
+    if (!glassGeo) return;
+    const at = glassGeo.getAttribute("position") as BufferAttribute, a = at.array as Float32Array;
+    a.set(k.glass!.getAttribute("position").array as Float32Array);
+    for (const i of broken) { const w = k.windows[i]; for (let v = w.start; v < w.start + w.count; v++) { a[v * 3] = w.cx; a[v * 3 + 1] = w.cy; a[v * 3 + 2] = w.cz; } } // a broken pane collapses (gone)
+    if (dented) crumple(a, a, 0, a.length / 3);
+    at.needsUpdate = true;
   };
   paintBody();
 
@@ -860,9 +927,9 @@ export function createCarMesh(model: CarModel, color: string, quality: Quality =
     attr.needsUpdate = true;
   };
   const relight = () => {
-    const { head, brake, reverse, siren } = lit, on = phase ? 1 : 0.12, off = phase ? 0.12 : 1;
-    tint(lamps, k.lamps, k.lampCh, [head ? 1 : 0.5, head ? 1 : 0.45, brake ? 1 : head ? 0.7 : 0.4, reverse ? 1 : 0.35, siren ? on : 0.35, siren ? off : 0.35]);
-    const glv = [0, head ? 1 : 0, brake ? 1 : head ? 0.3 : 0, reverse ? 1 : 0, siren ? on : 0, siren ? off : 0];
+    const { head, brake, reverse, siren } = lit, on = phase ? 1 : 0.12, off = phase ? 0.12 : 1, hd = dents[0] < 0.55, td = dents[1] < 0.55; // smashed lamps stay dark
+    tint(lamps, k.lamps, k.lampCh, [head ? 1 : 0.5, !hd ? 0.12 : head ? 1 : 0.45, !td ? 0.15 : brake ? 1 : head ? 0.7 : 0.4, reverse ? 1 : 0.35, siren ? on : 0.35, siren ? off : 0.35]);
+    const glv = [0, head && hd ? 1 : 0, !td ? 0 : brake ? 1 : head ? 0.3 : 0, reverse ? 1 : 0, siren ? on : 0, siren ? off : 0];
     glowMesh.visible = glv.some((v) => v > 0);
     tint(glowMesh, k.glow, k.glowCh, glv);
   };
@@ -873,15 +940,18 @@ export function createCarMesh(model: CarModel, color: string, quality: Quality =
     if (p !== phase) { phase = p; relight(); }
   };
 
-  // --- smoke + fire (shared geometry, swapped by damage stage)
-  const smoke = new Mesh(k.puffs, (smokeMat ??= new MeshBasicMaterial({ vertexColors: true })));
+  // --- smoke + fire (shared geometry and materials, swapped by damage stage: grey, thick and dark, dark with flames)
+  smokeMat ??= new MeshBasicMaterial({ vertexColors: true });
+  darkSmokeMat ??= new MeshBasicMaterial({ vertexColors: true, color: 0x58525e });
+  const smoke = new Mesh(k.puffs, smokeMat);
   smoke.position.copy(k.engine);
   smoke.visible = false;
   bodyRoll.add(smoke);
+  let smokeK = 1;
   smoke.onBeforeRender = () => {
-    const t = performance.now() / 1000, s = 1 + 0.1 * Math.sin(t * 7);
+    const t = performance.now() / 1000, s = smokeK * (1 + 0.1 * Math.sin(t * 7));
     smoke.rotation.y = t * 1.3;
-    smoke.scale.set(s, 1 + 0.15 * Math.sin(t * 5.3), s);
+    smoke.scale.set(s, smokeK * (1 + 0.15 * Math.sin(t * 5.3)), s);
   };
 
   // --- wheels
@@ -908,18 +978,18 @@ export function createCarMesh(model: CarModel, color: string, quality: Quality =
   syncWheels();
 
   // --- number plates (one canvas texture for front + back)
-  let plateTex: CanvasTexture | null = null, plateMat: MeshBasicMaterial | null = null, canvas: HTMLCanvasElement | null = null;
+  let plateTex: CanvasTexture | null = null, plateMat: MeshBasicMaterial | null = null, canvas: HTMLCanvasElement | null = null, plateGeo: BufferGeometry | null = null;
   if (k.plate && typeof document !== "undefined") {
     canvas = document.createElement("canvas");
     canvas.width = 128; canvas.height = 40;
     plateTex = new CanvasTexture(canvas);
     plateTex.colorSpace = SRGBColorSpace;
     plateMat = new MeshBasicMaterial({ map: plateTex, color: 0xdddddd });
-    bodyRoll.add(new Mesh(k.plate, plateMat));
+    bodyRoll.add(new Mesh((plateGeo = k.plate.clone()), plateMat));
   }
 
   const mesh: CarMesh = {
-    root, wheels, frontWheels, wheelRadius: k.wheels[0].r, bodyRoll, syncWheels, seats: k.seats, windowCount: k.windows.length, plate: "",
+    root, wheels, frontWheels, wheelRadius: k.wheels[0].r, bodyRoll, syncWheels, seats: k.seats, windowCount: k.windows.length, plate: "", height: B.y1,
     setLights(on) {
       const { head, brake, reverse, siren } = lit;
       Object.assign(lit, typeof on === "boolean" ? { head: on } : on);
@@ -929,20 +999,30 @@ export function createCarMesh(model: CarModel, color: string, quality: Quality =
       d = Math.min(1, Math.max(0, d));
       if (d === damage) return;
       damage = d;
-      dent(); paintBody();
-      smoke.visible = d >= 0.4;
-      smoke.geometry = d >= 0.85 ? k.smoke : k.puffs;
+      shape(); paintBody();
+      smoke.visible = d >= 0.5;
+      smoke.geometry = d >= 0.9 ? k.smoke : k.puffs;
+      smoke.material = d >= 0.75 && d < 0.9 ? darkSmokeMat! : smokeMat!;
+      smokeK = d >= 0.75 ? 1.4 : 1;
+    },
+    setDents(nd) {
+      let same = true;
+      for (let i = 0; i < 4; i++) { const v = clamp01(nd?.[i] ?? 0); if (v !== dents[i]) { dents[i] = v; same = false; } }
+      if (same) return;
+      dented = dents[0] + dents[1] + dents[2] + dents[3] > 0;
+      // a caved flank springs that side's door ajar
+      k.doors.forEach((d, i) => { doorRest[i] = dents[d.x > 0 ? 2 : 3] > 0.6 ? 0.35 : 0; doorAng[i] = Math.max(doorAng[i], doorRest[i]); if (!doorRest[i]) doorAng[i] = 0; });
+      shape(); shapeGlass(); paintBody(); relight();
+      const lp = lamps.geometry.getAttribute("position") as BufferAttribute;
+      crumple(lp.array as Float32Array, k.lamps.getAttribute("position").array, 0, lp.count);
+      lp.needsUpdate = true;
+      if (plateGeo) { const pp = plateGeo.getAttribute("position") as BufferAttribute; crumple(pp.array as Float32Array, k.plate!.getAttribute("position").array, 0, pp.count); pp.needsUpdate = true; }
     },
     setWindowBroken(i, isBroken = true) {
       if (i < 0 || i >= k.windows.length || broken.has(i) === isBroken) return;
       if (isBroken) broken.add(i); else broken.delete(i);
       if (!glassGeo) return paintBody();
-      // Blender glass: a broken pane collapses to its centre (gone), a fixed one comes back
-      const w = k.windows[i], a = glassGeo.getAttribute("position") as BufferAttribute, src = k.glass!.getAttribute("position").array as Float32Array;
-      for (let v = w.start; v < w.start + w.count; v++) {
-        if (isBroken) a.setXYZ(v, w.cx, w.cy, w.cz); else a.setXYZ(v, src[v * 3], src[v * 3 + 1], src[v * 3 + 2]);
-      }
-      a.needsUpdate = true;
+      shapeGlass(); // Blender glass: a broken pane collapses to its centre (gone), a fixed one comes back
     },
     setWheelSpin(speed, dt) {
       for (let i = 0; i < wheels.length; i++) wheels[i].rotation.x += (speed * dt) / k.wheels[i].r;
@@ -967,18 +1047,16 @@ export function createCarMesh(model: CarModel, color: string, quality: Quality =
     setDoor(i, angle) {
       const d = k.doors[i];
       if (!d) return;
-      const t = i === 0 ? -angle : angle, c = Math.cos(t), s = Math.sin(t), p = bodyPos.array as Float32Array, nn = bodyNor.array as Float32Array;
-      for (let v = d.start; v < d.start + d.count; v++) {
-        const x = basePos[v * 3] - d.x, z = basePos[v * 3 + 2] - d.z, nx = baseNor[v * 3], nz = baseNor[v * 3 + 2];
-        p[v * 3] = d.x + x * c + z * s; p[v * 3 + 2] = d.z - x * s + z * c;
-        nn[v * 3] = nx * c + nz * s; nn[v * 3 + 2] = -nx * s + nz * c;
-      }
-      bodyPos.needsUpdate = bodyNor.needsUpdate = true;
+      doorAng[i] = Math.max(angle, doorRest[i]); // a sprung door hangs ajar
+      const p = bodyPos.array as Float32Array;
+      swing(i, p);
+      if (dented) crumple(p, p, d.start, d.count);
+      bodyPos.needsUpdate = true;
     },
     dispose() {
       gone = true;
       bodyGeo.dispose(); lamps.geometry.dispose(); glowMesh.geometry.dispose(); inst.dispose(); glassGeo?.dispose();
-      plateTex?.dispose(); plateMat?.dispose();
+      plateTex?.dispose(); plateMat?.dispose(); plateGeo?.dispose();
     },
   };
   let gone = false;
@@ -987,7 +1065,7 @@ export function createCarMesh(model: CarModel, color: string, quality: Quality =
   if (!glb) loadCarModels().then(() => {
     if (gone) return;
     const up = createCarMesh(model, color, quality), setPlate = up.setPlate;
-    up.setPlate(mesh.plate); up.setLights({ ...lit }); up.setDamage(damage);
+    up.setPlate(mesh.plate); up.setLights({ ...lit }); up.setDamage(damage); up.setDents(dents);
     mesh.dispose();
     root.clear();
     root.add(...up.root.children);
