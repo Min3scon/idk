@@ -561,7 +561,9 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
             if (o.state.driver && !o.state.driver.startsWith("n:")) continue; // a player driving it reports their own
             const r = rams.get(o.state.id) ?? { kj: 0, side, best: 0 };
             if (Math.min(dv, h.speed) > r.best) { r.best = Math.min(dv, h.speed); r.side = side; }
-            r.kj += (0.5 * os.mass * dv * dv) / 1000;
+            // the same crash energy my car takes from this contact (equal and opposite): a T-boned cop caves in like my nose does
+            const mine = h.speed * 2 * (b.mass / (sim.spec.mass + b.mass));
+            r.kj += (0.5 * sim.spec.mass * mine * mine) / 1000;
             rams.set(o.state.id, r);
           }
           c.x = sim.x; c.z = sim.z; c.ry = sim.ry; c.speed = sim.speed;
