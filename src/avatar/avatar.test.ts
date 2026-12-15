@@ -95,4 +95,10 @@ test("#30: a ragdoll's middle slides no further than its reach along the push, e
   }
   assert.ok(most <= 0.8 + 1e-6, `walled: stopped at 0.8 m (${most})`);
   assert.ok(side < 0.05, `the root's turn doesn't swing the body round (${side})`);
+  a.root.position.x = 2; // lying (downed), crawling on into the wall
+  run(a, 0.2, 0, "crawl");
+  assert.ok(middle().x <= 0.8 + 1e-6, `crawling doesn't drag the body through (${middle().x})`);
+  a.getUp();
+  for (let i = 0; i < 60; i++) { run(a, 1 / 60, 0, "getting up"); side = Math.max(side, Math.abs(middle().z)); }
+  assert.ok(side < 0.05, `gets up straight back to the root, no swing round it (${side})`);
 });

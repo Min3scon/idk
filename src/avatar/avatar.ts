@@ -851,6 +851,14 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     rdAng0 = Math.atan2(Math.sin(rdAng), Math.cos(rdAng)); // shortest way back upright
     rdC0.copy(rdC);
   }
+  /** Pull the body back to its wall line (the root may have been shoved or crawled along the push); stop it there. */
+  function stopAtWall() {
+    const over = rdC.x * rdUx + rdC.z * rdUz + (root.position.x - rdOx) * rdGx + (root.position.z - rdOz) * rdGz - rdMax;
+    if (over <= 0) return;
+    rdC.x -= rdUx * over; rdC.z -= rdUz * over;
+    const vu = rdV.x * rdUx + rdV.z * rdUz;
+    if (vu > 0) { rdV.x -= rdUx * vu * 1.15; rdV.z -= rdUz * vu * 1.15; } // a little bounce back
+  }
   function updateRagdoll(dt: number) {
     rdT += dt;
     let yk = 1; // how much of the root's turn since the fall to undo (eases off while getting up)
@@ -858,12 +866,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     if (rd === 1) {
       rdV.y -= 18 * dt;
       rdC.addScaledVector(rdV, dt);
-      const over = rdC.x * rdUx + rdC.z * rdUz + (root.position.x - rdOx) * rdGx + (root.position.z - rdOz) * rdGz - rdMax;
-      if (over > 0) { // hit the wall: stop there with a little bounce back
-        rdC.x -= rdUx * over; rdC.z -= rdUz * over;
-        const vu = rdV.x * rdUx + rdV.z * rdUz;
-        if (vu > 0) { rdV.x -= rdUx * vu * 1.15; rdV.z -= rdUz * vu * 1.15; }
-      }
+      stopAtWall();
       rdAng += rdW * dt;
       const h = 0.36 + 0.39 * Math.abs(Math.cos(rdAng)); // centre height resting on the ground at this tilt
       if (rdC.y <= h) {
@@ -881,7 +884,8 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
           emote("💫");
         }
       }
-    } else if (rd === 3) {
+    } else if (rd === 2) stopAtWall(); // lying, while a downed player crawls
+    else if (rd === 3) {
       const u = Math.min(1, rdT / 0.8);
       yk = u < 0.3 ? 1 : 1 - (u - 0.3) / 0.7;
       if (u < 0.3) rdAng = rdAng0 + Math.sin(rdT * 34) * 0.06 * (u / 0.3); // wriggle
@@ -893,12 +897,12 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
       if (u >= 1) { rd = 0; flopper.position.set(0, 0, 0); flopper.rotation.set(0, 0, 0); sqVel -= 3; return; }
     }
     rdE += ((rd === 1 ? Math.min(1, 0.3 + rdV.length() * 0.25 + Math.abs(rdW) * 0.12) : 0) - rdE) * Math.min(1, dt * (rd === 1 ? 10 : 3));
-    flopper.quaternion.setFromAxisAngle(rdAxis, rdAng);
+    // Undo the root's turn since the fall: fully for where the body is (it slides straight back to the root when
+    // getting up), easing off for which way it faces (it ends up facing like the root).
+    const dy = rdYaw - root.rotation.y, d = Math.atan2(Math.sin(dy), Math.cos(dy));
+    flopper.quaternion.setFromAxisAngle(rdAxis, rdAng).premultiply(yawQ.setFromAxisAngle(UP, d * yk));
     tv.set(0, COM, 0).applyQuaternion(flopper.quaternion);
-    const dy = rdYaw - root.rotation.y;
-    yawQ.setFromAxisAngle(UP, Math.atan2(Math.sin(dy), Math.cos(dy)) * yk);
-    flopper.position.copy(rdC).sub(tv).applyQuaternion(yawQ);
-    flopper.quaternion.premultiply(yawQ);
+    flopper.position.copy(rdC).applyAxisAngle(UP, d).sub(tv);
     // limbs flail with energy, settle into a starfish, hand back to the pose while getting up
     const e = rdE, L = rd === 3 ? Math.max(0, 1 - rdT / 0.5) : 1;
     const tw = rd === 2 ? Math.pow(Math.max(0, Math.sin(t * 1.9)), 30) : 0;
@@ -1386,6 +1390,10 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     flinch(dir: number) { flinchDir = dir; flinchT = 0; sqVel -= 1.5; },
     ragdoll(imp: { x: number; y: number; z: number }, upAfter = 0, reach = Infinity) {
       if (rd === 0) rdYaw = root.rotation.y;
+      else if (rd === 3) { // hit while getting up: carry on from here in the root's current yaw
+        const d = rdYaw - root.rotation.y;
+        rdC.applyAxisAngle(UP, d); rdAxis.applyAxisAngle(UP, d); rdYaw = root.rotation.y;
+      }
       // world -> the tumble's frame (the root only ever yaws)
       const c = Math.cos(rdYaw), s = Math.sin(rdYaw);
       const lx = imp.x * c - imp.z * s, lz = imp.x * s + imp.z * c;
