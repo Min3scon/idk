@@ -5,7 +5,7 @@
 // What you own is the inventory (inventory.ts): the weapon in your selected hotbar slot is the one in your hands,
 // its magazine lives in the item (data.mag) and its reserve is the ammo items you carry.
 
-import type { ClientMsg, RoomState } from "../protocol";
+import type { CarState, ClientMsg, RoomState } from "../protocol";
 import { PLACES } from "../town";
 import {
   DOWNED_MS, HEAD_Y, MAX_ARMOUR, MAX_HP, REVIVE_HP, REVIVE_MS, REVIVE_RANGE, CAR_R, WEAPON,
@@ -33,13 +33,19 @@ export type CombatClientMsg =
   /** Start reviving a downed crewmate in reach (hold E); no target = let go. */
   | { t: "revive"; target?: string }
   /** ?debug=1 on the host only, until gun shops (ticket 14): any item (n of it) or armour. */
-  | { t: "debug_give"; item: ItemId | "armour"; n?: number };
+  | { t: "debug_give"; item: ItemId | "armour"; n?: number }
+  /** Driving a tank: where the turret points (world yaw, rad), a few times a second while it turns. */
+  | { t: "tank_aim"; yaw: number }
+  /** Driving a tank: fire the main gun along the turret (world yaw). */
+  | { t: "tank_fire"; yaw: number };
 
 export type CombatServerMsg =
   /** A shot / swing for tracers and sounds on every screen: from o to e (impact or max range). */
   | { t: "shot"; by: string; weapon: WeaponId; ox: number; oy: number; oz: number; ex: number; ey: number; ez: number; hit: boolean }
   /** A player (or car) took damage. downedUntil > 0: the player is down until then. (dx, dz) = hit direction. */
   | { t: "hurt"; kind: "player" | "car"; id: string; by: string; weapon: WeaponId; hp: number; armour: number; part: HitPart; dx: number; dz: number; downedUntil: number; blast?: boolean }
+  /** A tank's turret (world yaw) for every screen; fire = the main gun just went off (flash, recoil, a shell to x, z). */
+  | { t: "tank"; car: string; yaw: number; fire?: { x: number; z: number; ms: number } }
   /** Firework launcher impact. */
   | { t: "boom"; by: string; x: number; y: number; z: number; r: number }
   | { t: "revived"; id: string; by: string; hp: number }
@@ -61,7 +67,11 @@ const ORIGIN_SLACK = 3;
 /** Target drift between the shooter's screen and the host (interpolation delay, walking). */
 const HIT_SLACK = 2.2;
 const HOSPITALS = PLACES.filter((p) => p.kind === "hospital").map((p) => p.door);
-const MSGS = new Set<string>(["shoot", "reload", "revive", "debug_give"]);
+const MSGS = new Set<string>(["shoot", "reload", "revive", "debug_give", "tank_aim", "tank_fire"]);
+/** The tank's main gun: reload, range (m), shell speed (m/s), blast radius (m) and damage. */
+export const TANK_GUN = { reloadMs: 1600, range: 110, speed: 85, blast: 7.5, damage: 150 };
+/** Turret pivot and barrel tip in the tank's own space (shared with src/vehicles/models.ts). */
+export const TANK_TURRET = { z: -0.4, y: 1.75, muzzle: 4.2 };
 
 /** guns: fire-rate clocks and reloads per weapon kind (the rounds themselves live in the inventory). */
 interface Fighter { hp: number; armour: number; held: WeaponId; item?: ItemId | null; guns: Partial<Record<WeaponId, Gun>>; downedUntil: number; reviving: string | null; reviveStart: number; /** What knocked them down (said on WASTED). */ why?: string }
@@ -77,6 +87,9 @@ export class CombatModule implements RoomModule {
   name = "combat";
   private api!: RoomApi;
   private f = new Map<string, Fighter>();
+  /** Tank shells in flight, and when each driver's gun is loaded again. */
+  private shells: { by: string; x: number; z: number; at: number }[] = [];
+  private gunReady = new Map<string, number>();
 
   init(api: RoomApi) {
     this.api = api;
@@ -124,9 +137,41 @@ export class CombatModule implements RoomModule {
     return !!this.f.get(id)?.downedUntil;
   }
 
+  /** The tank p is driving, if any. */
+  private tankOf(p: Player): CarState | null {
+    const c = p.inCar ? this.api.mod<CarsModule>("cars")?.get(p.inCar) : undefined;
+    return c && c.model === "tank" && c.driver === p.id && !c.wreck ? c : null;
+  }
+
+  /** The main gun: the shell flies along the turret to the first car, person or wall (or its range), then blows. */
+  private tankFire(p: Player, yaw: unknown, now: number) {
+    const car = this.tankOf(p);
+    if (!car || !num(yaw) || now < (this.gunReady.get(p.id) ?? 0)) return;
+    this.gunReady.set(p.id, now + TANK_GUN.reloadMs - 150); // a little slack for lag
+    const dx = Math.sin(yaw), dz = Math.cos(yaw);
+    const px = car.x + Math.sin(car.ry) * TANK_TURRET.z, pz = car.z + Math.cos(car.ry) * TANK_TURRET.z;
+    const ox = px + dx * TANK_TURRET.muzzle, oz = pz + dz * TANK_TURRET.muzzle;
+    let T = rayWall(ox, oz, dx, dz, TANK_GUN.range);
+    if (T < TANK_GUN.range) T = Math.max(0, T - 0.3);
+    const near = (x: number, z: number, r: number) => { const t = alongRay(ox, oz, dx, dz, x, z, r); if (t >= 0 && t < T) T = Math.max(0, t - r * 0.5); };
+    for (const c of this.api.mod<CarsModule>("cars")?.list() ?? []) if (c.id !== car.id && !c.wreck) near(c.x, c.z, CAR_R);
+    for (const v of this.api.players()) if (v !== p && v.connected && !inVehicle(v)) near(v.x, v.z, 0.8);
+    for (const n of this.api.mod<NpcsModule>("npcs")?.all() ?? []) near(n.x, n.z, 0.8);
+    const x = ox + dx * T, z = oz + dz * T, ms = Math.round((T / TANK_GUN.speed) * 1000);
+    this.shells.push({ by: p.id, x, z, at: now + ms });
+    this.api.send(null, { t: "tank", car: car.id, yaw: quant(yaw), fire: { x: quant(x), z: quant(z), ms } });
+    this.api.mod<NpcsModule>("npcs")?.crime({ kind: "shoot", x: p.x, z: p.z, by: p.id });
+  }
+
   private on(p: Player, f: Fighter, msg: CombatClientMsg) {
     const now = this.api.now();
     switch (msg.t) {
+      case "tank_fire": return this.tankFire(p, msg.yaw, now);
+      case "tank_aim": {
+        const car = this.tankOf(p);
+        if (car && num(msg.yaw)) this.api.send(null, { t: "tank", car: car.id, yaw: quant(msg.yaw) });
+        return;
+      }
       case "debug_give":
         if (!COMBAT_DEBUG.on || p.id !== this.api.hostId()) return this.api.error(p.id, "Weapons come from gun shops");
         if (msg.item === "armour") f.armour = MAX_ARMOUR;
@@ -323,6 +368,12 @@ export class CombatModule implements RoomModule {
   }
 
   tick(now: number) {
+    for (let i = this.shells.length - 1; i >= 0; i--) {
+      const s = this.shells[i];
+      if (now < s.at) continue;
+      this.shells.splice(i, 1);
+      this.explode(s.by, s.x, 0.6, s.z, TANK_GUN.blast, TANK_GUN.damage, "launcher");
+    }
     for (const [id, f] of this.f) {
       const p = this.api.player(id);
       if (!p) { this.f.delete(id); continue; }

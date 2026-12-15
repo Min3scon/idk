@@ -28,6 +28,7 @@ export const ICON = {
   rover: "M2 7a2 2 0 0 1 2-2h12.5l4 5H21a1 1 0 0 1 1 1v6h-2.3a2.6 2.6 0 0 1-5 0H9.3a2.6 2.6 0 0 1-5 0H2z M4.5 7.2v3.6h4V7.2z M10.5 7.2v3.6h6.8l-2.9-3.6z",
   alert: "M12 2L1 21.5h22z M10.8 9h2.4v6.2h-2.4z M10.8 16.8h2.4v2.4h-2.4z",
   back: "M15.5 3.5L7 12l8.5 8.5 1.8-1.8L10.6 12l6.7-6.7z",
+  heel: "M2.5 4.5c1.6 0 2.9.7 3.9 1.9l3.4 4.4c1.4 1.8 3.4 3 5.6 3.5l4.1.9c1.4.3 2.5 1.6 2.5 3.1V20H11.6c-1.9 0-3.6-.9-4.7-2.4L5.6 15.8V21.5H2.5z",
 } as const;
 export type IconName = keyof typeof ICON;
 
@@ -81,7 +82,7 @@ export const BLIP: Record<PlaceKind, { icon: IconName; bg: string; fg: string }>
   hardware: { icon: "bag", bg: "#c48bff", fg: "#1b0f2e" },
   garden: { icon: "bag", bg: "#c48bff", fg: "#1b0f2e" },
   clothes: { icon: "bag", bg: "#c48bff", fg: "#1b0f2e" },
-  shoes: { icon: "bag", bg: "#c48bff", fg: "#1b0f2e" },
+  shoes: { icon: "heel", bg: "#ff4fa3", fg: "#1b0f2e" },
   jeweller: { icon: "bag", bg: "#c48bff", fg: "#1b0f2e" },
   barber: { icon: "scissors", bg: "#c48bff", fg: "#1b0f2e" },
 };

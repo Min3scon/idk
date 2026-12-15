@@ -37,8 +37,9 @@ export function chaseCamera(camera: PerspectiveCamera, target: ChaseTarget, dt: 
   s.x += (cx - s.x) * kp; s.z += (cz - s.z) * kp; s.y += (height - s.y) * k(4);
   camera.position.set(s.x, Math.max(s.y, groundY(s.x, s.z) + 1), s.z); // over a crest: never under the hill
   // look a bit ahead of the car so you see where you're going
-  const lead = 2 + Math.min(speed, 30) * 0.12;
-  camera.lookAt(target.x + Math.sin(target.ry) * lead, gy + 1.1 * size, target.z + Math.cos(target.ry) * lead);
+  // (looking round with the mouse, e.g. a tank's gunner: look where the camera points, further out)
+  const lead = mouseYaw !== 0 ? 12 : 2 + Math.min(speed, 30) * 0.12, ly = mouseYaw !== 0 ? s.yaw : target.ry;
+  camera.lookAt(target.x + Math.sin(ly) * lead, gy + 1.1 * size, target.z + Math.cos(ly) * lead);
 
   const wantFov = s.baseFov + Math.min(speed, 30) * 0.4;
   if (Math.abs(wantFov - camera.fov) > 0.01) {

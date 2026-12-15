@@ -22,3 +22,17 @@
 .sh-row button:disabled { opacity: 0.45; cursor: default; box-shadow: none; }
 .sh-empty { font-style: italic; opacity: 0.75; }
 .sh-hint { font-size: 12px; opacity: 0.75; }
+/* Shoe browser (fitting room): style tabs, colourway swatches, the pair you're trying on. Docked left so the feet show. */
+.sh-root.sh-shoes { right: auto; left: 24px; }
+@media (max-width: 700px) { .sh-root.sh-shoes { left: 10px; top: auto; bottom: 10px; transform: none; max-height: 55vh; } }
+.sh-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.sh-tabs button { font: 900 13px Nunito, system-ui; border: 3px solid #1b0f2e; border-radius: 999px; padding: 4px 12px; background: #fff; color: #1b0f2e; cursor: pointer; }
+.sh-tabs button.on { background: #ff4fa3; box-shadow: 2px 2px 0 #1b0f2e; }
+.sh-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); gap: 8px; padding: 4px 0; }
+.sh-sw { width: 40px; height: 40px; border-radius: 50%; border: 3px solid #1b0f2e; cursor: pointer; padding: 0; }
+.sh-sw.classic { background: conic-gradient(#fff 0 25%, #1b0f2e 0 50%, #fff 0 75%, #1b0f2e 0); }
+.sh-sw.on { outline: 4px solid #ff4fa3; outline-offset: 2px; }
+.sh-pick { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 10px; background: #ffe7a3; border: 3px solid #1b0f2e; border-radius: 8px; padding: 8px 8px 8px 10px; }
+.sh-pick button { font: 900 14px Nunito, system-ui; border: 3px solid #1b0f2e; border-radius: 6px; padding: 6px 14px; cursor: pointer; background: #ffc83d; box-shadow: 2px 2px 0 #1b0f2e; color: #1b0f2e; }
+.sh-pick button:disabled { opacity: 0.55; cursor: default; box-shadow: none; }
+.sh-pick.poor .sh-price { color: #b3123c; }

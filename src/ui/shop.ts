@@ -2,7 +2,7 @@
 // shop what they'd give you for your loot. Buttons only: the host (shared/room/shops.ts) checks everything.
 import "./shop.css";
 import { ITEMS, type ItemId } from "../../shared/items";
-import { STOCK, pawnPrice, type ShopKind, type Ware } from "../../shared/shops/catalog";
+import { SHOE_NAMES, STOCK, pawnPrice, type ShopKind, type Ware } from "../../shared/shops/catalog";
 
 const money = (n: number) => "$" + Math.round(n).toLocaleString("en-US");
 const pick = (a: readonly string[]) => a[Math.floor(Math.random() * a.length)];
@@ -31,8 +31,13 @@ export interface ShopHandlers {
   sell(id: ItemId, n: number): void;
   /** Hovering a piece of clothing / hairstyle: try it on (null = take it off again). */
   preview(w: Ware | null): void;
+  /** I already wear exactly this (shoe browser: "Wearing" instead of Buy). */
+  wearing?(w: Ware): boolean;
   onClose(): void;
 }
+
+/** A shop that's mostly shoes gets the fitting-room browser: style tabs, colourway swatches, click to try on. */
+export const isShoeShop = (wares: Ware[]) => wares.filter((w) => w.look?.[0] === "shoes").length >= Math.max(3, wares.length / 2);
 
 export function openShop(root: HTMLElement, name: string, kind: ShopKind, h: ShopHandlers, wares: Ware[] = STOCK[kind]) {
   const el = document.createElement("div");
@@ -60,8 +65,61 @@ export function openShop(root: HTMLElement, name: string, kind: ShopKind, h: Sho
   };
   const head = (t: string) => { const e = document.createElement("h3"); e.textContent = t; list.append(e); };
   let buyRows: [HTMLElement, Ware][] = [];
+  const shoeMode = isShoeShop(wares);
+  const styles = shoeMode ? [...new Set(wares.filter((w) => w.look?.[0] === "shoes").map((w) => w.look![1]))] : [];
+  let style = styles[0] ?? "", picked: Ware | null = null;
+  const browser = () => {
+    el.classList.add("sh-shoes");
+    const tabs = document.createElement("div");
+    tabs.className = "sh-tabs";
+    for (const st of styles) {
+      const b = document.createElement("button");
+      b.textContent = SHOE_NAMES[st] ?? st;
+      b.classList.toggle("on", st === style);
+      b.onclick = () => { style = st; picked = null; h.preview(null); render(); update(); };
+      tabs.append(b);
+    }
+    list.append(tabs);
+    const ways = wares.filter((w) => w.look?.[0] === "shoes" && w.look[1] === style);
+    picked ??= ways[0] ?? null;
+    const sw = document.createElement("div");
+    sw.className = "sh-swatches";
+    for (const w of ways) {
+      const b = document.createElement("button");
+      b.className = "sh-sw" + (w === picked ? " on" : "") + (w.colour ? "" : " classic");
+      if (w.colour) b.style.background = w.colour;
+      b.title = w.name;
+      b.setAttribute("aria-label", w.name);
+      b.onclick = () => { picked = w; h.preview(w); render(); update(); };
+      sw.append(b);
+    }
+    list.append(sw);
+    if (picked) {
+      h.preview(picked);
+      const card = document.createElement("div");
+      card.className = "sh-pick";
+      card.innerHTML = `<div><div class="sh-name"></div><div class="sh-hint">Trying them on. Close to take them off.</div></div><span class="sh-price"></span><button></button>`;
+      (card.querySelector(".sh-name") as HTMLElement).textContent = picked.name;
+      (card.querySelector(".sh-price") as HTMLElement).textContent = money(picked.price);
+      const b = card.querySelector("button") as HTMLButtonElement, w = picked, worn = h.wearing?.(w) ?? false;
+      b.textContent = worn ? "Wearing" : "Buy";
+      b.disabled = worn;
+      b.onclick = () => h.buy(w);
+      list.append(card);
+      buyRows.push([card, w]);
+    }
+    const rest = wares.filter((w) => w.look?.[0] !== "shoes");
+    if (rest.length) head("Also on the shelf");
+    for (const w of rest) {
+      const r = row(w.name, w.price, "Buy", "", () => h.buy(w));
+      if (w.look) { r.onmouseenter = () => h.preview(w); r.onmouseleave = () => h.preview(picked); }
+      buyRows.push([r, w]);
+    }
+  };
   const render = () => {
     list.textContent = "";
+    buyRows = [];
+    if (shoeMode) return browser();
     if (kind === "pawn") head("Buy");
     buyRows = wares.map((w) => {
       const r = row(w.name, w.price, "Buy", "", () => h.buy(w));
@@ -77,7 +135,7 @@ export function openShop(root: HTMLElement, name: string, kind: ShopKind, h: Sho
   const update = () => {
     const c = h.cash();
     wallet.textContent = money(c);
-    for (const [r, w] of buyRows) { r.classList.toggle("poor", w.price > c); (r.lastElementChild as HTMLButtonElement).disabled = w.price > c; }
+    for (const [r, w] of buyRows) { const worn = h.wearing?.(w) ?? false; r.classList.toggle("poor", w.price > c && !worn); (r.lastElementChild as HTMLButtonElement).disabled = w.price > c || worn; }
   };
   render();
   update();
