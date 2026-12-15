@@ -46,6 +46,11 @@ WebSockets at `/ws` on `PORT` (default 8787).
 It picks up `render.yaml` (one free web service). Free instances sleep when idle, so the
 first visit after a while takes ~30–60 s to wake up.
 
+Every push to `main` redeploys and restarts the server. Render's auto-deploy does this, and as a
+backup `.github/workflows/render-deploy.yml` calls the service's deploy hook. To enable that, copy the
+hook URL (Render: service > Settings > Deploy Hook) into a repo secret named `RENDER_DEPLOY_HOOK_URL`.
+Open tabs then show an "update available" banner (`src/update.ts`).
+
 **Docker:**
 
 ```sh
