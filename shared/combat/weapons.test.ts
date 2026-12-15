@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { WEAPON, newGun, tryFire, startReload, shotDamage, applyDamage, segBlocked } from "./weapons";
+import { WEAPON, newGun, tryFire, startReload, shotDamage, applyDamage, segBlocked, bodyRoom, rayWall, wallSafePush } from "./weapons";
+import { interiorFor } from "../interiors";
 
 test("a pistol fires one round per trigger interval and runs dry after a magazine", () => {
   const w = WEAPON.pistol;
@@ -54,4 +55,21 @@ test("a shot through a building is blocked; down an open street it is not", () =
   // Near Saint Jinx General Hospital (lot centred on 381.5, -72.5).
   assert.equal(segBlocked(400, -200, 400, -60), true);
   assert.equal(segBlocked(-100, -512, 100, -512), false, "Big Wheel Hwy");
+});
+
+test("#30: a knocked-down body stops at walls instead of sliding through them", () => {
+  const open = { x: 6, z: 0 };
+  assert.equal(wallSafePush(0, -512, open), 11, "open street: free to slide (ray capped at 12 m, minus the body)");
+  assert.deepEqual(open, { x: 6, z: 0 });
+  assert.equal(wallSafePush(0, -512, { x: 0, z: 0 }), Infinity, "no sideways push, nothing to limit");
+  // Walking north at the hospital until its wall.
+  const wall = -200 + rayWall(400, -200, 0, 1, 200);
+  assert.ok(Math.abs(wallSafePush(400, wall - 3, { x: 0, z: 6 }) - 2) < 1e-6, "3 m from the wall: the middle stops 1 m short");
+  const pinned = { x: 0, z: 6 };
+  assert.ok(wallSafePush(400, wall - 0.3, pinned) > 1, "pinned against it: room to fall the other way");
+  assert.deepEqual(pinned, { x: -0, z: -3 }, "bounced off the wall, half as hard");
+  // Inside a building (its interior slot far off the map) the room's own walls count.
+  const it = interiorFor(0), o = it.exit, t = bodyRoom(o.x, o.z, 0, -1, 99);
+  assert.equal(rayWall(o.x, o.z, 0, -1, 99), 99, "no town walls out in the interior slots");
+  assert.ok(t < o.z - it.bounds.minZ + 1e-6, `stops inside the room (${t} vs back wall ${o.z - it.bounds.minZ})`);
 });

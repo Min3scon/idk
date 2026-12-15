@@ -3,6 +3,7 @@
 
 import { townCollidersNear } from "../town";
 import type { Collider } from "../colliders";
+import { interiorFor, slotOf } from "../interiors";
 
 export const WEAPON_IDS = ["fists", "bat", "knife", "pistol", "smg", "shotgun", "rifle", "launcher"] as const;
 export type WeaponId = (typeof WEAPON_IDS)[number];
@@ -141,6 +142,36 @@ export function rayWall(ox: number, oz: number, dx: number, dz: number, maxT: nu
     if (t >= 0 && t < best) best = t;
   }
   return best;
+}
+
+/** t along (dx, dz) of the first wall a knocked-down body meets: town colliders, or inside an interior (its slot far
+ *  off the map) that room's walls and furniture; maxT if none. */
+export function bodyRoom(ox: number, oz: number, dx: number, dz: number, maxT: number): number {
+  const i = slotOf(ox, oz);
+  if (i < 0) return rayWall(ox, oz, dx, dz, maxT);
+  let best = maxT;
+  for (const c of interiorFor(i).solids) {
+    const t = c.kind === "box" ? rayBox(ox, oz, dx, dz, c) : rayCircle(ox, oz, dx, dz, c.x, c.z, c.r);
+    if (t >= 0 && t < best) best = t;
+  }
+  return best;
+}
+
+/** A body lying along its push reaches about this far past its middle (head first). */
+const BODY_LEN = 1;
+/** #30: knock-back that stops at walls instead of sliding through them. Returns how far (m) the body's middle may
+ *  slide along the push. Pinned against a wall with more room behind, it bounces off instead: imp's x/z are flipped
+ *  and halved in place. No horizontal push: Infinity. */
+export function wallSafePush(x: number, z: number, imp: { x: number; z: number }): number {
+  const h = Math.hypot(imp.x, imp.z);
+  if (h < 0.01) return Infinity;
+  const ahead = bodyRoom(x, z, imp.x / h, imp.z / h, 12) - BODY_LEN;
+  if (ahead >= 0.5) return ahead;
+  const back = bodyRoom(x, z, -imp.x / h, -imp.z / h, 12) - BODY_LEN;
+  if (back <= ahead) return Math.max(0, ahead);
+  imp.x *= -0.5;
+  imp.z *= -0.5;
+  return back;
 }
 
 /** True if a building (any town collider) stands between a and b. The far end is shrunk so a target hugging a wall still counts. */

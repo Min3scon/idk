@@ -81,8 +81,9 @@ export interface Avatar {
   /** Flinch away from a hit coming from local yaw `dir` (0 = from the front, PI/2 = from the avatar's +X side). */
   flinch(dir: number): void;
   /** Physics-y tumble from a world-space impulse (m/s): bounces, flails, settles on its back/front until getUp(),
-   *  or by itself `upAfter` s of its own animation later (no timer to lose or throttle). */
-  ragdoll(impulse: { x: number; y: number; z: number }, upAfter?: number): void;
+   *  or by itself `upAfter` s of its own animation later (no timer to lose or throttle). The body's middle slides at
+   *  most `reach` m along the push (wallSafePush: it stops at the wall). */
+  ragdoll(impulse: { x: number; y: number; z: number }, upAfter?: number, reach?: number): void;
   getUp(): void;
   /** Full-body emote; loops or plays once (EMOTES[i].loop). Walking (speed > 0.6) cancels it. */
   playEmote(id: EmoteId): void;
@@ -807,6 +808,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
   let rd = 0;
   const rdC = new Vector3(), rdV = new Vector3(), rdAxis = new Vector3(1, 0, 0), rdC0 = new Vector3(), tv = new Vector3();
   let rdAng = 0, rdW = 0, rdE = 0, rdT = 0, rdAng0 = 0, rdUp = 0;
+  let rdUx = 0, rdUz = 0, rdMax = Infinity; // push direction (root-local) and how far along it the body may slide
   // emote particles (cash / tears / steam): one instanced mesh, made on first use
   const FXN = 14;
   const fxP = new Float32Array(FXN * 7); // x y z vx vy vz life
@@ -850,6 +852,12 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     if (rd === 1) {
       rdV.y -= 18 * dt;
       rdC.addScaledVector(rdV, dt);
+      const over = rdC.x * rdUx + rdC.z * rdUz - rdMax;
+      if (over > 0) { // hit the wall: stop there with a little bounce back
+        rdC.x -= rdUx * over; rdC.z -= rdUz * over;
+        const vu = rdV.x * rdUx + rdV.z * rdUz;
+        if (vu > 0) { rdV.x -= rdUx * vu * 1.3; rdV.z -= rdUz * vu * 1.3; }
+      }
       rdAng += rdW * dt;
       const h = 0.36 + 0.39 * Math.abs(Math.cos(rdAng)); // centre height resting on the ground at this tilt
       if (rdC.y <= h) {
@@ -1366,7 +1374,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
     throwThing() { play("throw"); },
     reload() { play("reload"); },
     flinch(dir: number) { flinchDir = dir; flinchT = 0; sqVel -= 1.5; },
-    ragdoll(imp: { x: number; y: number; z: number }, upAfter = 0) {
+    ragdoll(imp: { x: number; y: number; z: number }, upAfter = 0, reach = Infinity) {
       // world -> root-local (the root only ever yaws)
       const c = Math.cos(root.rotation.y), s = Math.sin(root.rotation.y);
       const lx = imp.x * c - imp.z * s, lz = imp.x * s + imp.z * c;
@@ -1378,6 +1386,7 @@ export function createAvatar(look: Look, quality: Quality): Avatar {
         if (hl > 0.01) rdAxis.set(lz / hl, 0, -lx / hl); else rdAxis.set(1, 0, 0); // tip toward the push
       }
       rdV.set(lx, Math.max(2.5, imp.y), lz);
+      if (hl > 0.01) { rdUx = lx / hl; rdUz = lz / hl; rdMax = reach; } else rdMax = Infinity;
       rdW += hl * 1.6 + 5;
       rd = 1;
       rdT = 0;

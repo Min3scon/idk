@@ -76,3 +76,17 @@ test("walking cancels an emote", () => {
   run(a, 0.1, 3, "walk");
   assert.equal(a.emoteId(), null);
 });
+
+test("#30: a ragdoll's middle slides no further than its reach along the push", () => {
+  const a = createAvatar({ color: "#ff4f6d", hat: "none", outfit: "tee", accessory: "none" }, "low");
+  const f = a.root.children[0];
+  const middle = () => { const q = f.quaternion, x = 0.75 * 2 * (q.x * q.y - q.w * q.z); return f.position.x + x; }; // COM point's x
+  a.ragdoll({ x: 6, y: 5, z: 0 });
+  run(a, 3, 0, "free slide");
+  assert.ok(middle() > 2, `free: slides metres (${middle()})`);
+  a.getUp(); run(a, 2, 0, "up");
+  a.ragdoll({ x: 6, y: 5, z: 0 }, 0, 0.8);
+  let most = 0;
+  for (let i = 0; i < 180; i++) { run(a, 1 / 60, 0, "walled"); most = Math.max(most, middle()); }
+  assert.ok(most <= 0.8 + 1e-6, `walled: stopped at 0.8 m (${most})`);
+});
