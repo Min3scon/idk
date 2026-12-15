@@ -5,10 +5,12 @@
 
 import { ITEMS, type ItemId } from "../../../shared/items";
 import type { Look } from "../../../shared/protocol";
+import { resolveLook, withSlot } from "../../../shared/look";
 import { COUNTER_R, ROB_R, pawnPrice, shopKindOf, stockOf, wareById, type Ware } from "../../../shared/shops/catalog";
 import { inv } from "../../hud/inventory";
 import { saveProfile } from "../../progress";
-import { SHOP_BOUGHT, SHOP_BROKE, openShop } from "../../ui/shop";
+import { SHOP_BOUGHT, SHOP_BROKE, isShoeShop, openShop } from "../../ui/shop";
+import { setFitting } from "./camera";
 import { playSound } from "../../ui/sounds";
 import { keyOf } from "../../ui/settings-logic";
 import type { GameCtx } from "../context";
@@ -65,11 +67,17 @@ function open() {
     buy: (w) => { if (w.price > cash()) panel?.say(SHOP_BROKE[Math.floor(Math.random() * SHOP_BROKE.length)]); else ctx.net.send({ t: "shop_buy", ware: w.id }); },
     sell: (id, n) => ctx.net.send({ t: "shop_sell", item: id, n }),
     preview: (w: Ware | null) => { // 3D try-on: wear it in the dollhouse until you leave the row
-      tried = w?.look ? { ...ctx.profile.look, [w.look[0]]: w.look[1] } : null;
+      tried = w?.look ? withSlot(ctx.profile.look, w.look[0], w.look[1], w.colour) : null;
       ctx.myAvatar.setLook(tried ?? ctx.profile.look);
     },
-    onClose: () => { panel = null; clerkId = null; ctx.modalOpen = false; },
+    wearing: (w) => {
+      if (w.look?.[0] !== "shoes") return false;
+      const o = resolveLook(ctx.profile.look);
+      return o.shoes === w.look[1] && o.shoeColor === (w.colour ?? "");
+    },
+    onClose: () => { panel = null; clerkId = null; ctx.modalOpen = false; setFitting(false); },
   }, stockOf(s.it));
+  if (isShoeShop(stockOf(s.it))) setFitting(true);
   clerkId = s.clerk?.id ?? null;
   if (clerkId) ctx.net.send({ t: "npc_talk", id: clerkId });
 }

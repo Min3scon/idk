@@ -8,6 +8,7 @@
 import { BoxGeometry, Color, DynamicDrawUsage, Euler, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Object3D, Quaternion, Scene, SphereGeometry, Vector3 } from "three";
 import { CAR_HP } from "../../shared/combat/weapons";
 import { CRASH_DAMAGE, carSpec, type CarModel } from "../../shared/cars";
+import { TANK_TURRET } from "../../shared/room/combat";
 import { DENT_PER_HP, flipMs, flipPose, hitSide, type FlipPose, type Side } from "../../shared/crash";
 import type { ClientMsg, CarState } from "../../shared/protocol";
 import { groundY } from "../../shared/terrain";
@@ -85,6 +86,10 @@ export interface Vehicles {
   setLights(on: boolean): void;
   /** One-off moments from the host (car_fx). */
   fx(carId: string, kind: "jack" | "smash"): void;
+  /** Tanks: point the turret at world yaw (it turns there at its own pace); fire = the gun just went off (recoil). */
+  tank(carId: string, yaw: number, fire?: boolean): void;
+  /** Tanks: where the turret points now (world yaw) and its barrel tip; null for any other car. */
+  turret(carId: string): { yaw: number; x: number; y: number; z: number } | null;
   dispose(): void;
 }
 
@@ -106,11 +111,15 @@ interface Car {
   steerN: number; wheel: Mesh | null;
   /** Dark underbody between the wheels: riders sunk under a low roof would show their hips below the sills (null: none) */
   under: Mesh | null;
+  /** Tanks: turret yaw (rad, from the hull's nose), where it wants to point (world yaw, null = stay) and the recoil 0..1. */
+  turretRel: number; turretWant: number | null; recoil: number;
 }
 
 let underGeo: BoxGeometry | undefined, underMat: ReturnType<typeof toon> | undefined;
 
 const PUFFS = 64;
+/** How fast a tank's turret turns (rad/s). */
+const TURRET_RATE = 2.1;
 /** Emergency models: siren lights while someone drives them (and the wail for the driver). */
 const SIRENS = new Set<CarModel>(["police", "swat", "ambulance"]);
 const lit: CarLightState = {};
@@ -265,7 +274,7 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
     const c: Car = {
       state: st, mesh, model: st.model, color: st.color, x: st.x, z: st.z, ry: st.ry, speed: 0,
       bt: new Float64Array(BUF), bx: new Float64Array(BUF), bz: new Float64Array(BUF), bry: new Float64Array(BUF), bs: new Float64Array(BUF), bn: 0, bi: 0,
-      spin: 0, steer: 0, roll: 0, pitch: 0, prevRy: st.ry, prevSpeed: 0, puffT: 0, damage: 0, alarmT: 0, smashed: false,
+      spin: 0, steer: 0, roll: 0, pitch: 0, prevRy: st.ry, prevSpeed: 0, puffT: 0, damage: 0, alarmT: 0, smashed: false, turretRel: 0, turretWant: null, recoil: 0,
       seenDents: [...(st.dents ?? [0, 0, 0, 0])], seenHp: st.hp ?? CAR_HP, fxAt: 0, jolt: 0, joltT: 9, landed: st.flip?.at ?? 0,
       steerN: 0, wheel: st.model !== "rv" && quality !== "low" ? makeSteeringWheel() : null,
       under: ROOF[st.model] && quality !== "low" ? new Mesh((underGeo ??= new BoxGeometry(1, 1, 1).translate(0, 0.5, 0)), (underMat ??= toon(0x15121c))) : null,
@@ -385,6 +394,14 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
     const wantSteer = mine && sim ? -sim.steerAngle : Math.abs(sp) > 0.5 ? Math.max(-0.6, Math.min(0.6, Math.atan((yawRate * spec.length * 0.6) / sp))) : c.steer;
     c.steer += (wantSteer - c.steer) * k;
     m.setWheelSpin(mine && sim ? sim.wheelSpeed : sp, dt);
+    if (c.model === "tank") {
+      // the turret turns at its own heavy pace, and holds its world heading while the hull turns under it
+      let d = (c.turretWant ?? c.ry + c.turretRel) - c.ry - c.turretRel;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      c.turretRel += Math.max(-TURRET_RATE * dt, Math.min(TURRET_RATE * dt, d));
+      c.recoil = Math.max(0, c.recoil - dt * 2.2);
+      m.setTurret(c.turretRel, c.recoil * c.recoil);
+    }
     m.setSteer(-c.steer);
     c.steerN = Math.max(-1, Math.min(1, (-c.steer * (1 + Math.abs(sp) / 11)) / 0.6)); // share of the lock the sim allows at this speed
     if (c.wheel) {
@@ -641,6 +658,18 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
     lying(id) { const f = cars.get(id)?.state.flip; return !!f && flipPose(f, opts.serverNow(), fp).resting; },
     state(id) { return cars.get(id)?.state; },
     setLights(on) { lights = on; for (const c of cars.values()) c.mesh.setLights(on); },
+    tank(carId, yaw, fire) {
+      const c = cars.get(carId);
+      if (!c || c.model !== "tank") return;
+      c.turretWant = yaw;
+      if (fire) c.recoil = 1;
+    },
+    turret(carId) {
+      const c = cars.get(carId);
+      if (!c || c.model !== "tank") return null;
+      const yaw = c.ry + c.turretRel, px = c.x + Math.sin(c.ry) * TANK_TURRET.z, pz = c.z + Math.cos(c.ry) * TANK_TURRET.z;
+      return { yaw, x: px + Math.sin(yaw) * TANK_TURRET.muzzle, y: TANK_TURRET.y + groundY(c.x, c.z), z: pz + Math.cos(yaw) * TANK_TURRET.muzzle };
+    },
     fx(carId, kind) {
       const c = cars.get(carId);
       if (!c) return;

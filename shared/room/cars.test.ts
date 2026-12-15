@@ -411,3 +411,29 @@ test("GitHub #29: a downed player can't get into or steal a car, and wasted take
   assert.deepEqual([ann.x, ann.z], [w.x, w.z], "and really there, not beside the car");
   assert.ok(s.of("player").some((m) => m.player.id === s.a && m.player.inCar === null), "everyone is told they're on foot");
 });
+
+test("a tank's driver fires the main gun: turret and shell for everyone, a blast where it lands, then a reload", () => {
+  const s = setup();
+  const cars = s.mod<CarsModule>("cars"), me = s.players.get(s.a)!;
+  s.room.handle(s.a, { t: "tank_fire", yaw: Math.PI / 2 });
+  assert.equal(s.of("tank").length, 0, "on foot there's no gun");
+  const tank = cars.spawn("tank", "#6b7a3a", me.x + 2, me.z, 0, "world", null)!;
+  s.room.handle(s.a, { t: "car_enter", car: tank.id });
+  assert.equal(tank.driver, s.a);
+  s.room.handle(s.a, { t: "tank_aim", yaw: 1 });
+  assert.deepEqual(s.of("tank").at(-1), { t: "tank", car: tank.id, yaw: 1 }, "the turret turns on every screen");
+  s.room.handle(s.a, { t: "tank_fire", yaw: Math.PI / 2 }); // east, at Ben 8 m away on foot
+  const shot = s.of("tank").at(-1)!;
+  assert.ok(shot.fire, "the gun went off");
+  assert.ok(Math.abs(shot.fire!.x - 10) < 1.5 && Math.abs(shot.fire!.z - me.z) < 0.5, `stops at Ben: ${shot.fire!.x}, ${shot.fire!.z}`);
+  s.room.handle(s.a, { t: "tank_fire", yaw: Math.PI / 2 });
+  assert.equal(s.of("tank").filter((m) => m.fire).length, 1, "still reloading");
+  assert.equal(s.of("boom").length, 0, "the shell is still in the air");
+  s.advance(1000);
+  assert.equal(s.of("boom").length, 1, "and lands");
+  assert.ok(s.of("hurt").some((h) => h.kind === "player" && h.id === s.b && h.blast), "Ben takes the blast");
+  assert.ok(!s.of("hurt").some((h) => h.kind === "player" && h.id === s.a), "the crew inside the tank is safe");
+  s.advance(1000);
+  s.room.handle(s.a, { t: "tank_fire", yaw: 0 });
+  assert.equal(s.of("tank").filter((m) => m.fire).length, 2, "loaded again");
+});

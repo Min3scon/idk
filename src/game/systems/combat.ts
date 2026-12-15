@@ -578,6 +578,9 @@ function updateKO() {
   koOverlay.innerHTML = `<div>${tased ? "TASED!" : koLabel.text}<div style="font:800 18px Nunito,system-ui,sans-serif;margin-top:8px;text-shadow:2px 2px 0 #1b0f2e">${tased ? "Bzzzt! Wiggle free in" : "Coming round in"} ${left}…</div></div>`;
 }
 
+/** The pooled combat effects (tank.ts draws its gun with them). */
+export const combatFx = () => fx;
+
 export const combatSystem: System = {
   name: "combat",
   init(c) {
