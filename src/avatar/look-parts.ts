@@ -3,7 +3,7 @@
 // eyes and mouth (8 animated parts), then rigidly skinned into one geometry: an avatar is 1 draw call (PF1). Greyscale vertex colours are the tint
 // mask (skin / top / bottom / hair colour); body shapes are a deformation applied to body and clothes alike,
 // so nothing can poke through. Results are cached per look.
-import { Box3, BufferAttribute, BufferGeometry, Color, Matrix3, type Mesh, type Object3D, Vector3 } from "three";
+import { Box3, BufferAttribute, BufferGeometry, Color, CylinderGeometry, Matrix3, Mesh as MeshClass, type Mesh, type Object3D, Vector3 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { load, peek, type ModelName } from "../assets/models";
 import { type BodyId, type Outfit, resolveLook } from "../../shared/look";
@@ -65,9 +65,63 @@ export const avatarModelsReady = () => AVATAR_MODELS.every((n) => peek(n));
 
 /** paint: recolour every vertex to the tint (white details stay white, dark ones go darker): police caps.
  *  lift: metres up (glasses sit on whichever eyes the look has). */
-interface Piece { mesh: Mesh; tint: Color | null; paint?: boolean; lift?: number }
+interface Piece { mesh: Mesh; tint: Color | null; paint?: boolean; lift?: number; /** recolour only vertices of this colour (shoe uppers) */ swap?: Color; /** stands on the ground: no heel lift */ flat?: boolean }
 const LONG = new Set(["jeans", "trackies", "suit"]);
-const CLOSED = new Set(["sneakers", "boots", "dress"]);
+const CLOSED = new Set(["sneakers", "boots", "dress", "heels"]);
+/** Heels are the dress shoes with the heel raised this high (m) and a stiletto under it (no GLB of their own). */
+const HEEL_H = 0.07;
+/** Where the shoe shop's stock sits: the feet's toe and heel z and top y (from the dress shoes), filled by footBox(). */
+let FOOT: { toe: number; heel: number; top: number; x: Record<"leg_l" | "leg_r", number> } | null = null;
+function footBox() {
+  if (FOOT) return FOOT;
+  const box = new Box3(), x = { leg_l: -0.11, leg_r: 0.11 };
+  for (const [name, m] of meshes("clothing/shoes_dress")) {
+    const b = new Box3().setFromObject(m);
+    box.union(b);
+    if (name === "leg_l" || name === "leg_r") x[name] = (b.min.x + b.max.x) / 2;
+  }
+  return (FOOT = { toe: box.max.z, heel: box.min.z, top: box.max.y, x });
+}
+/** Raise the back of the foot (and what's on it) for heels: full height at the heel, none at the toe. */
+function heelLift(p: Vector3) {
+  const f = footBox();
+  if (p.y > f.top + 0.01) return;
+  const t = Math.min(1, Math.max(0, (f.toe - 0.02 - p.z) / (f.toe - 0.02 - f.heel)));
+  p.y += HEEL_H * t * Math.min(1, (f.top + 0.01 - p.y) / 0.03 + 0.5);
+}
+/** The colour most of a model's vertices have: a shoe's upper (the part a colourway repaints). */
+const mainColour = new Map<string, Color>();
+function upperOf(model: string): Color {
+  const hit = mainColour.get(model);
+  if (hit) return hit;
+  const n = new Map<string, number>();
+  for (const m of meshes(model).values()) {
+    const c = m.geometry.attributes.color;
+    if (c) for (let i = 0; i < c.count; i++) { const k = `${c.getX(i).toFixed(3)},${c.getY(i).toFixed(3)},${c.getZ(i).toFixed(3)}`; n.set(k, (n.get(k) ?? 0) + 1); }
+  }
+  const top = [...n].sort((a, b) => b[1] - a[1])[0]?.[0].split(",").map(Number) ?? [1, 1, 1];
+  const out = new Color(top[0], top[1], top[2]);
+  mainColour.set(model, out);
+  return out;
+}
+/** A stiletto per foot, in world space like a GLB node (vertex-coloured, named after its leg). */
+let spikes: Mesh[] | null = null;
+function stilettos(): Mesh[] {
+  if (spikes) return spikes;
+  const f = footBox();
+  spikes = (["leg_l", "leg_r"] as const).map((leg) => {
+    const g = new CylinderGeometry(0.009, 0.02, HEEL_H + 0.012, 8, 1);
+    g.deleteAttribute("uv");
+    const c = new Float32Array(g.attributes.position.count * 3).fill(0.02);
+    g.setAttribute("color", new BufferAttribute(c, 3));
+    const m = new MeshClass(g);
+    m.name = leg;
+    m.position.set(f.x[leg], (HEEL_H + 0.012) / 2, f.heel + 0.02);
+    m.updateMatrixWorld(true);
+    return m;
+  });
+  return spikes;
+}
 
 /** Mesh nodes of a loaded model by node name (world matrices fresh). */
 function meshes(model: string): Map<string, Mesh> {
@@ -80,7 +134,7 @@ function meshes(model: string): Map<string, Mesh> {
 
 const v = new Vector3(), n = new Vector3(), nm = new Matrix3();
 /** Merge pieces into one geometry relative to `origin` (a bean pivot), optionally shaped for a node. */
-function merge(pieces: Piece[], origin: V3, node: NodeName | null, shape: BodyId): BufferGeometry {
+function merge(pieces: Piece[], origin: V3, node: NodeName | null, shape: BodyId, heels = false): BufferGeometry {
   let nv = 0, ni = 0;
   for (const { mesh } of pieces) {
     nv += mesh.geometry.attributes.position.count;
@@ -89,17 +143,19 @@ function merge(pieces: Piece[], origin: V3, node: NodeName | null, shape: BodyId
   const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), col = new Float32Array(nv * 3);
   const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
   let ov = 0, oi = 0;
-  for (const { mesh, tint, paint, lift = 0 } of pieces) {
+  for (const { mesh, tint, paint, lift = 0, swap, flat } of pieces) {
     const g = mesh.geometry, P = g.attributes.position, N = g.attributes.normal, C = g.attributes.color;
     nm.getNormalMatrix(mesh.matrixWorld);
     for (let i = 0; i < P.count; i++) {
       v.fromBufferAttribute(P, i).applyMatrix4(mesh.matrixWorld);
+      if (heels && !flat) heelLift(v);
       v.set(v.x - origin[0], v.y - origin[1] + lift, v.z - origin[2]);
       if (node) shapeVert(node, shape, v);
       v.toArray(pos, (ov + i) * 3);
       n.fromBufferAttribute(N, i).applyMatrix3(nm).normalize().toArray(nor, (ov + i) * 3);
       let r = C ? C.getX(i) : 1, gg = C ? C.getY(i) : 1, b = C ? C.getZ(i) : 1;
-      if (tint && paint) { const l = 0.3 * r + 0.59 * gg + 0.11 * b, k = l > 0.6 ? 0 : l < 0.05 ? 0.5 : 1; if (k) { r = tint.r * k; gg = tint.g * k; b = tint.b * k; } }
+      if (tint && swap) { if (Math.abs(r - swap.r) + Math.abs(gg - swap.g) + Math.abs(b - swap.b) < 0.02) { r = tint.r; gg = tint.g; b = tint.b; } }
+      else if (tint && paint) { const l = 0.3 * r + 0.59 * gg + 0.11 * b, k = l > 0.6 ? 0 : l < 0.05 ? 0.5 : 1; if (k) { r = tint.r * k; gg = tint.g * k; b = tint.b * k; } }
       else if (tint && Math.abs(r - gg) < 1e-4 && Math.abs(gg - b) < 1e-4) { r *= tint.r; gg *= tint.g; b *= tint.b; }
       col[(ov + i) * 3] = r; col[(ov + i) * 3 + 1] = gg; col[(ov + i) * 3 + 2] = b;
     }
@@ -153,12 +209,12 @@ export function buildLook(look: Look): BuiltLook {
   if (hit) return hit;
   const skin = new Color(o.skin), top = new Color(o.topColor), bottom = new Color(o.bottomColor), hair = new Color(o.hairColor);
   const per = new Map<NodeName, Piece[]>();
-  const add = (model: string, tint: Color | null, skip: (name: string) => boolean = () => false, paint = false, lift = 0) => {
+  const add = (model: string, tint: Color | null, skip: (name: string) => boolean = () => false, paint = false, lift = 0, swap?: Color) => {
     for (const [name, mesh] of meshes(model)) {
       if (skip(name)) continue;
       const node = (name === "head_top" ? "head" : name) as NodeName;
       if (!(node in PIVOT)) continue;
-      (per.get(node) ?? per.set(node, []).get(node)!).push({ mesh, tint, paint, lift });
+      (per.get(node) ?? per.set(node, []).get(node)!).push({ mesh, tint, paint, lift, swap });
     }
   };
   const legsHidden = LONG.has(o.bottom) && CLOSED.has(o.shoes);
@@ -166,7 +222,11 @@ export function buildLook(look: Look): BuiltLook {
   add("character/body", skin, (name) => name === "torso" || (legsHidden && name.startsWith("leg")));
   add(o.top === "none" ? "clothing/under_vest" : `clothing/top_${o.top}`, o.top === "none" ? null : top);
   add(o.bottom === "none" ? "clothing/under_boxers" : `clothing/bottom_${o.bottom}`, o.bottom === "none" ? null : bottom);
-  if (o.shoes !== "none") add(`clothing/shoes_${o.shoes}`, null);
+  if (o.shoes !== "none") {
+    const model = `clothing/shoes_${o.shoes === "heels" ? "dress" : o.shoes}`, sc = o.shoeColor ? new Color(o.shoeColor) : null;
+    add(model, sc, undefined, false, 0, sc ? upperOf(model) : undefined);
+    if (o.shoes === "heels") for (const m of stilettos()) per.get(m.name as NodeName)?.push({ mesh: m, tint: null, flat: true });
+  }
   if (o.hat !== "none") add(`hat/${o.hat}`, o.hatColor ? new Color(o.hatColor) : null, undefined, !!o.hatColor);
   if (o.hair !== "bald") add(`hair/${o.hair}`, hair, (name) => name === "head_top" && o.hat !== "none" && o.hat !== "visor");
   if (o.glasses !== "none") {
@@ -180,7 +240,7 @@ export function buildLook(look: Look): BuiltLook {
   const nodes = {} as Record<NodeName, BufferGeometry>;
   const pivots = {} as Record<NodeName, V3>;
   for (const node of Object.keys(PIVOT) as NodeName[]) {
-    nodes[node] = merge(per.get(node) ?? [], PIVOT[node], node, o.body);
+    nodes[node] = merge(per.get(node) ?? [], PIVOT[node], node, o.body, o.shoes === "heels" && node.startsWith("leg"));
     pivots[node] = shapePivot(node, o.body);
   }
   const face = (model: string, name: string) => {

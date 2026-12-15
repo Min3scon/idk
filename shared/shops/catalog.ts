@@ -10,12 +10,21 @@ import { BOTTOMS, GLASSES, HAIRS, SHOES, TOPS } from "../look";
 export type ShopKind = "convenience" | "gun" | "clothes" | "shoes" | "diner" | "bar" | "jeweller" | "barber" | "pawn" | "garden" | "hardware";
 export type LookSlot = "top" | "bottom" | "shoes" | "glasses" | "hat" | "hair";
 /** One thing on sale: an item (n per purchase), a piece of clothing / hairstyle (put on at once), or armour. */
-export interface Ware { id: string; name: string; price: number; item?: ItemId; n?: number; look?: [LookSlot, string]; armour?: true }
+export interface Ware { id: string; name: string; price: number; item?: ItemId; n?: number; look?: [LookSlot, string]; armour?: true; /** shoes: the colourway's hex ("" = as made) */ colour?: string }
 
 const item = (id: ItemId, price: number, n = 1): Ware => ({ id, name: n > 1 ? `${ITEMS[id].name} x${n}` : ITEMS[id].name, price, item: id, n });
 const NAMES: Record<string, string> = { "top:suit": "Suit jacket", "bottom:suit": "Suit trousers", "glasses:visor": "Sun visor", ...Object.fromEntries(HATS.map((h) => [`hat:${h.id}`, h.name])) };
 const ARMOUR = (price: number): Ware => ({ id: "armour", name: "Body armour", price, armour: true });
 const nice = (v: string) => v[0].toUpperCase() + v.slice(1);
+/** Shoe shops sell every style in colourways: name -> hex ("" = the shoe as made). */
+export const COLOURWAYS: Record<string, string> = {
+  Classic: "", Bubblegum: "#ff6b8b", Midnight: "#26346b", Mint: "#8fe0c0", Sunshine: "#ffd23f", Tangerine: "#e0772b",
+  Snow: "#f4f4f4", Tar: "#2a2730", Grape: "#6b3fa0", Cherry: "#d7263d", Teal: "#2fa79b", Gold: "#f2b632",
+};
+export const SHOE_NAMES: Record<string, string> = { sneakers: "Sneakers", boots: "Boots", flipflops: "Flip-flops", dress: "Dress shoes", heels: "Stiletto heels" };
+/** One shoe style in some colourways (ids: shoes:<style> for the classic, shoes:<style>:<colourway> for the rest). */
+const shoes = (style: string, price: number, ways: string[] = Object.keys(COLOURWAYS)): Ware[] =>
+  ways.map((w) => ({ id: w === "Classic" ? `shoes:${style}` : `shoes:${style}:${w.toLowerCase()}`, name: w === "Classic" ? SHOE_NAMES[style] : `${SHOE_NAMES[style]}, ${w}`, price: w === "Classic" ? price : price + 10, look: ["shoes", style] as [LookSlot, string], ...(COLOURWAYS[w] ? { colour: COLOURWAYS[w] } : {}) }));
 const looks = (slot: LookSlot, ids: readonly string[], price: number): Ware[] =>
   ids.filter((v) => v !== "none").map((v) => ({ id: `${slot}:${v}`, name: NAMES[`${slot}:${v}`] ?? nice(v), price, look: [slot, v] }));
 
@@ -24,7 +33,7 @@ export const STOCK: Record<ShopKind, Ware[]> = {
   gun: [item("pistol", 400), item("smg", 900), item("shotgun", 800), item("rifle", 1400), item("launcher", 3000),
     item("ammo_light", 30, 24), item("ammo_shell", 36, 12), item("ammo_rifle", 90, 60), item("rocket", 120), { id: "armour", name: "Body armour", price: 250, armour: true }],
   clothes: [...looks("top", TOPS, 45), ...looks("bottom", BOTTOMS, 40), ...looks("hat", HATS.map((h) => h.id), 25), ...looks("glasses", GLASSES, 20)],
-  shoes: looks("shoes", SHOES, 35),
+  shoes: SHOES.filter((v) => v !== "none").flatMap((v) => shoes(v, 35, ["Classic", "Midnight", "Snow", "Cherry"])),
   barber: looks("hair", HAIRS, 30),
   diner: [item("burger", 8), item("pie", 12), item("soda", 3)],
   bar: [item("grog", 5), item("soda", 3), item("crisps", 4)],
@@ -72,8 +81,9 @@ export const SHOP_STOCK: Record<string, Ware[]> = {
   "Threads of Fortune": [...looks("top", TOPS, 55), ...H("tophat crown cap party", 30), ...H("round", 25, "glasses")],
   "Dressed to Kill Time": [...H("shirt suit hoodie tee", 50, "top"), ...H("suit jeans skirt", 45, "bottom"), ...H("shades round", 22, "glasses"), item("watch", 460)],
   "Wear It Again, Sam": [...looks("top", TOPS, 25), ...looks("bottom", BOTTOMS, 22), ...H("cap beanie cowboy", 15)],
-  "Shoe-nami": [...H("sneakers flipflops", 28, "shoes"), ...H("boots", 34, "shoes"), ...H("visor", 18, "glasses")],
-  "Heel Thyself": looks("shoes", SHOES, 45),
+  // Shoe-nami: the big trainer store; Heel Thyself: the high-heel boutique (pink heel on the map)
+  "Shoe-nami": [...shoes("sneakers", 28), ...shoes("boots", 34, ["Classic", "Tar", "Snow", "Tangerine", "Midnight", "Cherry"]), ...shoes("flipflops", 12, ["Classic", "Mint", "Sunshine", "Grape", "Cherry"]), ...H("visor", 18, "glasses")],
+  "Heel Thyself": [...shoes("heels", 120), ...shoes("dress", 60, ["Classic", "Tar", "Cherry", "Midnight", "Snow", "Gold"])],
   "Hairway to Heaven": [...H("bob quiff ponytail afro buzz bald", 30, "hair"), ...H("round", 20, "glasses")],
   "Mullet Over": [...H("messy mohawk quiff buzz bald", 22, "hair"), ...H("cap", 18)],
   // diners and bars
@@ -116,8 +126,8 @@ export const SHOP_STOCK: Record<string, Ware[]> = {
   "Pizza Pizzazz": [item("pizza", 4), item("soda", 3), item("ghost_pepper", 20), item("milkshake", 5)],
   "Psychic (Closed)": [item("cosmic_dust", 28), item("moon_salt", 16), item("thunder_tabs", 14)],
   "Rent-a-Goat": [item("milk", 3), item("lettuce", 1), item("honey", 9)],
-  "Second Hand First Rate": [item("bat", 45), item("watch", 280), ...H("puffer", 20, "top"), ...H("boots", 18, "shoes"), item("phone", 80)],
-  "Socks & Regret": [...looks("shoes", SHOES, 25), ...H("shorts", 15, "bottom")],
+  "Second Hand First Rate": [item("bat", 45), item("watch", 280), ...H("puffer", 20, "top"), ...shoes("boots", 18, ["Classic"]), item("phone", 80)],
+  "Socks & Regret": [...SHOES.filter((v) => v !== "none" && v !== "heels").flatMap((v) => shoes(v, 25, ["Classic", "Grape", "Teal"])), ...H("shorts", 15, "bottom")],
   "Spoons R Us": [item("pie", 9), item("milkshake", 5), item("honey", 9)],
   "Taco 'Bout It": [item("taco", 4), item("nachos", 5), item("ghost_pepper", 18), item("soda", 3)],
   "Tattoos & Apologies": [...H("tank", 25, "top"), ...H("shades", 20, "glasses"), item("bubblegum", 7), item("pie", 9)],

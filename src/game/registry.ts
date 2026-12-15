@@ -35,6 +35,7 @@ import { potionsSystem } from "./systems/potions";
 import { storySystem } from "./systems/story";
 import { robbingSystem } from "./systems/robbing";
 import { crewSystem } from "./systems/crew";
+import { tankSystem } from "./systems/tank";
 
 /** Run order each frame. Movement owners (challenges, vehicles, players) before the camera; world modules after it. */
 export const SYSTEMS: System[] = [
@@ -43,6 +44,7 @@ export const SYSTEMS: System[] = [
   vehiclesSystem,
   playersSystem,
   combatSystem,
+  tankSystem, // after combat (its effects) and vehicles; the camera reads tankAim()
   npcSystem,
   npcsSystem,
   wantedSystem,
@@ -72,7 +74,7 @@ export const SYSTEMS: System[] = [
 ];
 
 /** Server messages fanned out to every system. */
-const MESSAGES: ServerMsg["t"][] = ["welcome", "rv_door", "join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error", "punch", "wake", "event", "grab", "release", "interact", "car", "car_promoted", "car_fx", "honk", "npc", "panic", "traffic", "shot", "hurt", "boom", "revived", "wasted", "held", "arsenal", "interior", "feed", "hand_over", "debt_cleared", "wanted", "busted", "escaped", "radio", "inventory", "act", "house", "shop", "potion_text", "potion_reply", "potion_fx", "potion_street", "home", "story", "curfew", "rob", "mark", "pose", "high_five", "crew_bonus", "helped_up"];
+const MESSAGES: ServerMsg["t"][] = ["welcome", "rv_door", "join", "leave", "player", "snap", "table", "wallet", "challenge_go", "challenge_result", "chat", "emote", "state", "error", "punch", "wake", "event", "grab", "release", "interact", "car", "car_promoted", "car_fx", "honk", "npc", "panic", "traffic", "shot", "hurt", "boom", "tank", "revived", "wasted", "held", "arsenal", "interior", "feed", "hand_over", "debt_cleared", "wanted", "busted", "escaped", "radio", "inventory", "act", "house", "shop", "potion_text", "potion_reply", "potion_fx", "potion_street", "home", "story", "curfew", "rob", "mark", "pose", "high_five", "crew_bonus", "helped_up"];
 
 function modeOf(ctx: GameCtx): Mode {
   if (!ctx.net) return "menu";

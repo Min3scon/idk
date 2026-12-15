@@ -32,7 +32,7 @@ const TABS = {
   shoes: { label: "Shoes", slots: ["shoes", "glasses"] },
 } as const satisfies Record<string, { label: string; slots: readonly Slot[]; color?: ColorKey; colors?: readonly string[] }>;
 type Tab = keyof typeof TABS;
-const NAMES: Record<string, string> = { shiny: "Big shiny", gap: "Gap tooth", shirt: "Shirt + tie", flipflops: "Flip-flops", dress: "Dress shoes", suit: "Suit", none: "None" };
+const NAMES: Record<string, string> = { shiny: "Big shiny", gap: "Gap tooth", shirt: "Shirt + tie", flipflops: "Flip-flops", dress: "Dress shoes", heels: "Stiletto heels", suit: "Suit", none: "None" };
 const label = (id: string) => NAMES[id] ?? id[0].toUpperCase() + id.slice(1);
 
 export function openCustomizer(opts: {
