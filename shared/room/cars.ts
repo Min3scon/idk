@@ -96,11 +96,14 @@ export function carPub(c: CarState): CarState {
 }
 
 /** Saved dents / flip (untrusted): four 0..1 numbers; a car lying on its side or roof lands there again and rests (Z24). */
+const RESTORED_REST_MS = 5 * FLIP_REST_MS;
+
 function restoreCrash(o: { dents?: unknown; flip?: unknown }, now: number): Pick<CarState, "dents" | "flip"> {
   const d = Array.isArray(o.dents) && o.dents.length === 4 && o.dents.every(num) ? (o.dents as number[]).map((v) => clamp(v, 0, 1)) : undefined;
   const f = o.flip as Partial<Flip> | null | undefined;
   const ok = !!f && typeof f === "object" && (f.ax === 0 || f.ax === 1) && (f.dir === 1 || f.dir === -1) && (f.turns === 0 || f.turns === 1) && (f.land === 1 || f.land === 2);
-  const flip = ok ? { ax: f!.ax!, dir: f!.dir!, turns: f!.turns!, land: f!.land!, at: 0, up: now + FLIP_REST_MS } : undefined;
+  // rests long enough that the crew, back from the reload, finds it as it was; then it rights itself or gets pushed
+  const flip = ok ? { ax: f!.ax!, dir: f!.dir!, turns: f!.turns!, land: f!.land!, at: 0, up: now + RESTORED_REST_MS } : undefined;
   if (flip) flip.at = now - flipMs(flip);
   return { dents: d?.some((v) => v > 0) ? d : undefined, flip };
 }

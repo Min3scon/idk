@@ -350,6 +350,8 @@ test("Z24: dents and a car lying on its roof survive a reload; the mechanic deli
   assert.deepEqual(back.dents, before.dents, "dents came back");
   assert.deepEqual([back.flip!.ax, back.flip!.dir, back.flip!.land], [before.flip!.ax, before.flip!.dir, 2], "on its roof again");
   assert.ok(back.flip!.at < r.now() && back.flip!.up > r.now(), "already landed, resting, will roll back");
+  r.advance(15000);
+  assert.ok(r.cars()[0].flip, "still on its roof 15 s after the reload, while the crew reconnects");
   const j = setup();
   j.room.restoreRun({ cars: { driven: [{ model: "sedan", x: 0, z: -512, ry: 0, dents: [9, "x", 0], flip: { ax: 5 } }, { model: "taxi", x: 9, z: -512, ry: 0, dents: [9, 0.5, -1, 0] }] } });
   assert.deepEqual(j.cars().map((c) => [c.model, c.dents, c.flip]), [["sedan", undefined, undefined], ["taxi", [1, 0.5, 0, 0], undefined]], "junk is dropped, numbers clamped");
