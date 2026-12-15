@@ -259,6 +259,9 @@ export function cabinWalk(dt: number, ix: number, iy: number) {
     // Walking into the door: out you go (parked only; at speed jumping out is E).
     const a = cabinAction(cabin.x, cabin.z), push = ix * c - iy * s;
     if (a === "exit" && push < -0.5 && Math.abs(speed) <= 1 && cabin.x < -0.7) askDoor(false);
+    // the walk-out predicts at once: stepOut already put me on the street and cleared the cabin (GitHub #39: reading
+    // cabin.x below threw, which stopped the frame loop and froze the game)
+    if (!cabin) return;
   }
   const w = toWorld(p, cabin.x, cabin.z);
   me.x = w.x;
@@ -568,7 +571,7 @@ export const roverSystem: System = {
 
     // The side door swings open for anyone near it or stepping through it, and shuts behind them.
     const bd = besideDoor(p);
-    const near = !view && ctx.mode === "onFoot" && Math.abs(speed) < RV_ENTER_MAX_SPEED && (inside ? cabinAction(cabin!.x, cabin!.z) === "exit" : Math.hypot(me.x - bd.x, me.z - bd.z) < 1.6); // shut while it drives
+    const near = !view && ctx.mode === "onFoot" && Math.abs(speed) < RV_ENTER_MAX_SPEED && (cabin ? cabinAction(cabin.x, cabin.z) === "exit" : Math.hypot(me.x - bd.x, me.z - bd.z) < 1.6); // shut while it drives
     doorOpen += ((now < doorUntil || near ? 1 : 0) - doorOpen) * Math.min(1, dt * 6);
     (p.obj.userData.setDoor as ((k: number) => void) | undefined)?.(doorOpen);
 

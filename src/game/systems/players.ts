@@ -119,7 +119,8 @@ export const playersSystem: System = {
     myAvatar.root.position.set(me.x, mySeatPos ? mySeatPos.y : ctx.challenge ? 0 : groundY(me.x, me.z) + me.y, me.z);
     myAvatar.root.scale.setScalar(mySeatPos ? mySeatPos.scale : 1);
     myAvatar.root.rotation.set(mySeatPos?.rx ?? 0, me.ry, mySeatPos?.rz ?? 0, "YXZ"); // in a flipping car: tumble with it (Z24)
-    if (cabin && !carId) drawAboard(myAvatar.root, cabin.x, cabin.z, cabin.ry, me.y, roverSitting());
+    const cab = rvOk ? cabinPose() : null; // read again: walking out of the door above may have just cleared it (GitHub #39)
+    if (cab && !carId) drawAboard(myAvatar.root, cab.x, cab.z, cab.ry, me.y, roverSitting());
     if (mySeatPos) driverPose(myAvatar, mySeatPos.steer, mySeatPos.lean); // hands on the wheel, leaning out of the turn
     else myAvatar.setLean?.(ctx.challenge ? 0 : -me.lean);
     myAvatar.setAirborne?.(ctx.challenge ? 0 : me.y);
