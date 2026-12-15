@@ -143,7 +143,7 @@ export class CarsModule implements RoomModule {
 
   /** Reload / host migration: the Rover where the crew left it (heading, hp, wreck) and the dealership cars. */
   saveRun() {
-    const keep = (c: Car) => ({ model: c.model, color: c.color, x: c.x, z: c.z, ry: c.ry, hp: c.hp, wreck: !!c.wreck, dents: c.dents, flip: c.flip });
+    const keep = (c: Car) => ({ model: c.model, color: c.color, x: c.x, z: c.z, ry: c.ry, hp: c.hp, wreck: !!c.wreck, ...(c.dents && { dents: c.dents }), ...(c.flip && { flip: c.flip }) });
     const all = [...this.cars.values()];
     // driven: a crewmate's stolen car (a cop car too) comes back parked where they left it, not gone (Z18)
     return { rv: keep(this.rv()), bought: all.filter((c) => c.bought).map(keep), driven: all.filter((c) => !c.bought && c.id !== RV_ID && c.driver && !c.driver.startsWith("n:")).map(keep) };
