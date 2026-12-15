@@ -452,7 +452,6 @@
 .hm-foot { flex-wrap: wrap; }
 .hm-news { flex-basis: 100%; text-align: left; font: 800 15px var(--body); color: #fff1d6; background: #2a1d45; border: 0; border-left: 4px solid #f2b632; border-radius: 4px; padding: 6px 10px; cursor: pointer; }
 .hm-news:hover, .hm-news:focus-visible { color: #f2b632; outline: none; }
-/* pause: Updates sits beside Send feedback */
-.hm-split { display: flex; align-items: center; gap: 6px; }
-.hm-split .hm-item { flex: 1; min-width: 0; }
-.hm-split .hm-small { margin-left: 0; flex: none; }
+/* pause: Updates sits beside Send feedback's short subtitle, so the 30 px title keeps its one line */
+.hm-split { position: relative; }
+.hm-split .hm-small { position: absolute; right: 0; bottom: 2px; margin: 0; padding: 2px 10px; }
