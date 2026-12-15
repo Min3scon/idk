@@ -3,6 +3,8 @@
 
 import { townCollidersNear } from "../town";
 import type { Collider } from "../colliders";
+import { interiorFor, slotOf } from "../interiors";
+import { DEALERSHIP_COLLIDERS } from "../dealership";
 
 export const WEAPON_IDS = ["fists", "bat", "knife", "pistol", "smg", "shotgun", "rifle", "launcher"] as const;
 export type WeaponId = (typeof WEAPON_IDS)[number];
@@ -141,6 +143,43 @@ export function rayWall(ox: number, oz: number, dx: number, dz: number, maxT: nu
     if (t >= 0 && t < best) best = t;
   }
   return best;
+}
+
+function rayList(list: readonly Collider[], ox: number, oz: number, dx: number, dz: number, best: number): number {
+  for (const c of list) {
+    const t = c.kind === "box" ? rayBox(ox, oz, dx, dz, c) : rayCircle(ox, oz, dx, dz, c.x, c.z, c.r);
+    if (t >= 0 && t < best) best = t;
+  }
+  return best;
+}
+
+/** t along (dx, dz) of the first wall a knocked-down body meets: town colliders and the dealership's walls, or inside
+ *  an interior (its slot far off the map) that room's walls and furniture and its outer edge (the front door is a gap);
+ *  maxT if none. */
+export function bodyRoom(ox: number, oz: number, dx: number, dz: number, maxT: number): number {
+  const i = slotOf(ox, oz);
+  if (i < 0) return rayList(DEALERSHIP_COLLIDERS, ox, oz, dx, dz, rayWall(ox, oz, dx, dz, maxT));
+  const it = interiorFor(i), b = it.bounds;
+  const tx = dx > 1e-9 ? (b.maxX - ox) / dx : dx < -1e-9 ? (b.minX - ox) / dx : maxT;
+  const tz = dz > 1e-9 ? (b.maxZ - oz) / dz : dz < -1e-9 ? (b.minZ - oz) / dz : maxT;
+  return rayList(it.solids, ox, oz, dx, dz, Math.max(0, Math.min(maxT, tx, tz)));
+}
+
+/** A body lying along its push reaches about this far past its middle (head first). */
+const BODY_LEN = 1;
+/** #30: knock-back that stops at walls instead of sliding through them. Returns how far (m) the body's middle may
+ *  slide along the push. Pinned against a wall with more room behind, it bounces off instead: imp's x/z are flipped
+ *  and halved in place. No horizontal push: Infinity. */
+export function wallSafePush(x: number, z: number, imp: { x: number; z: number }): number {
+  const h = Math.hypot(imp.x, imp.z);
+  if (h < 0.01) return Infinity;
+  const ahead = bodyRoom(x, z, imp.x / h, imp.z / h, 12) - BODY_LEN;
+  if (ahead >= 0.5) return ahead;
+  const back = bodyRoom(x, z, -imp.x / h, -imp.z / h, 12) - BODY_LEN;
+  if (back <= ahead) return Math.max(0, ahead);
+  imp.x *= -0.5;
+  imp.z *= -0.5;
+  return back;
 }
 
 /** True if a building (any town collider) stands between a and b. The far end is shrunk so a target hugging a wall still counts. */

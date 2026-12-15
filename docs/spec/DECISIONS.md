@@ -3,6 +3,9 @@
 Newest first. Each: what, why, what else was considered. Made overnight on 2026-12-09 while Jack
 slept; he was asked these in chat with these defaults.
 
+## 0039 Knocked-down bodies stop at walls (GitHub #30)
+- 2026-12-15: a ragdoll (NPC shot or run over, player blasted, jumping out of the moving Rover) slides at most to 1 m short of the first wall along its push: town colliders and the dealership's walls outside, the interior's walls, furniture and outer edge inside (shared/combat/weapons.ts wallSafePush). The tumble is fixed in the world from the moment it falls, so a root that turns or is shoved meanwhile (a blasted player turning toward the blast's push) neither swings the body round nor carries it past the wall. Pinned against a wall with more room behind, the body bounces off it at half the push instead. Each screen works it out from the same static map, so nothing new is sent. Considered: full ragdoll-vs-collider physics per frame (more code and per-frame cost for the same look).
+
 ## 0038 Downed players stay out of vehicles; wasted always ends on foot (GitHub #29)
 - 2026-12-15: a downed (shot, blasted, run over) or knocked-out player can't get into a car, steal a traffic car, walk into the Rover or take its wheel: the host refuses it, and on foot the game shows no prompts and ignores E / F while you're down. Being wasted takes you out of your car first, so you wake at the hospital on foot on every screen (it used to leave you in the driver's seat where the car was). Considered: letting downed players ride as passengers (GTA doesn't; a crewmate's revive is the way back up).
 
