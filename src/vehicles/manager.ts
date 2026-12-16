@@ -9,7 +9,7 @@ import { BoxGeometry, Color, DynamicDrawUsage, Euler, InstancedMesh, Matrix4, Me
 import { CAR_HP } from "../../shared/combat/weapons";
 import { CRASH_DAMAGE, carSpec, type CarModel } from "../../shared/cars";
 import { TANK_TURRET } from "../../shared/room/combat";
-import { DENT_PER_HP, flipMs, flipPose, hitSide, type FlipPose, type Side } from "../../shared/crash";
+import { DENT_PER_HP, flipHitV, flipPose, flipTouchAt, flipTouches, hitSide, type Flip, type FlipPose, type Side } from "../../shared/crash";
 import type { ClientMsg, CarState } from "../../shared/protocol";
 import { groundY } from "../../shared/terrain";
 import { TOWN_BOUNDS, townCollidersNear } from "../../shared/town";
@@ -106,7 +106,9 @@ interface Car {
   spin: number; steer: number; roll: number; pitch: number; prevRy: number; prevSpeed: number; puffT: number; damage: number;
   alarmT: number; smashed: boolean;
   /** Z24: dents and hp as last seen (a rise in a dent is a crash to show), when this screen last showed one, the jolt */
-  seenDents: number[]; seenHp: number; fxAt: number; jolt: number; joltT: number; landed: number;
+  seenDents: number[]; seenHp: number; fxAt: number; jolt: number; joltT: number;
+  /** #31: the flip (its start time) this screen has shown, and how many of its touchdowns (crash.flipTouches) */
+  landed: number; touch: number;
   /** -1..1 share of full lock, + = right; the steering wheel everyone sees (null: the Rover has its own, software tier none) */
   steerN: number; wheel: Mesh | null;
   /** Dark underbody between the wheels: riders sunk under a low roof would show their hips below the sills (null: none) */
@@ -237,7 +239,7 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
     const fx = Math.sin(c.ry), fz = Math.cos(c.ry), lx = SIDE_X[side] * spec.width * 0.5, lz = SIDE_Z[side] * spec.length * 0.5;
     const px = c.x + fz * lx + fx * lz, pz = c.z - fx * lx + fz * lz, py = groundY(px, pz) + 0.55; // car-local +X is (cos ry, -sin ry)
     const ox = fz * SIDE_X[side] + fx * SIDE_Z[side], oz = -fx * SIDE_X[side] + fz * SIDE_Z[side]; // outward from that side
-    const lowQ = quality === "low" ? 0.5 : 1, sparks = Math.round(Math.min(16, 2 + v * 0.8) * lowQ), bits = v > 7 ? Math.round(Math.min(7, (v - 6) * 0.6) * lowQ) : 0;
+    const lowQ = quality === "low" ? 0.5 : 1, sparks = Math.round(Math.min(24, 2 + v) * lowQ), bits = v > 6 ? Math.round(Math.min(10, (v - 5) * 0.7) * lowQ) : 0;
     for (let i = 0; i < sparks; i++) {
       const a = Math.random() * Math.PI * 2, sp = 2 + Math.random() * (2 + v * 0.35);
       bit(px, py, pz, ox * sp * 0.6 + Math.cos(a) * sp * 0.6, 1 + Math.random() * 3, oz * sp * 0.6 + Math.sin(a) * sp * 0.6, 0.05, 0.3 + Math.random() * 0.25, true, sparkCol[i % 3]);
@@ -247,7 +249,8 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
       const a = Math.random() * Math.PI * 2, sp = 1.5 + Math.random() * (1 + v * 0.18);
       bit(px, py + 0.2, pz, ox * sp + Math.cos(a) * sp * 0.5, 2 + Math.random() * 3, oz * sp + Math.sin(a) * sp * 0.5, 0.14 + Math.random() * 0.14, 1.6 + Math.random(), false, i % 3 ? _bc : trimCol);
     }
-    if (v > 4) for (let i = 0; i < Math.min(5, v / 3); i++) puff(px + (Math.random() - 0.5), pz + (Math.random() - 0.5), 0.35 + v * 0.012, 0.7, false);
+    if (v > 12) for (let i = 0; i < 4 * lowQ; i++) bit(px, py + 0.5, pz, ox * 3 + Math.random() * 4 - 2, 2 + Math.random() * 2, oz * 3 + Math.random() * 4 - 2, 0.07, 0.9, false, glassCol);
+    if (v > 4) for (let i = 0; i < Math.min(7, v / 2.5); i++) puff(px + (Math.random() - 0.5), pz + (Math.random() - 0.5), 0.35 + v * 0.015, 0.8, false);
     // the jolt: bounce up and lean away from the hit (sideways hits roll it, nose and tail hits pitch it)
     c.jolt = Math.min(0.28, v * 0.016); c.joltT = 0;
     const k = Math.min(0.3, v * 0.018);
@@ -255,6 +258,31 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
     const l = listenerPos(), d = inIt || !l ? 0 : Math.hypot(l.x - px, l.z - pz);
     if (bonkCooldown <= 0 || inIt) { playBonk(v, d); bonkCooldown = 0.12; }
     shakeAcc = Math.max(shakeAcc, inIt ? v : d < 30 ? v * 0.4 * (1 - d / 30) : 0);
+  }
+  /** #31: a flip's burst on this screen, k 0 as the crash throws it up, 1..3 at each touchdown: a ring of dust, sparks
+   *  where the body meets the road, bits of panel, trim and glass, a thump and a shake, all as big as that hit (crash.flipHitV). */
+  function flipFx(c: Car, f: Flip, k: number) {
+    const spec = carSpec(c.model)!, v = flipHitV(f, k), me = opts.myId(), inIt = c.state.driver === me || c.state.passengers.includes(me);
+    const l = listenerPos(), d = inIt || !l ? 0 : Math.hypot(l.x - c.x, l.z - c.z);
+    if (d > 120) return; // nobody sees it from there
+    const lowQ = quality === "low" ? 0.5 : 1, r = Math.max(spec.width, spec.length) * 0.5;
+    const n = Math.round(Math.min(10, 2 + v) * lowQ), sparks = Math.round(Math.min(18, v * 2.2) * lowQ), bits = v > 3 ? Math.round(Math.min(8, (v - 2) * 1.2) * lowQ) : 0;
+    for (let i = 0; i < n; i++) {
+      const a = ((i + Math.random() * 0.5) / n) * Math.PI * 2, rr = r * (0.6 + Math.random() * 0.5);
+      puff(c.x + Math.cos(a) * rr, c.z + Math.sin(a) * rr, 0.4 + v * 0.07, 0.8 + v * 0.06, false);
+    }
+    const gy = groundY(c.x, c.z) + 0.15;
+    for (let i = 0; i < sparks; i++) {
+      const a = Math.random() * Math.PI * 2, sp = 2 + Math.random() * v * 0.7, rr = Math.random() * r * 0.8;
+      bit(c.x + Math.cos(a) * rr, gy, c.z + Math.sin(a) * rr, Math.cos(a) * sp, 1 + Math.random() * v * 0.4, Math.sin(a) * sp, 0.05, 0.35 + Math.random() * 0.3, true, sparkCol[i % 3]);
+    }
+    _bc.set(c.color);
+    for (let i = 0; i < bits; i++) {
+      const a = Math.random() * Math.PI * 2, sp = 1.5 + Math.random() * v * 0.4;
+      bit(c.x + Math.cos(a) * r * 0.4, gy + 0.4, c.z + Math.sin(a) * r * 0.4, Math.cos(a) * sp, 2 + Math.random() * v * 0.5, Math.sin(a) * sp, 0.12 + Math.random() * 0.14, 1.6 + Math.random(), false, i % 4 === 3 ? glassCol : i % 2 ? _bc : trimCol);
+    }
+    if (k > 0 && (bonkCooldown <= 0 || inIt)) { playBonk(v * 1.5, d); bonkCooldown = 0.12; }
+    shakeAcc = Math.max(shakeAcc, inIt ? v * 1.5 : d < 30 ? v * 0.6 * (1 - d / 30) : 0);
   }
   const fp: FlipPose = { angle: 0, hop: 0, busy: false, resting: false };
   const _fv = new Vector3(), _dents = [0, 0, 0, 0];
@@ -275,7 +303,7 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
       state: st, mesh, model: st.model, color: st.color, x: st.x, z: st.z, ry: st.ry, speed: 0,
       bt: new Float64Array(BUF), bx: new Float64Array(BUF), bz: new Float64Array(BUF), bry: new Float64Array(BUF), bs: new Float64Array(BUF), bn: 0, bi: 0,
       spin: 0, steer: 0, roll: 0, pitch: 0, prevRy: st.ry, prevSpeed: 0, puffT: 0, damage: 0, alarmT: 0, smashed: false, turretRel: 0, turretWant: null, recoil: 0,
-      seenDents: [...(st.dents ?? [0, 0, 0, 0])], seenHp: st.hp ?? CAR_HP, fxAt: 0, jolt: 0, joltT: 9, landed: st.flip?.at ?? 0,
+      seenDents: [...(st.dents ?? [0, 0, 0, 0])], seenHp: st.hp ?? CAR_HP, fxAt: 0, jolt: 0, joltT: 9, landed: st.flip?.at ?? 0, touch: st.flip ? 3 : 0,
       steerN: 0, wheel: st.model !== "rv" && quality !== "low" ? makeSteeringWheel() : null,
       under: ROOF[st.model] && quality !== "low" ? new Mesh((underGeo ??= new BoxGeometry(1, 1, 1).translate(0, 0.5, 0)), (underMat ??= toon(0x15121c))) : null,
     };
@@ -361,8 +389,8 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
     const fx = Math.sin(c.ry), fz = Math.cos(c.ry), hl = spec.length * 0.4, hw = spec.width * 0.4, gy = groundY(c.x, c.z);
     const slopeX = -Math.atan2(groundY(c.x + fx * hl, c.z + fz * hl) - groundY(c.x - fx * hl, c.z - fz * hl), 2 * hl);
     const slopeZ = Math.atan2(groundY(c.x + fz * hw, c.z - fx * hw) - groundY(c.x - fz * hw, c.z + fx * hw), 2 * hw);
-    const f = c.state.flip;
-    if (f) flipPose(f, mine ? opts.serverNow() : rclock, fp);
+    const f = c.state.flip, tc = mine ? opts.serverNow() : rclock;
+    if (f) flipPose(f, tc, fp);
     if (f && (fp.hop > 0 || Math.cos(fp.angle) < 0.9999)) {
       // Z24 flip: turn about the body's middle, lifted so the lowest corner touches the road
       const a = fp.angle * f.dir, hc = m.height / 2, ext = (f.ax ? spec.length : spec.width) / 2;
@@ -373,13 +401,11 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
       m.root.position.set(c.x, gy, c.z);
       m.root.rotation.set(slopeX, c.ry, slopeZ, "YXZ");
     }
-    if (f && c.landed !== f.at && (opts.serverNow() >= f.at + flipMs(f))) { // touchdown: a thump and dust
-      c.landed = f.at;
-      if (opts.serverNow() - f.at - flipMs(f) < 1000) {
-        for (let i = 0; i < 5; i++) puff(c.x + (Math.random() - 0.5) * spec.width, c.z + (Math.random() - 0.5) * spec.length, 0.5, 0.8, false);
-        const l = listenerPos();
-        playBonk(5, l ? Math.hypot(l.x - c.x, l.z - c.z) : 0);
-      }
+    if (f) { // #31: a burst as it's thrown up and at each touchdown (not for old flips a late joiner finds)
+      // (remote cars draw 230 ms behind: wait for this screen's clock to reach it; a flip found late skips what's passed)
+      if (c.landed !== f.at && tc >= f.at) { c.landed = f.at; c.touch = flipTouches(f, tc); if (tc - f.at < 500) flipFx(c, f, 0); }
+      const n = c.landed === f.at ? flipTouches(f, tc) : 0;
+      if (n > c.touch) { c.touch = n; if (tc - flipTouchAt(f, n as 1 | 2 | 3) < 1000) flipFx(c, f, n); }
     }
     // signed speed: snaps carry |speed|; guess direction from motion for remote cars
     const sp = mine && sim ? sim.speed : c.speed;
