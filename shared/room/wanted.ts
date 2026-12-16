@@ -122,7 +122,7 @@ const WASHES = PLACES.filter((p) => p.kind === "gas");
 const inLot = (p: (typeof PLACES)[number], x: number, z: number) => Math.abs(p.lot.x - x) < p.lot.w / 2 && Math.abs(p.lot.z - z) < p.lot.d / 2;
 /** GitHub #34: indoors, tucked in by one of these (within its half-size + HIDE_IN_R): police only spot you within HIDE_IN_SIGHT. */
 const HIDE_IN: Partial<Record<FurnitureKind, string>> = { wardrobe: "the wardrobe", locker: "a locker", fridge: "the fridge", cabinet: "a cupboard", tub: "the bathtub", crate: "the crates" };
-export const HIDE_IN_R = 0.7, HIDE_IN_SIGHT = 2;
+export const HIDE_IN_R = 0.7, HIDE_IN_SIGHT = 1.5;
 /** Police who saw you go into a building: at most IN_MAX follow you in, and the rest of up to IN_MAX + DOOR_MAX cops
  *  (units sent after you) wait at the door. */
 export const IN_MAX = 2, DOOR_MAX = 2;
