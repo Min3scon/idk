@@ -154,7 +154,7 @@ function fire(aiming: boolean) {
     let h = cast(c.x + cx * s, c.y + cy * s, c.z + cz * s, cx, cy, cz, w.range + 4);
     if (h.t < PLAYER_R && h.kind !== "player" && h.kind !== "npc") { s += PLAYER_R; h = cast(c.x + cx * s, c.y + cy * s, c.z + cz * s, cx, cy, cz, w.range + 4); }
     // On a person, aim at their middle, not the edge the ray grazes: up close the muzzle's line would only skim it.
-    const T = s + h.t + (h.kind === "player" || h.kind === "npc" ? PLAYER_R : 0), px =c.x + cx * T - ox, py = c.y + cy * T - oy, pz = c.z + cz * T - oz, L = Math.hypot(px, py, pz) || 1;
+    const T = s + h.t + (h.kind === "player" || h.kind === "npc" ? PLAYER_R : 0), px = c.x + cx * T - ox, py = c.y + cy * T - oy, pz = c.z + cz * T - oz, L = Math.hypot(px, py, pz) || 1;
     dir.x = px / L; dir.y = py / L; dir.z = pz / L;
   } else {
     // Hip fire: straight ahead at chest height, nudged onto anyone close to the line.
