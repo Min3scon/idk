@@ -21,7 +21,7 @@ import { B, BENCH, BOARD, DESKS, H, ISLAND, MEET, SCREEN, STOVE, TV, studioInter
 import { ATLAS, screen, type Screen } from "./screens";
 
 const FURNITURE: ModelName[] = ["furniture/desk", "furniture/longtable", "furniture/tv", "furniture/sofa", "furniture/coffee", "furniture/armchair",
-  "furniture/kitchen", "furniture/stove", "furniture/fridge", "furniture/bookshelf", "furniture/plant", "furniture/lamp"];
+  "furniture/kitchen", "furniture/stove", "furniture/fridge", "furniture/bookshelf", "furniture/plant", "furniture/lamp", "furniture/pool", "furniture/jukebox"];
 /** Street level, far below the penthouse floor (y 0). */
 const GROUND = -80;
 const BX = new BoxGeometry(1, 1, 1), CY = new CylinderGeometry(0.5, 0.5, 1, 10);
@@ -31,6 +31,8 @@ export interface World {
   monitors: Screen; tv: Screen; board: Screen; testWall: Screen; meeting: Screen;
   /** The pan on the stove (shown while someone cooks). */
   pan: Object3D;
+  /** Hide the outer walls between the camera and the room (camera position). */
+  cutaway(x: number, z: number): void;
   /** Sky, lights and city windows for this local hour; t = seconds (stars twinkle, clouds drift). */
   daylight(hour: number, t: number): void;
 }
@@ -173,6 +175,7 @@ export async function createWorld(canvas: HTMLCanvasElement): Promise<World> {
   let lastHour = -1, d = daylightAt(0);
   return {
     renderer, scene, camera, soft, monitors, tv, board, testWall, meeting, pan,
+    cutaway: (x, z) => view.cutaway(x, z),
     daylight(hour, t) {
       if (Math.abs(hour - lastHour) > 0.01) { lastHour = hour; d = daylightAt(hour); }
       sky.update(d, camera, VIEWER, t);
