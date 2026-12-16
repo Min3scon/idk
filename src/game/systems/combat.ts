@@ -146,13 +146,14 @@ function fire(aiming: boolean) {
   const ox = me.x + rx * 0.28 + hx * 0.45, oy = 1.38, oz = me.z + rz * 0.28 + hz * 0.45;
   if (aiming) {
     // Shoot where the crosshair is: cast the camera ray from level with the muzzle, then aim the muzzle at that point.
-    // A body's width further back, so someone at arm's length never contains the start (rays starting inside miss).
+    // People count from a body's width further back (someone at arm's length must not contain the start: rays starting
+    // inside miss); a wall, prop or car in that strip is beside my shoulder, so cast again from the muzzle past it.
     const c = camera.position, e = aimElevation(ctx.cam.pitch);
     const cx = -Math.sin(yaw) * Math.cos(e), cy = Math.sin(e), cz = -Math.cos(yaw) * Math.cos(e);
-    const s = Math.max(0, muzzleDepth(c.x, c.y, c.z, cx, cy, cz, ox, oy, oz) - PLAYER_R);
-    const bx = c.x + cx * s, by = c.y + cy * s, bz = c.z + cz * s;
-    const h = cast(bx, by, bz, cx, cy, cz, w.range + 4);
-    const px = bx + cx * h.t - ox, py = by + cy * h.t - oy, pz = bz + cz * h.t - oz, L = Math.hypot(px, py, pz) || 1;
+    let s = Math.max(0, muzzleDepth(c.x, c.y, c.z, cx, cy, cz, ox, oy, oz) - PLAYER_R);
+    let h = cast(c.x + cx * s, c.y + cy * s, c.z + cz * s, cx, cy, cz, w.range + 4);
+    if (h.t < PLAYER_R && h.kind !== "player" && h.kind !== "npc") { s += PLAYER_R; h = cast(c.x + cx * s, c.y + cy * s, c.z + cz * s, cx, cy, cz, w.range + 4); }
+    const T = s + h.t, px = c.x + cx * T - ox, py = c.y + cy * T - oy, pz = c.z + cz * T - oz, L = Math.hypot(px, py, pz) || 1;
     dir.x = px / L; dir.y = py / L; dir.z = pz / L;
   } else {
     // Hip fire: straight ahead at chest height, nudged onto anyone close to the line.
