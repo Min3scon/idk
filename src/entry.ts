@@ -1,6 +1,8 @@
-// The game's entry: check the network first, and only then load the game at all.
+// The game's entry: check the network first, and only then show and load the game at all.
 import { gate } from "./access/gate";
 
 void (async () => {
-  if (await gate()) await import("./main");
+  if (!(await gate())) return;
+  document.body.style.visibility = ""; // the page stays hidden until the check passes
+  await import("./main");
 })();

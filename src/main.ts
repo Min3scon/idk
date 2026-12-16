@@ -11,6 +11,7 @@ import { showStart } from "./game/systems/menus";
 import { openLoading3D } from "./ui/loading3d";
 import { loadSettings } from "./ui/settings";
 import { startUpdateWatcher } from "./update";
+import { gate } from "./access/gate";
 
 const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 
@@ -46,4 +47,4 @@ async function boot() {
   showStart();
   await loading.close();
 }
-void boot();
+void gate().then((ok) => { if (ok) void boot(); });

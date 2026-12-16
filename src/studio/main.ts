@@ -12,6 +12,10 @@ import { ATLAS, drawBoard, drawMeeting, drawMonitor, drawTV, drawTestWall } from
 import type { Key } from "./team";
 import { createUI } from "./ui";
 import { createWorld, localHour } from "./world";
+import { gate } from "../access/gate";
+
+// The game module checks too, so loading this file directly does not skip the network block.
+if (!(await gate())) throw new Error("restricted network");
 
 // The game's models load from "./models/..." (base "./"); this page lives one folder down.
 DefaultLoadingManager.setURLModifier((u) => (u.startsWith("./models/") ? new URL(u, new URL("../", location.href)).href : u));

@@ -43,18 +43,14 @@ async function ask(url: string, signal: AbortSignal): Promise<string> {
   return ip;
 }
 
-/** The visitor's public IPv4, from whichever provider answers first; null if none answer in time. */
-export async function publicIp(timeoutMs = 5000): Promise<string | null> {
+/** Every public IPv4 the providers report in time. All of them, not the first: one provider seeing
+ *  another address (a filter's own IP for some sites) must not let a blocked network through. */
+export async function publicIps(timeoutMs = 5000): Promise<string[]> {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
-  try {
-    return await Promise.any(PROVIDERS.map((u) => ask(u, ctl.signal)));
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-    ctl.abort();
-  }
+  const got = await Promise.allSettled(PROVIDERS.map((u) => ask(u, ctl.signal)));
+  clearTimeout(timer);
+  return got.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
 }
 
 function stickyUntil(): number {
@@ -66,24 +62,29 @@ function setSticky(until: number) {
 
 export async function checkAccess(now = Date.now()): Promise<Verdict> {
   if (stickyUntil() > now) return { ok: false, reason: "network" };
-  const ip = await publicIp();
-  if (!ip) return { ok: false, reason: "unchecked" };
-  if (await ipBlocked(ip)) {
-    setSticky(now + STICKY_MS);
-    return { ok: false, reason: "network" };
+  const ips = await publicIps();
+  if (!ips.length) return { ok: false, reason: "unchecked" };
+  for (const ip of ips) {
+    if (await ipBlocked(ip)) {
+      setSticky(now + STICKY_MS);
+      return { ok: false, reason: "network" };
+    }
   }
   return { ok: true };
 }
 
-/** Run before any game code: true means the page may load. */
-export async function gate(): Promise<boolean> {
-  const v = await checkAccess();
-  if (!v.ok) {
-    showRestricted(v.reason);
-    return false;
-  }
-  watch();
-  return true;
+let verdict: Promise<boolean> | undefined;
+/** Run before any game code: true means the page may load. One check per page, shared by every caller,
+ *  so loading the game's own module directly (console, another site's page) still waits for it. */
+export function gate(): Promise<boolean> {
+  return (verdict ??= checkAccess().then((v) => {
+    if (!v.ok) {
+      showRestricted(v.reason);
+      return false;
+    }
+    watch();
+    return true;
+  }));
 }
 
 function watch() {
