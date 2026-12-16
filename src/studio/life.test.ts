@@ -36,7 +36,7 @@ test("owners of real work stay at work: never the sofa, TV, a meal or a book", (
   const life = new Life(seeded(1));
   life.setActivity(FIVE, 0);
   const owners = FIVE.filter((a) => a.state === "working" || a.state === "testing").map((a) => a.key);
-  assert.deepEqual(owners.sort(), ["ai", "art", "combat", "vehicles", "world"]);
+  assert.deepEqual(owners.sort(), ["ai", "art", "combat", "qa", "vehicles", "world"], "Ruth tests too: no meeting at 12:16");
   const seen = new Set<Doing>();
   simulate(life, 4 * 3600, (_, k, p) => {
     if (!owners.includes(k)) return;

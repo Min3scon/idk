@@ -147,7 +147,7 @@ export class Life {
         if (spot) {
           this.driftAt = now;
           this.drifter = { key: k, since: now, called: false };
-          return this.plan("drift", between(r, 70, 100), spot, SPOT.get(spot)!.area === "chat" ? "wandered off to the kitchen" : "wandered off to the window");
+          return this.plan("drift", between(r, 35, 50), spot, SPOT.get(spot)!.area === "chat" ? "wandered off to the kitchen" : "wandered off to the window");
         }
       }
       const coffee = !this.holds.has("coffee") && x < 0.5;
@@ -234,7 +234,7 @@ export class Life {
   /** The side list's line: the real job first, then what you can see them doing (walking says where to). */
   line(k: Key, walking: boolean): string {
     const a = this.acts.get(k)!, p = this.current.get(k);
-    const job = a.state === "free" ? "Free" : a.state === "meeting" ? "In the team meeting" : a.state === "reviewing" ? `Reviewing #${a.issue}` : `Working on #${a.issue}: ${a.stage}`;
+    const job = a.state === "free" ? "Free" : a.state === "meeting" ? `In a meeting: #${a.issue}` : a.state === "reviewing" ? `Reviewing #${a.issue}` : `Working on #${a.issue}: ${a.stage}`;
     const what = !p ? "" : walking ? GO[p.doing] ?? p.label : p.label;
     return a.state === "free" ? `Free: ${what || "taking it easy"}` : what && !/at their desk|at the test wall|at the meeting table/.test(what) ? `${job} (${what})` : job;
   }
