@@ -118,7 +118,7 @@ export const goodbyeHtml = () => `
       <p class="lead">Thank you for one gloriously chaotic week.</p>
       <p>You piled into the Lucky Rover, stole cars you had no business driving, brewed potions that should never have existed, outran the police (sometimes), dodged the loan shark and lost a fortune at The House betting money you didn't have. You found bugs we didn't know were possible, sent ideas we'd never have thought of, and somehow kept coming back for&nbsp;more.</p>
       <p>Honestly, we didn't know if anyone would care. Then you played it all week, laughed at the ridiculous bits and made it better every day. Watching you enjoy something we built from nothing felt a bit like magic. It showed us we can make something people genuinely love, and that made every late night worth&nbsp;it.</p>
-      <p>The Rover's parked for good now, and the lights are off at The House. We're sad it's over, and really glad it&nbsp;happened.</p>
+      <p>The Rover's parked for good now, and the lights are off at The House. We'll miss it more than we'd like to&nbsp;admit.</p>
       <p class="close">Keep your chips. Lose the police. See you on the&nbsp;road,</p>
       <p class="sig">The House Money dev team</p>
     </section>
@@ -153,7 +153,7 @@ export const goodbyeHtml = () => `
         <ol><li>Sam Novak, <span>Vehicles engineer</span></li><li>Priya Raman, <span>Technical lead</span></li><li>Daniel Cho, <span>Trust and safety</span></li><li>Jack, <span>Product owner</span></li><li>Hana Sato, <span>Technical artist</span></li><li>Lena Fischer, <span>Performance engineer</span></li><li>Tomás Reyes, <span>World engineer</span></li></ol>
       </div></figcaption>
   </figure>
-  <blockquote class="jack"><p class="q">I'm sad it's over, but so glad it happened, and glad I got to make something you enjoyed playing and helped shape in your own way. Thank&nbsp;you.</p>
+  <blockquote class="jack"><p class="q">I'm sad it's over, but I'm really glad it happened. I got to make something you enjoyed playing, and every one of you helped shape it in your own way. Thank&nbsp;you.</p>
     <p class="sig">Jack, <small>product owner</small></p></blockquote>
   <p class="foot">House Money isn't available on this network.</p>
 </main>
