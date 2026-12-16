@@ -4,7 +4,8 @@ import { Room } from "../room";
 import type { ClientMsg, Look, ServerMsg } from "../protocol";
 import type { Player, RoomModule } from "./module";
 import type { NpcsModule } from "./npcs";
-import type { WantedModule } from "./wanted";
+import { chaseTop, type WantedModule } from "./wanted";
+import { carSpec } from "../cars";
 import { outfitSignature } from "../look";
 import { PLACES } from "../town";
 import { onto, driveStep, roadNet } from "../npc/cop";
@@ -368,9 +369,7 @@ test("3 stars at the wheel: a roadblock of cruisers parked across the road ahead
   assert.ok(![...cars.list()].some((c) => c.id === block[0].id), "the roadblock packs up once she's well past");
 });
 
-test("GitHub #32: at 1-2 stars a cruiser chases a bit slower than a starter sedan; 3+ stars flat out", async () => {
-  const { chaseTop } = await import("./wanted");
-  const { carSpec } = await import("../cars");
+test("GitHub #32: at 1-2 stars a cruiser chases a bit slower than a starter sedan; 3+ stars flat out", () => {
   const sedan = carSpec("sedan")!.topSpeed;
   for (const stars of [1, 2]) {
     const v = chaseTop("police", stars, true);
