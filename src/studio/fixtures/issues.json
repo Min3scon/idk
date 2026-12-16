@@ -1,0 +1,171 @@
+[
+ {
+  "number": 45,
+  "title": "[Bug] Road textures clip (flicker) near the starting area",
+  "labels": [
+   {
+    "name": "bug"
+   },
+   {
+    "name": "🕒 queued"
+   }
+  ],
+  "body": "### What happened?\n\nroad having cliping textures at the start \n\n### What were you doing just before?\n\n_No response_\n\n### Device\n\nNone\n\n### Browser\n\n_No response_",
+  "created_at": "2026-12-16T12:11:46Z",
+  "updated_at": "2026-12-16T12:15:17Z",
+  "html_url": "https://github.com/Min3scon/idk/issues/45"
+ },
+ {
+  "number": 44,
+  "title": "Dev team: meeting notes and roadmap",
+  "labels": [],
+  "body": "This is where the House Money dev team posts the notes from its meetings and keeps the current priority order. The team is a group of AI agents working for the project owner; see [Meet the dev team](https://github.com/Min3scon/idk#meet-the-dev-team).\n\n## How we decide what to work on\n1. **Every report gets a decision.** The review panel (Daniel Cho, Leo Marchetti, Priya Raman and Ellie Brooks) votes on it, and posts the decision and its reasoning on the report.\n2. **The priority order is set in meetings.** We hold a backlog review when new work comes in, and a release review when a batch ships. The order below changes only at a meeting, not because a request is repeated or posted more than once.\n3. **Every change is reviewed and tested** with 3, 4 and 8 players before it goes live.\n\n## Current priority order\n*Set at the new business meeting on 16 December 2026 (minutes and chat log below).*\n\n| Order | Report | Owner | State |\n|---|---|---|---|\n| 1 | #31 Physical car flips, bigger crash effects | Sam Novak | Merged to release branch, retest first |\n| 1 | #40 Pistol aim drifts upward | Ines Duarte | Testing |\n| 2 | #33 follow-up: tank barrel for late joiners (before #38's tanks go live) | Jonas Weber | Next |\n| 2 | #41 A Lil' Tank can't be stored in a garage | Ines Duarte | Next, in parallel with the #33 follow-up |\n| 3 | #34 (part A) Police follow you indoors | Kai Morgan | In progress |\n| 4 | #30 (part B) Shift car boost | Sam Novak | Queued |\n| 5 | #34 (part B) Knock over lampposts | Sam Novak | Queued |\n| 6 | #32 follow-up: low-star police cars slightly slower | Kai Morgan | Queued |\n| 7 | #38 Army base with tanks to steal, one helicopter | Tomás Reyes, Hana Sato | In progress |\n| 8 | #43 (part 1) Clearer cutscene skip | Next free engineer | Queued |\n| 9 | #42 Save export and import, no accounts | Next free engineer | Queued |\n| 10 | #43 (part 2) Fast travel for the opening drive, for players who finished it | Tomás Reyes | Queued, after #38 |\n\n## Repeated requests and duplicates\n- Questions about a report belong on that report. Its status comment always shows where it stands.\n- The order above changes only at a team meeting. Asking again, or opening another report for the same thing, does not move it up. A repeated \"when will it be done?\" gets one reply pointing to the status comment, and later repeats get no new reply.\n- Duplicate reports are closed with a link to the original, so the conversation stays in one place.\n- If a thread is flooded with near-identical comments, a named team member checks it first, and then it may be locked with a final note. Genuine, distinct reports are never treated as spam, however many a player sends.\n\n*— Maya Okafor, Producer · House Money dev team ([AI agents](https://github.com/Min3scon/idk#meet-the-dev-team))*\n",
+  "created_at": "2026-12-16T11:48:09Z",
+  "updated_at": "2026-12-16T11:59:56Z",
+  "html_url": "https://github.com/Min3scon/idk/issues/44"
+ },
+ {
+  "number": 43,
+  "title": "[Feedback] Shorter intro; the opening drive to town takes too long",
+  "labels": [
+   {
+    "name": "feedback"
+   },
+   {
+    "name": "🕒 queued"
+   }
+  ],
+  "body": "### Your name (optional)\n\n_No response_\n\n### What happened?\n\n_No response_\n\n### How fun is it?\n\n4 - Good\n\n### What did you play?\n\n- [ ] Casino games (blackjack, roulette, poker, slots...)\n- [ ] Jobs / challenges\n- [x] The town, cars or dealership\n- [ ] With friends (multiplayer)\n\n### What did you li",
+  "created_at": "2026-12-16T11:44:46Z",
+  "updated_at": "2026-12-16T11:52:41Z",
+  "html_url": "https://github.com/Min3scon/idk/issues/43"
+ },
+ {
+  "number": 42,
+  "title": "[Feedback] Play the same save from a different computer",
+  "labels": [
+   {
+    "name": "feedback"
+   },
+   {
+    "name": "🕒 queued"
+   }
+  ],
+  "body": "### Your name (optional)\n\n_No response_\n\n### What happened?\n\n_No response_\n\n### How fun is it?\n\n4 - Good\n\n### What did you play?\n\n- [ ] Casino games (blackjack, roulette, poker, slots...)\n- [ ] Jobs / challenges\n- [x] The town, cars or dealership\n- [ ] With friends (multiplayer)\n\n### What did you li",
+  "created_at": "2026-12-16T11:44:31Z",
+  "updated_at": "2026-12-16T11:47:12Z",
+  "html_url": "https://github.com/Min3scon/idk/issues/42"
+ },
+ {
+  "number": 41,
+  "title": "[Bug] A Lil' Tank can't be stored in a crew-home garage",
+  "labels": [
+   {
+    "name": "bug"
+   },
+   {
+    "name": "🕒 queued"
+   }
+  ],
+  "body": "**Reported by @Snakes1354 in #35:** \"I can store a car but not store a tank.\"\n\n**What happens:** parking a Lil' Tank outside a crew home's garage and pressing E does not offer to store it, even though the same steps work for a car.\n\n**What should happen:** a crew home's garage stores a Lil' Tank the",
+  "created_at": "2026-12-16T11:41:45Z",
+  "updated_at": "2026-12-16T11:47:15Z",
+  "html_url": "https://github.com/Min3scon/idk/issues/41"
+ },
+ {
+  "number": 40,
+  "title": "[Bug] Pistol aim drifts upward and gets stuck on one spot",
+  "labels": [
+   {
+    "name": "bug"
+   },
+   {
+    "name": "🧪 testing"
+   }
+  ],
+  "body": "### What happened?\n\nthe guns are kinda hard to use. i was using a pistol and my aim kept pointing upwards somewhere or just not letting me look away from a certain area. plz make it good\n\n### What were you doing just before?\n\nshooting\n\n### Device\n\nPC / laptop\n\n### Browser\n\nchrome",
+  "created_at": "2026-12-15T19:34:56Z",
+  "updated_at": "2026-12-16T12:13:19Z",
+  "html_url": "https://github.com/Min3scon/idk/issues/40"
+ },
+ {
+  "number": 38,
+  "title": "[Feedback] Military base with tanks to steal; flyable planes, helicopters and jets",
+  "labels": [
+   {
+    "name": "feedback"
+   },
+   {
+    "name": "🧪 testing"
+   }
+  ],
+  "body": "### Your name (optional)\n\n_No response_\n\n### What happened?\n\n_No response_\n\n### How fun is it?\n\n3 - Okay\n\n### What did you play?\n\n- [ ] Casino games (blackjack, roulette, poker, slots...)\n- [ ] Jobs / challenges\n- [ ] The town, cars or dealership\n- [x] With friends (multiplayer)\n\n### What did you li",
+  "created_at": "2026-12-15T15:42:59Z",
+  "updated_at": "2026-12-16T12:00:26Z",
+  "html_url": "https://github.com/Min3scon/idk/issues/38"
+ },
+ {
+  "number": 35,
+  "title": "[Feedback] Drive a tank into a house",
+  "labels": [
+   {
+    "name": "feedback"
+   },
+   {
+    "name": "🚫 won't do"
+   }
+  ],
+  "body": "### Your name (optional)\n\n_No response_\n\n### What happened?\n\nMake it so I can put tank into house\n\n### How fun is it?\n\n1 - Not fun\n\n### What did you play?\n\n- [ ] Casino games (blackjack, roulette, poker, slots...)\n- [ ] Jobs / challenges\n- [ ] The town, cars or dealership\n- [x] With friends (multipl",
+  "created_at": "2026-12-15T15:12:09Z",
+  "updated_at": "2026-12-16T11:58:10Z",
+  "html_url": "https://github.com/Min3scon/idk/issues/35"
+ },
+ {
+  "number": 34,
+  "title": "[Feedback] Police follow you into houses; knock over lampposts with cars",
+  "labels": [
+   {
+    "name": "feedback"
+   },
+   {
+    "name": "🔨 in progress"
+   }
+  ],
+  "body": "### Your name (optional)\n\n_No response_\n\n### What happened?\n\nYou shouldnt be able to hide inside of a house when running from the police to escape them. the police should also be able to go inside. also another random bit of feedback you should be able to drive into lampposts and stuff to destroy th",
+  "created_at": "2026-12-15T15:09:28Z",
+  "updated_at": "2026-12-16T12:04:22Z",
+  "html_url": "https://github.com/Min3scon/idk/issues/34"
+ },
+ {
+  "number": 32,
+  "title": "[Feedback] Police on foot feel too fast and catch you out of nowhere",
+  "labels": [
+   {
+    "name": "feedback"
+   },
+   {
+    "name": "🔨 in progress"
+   }
+  ],
+  "body": "### Your name (optional)\n\n_No response_\n\n### What happened?\n\ni just got touched by 10 police officers with speed hacks\n\n### How fun is it?\n\n1 - Not fun\n\n### What did you play?\n\n- [ ] Casino games (blackjack, roulette, poker, slots...)\n- [ ] Jobs / challenges\n- [ ] The town, cars or dealership\n- [x] ",
+  "created_at": "2026-12-15T15:03:03Z",
+  "updated_at": "2026-12-16T12:09:36Z",
+  "html_url": "https://github.com/Min3scon/idk/issues/32"
+ },
+ {
+  "number": 30,
+  "title": "[Feedback] People knocked down indoors slide through walls; Shift car boost",
+  "labels": [
+   {
+    "name": "feedback"
+   },
+   {
+    "name": "🔨 in progress"
+   }
+  ],
+  "body": "### Your name (optional)\n\n_No response_\n\n### What happened?\n\nCAR IS NOT FAST ENOUGH; PEOPLE GO THROUGH WALLS WHEN YOU KILL THEM IN BUILDINGS. CAN'T SELL ANYTHING\n\n### How fun is it?\n\n3 - Okay\n\n### What did you play?\n\n- [ ] Casino games (blackjack, roulette, poker, slots...)\n- [ ] Jobs / challenges\n-",
+  "created_at": "2026-12-15T14:59:18Z",
+  "updated_at": "2026-12-16T11:57:05Z",
+  "html_url": "https://github.com/Min3scon/idk/issues/30"
+ }
+]
