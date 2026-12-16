@@ -82,6 +82,11 @@ if (MOCK && MOCK_AT[MOCK]) {
   offset = Date.parse(MOCK_AT[MOCK]) - Date.now();
   const [issues, comments] = await Promise.all([import("./fixtures/issues.json"), import("./fixtures/comments.json")]);
   const d: GhData = structuredClone({ issues: issues.default as GhIssue[], comments: comments.default as GhComment[] });
+  if (MOCK !== "free") { // Maya's "team meeting in progress" status on #43, ten minutes before the mock time
+    const when = new Date(Date.parse(MOCK_AT[MOCK]) - 10 * 60_000).toISOString();
+    d.comments.unshift({ issue_url: "https://api.github.com/repos/Min3scon/idk/issues/43", created_at: when, updated_at: when,
+      body: "**Status: team meeting in progress**\n\n*— Maya Okafor, Producer · House Money dev team ([AI agents](https://github.com/Min3scon/idk#meet-the-dev-team))*" });
+  }
   if (MOCK === "free") for (const i of d.issues) i.labels = i.labels.map((l) => (typeof l === "string" ? l : l.name)).map((n) => (/progress|testing/.test(n) ? "queued" : n));
   onData(d);
 } else startFeed(onData, (s) => ui.paused(s.paused, s.at));
@@ -130,7 +135,9 @@ function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight;
   // centre the room in the part of the screen the side list leaves clear
-  camera.setViewOffset(innerWidth, innerHeight, ui.coverRight() / 2, 0, innerWidth, innerHeight);
+  const cover = ui.coverRight();
+  camera.setViewOffset(innerWidth, innerHeight, cover / 2, 0, innerWidth, innerHeight);
+  orbit.fit((innerWidth - cover) / innerHeight);
 }
 addEventListener("resize", resize);
 ready = true;

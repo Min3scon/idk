@@ -24,7 +24,8 @@ export interface Row { order: string; report: string; issue?: number; owners: Ke
 
 export const REPO = "Min3scon/idk";
 export const ROADMAP = 44;
-export const MEETING_MS = 45 * 60_000;
+/** A "team meeting in progress" status counts while it was updated this recently (and no minutes came after it). */
+export const MEETING_MS = 30 * 60_000;
 export const REVIEW_MS = 20 * 60_000;
 const STATUS = ["queued", "reviewing", "in progress", "testing", "fixed (live)", "on hold", "won't do"];
 
@@ -92,7 +93,7 @@ export function clip(s: string, n: number): string {
   return (sp > n * 0.5 ? cut.slice(0, sp) : cut).replace(/[\s,.;:]+$/, "") + "…";
 }
 
-interface Job { issue: number; title: string; stage: string; rank: number }
+interface Job { issue: number; title: string; stage: string; rank: number; statusAt: number }
 
 /** GitHub JSON -> what each team member is doing now. */
 export function mapActivity(data: GhData, now: number): Activity[] {
@@ -112,11 +113,14 @@ export function mapActivity(data: GhData, now: number): Activity[] {
     const owners = new Set((active.length ? active : mine).flatMap((r) => r.owners));
     const c = comments.find((c) => numOf(c) === i.number && ownersInComment(c.body).length);
     if (c) for (const k of ownersInComment(c.body)) owners.add(k);
-    for (const k of owners) (jobs.get(k) ?? jobs.set(k, []).get(k)!).push({ issue: i.number, title: title(i.number), stage, rank: rank(i.number) });
+    const statusAt = c ? t(c.updated_at) : 0;
+    for (const k of owners) (jobs.get(k) ?? jobs.set(k, []).get(k)!).push({ issue: i.number, title: title(i.number), stage, rank: rank(i.number), statusAt });
   }
 
-  const meetingAt = Math.max(0, ...data.comments.filter((c) => numOf(c) === ROADMAP).map((c) => t(c.updated_at)));
-  const meeting = now - meetingAt < MEETING_MS;
+  // a meeting is live while Maya's status says so (first line), updated in the last 30 min, until minutes go up on #44
+  const minutesAt = Math.max(0, ...data.comments.filter((c) => numOf(c) === ROADMAP).map((c) => t(c.created_at)));
+  const meeting = comments.filter((c) => signer(c.body) === "producer" && /team meeting in progress/i.test(c.body.split("\n")[0]) && now - t(c.updated_at) < MEETING_MS && minutesAt <= t(c.updated_at))
+    .sort((a, b) => t(b.updated_at) - t(a.updated_at))[0];
   // a report waiting for the panel: a new open issue with no status label yet, or one labelled reviewing
   const waiting = issues.filter((i) => i.number !== ROADMAP && (!statusOf(i) || statusOf(i) === "reviewing")).sort((a, b) => t(b.created_at) - t(a.created_at))[0];
   const decided = comments.find((c) => /^\s*#*\s*Dev team decision/i.test(c.body) && now - t(c.created_at) < REVIEW_MS);
@@ -125,12 +129,13 @@ export function mapActivity(data: GhData, now: number): Activity[] {
 
   return TEAM.map(({ key }) => {
     const a: Activity = { key, state: "free" };
-    const job = (jobs.get(key) ?? []).sort((p, q) => p.rank - q.rank || (p.stage === "testing" ? -1 : 1))[0];
-    // real work first (owned, then a report to review or triage), then the meeting's afterglow, then Ruth's own testing
+    // several jobs: the one in progress before testing, then the most recently updated status, then the roadmap order
+    const job = (jobs.get(key) ?? []).sort((p, q) => Number(p.stage === "testing") - Number(q.stage === "testing") || q.statusAt - p.statusAt || p.rank - q.rank)[0];
+    // owned work first, then the panel's review, a live meeting (its attendees, Ruth too), Maya's triage, Ruth's own testing
     if (job) Object.assign(a, { state: job.stage === "testing" ? "testing" : "working", issue: job.issue, title: job.title, stage: job.stage });
     else if (review !== undefined && PANEL.includes(key)) Object.assign(a, { state: "reviewing", issue: review, title: title(review), stage: "review" });
+    else if (meeting && ATTENDEES.includes(key)) Object.assign(a, { state: "meeting", issue: numOf(meeting), title: title(numOf(meeting)), stage: "meeting" });
     else if (waiting && key === "producer") Object.assign(a, { state: "working", issue: waiting.number, title: title(waiting.number), stage: "triage" });
-    else if (meeting && ATTENDEES.includes(key)) Object.assign(a, { state: "meeting", issue: ROADMAP, title: "Team meeting", stage: "meeting" });
     else if (testing && key === "qa") Object.assign(a, { state: "testing", issue: testing.number, title: title(testing.number), stage: "testing" });
     const said = comments.find((c) => signer(c.body) === key);
     if (said) Object.assign(a, { lastSaid: clip(plain(said.body), 280), lastAt: t(said.created_at), lastUrl: said.html_url, lastIssue: numOf(said) });
@@ -138,12 +143,12 @@ export function mapActivity(data: GhData, now: number): Activity[] {
   });
 }
 
-/** "Working on #40: testing", "Reviewing #45", "In the team meeting", "Free". */
+/** "Working on #40: testing", "Reviewing #45", "In a meeting: #46", "Free". */
 export function doingLine(a: Activity): string {
   switch (a.state) {
     case "working": case "testing": return `Working on #${a.issue}: ${a.stage}`;
     case "reviewing": return `Reviewing #${a.issue}`;
-    case "meeting": return "In the team meeting";
+    case "meeting": return `In a meeting: #${a.issue}`;
     default: return "Free";
   }
 }

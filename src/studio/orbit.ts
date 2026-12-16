@@ -4,16 +4,20 @@
 import { Vector3, type PerspectiveCamera } from "three";
 import { B, H } from "./room";
 
-const MIN_Y = 2.35, MAX_Y = 22, PAD = 0.35, HOME_DIST = 17.6;
+const MIN_Y = 2.35, MAX_Y = 30, PAD = 0.35, MAX_DIST = 36;
+/** The whole room, seen along its length (landscape) or across it (portrait), fills a view this many times wider than tall. */
+const W = B.maxX - B.minX, D = B.maxZ - B.minZ;
 
 export interface Orbit {
   /** Look at a point (a person) or back at the room. */
   focus(p: { x: number; y: number; z: number } | null): void;
   update(dt: number): void;
+  /** Frame the whole room in a clear area this many times wider than tall (until someone turns the view). */
+  fit(aspect: number): void;
 }
 
 export function createOrbit(camera: PerspectiveCamera, el: HTMLElement, onTap: (x: number, y: number) => void): Orbit {
-  let yaw = 0, pitch = 0.98, dist = HOME_DIST, wantDist = HOME_DIST;
+  let yaw = 0, pitch = 0.98, homeDist = 17.6, dist = homeDist, wantDist = homeDist, turned = false;
   const home = new Vector3(0, 0, 0.5), target = home.clone(), want = home.clone(), dir = new Vector3();
   let follow: { x: number; y: number; z: number } | null = null;
   const pts = new Map<number, { x: number; y: number }>();
@@ -29,6 +33,7 @@ export function createOrbit(camera: PerspectiveCamera, el: HTMLElement, onTap: (
     const p = pts.get(e.pointerId);
     if (!p) return;
     if (pts.size === 1) {
+      if (Math.abs(e.clientX - p.x) + Math.abs(e.clientY - p.y) > 0) turned = true;
       yaw -= (e.clientX - p.x) * 0.006;
       pitch = Math.min(1.4, Math.max(0.12, pitch + (e.clientY - p.y) * 0.005));
     }
@@ -52,7 +57,16 @@ export function createOrbit(camera: PerspectiveCamera, el: HTMLElement, onTap: (
   return {
     focus(p) {
       follow = p;
-      if (p) wantDist = Math.min(wantDist, 6.5); else { want.copy(home); wantDist = HOME_DIST; }
+      if (p) wantDist = Math.min(wantDist, 6.5); else { want.copy(home); wantDist = homeDist; }
+    },
+    fit(aspect) {
+      // tuned by eye: at 17.6 m the room (20 m across) just fills a clear area 1.36 times wider than tall
+      const tall = aspect < 1, across = tall ? D : W, deep = tall ? W : D;
+      homeDist = clampDist(17.6 * Math.max((across / 20) * (1.36 / aspect), 0.86 * (deep / 13)));
+      if (turned) return;
+      yaw = tall ? Math.PI / 2 : 0;
+      if (tall) home.set(0.5, 0, 0); else home.set(0, 0, 0.5);
+      if (!follow) { want.copy(home); target.copy(home); wantDist = dist = homeDist; }
     },
     update(dt) {
       if (follow) want.set(follow.x, follow.y, follow.z);
@@ -69,4 +83,4 @@ export function createOrbit(camera: PerspectiveCamera, el: HTMLElement, onTap: (
     },
   };
 }
-const clampDist = (d: number) => Math.min(26, Math.max(3, d));
+const clampDist = (d: number) => Math.min(MAX_DIST, Math.max(3, d));

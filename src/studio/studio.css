@@ -62,7 +62,8 @@ a:focus-visible, button:focus-visible { outline: 3px solid var(--pink); outline-
 
 /* small screens: the list starts folded and opens over the view; the card sits above the note */
 @media (max-width: 760px), (max-height: 480px) {
-  .st-head { padding: 4px 8px 5px; max-width: calc(100vw - 190px); }
+  .st-head { padding: 4px 8px 5px; max-width: calc(100vw - 226px); }
+  .st-head h1 { white-space: normal; }
   .st-head h1 { font-size: 13px; }
   .st-hrow { flex-wrap: wrap; gap: 4px 8px; }
   .st-sub { display: none; }

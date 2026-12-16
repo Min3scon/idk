@@ -8,6 +8,14 @@ const load = <T>(f: string): T => JSON.parse(readFileSync(new URL(`./fixtures/${
 const ISSUES = load<GhIssue[]>("issues.json"), COMMENTS = load<GhComment[]>("comments.json");
 const real = (): GhData => structuredClone({ issues: ISSUES, comments: COMMENTS });
 const at = (iso: string) => Date.parse(iso);
+const SIGN = "*— Maya Okafor, Producer · House Money dev team ([AI agents](https://github.com/Min3scon/idk#meet-the-dev-team))*";
+/** Maya's status comment on an issue (first line, Owner line or none), posted and last updated at a time. */
+const status = (issue: number, first: string, when: string, owner = ""): GhComment => ({
+  issue_url: `https://api.github.com/repos/Min3scon/idk/issues/${issue}`, created_at: when, updated_at: when,
+  body: `${first} · last update ${when.slice(11, 16)}\n\n${owner ? `Owner: ${owner}.\n\n` : ""}${SIGN}`,
+});
+/** The real data plus a live "team meeting in progress" status on #43, updated at a time. */
+const withMeeting = (when: string): GhData => { const d = real(); d.comments.unshift(status(43, "**Status: team meeting in progress**", when)); return d; };
 const of = (list: Activity[]) => Object.fromEntries(list.map((a) => [a.key, a]));
 const states = (list: Activity[]) => Object.fromEntries(list.map((a) => [a.key, a.state]));
 
@@ -31,17 +39,18 @@ test("signatures, Owner lines and plain text", () => {
   assert.equal(clip("one two three four", 12), "one two…");
 });
 
-test("real data at 12:16: all five states at once", () => {
-  const a = of(mapActivity(real(), at("2026-12-16T12:16:00Z")));
-  assert.deepEqual([a.ai.state, a.ai.issue, a.ai.stage], ["working", 34, "in progress"], "Kai: #34 ranks above #32 in the roadmap");
+test("real data at 12:16 (and a meeting): all five states at once", () => {
+  const a = of(mapActivity(withMeeting("2026-12-16T12:10:00Z"), at("2026-12-16T12:16:00Z")));
+  assert.deepEqual([a.ai.state, a.ai.issue, a.ai.stage], ["working", 32, "in progress"], "Kai: #34 and #32 both in progress; #32 has the newer status");
   assert.deepEqual([a.vehicles.state, a.vehicles.issue], ["working", 30]);
   assert.deepEqual([a.combat.state, a.combat.issue], ["testing", 40]);
   assert.deepEqual([a.world.state, a.world.issue, a.art.state, a.art.issue], ["testing", 38, "testing", 38], "#38 has two owners and the testing label");
   for (const k of ["safety", "director", "techlead", "advocate"]) assert.deepEqual([a[k].state, a[k].issue], ["reviewing", 45], k);
-  assert.equal(a.producer.state, "meeting", "a #44 comment updated at 11:59");
+  assert.deepEqual([a.producer.state, a.producer.issue], ["meeting", 43], "Maya's live meeting status");
   assert.equal(a.qa.state, "meeting", "the meeting outranks Ruth's own testing");
+  assert.equal(doingLine(a.qa), "In a meeting: #43");
   for (const k of ["network", "perf", "release"]) assert.equal(a[k].state, "free", k);
-  assert.equal(a.ai.title, "Police follow you indoors");
+  assert.ok(a.ai.title && !a.ai.title.includes("#"), a.ai.title);
   assert.equal(doingLine(a.combat), "Working on #40: testing");
 });
 
@@ -55,10 +64,35 @@ test("last messages: newest signed comment per member, with time and issue", () 
 });
 
 test("a meeting in progress: every attendee at the table, owners keep working", () => {
-  const a = of(mapActivity(real(), at("2026-12-16T12:40:00Z"))); // the 12:15 decision's 20 min are over
+  const a = of(mapActivity(withMeeting("2026-12-16T12:30:00Z"), at("2026-12-16T12:40:00Z"))); // the 12:15 decision's 20 min are over
   for (const k of ["producer", "director", "techlead", "safety", "advocate", "qa"]) assert.equal(a[k].state, "meeting", k);
   assert.equal(a.ai.state, "working");
   assert.equal(a.combat.state, "testing");
+});
+
+test("a meeting ends with minutes on #44, or 30 min after its last update; a #44 comment alone is no meeting", () => {
+  const state = (d: GhData, iso: string) => of(mapActivity(d, at(iso))).qa.state;
+  assert.equal(state(real(), "2026-12-16T12:16:00Z"), "testing", "the 11:59 minutes on #44 don't start a meeting");
+  assert.equal(state(withMeeting("2026-12-16T12:30:00Z"), "2026-12-16T12:59:00Z"), "meeting");
+  assert.equal(state(withMeeting("2026-12-16T12:30:00Z"), "2026-12-16T13:01:00Z"), "testing", "30 min without an update");
+  const d = withMeeting("2026-12-16T12:30:00Z");
+  d.comments.unshift({ ...status(44, "# Story opening meeting, Wednesday 16 December 2026", "2026-12-16T12:45:00Z"), html_url: "x" });
+  assert.equal(state(d, "2026-12-16T12:50:00Z"), "testing", "the minutes went up");
+  const old = real();
+  old.comments.unshift(status(43, "**Status: queued**", "2026-12-16T12:30:00Z"));
+  assert.equal(state(old, "2026-12-16T12:40:00Z"), "testing", "only the first line counts");
+});
+
+test("several jobs: the one in progress first, then the newest status", () => {
+  const d = real();
+  d.issues.unshift({ number: 47, title: "[Owner request] The dev team's live apartment page (/dev)", labels: [{ name: "🔨 in progress" }], body: "", created_at: "2026-12-16T13:20:00Z", updated_at: "2026-12-16T13:20:00Z" });
+  d.comments.unshift(status(47, "**Status: being built**", "2026-12-16T13:20:00Z", "Hana Sato, Technical artist"));
+  const a = of(mapActivity(d, at("2026-12-16T13:25:00Z")));
+  assert.deepEqual([a.art.state, a.art.issue, a.art.stage], ["working", 47, "in progress"], "Hana: #47 in progress beats #38 testing");
+  assert.equal(doingLine(a.art), "Working on #47: in progress");
+  assert.deepEqual([a.world.state, a.world.issue], ["testing", 38], "Tomás keeps #38");
+  d.comments.unshift(status(32, "**Status: being fixed**", "2026-12-16T13:24:00Z", "Kai Morgan, Gameplay engineer (police and NPCs)"));
+  assert.equal(of(mapActivity(d, at("2026-12-16T13:25:00Z"))).ai.issue, 32, "Kai: both in progress, #32's status is newer");
 });
 
 test("after the meeting Ruth tests the top testing report; the panel is free", () => {
