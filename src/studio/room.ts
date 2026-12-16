@@ -113,7 +113,7 @@ export const blockers: Rect[] = [
 ];
 
 // ---- spots
-export type Area = "desk" | "test" | "meet" | "sofa" | "lounge" | "read" | "dine" | "stove" | "chop" | "coffee" | "chat" | "window" | "board" | "plant";
+export type Area = "desk" | "test" | "meet" | "sofa" | "lounge" | "read" | "dine" | "stove" | "coffee" | "chat" | "window" | "board" | "plant";
 export interface Spot {
   id: string; area: Area; x: number; z: number; ry: number;
   /** Where you walk to; a seat is then a short hop away (you never walk through a chair). */
@@ -142,7 +142,6 @@ export const SPOTS: Spot[] = [
   seat("reading", "read", 0.4, 5.3, PI, 0, 0.06, 0, 0.85, 0.535),
   ...tableSeats("dine", "dine", DINE.x, DINE.z),
   stand("stove", "stove", -8.6, STOVE.z, -PI / 2),
-  stand("chop", "chop", -8.6, 2.3, -PI / 2),
   stand("coffee", "coffee", -7.6, 1.25, 0),
   stand("chat0", "chat", -6.8, 2.3, -PI / 2), stand("chat1", "chat", -6.8, 3.3, -PI / 2), stand("chat2", "chat", -7.6, 4.35, PI),
   ...[-4.0, 0.0, 3.6].map((x, i) => stand(`window${i}`, "window", x, -5.8, PI)),
