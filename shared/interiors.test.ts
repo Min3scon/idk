@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DOORS, SEARCH_RANGE, generateInterior, interiorFor, slotOf, type Interior } from "./interiors";
+import { DOORS, MAX_NODES, SEARCH_RANGE, generateInterior, interiorFor, nextStep, slotOf, wallsClear, type Interior } from "./interiors";
 import { PLACES, TOWN_BUILDINGS, townBlocked } from "./town";
 
 /** Grid flood fill from the exit for a player of radius 0.3: returns "is there a reachable spot within r of (x, z)". */
@@ -117,6 +117,26 @@ test("every interior is walkable: exit, every room, every container and spawn re
     }
     assert.ok(it.furniture.length >= it.rooms.length * 2, `${tag}: too empty`);
   }
+});
+
+test("GitHub #34: from the entrance, nextStep finds the way into every room through the doorways, never through a wall", () => {
+  const at = { x: 0, z: 0 };
+  for (const i of sample) {
+    const it = interiorFor(i);
+    for (const room of it.rooms) {
+      const gx = (room.minX + room.maxX) / 2, gz = (room.minZ + room.maxZ) / 2;
+      let x = it.exit.x, z = it.exit.z, k = 0;
+      for (; k < 400 && Math.hypot(gx - x, gz - z) > 0.3; k++) {
+        nextStep(it, x, z, gx, gz, at);
+        const d = Math.hypot(at.x - x, at.z - z), s = Math.min(0.3, d), nx = x + ((at.x - x) / d) * s, nz = z + ((at.z - z) / d) * s;
+        assert.ok(wallsClear(it, x, z, nx, nz), `building ${i} (${it.kind}): stepped through a wall going to the ${room.kind}`);
+        x = nx; z = nz;
+      }
+      assert.ok(k < 400, `building ${i} (${it.kind}): never reached the ${room.kind}`);
+    }
+  }
+  for (let i = 0; i < DOORS.length; i++) if (DOORS[i]) assert.ok((interiorFor(i).doors.length - 1) * 2 <= MAX_NODES, `building ${i}: more doorways than the way-finder holds`);
+  assert.ok(!wallsClear(interiorFor(sample[0]), interiorFor(sample[0]).bounds.minX - 1, interiorFor(sample[0]).exit.z, interiorFor(sample[0]).exit.x, interiorFor(sample[0]).exit.z), "an outer wall blocks the view");
 });
 
 test("generating every interior is quick", () => {
