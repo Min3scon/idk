@@ -9,7 +9,7 @@ import { BoxGeometry, Color, DynamicDrawUsage, Euler, InstancedMesh, Matrix4, Me
 import { CAR_HP } from "../../shared/combat/weapons";
 import { CRASH_DAMAGE, carSpec, type CarModel } from "../../shared/cars";
 import { TANK_TURRET } from "../../shared/room/combat";
-import { DENT_PER_HP, FLIP_BOUNCE, flipAir, flipHitV, flipPose, flipTouches, hitSide, type Flip, type FlipPose, type Side } from "../../shared/crash";
+import { DENT_PER_HP, flipHitV, flipPose, flipTouchAt, flipTouches, hitSide, type Flip, type FlipPose, type Side } from "../../shared/crash";
 import type { ClientMsg, CarState } from "../../shared/protocol";
 import { groundY } from "../../shared/terrain";
 import { TOWN_BOUNDS, townCollidersNear } from "../../shared/town";
@@ -402,13 +402,10 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
       m.root.rotation.set(slopeX, c.ry, slopeZ, "YXZ");
     }
     if (f) { // #31: a burst as it's thrown up and at each touchdown (not for old flips a late joiner finds)
-      if (c.landed !== f.at) { c.landed = f.at; c.touch = 0; if (tc - f.at < 500) flipFx(c, f, 0); }
-      const n = flipTouches(f, tc);
-      if (n > c.touch) {
-        c.touch = n;
-        const B = FLIP_BOUNCE, hitAt = f.at + flipAir(f) * 1000 * (n === 1 ? 1 : n === 2 ? 1 + B : 1 + B + B * B);
-        if (tc - hitAt < 1000) flipFx(c, f, n);
-      }
+      // (remote cars draw 230 ms behind: wait for this screen's clock to reach it; a flip found late skips what's passed)
+      if (c.landed !== f.at && tc >= f.at) { c.landed = f.at; c.touch = flipTouches(f, tc); if (tc - f.at < 500) flipFx(c, f, 0); }
+      const n = c.landed === f.at ? flipTouches(f, tc) : 0;
+      if (n > c.touch) { c.touch = n; if (tc - flipTouchAt(f, n as 1 | 2 | 3) < 1000) flipFx(c, f, n); }
     }
     // signed speed: snaps carry |speed|; guess direction from motion for remote cars
     const sp = mine && sim ? sim.speed : c.speed;

@@ -44,19 +44,17 @@ export const flipAngle = (f: Pick<Flip, "turns" | "land">) => f.turns * Math.PI 
  *  FLIP_BOUNCE of the speed it hit the road with, so a bounce flies that share as long and its square as high. */
 export const FLIP_G = 12;
 export const FLIP_BOUNCE = 0.45;
-/** How fast the spin dies away over the tumble (higher = more of the turn early, then slowing to a stop). */
-const FLIP_SPIN = 2.5, SPIN_NORM = 1 / (1 - Math.exp(-FLIP_SPIN));
+/** How fast the spin dies away over the tumble (higher = more of the turn early); it slows to exactly 0 at the end. */
+const FLIP_SPIN = 2.5, SPIN_END = Math.exp(-FLIP_SPIN), SPIN_NORM = 1 / (1 - SPIN_END * (1 + FLIP_SPIN));
 /** Air time (s) of the first hop: a bigger tumble came from a harder hit (rollFlip), so it flies longer and higher:
- *  ~0.7 s and 0.7 m onto its side, ~1.4 s and 3 m for a whole turn onto the roof. */
+ *  ~0.7 s and 0.7 m onto its side, ~1.4 s and 2.9 m for a whole turn onto the roof. */
 export const flipAir = (f: Pick<Flip, "turns" | "land">) => 0.55 + 0.09 * flipAngle(f);
 /** How long the tumble takes (ms): the hop and its two bounces. */
 export const flipMs = (f: Pick<Flip, "turns" | "land">) => 1000 * flipAir(f) * (1 + FLIP_BOUNCE + FLIP_BOUNCE * FLIP_BOUNCE);
+/** Room time of touchdown n: 1 it lands, 2 and 3 after each bounce (3 = at + flipMs). */
+export const flipTouchAt = (f: Flip, n: 1 | 2 | 3) => f.at + 1000 * flipAir(f) * (n === 1 ? 1 : n === 2 ? 1 + FLIP_BOUNCE : 1 + FLIP_BOUNCE + FLIP_BOUNCE * FLIP_BOUNCE);
 /** Touchdowns passed by room time t: 0 still in the first hop, 1 landed, 2 and 3 after each bounce. */
-export function flipTouches(f: Flip, t: number): number {
-  let s = (t - f.at) / 1000, d = flipAir(f), n = 0;
-  while (n < 3 && s >= d) { s -= d; d *= FLIP_BOUNCE; n++; }
-  return n;
-}
+export const flipTouches = (f: Flip, t: number) => (t >= flipTouchAt(f, 3) ? 3 : t >= flipTouchAt(f, 2) ? 2 : t >= flipTouchAt(f, 1) ? 1 : 0);
 /** How hard (m/s straight down) touchdown k (1..3) hits the road; k 0 = how hard the crash threw it up. */
 export const flipHitV = (f: Pick<Flip, "turns" | "land">, k: number) => ((FLIP_G * flipAir(f)) / 2) * FLIP_BOUNCE ** Math.max(0, k - 1);
 
@@ -81,7 +79,8 @@ export function flipPose(f: Flip, t: number, out: FlipPose): FlipPose {
   out.angle = 0; out.hop = 0; out.busy = false; out.resting = false;
   if (u < 0) return out;
   if (u < T) {
-    out.angle = A * (1 - Math.exp((-FLIP_SPIN * u) / T)) * SPIN_NORM; // spins hardest as it's thrown, slowing to a stop
+    const x = u / T; // spins hardest as it's thrown, slowing to a stop: the turn rate falls as e^-kx - e^-k
+    out.angle = A * (1 - Math.exp(-FLIP_SPIN * x) - FLIP_SPIN * x * SPIN_END) * SPIN_NORM;
     // a parabola under FLIP_G per hop: the first flies flipAir, each bounce FLIP_BOUNCE times as long
     let s = u / 1000, d = flipAir(f);
     for (let k = 0; k < 2 && s > d; k++) { s -= d; d *= FLIP_BOUNCE; }
