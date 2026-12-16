@@ -368,6 +368,31 @@ test("3 stars at the wheel: a roadblock of cruisers parked across the road ahead
   assert.ok(![...cars.list()].some((c) => c.id === block[0].id), "the roadblock packs up once she's well past");
 });
 
+test("GitHub #32: at 1-2 stars a cruiser chases a bit slower than a starter sedan; 3+ stars flat out", async () => {
+  const { chaseTop } = await import("./wanted");
+  const { carSpec } = await import("../cars");
+  const sedan = carSpec("sedan")!.topSpeed;
+  for (const stars of [1, 2]) {
+    const v = chaseTop("police", stars, true);
+    assert.ok(v >= 0.9 * sedan - 1e-9 && v <= 0.95 * sedan, `${stars} stars: ${v} m/s is 90-95% of the sedan's ${sedan}`);
+  }
+  assert.equal(chaseTop("police", 3, true), carSpec("police")!.topSpeed, "3 stars: flat out");
+  assert.equal(chaseTop("swat", 4, true), carSpec("swat")!.topSpeed, "4 stars: flat out");
+  assert.ok(chaseTop("police", 2, false) <= chaseTop("police", 2, true), "searching is no faster than chasing");
+  // a sedan driven flat out pulls away from a 2-star cruiser on a long straight
+  const s = setup();
+  s.wanted.dispatch = true;
+  const cars = s.mod<CarsModule>("cars");
+  s.put(s.a, -300, -512);
+  drive(s, -301, 100, () => {}, -512, sedan);
+  s.wanted.set(s.a, 2);
+  let fastest = 0;
+  const last = new Map<string, [number, number]>();
+  const spotter = s.npc("cop", -290, -506);
+  drive(s, -300, 20_000, (x) => { spotter.x = x + 10; spotter.z = -506; spotter.ry = Math.atan2(-10, -6); for (const c of cars.list()) if (c.owner === "police" && c.driver) { const q = last.get(c.id); if (q) fastest = Math.max(fastest, Math.hypot(c.x - q[0], c.z - q[1]) / 0.1); last.set(c.id, [c.x, c.z]); } }, -512, sedan);
+  assert.ok(fastest > 10 && fastest < sedan, `the cruiser chased at ${fastest.toFixed(1)} m/s, under the sedan's ${sedan}`);
+});
+
 test("2 stars at the wheel: cruisers leave the centre line to box you in and ram (PIT)", () => {
   const s = setup();
   s.wanted.dispatch = true;
