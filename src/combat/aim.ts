@@ -13,6 +13,12 @@ const base = new Vector3();
 /** Look elevation (radians, up positive) while aiming: the orbit pitch re-centred so the default looks level. */
 export const aimElevation = (pitch: number) => 0.3 - pitch + recoil;
 
+/** How far along the crosshair ray (camera c, unit direction d) the muzzle o sits. Aimed shots cast the ray from there:
+ * a post, car or crewmate behind my shoulder is between the camera and me, not what I'm aiming at, and hitting it
+ * sent every shot backwards and up at it (GitHub #40). */
+export const muzzleDepth = (cx: number, cy: number, cz: number, dx: number, dy: number, dz: number, ox: number, oy: number, oz: number) =>
+  Math.max(0, (ox - cx) * dx + (oy - cy) * dy + (oz - cz) * dz);
+
 export function kick(a: number) {
   recoil = Math.min(0.3, recoil + a);
 }

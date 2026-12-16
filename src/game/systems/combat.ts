@@ -13,7 +13,7 @@ import type { ActProp } from "../../avatar/actions";
 import type { Action } from "../../input";
 import { npcLine, type NpcGag } from "../../npc/reactions";
 import { playSound } from "../../ui/sounds";
-import { aimElevation, kick } from "../../combat/aim";
+import { aimElevation, kick, muzzleDepth } from "../../combat/aim";
 import { createCombatFx, type CombatFx } from "../../combat/fx";
 import { createCombatHud, type CombatHud } from "../../combat/hud";
 import { boomSound, emptySound, gunSound, hitSound, reloadSound } from "../../combat/sfx";
@@ -145,11 +145,16 @@ function fire(aiming: boolean) {
   let hx = -Math.sin(yaw), hz = -Math.cos(yaw);
   const ox = me.x + rx * 0.28 + hx * 0.45, oy = 1.38, oz = me.z + rz * 0.28 + hz * 0.45;
   if (aiming) {
-    // Shoot where the crosshair is: cast the camera ray, then aim the muzzle at that point.
+    // Shoot where the crosshair is: cast the camera ray from level with the muzzle, then aim the muzzle at that point.
+    // People count from a body's width further back (someone at arm's length must not contain the start: rays starting
+    // inside miss); a wall, prop or car in that strip is beside my shoulder, so cast again from the muzzle past it.
     const c = camera.position, e = aimElevation(ctx.cam.pitch);
     const cx = -Math.sin(yaw) * Math.cos(e), cy = Math.sin(e), cz = -Math.cos(yaw) * Math.cos(e);
-    const h = cast(c.x, c.y, c.z, cx, cy, cz, w.range + 4);
-    const px = c.x + cx * h.t - ox, py = c.y + cy * h.t - oy, pz = c.z + cz * h.t - oz, L = Math.hypot(px, py, pz) || 1;
+    let s = Math.max(0, muzzleDepth(c.x, c.y, c.z, cx, cy, cz, ox, oy, oz) - PLAYER_R);
+    let h = cast(c.x + cx * s, c.y + cy * s, c.z + cz * s, cx, cy, cz, w.range + 4);
+    if (h.t < PLAYER_R && h.kind !== "player" && h.kind !== "npc") { s += PLAYER_R; h = cast(c.x + cx * s, c.y + cy * s, c.z + cz * s, cx, cy, cz, w.range + 4); }
+    // On a person, aim at their middle, not the edge the ray grazes: up close the muzzle's line would only skim it.
+    const T = s + h.t + (h.kind === "player" || h.kind === "npc" ? PLAYER_R : 0), px = c.x + cx * T - ox, py = c.y + cy * T - oy, pz = c.z + cz * T - oz, L = Math.hypot(px, py, pz) || 1;
     dir.x = px / L; dir.y = py / L; dir.z = pz / L;
   } else {
     // Hip fire: straight ahead at chest height, nudged onto anyone close to the line.
