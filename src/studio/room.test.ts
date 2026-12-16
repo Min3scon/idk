@@ -30,7 +30,7 @@ test("everyone can walk between any two spots without touching furniture, walls 
     }
     n++;
   }
-  assert.ok(n > 2000);
+  assert.equal(n, SPOTS.length * (SPOTS.length - 1));
 });
 
 test("the room is the game's apartment: ten desks, the front door, the window side open for the glass", () => {
@@ -38,6 +38,6 @@ test("the room is the game's apartment: ten desks, the front door, the window si
   assert.equal(it.kind, "apartment");
   assert.equal(DESKS.length, 10);
   assert.equal(it.doors.length, 1);
-  assert.ok(!it.walls.some((w) => w.maxZ < B.minZ + 0.5), "no wall on the window side");
+  assert.ok(!it.walls.some((w) => w.maxZ < B.minZ + 0.5 && w.maxX - w.minX > 0.5), "no wall on the window side, just corner posts");
   assert.ok(blockers.some((w) => w.maxZ < B.minZ + 0.5), "but nobody walks through the glass");
 });

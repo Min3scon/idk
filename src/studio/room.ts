@@ -61,6 +61,11 @@ const FURNITURE: Furniture[] = [
   f("lamp", 5.5, -6.0, 0, 0.5, 0.5, 1.6),
 ];
 
+/** Full-height posts at the two corners of the glass wall. */
+const POSTS: Rect[] = [
+  { minX: B.minX - T / 2, maxX: B.minX + T / 2 + 0.05, minZ: B.minZ - 0.25, maxZ: B.minZ + T / 2 },
+  { minX: B.maxX - T / 2 - 0.05, maxX: B.maxX + T / 2, minZ: B.minZ - 0.25, maxZ: B.minZ + T / 2 },
+];
 /** The game's Interior for interior.ts: outer walls W, E and S (with the front door); the north side is glass (scene). */
 export function studioInterior(): Interior {
   const rooms: Room[] = [
@@ -77,9 +82,16 @@ export function studioInterior(): Interior {
     { minX: B.maxX - e, maxX: B.maxX + e, minZ: B.minZ - e, maxZ: B.maxZ + e },
     { minX: B.minX - e, maxX: door.x - door.w / 2, minZ: B.maxZ - e, maxZ: B.maxZ + e },
     { minX: door.x + door.w / 2, maxX: B.maxX + e, minZ: B.maxZ - e, maxZ: B.maxZ + e },
+    ...POSTS,
+  ];
+  // a window each side (interior.ts builds every outer side from walls and windows, so the glass side gets one hidden in a corner post)
+  const windows = [
+    { x: B.minX, z: B.minZ, w: 0.01, axis: "x" as const },
+    { x: B.maxX, z: -1.0, w: 1.4, axis: "z" as const },
+    { x: B.minX, z: -4.0, w: 1.4, axis: "z" as const },
   ];
   return {
-    ...base, name: HOME_NAME, bounds: B, rooms, walls, doors: [door], windows: [], furniture: FURNITURE, containers: [], spawns: [],
+    ...base, name: HOME_NAME, bounds: B, rooms, walls, doors: [door], windows, furniture: FURNITURE, containers: [], spawns: [],
     exit: { x: door.x, z: B.maxZ - 1.2 }, solids: blockers.map((r) => ({ kind: "box" as const, ...r })),
   };
 }
@@ -97,6 +109,7 @@ export const blockers: Rect[] = [
   { minX: B.maxX - T / 2, maxX: B.maxX + T, minZ: B.minZ - T, maxZ: B.maxZ + T },
   { minX: B.minX - T, maxX: B.maxX + T, minZ: B.maxZ - T / 2, maxZ: B.maxZ + T }, // the front door stays shut
   { minX: B.minX - T, maxX: B.maxX + T, minZ: B.minZ - T, maxZ: B.minZ + T / 2 }, // the window wall
+  ...POSTS,
   // the meeting room's glass: the west pane, then the south pane with its doorway
   { minX: MEET.glassX - GLASS, maxX: MEET.glassX + GLASS, minZ: B.minZ, maxZ: MEET.glassZ + GLASS },
   { minX: MEET.glassX - GLASS, maxX: MEET.doorX[0], minZ: MEET.glassZ - GLASS, maxZ: MEET.glassZ + GLASS },

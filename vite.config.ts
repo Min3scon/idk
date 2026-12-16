@@ -16,7 +16,8 @@ export default defineConfig({
   base: "./", // relative paths, so the build works from any folder
   define: { __BUILD_ID__: JSON.stringify(BUILD_ID) },
   plugins: [versionFile()],
-  build: { chunkSizeWarningLimit: 900 },
+  // the game, and the dev team's apartment at /dev/ (the other dev/ pages stay unbuilt test pages)
+  build: { chunkSizeWarningLimit: 900, rollupOptions: { input: { main: "index.html", studio: "dev/index.html" } } },
   server: {
     host: true, // reachable from a phone on the same Wi-Fi: open the "Network" URL
     proxy: { "/ws": { target: "ws://localhost:8787", ws: true } },

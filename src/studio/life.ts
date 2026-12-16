@@ -67,7 +67,7 @@ export class Life {
   readonly sayings: [Key, string, number][] = [];
 
   constructor(private rand: () => number = Math.random) {
-    for (const t of TEAM) this.acts.set(t.key, { key: t.key, state: "free" });
+    for (const t of TEAM) { this.acts.set(t.key, { key: t.key, state: "free" }); this.interrupts.add(t.key); }
   }
 
   /** New live data. Anyone whose real job changed drops what they're doing (plate down, stove off) and goes. */
