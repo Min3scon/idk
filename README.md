@@ -2,79 +2,90 @@
 
 A goofy co-op open-world crime game that runs in the browser. Up to 8 friends start broke in the
 desert next to their old RV, the **Lucky Rover**, owing Big Sal the loan shark. Drive into Fortune
-Bay and make money any way you like: steal cars, rob any building, brew and sell fizzy potions in
-the Rover, and gamble at The House, the casino. A game by Jack.
+Bay and make money any way you like: brew and sell fizzy potions, steal cars, rob buildings, outrun
+the police, and gamble at The House, the casino. A game by Jack.
 
-**Play money only. No real-money gambling.** Play it at https://min3scon.github.io/idk/.
+**Play money only. No real-money gambling.** In-game money is never sold or cashed out.
 
-## Run locally
+## Play now
 
-```sh
-npm install
-npm run dev
-```
+**https://min3scon.github.io/idk/**
 
-Open http://localhost:5173. A friend on the same Wi-Fi can open the **Network** URL that
-Vite prints. To play in a specific room, share a link with `?room=CODE`
-(e.g. `http://localhost:5173/?room=PIZZA`).
+Nothing to install. Use Chrome or Edge on a PC, with hardware acceleration turned on.
 
-## Play with friends over the internet
-
-Deploy the game (see below) and send everyone the URL, optionally with `?room=CODE`.
+- **On your own:** click **Solo**.
+- **With friends:** one person clicks **New crew** and shares the crew code. Everyone else types it in and clicks **Join**. Up to 8 players.
+- **Carry on later:** the host's browser saves the crew. Click **Continue crew** to pick up where you left off.
 
 ## Controls
 
-Default keys (rebind them in Settings).
+You can change any key in **Settings**.
 
 | Key | Action |
 | --- | --- |
-| WASD | Move / drive |
-| Mouse | Look, aim (right button), shoot or punch (left button) |
-| E | Use, enter, talk |
-| F | Get in or out of a car |
-| Tab (hold) | Weapon wheel |
-| P | Phone |
+| W A S D or arrows | Move, drive |
+| Mouse | Look. Left button: attack. Right button: aim |
+| Shift | Sprint |
+| Space | Jump, handbrake |
+| E | Use, talk, interact |
+| F | Get in or out of a vehicle |
+| R | Reload |
+| Tab or I | Backpack |
+| B | Emote wheel |
 | M | Map |
+| P | Phone |
+| H | Horn |
+| X | Hands up |
+| G / V | Grab / shove |
+| Enter or T | Chat |
 | Esc | Pause (crew, invite code, settings) |
 
-## Deploy
+## Report a bug or suggest an idea
 
-The production server (`server/index.ts`) serves the built client from `dist/` and
-WebSockets at `/ws` on `PORT` (default 8787).
+Use **Send feedback** in the game's Settings, or open an issue here with the
+[Bug report or Feedback form](https://github.com/Min3scon/idk/issues/new/choose).
 
-**Render:** push to GitHub, then in Render choose **New → Blueprint** and connect the repo.
-It picks up `render.yaml` (one free web service). Free instances sleep when idle, so the
-first visit after a while takes ~30–60 s to wake up.
+**What happens next:**
 
-Every push to `main` redeploys and restarts the server. Render's auto-deploy does this, and as a
-backup `.github/workflows/render-deploy.yml` calls the service's deploy hook. To enable that, copy the
-hook URL (Render: service > Settings > Deploy Hook) into a repo secret named `RENDER_DEPLOY_HOOK_URL`.
-Open tabs then show an "update available" banner (`src/update.ts`).
+1. **Decision.** The review panel looks at every report and posts its decision, with each member's reasoning, on your issue.
+2. **Status.** One status comment on your issue shows where it's up to: under review, queued, in progress, testing, then live. The labels show the same thing at a glance.
+3. **Build and test.** The engineer who owns that part of the game builds it. Every change is code reviewed and tested with 3, 4 and 8 players before release.
+4. **Live.** When it's on the site, you get a "What we changed" note and the issue is closed.
 
-**Docker:**
+The order we work in is set at team meetings and kept in the pinned
+[meeting notes and roadmap](https://github.com/Min3scon/idk/issues/44) issue. Please send one report per
+problem and keep follow-ups on the same issue. Duplicate reports are closed with a link to the original,
+and asking again doesn't move a report up the queue.
 
-```sh
-docker build -t lucky-lobby .
-docker run -p 8787:8787 lucky-lobby
-```
+## Meet the dev team
 
-Then open http://localhost:8787.
+House Money is made by its owner, Min3scon (Jack), with a team of **AI agents** (Claude, made by Anthropic).
+Each agent has a name and a job, like a studio team, and signs what it writes on GitHub.
+**They are not real people.** The owner sets the direction and has the final say.
 
-Note: `tsx` (which runs the server) is a devDependency, so `npm ci` must install dev
-dependencies. It does by default, unless `NODE_ENV=production` is set at install time
-(don't set it during the build, or use `npm ci --include=dev`).
+| Name | Job | What they do |
+| --- | --- | --- |
+| **Maya Okafor** | Producer | Runs the team's meetings, keeps every report's status up to date, and decides what gets worked on next. |
+| **Leo Marchetti** | Game director | Guards the vision: a potion empire, GTA-style chaos and a casino on the side. Sits on the review panel. |
+| **Priya Raman** | Technical lead | Owns the code's design, judges cost and risk, and leads code review. Sits on the review panel. |
+| **Daniel Cho** | Trust and safety | Keeps the game fair, cheat-proof, school-safe and play-money only. Sits on the review panel. |
+| **Ellie Brooks** | Community manager | Answers players on GitHub and speaks for them on the review panel. |
+| **Sam Novak** | Gameplay engineer, vehicles and physics | Cars, the Lucky Rover, tanks, crashes and flips. |
+| **Kai Morgan** | Gameplay engineer, police and NPCs | Police, wanted levels, pedestrians and everyone else in town. |
+| **Ines Duarte** | Gameplay engineer, combat and controls | Weapons, aiming, fighting, controls and the camera. |
+| **Tomás Reyes** | Gameplay engineer, world and systems | The map, buildings, homes, the economy, potions and new places. |
+| **Jonas Weber** | Network engineer | Multiplayer sync, late joiners, the host's rules and anti-cheat. |
+| **Hana Sato** | Technical artist | Builds every 3D model in Blender from scripts and checks it looks right in the game. |
+| **Lena Fischer** | Performance engineer | Keeps the game smooth on school laptops: frame rate, loading and memory. |
+| **Ruth Adeyemi** | QA lead | Tests every change with 3, 4 and 8 players, including late joins and host reloads. |
+| **Omar Haddad** | Release manager | Merges finished work, ships it to the live site and checks it there. |
 
-**GitHub Pages (static, solo mode):** `.github/workflows/pages.yml` builds and publishes the
-client on every push to `main`. One-time setup: repo **Settings → Pages → Build and deployment →
-Source = "GitHub Actions"** (then re-run the workflow from the Actions tab). Pages can't run the
-WebSocket server, so the page falls back to **solo mode** (the same room rules running in your
-browser, just you). For multiplayer, deploy the server on Render (above), then add a repo variable
-**Settings → Secrets and variables → Actions → Variables → `SERVER_URL`** =
-`wss://<your-service>.onrender.com/ws` and re-run the workflow. You can also point any build at a
-server with `?server=wss://host/ws` in the URL.
+### How the team works
 
-## Project layout
+- **Review panel:** Daniel, Leo, Priya and Ellie vote on every report, and the decision and reasons go on the issue.
+- **Meetings:** a backlog review when new work comes in, and a release review when a batch ships. The minutes and the current priority order are in the [roadmap issue](https://github.com/Min3scon/idk/issues/44).
+- **Quality bar:** code review (Priya, with Daniel on security and Lena on performance), then QA rounds with 3 players, 4 players with a late join and a host reload, and 8 players for anything touching multiplayer, cars, NPCs or graphics. Then a release and a check on the live site (Omar).
 
-- `shared/`: game rules, room state and network protocol used by both client and server.
-- `server/`: Node WebSocket server; also serves `dist/` in production.
-- `src/`: Vite + three.js browser client (world, avatars, games, UI).
+## Contributing
+
+Working on the code? See [CONTRIBUTING.md](CONTRIBUTING.md).
