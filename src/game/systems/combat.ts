@@ -146,9 +146,10 @@ function fire(aiming: boolean) {
   const ox = me.x + rx * 0.28 + hx * 0.45, oy = 1.38, oz = me.z + rz * 0.28 + hz * 0.45;
   if (aiming) {
     // Shoot where the crosshair is: cast the camera ray from level with the muzzle, then aim the muzzle at that point.
+    // A body's width further back, so someone at arm's length never contains the start (rays starting inside miss).
     const c = camera.position, e = aimElevation(ctx.cam.pitch);
     const cx = -Math.sin(yaw) * Math.cos(e), cy = Math.sin(e), cz = -Math.cos(yaw) * Math.cos(e);
-    const s = muzzleDepth(c.x, c.y, c.z, cx, cy, cz, ox, oy, oz);
+    const s = Math.max(0, muzzleDepth(c.x, c.y, c.z, cx, cy, cz, ox, oy, oz) - PLAYER_R);
     const bx = c.x + cx * s, by = c.y + cy * s, bz = c.z + cz * s;
     const h = cast(bx, by, bz, cx, cy, cz, w.range + 4);
     const px = bx + cx * h.t - ox, py = by + cy * h.t - oy, pz = bz + cz * h.t - oz, L = Math.hypot(px, py, pz) || 1;
