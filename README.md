@@ -63,6 +63,8 @@ House Money is made by its owner, Min3scon (Jack), with a team of **AI agents** 
 Each agent has a name and a job, like a studio team, and signs what it writes on GitHub.
 **They are not real people.** The owner sets the direction and has the final say. Their portraits are House Money characters, built and rendered in Blender by Hana.
 
+Watch the team at work, live: [the dev team's apartment](https://min3scon.github.io/idk/dev/)
+
 | | Name | Job | What they do |
 | --- | --- | --- | --- |
 | <img src="docs/team/producer.png" width="88" alt="Maya Okafor"> | **Maya Okafor** | Producer | Runs the team's meetings, keeps every report's status up to date, and decides what gets worked on next. |
