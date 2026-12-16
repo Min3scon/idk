@@ -13,7 +13,7 @@ import type { ActProp } from "../../avatar/actions";
 import type { Action } from "../../input";
 import { npcLine, type NpcGag } from "../../npc/reactions";
 import { playSound } from "../../ui/sounds";
-import { aimElevation, kick } from "../../combat/aim";
+import { aimElevation, kick, muzzleDepth } from "../../combat/aim";
 import { createCombatFx, type CombatFx } from "../../combat/fx";
 import { createCombatHud, type CombatHud } from "../../combat/hud";
 import { boomSound, emptySound, gunSound, hitSound, reloadSound } from "../../combat/sfx";
@@ -145,11 +145,13 @@ function fire(aiming: boolean) {
   let hx = -Math.sin(yaw), hz = -Math.cos(yaw);
   const ox = me.x + rx * 0.28 + hx * 0.45, oy = 1.38, oz = me.z + rz * 0.28 + hz * 0.45;
   if (aiming) {
-    // Shoot where the crosshair is: cast the camera ray, then aim the muzzle at that point.
+    // Shoot where the crosshair is: cast the camera ray from level with the muzzle, then aim the muzzle at that point.
     const c = camera.position, e = aimElevation(ctx.cam.pitch);
     const cx = -Math.sin(yaw) * Math.cos(e), cy = Math.sin(e), cz = -Math.cos(yaw) * Math.cos(e);
-    const h = cast(c.x, c.y, c.z, cx, cy, cz, w.range + 4);
-    const px = c.x + cx * h.t - ox, py = c.y + cy * h.t - oy, pz = c.z + cz * h.t - oz, L = Math.hypot(px, py, pz) || 1;
+    const s = muzzleDepth(c.x, c.y, c.z, cx, cy, cz, ox, oy, oz);
+    const bx = c.x + cx * s, by = c.y + cy * s, bz = c.z + cz * s;
+    const h = cast(bx, by, bz, cx, cy, cz, w.range + 4);
+    const px = bx + cx * h.t - ox, py = by + cy * h.t - oy, pz = bz + cz * h.t - oz, L = Math.hypot(px, py, pz) || 1;
     dir.x = px / L; dir.y = py / L; dir.z = pz / L;
   } else {
     // Hip fire: straight ahead at chest height, nudged onto anyone close to the line.
