@@ -30,7 +30,8 @@ document.body.append(canvas, loading);
 
 const life = new Life();
 let selected: Key | null = null;
-const ui = createUI(document.body, (k) => select(k));
+let ready = false;
+const ui = createUI(document.body, (k) => select(k), () => { if (ready) resize(); });
 let data: GhData | null = null, rows: Row[] = [], acts: Activity[] = [];
 const seen = new Map<Key, number>();
 let firstData = true;
@@ -128,9 +129,11 @@ const near = (k: Key) => {
 function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight;
-  camera.updateProjectionMatrix();
+  // centre the room in the part of the screen the side list leaves clear
+  camera.setViewOffset(innerWidth, innerHeight, ui.coverRight() / 2, 0, innerWidth, innerHeight);
 }
 addEventListener("resize", resize);
+ready = true;
 resize();
 
 let last = performance.now(), lineAt = 0;
@@ -152,6 +155,7 @@ function frame(ms: number) {
   if (data || t > 6) people.update(dt, t); // first plans wait for the data (or 6 s), so nobody starts by walking across the room
   if (selected) { const p = people.byKey.get(selected)!; focusPt.set(p.x, p.y + (p.seated ? 0.7 : 1.0), p.z); }
   orbit.update(dt);
+  world.cutaway(camera.position.x, camera.position.z);
   world.daylight(hour(), t);
   screens(t);
   if (t - lineAt > 0.5) { lineAt = t; ui.lines(lineOf); }

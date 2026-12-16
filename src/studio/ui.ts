@@ -11,6 +11,8 @@ export interface UI {
   setActs(acts: Map<Key, Activity>): void;
   paused(on: boolean, at: number): void;
   select(k: Key | null): void;
+  /** Pixels of the screen's right side the open list covers (0 when it's folded or floats over a small screen). */
+  coverRight(): number;
 }
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => {
@@ -30,13 +32,17 @@ export function ago(ms: number, now = Date.now()): string {
   return d === 1 ? "yesterday" : `${d} days ago`;
 }
 
-export function createUI(root: HTMLElement, onSelect: (k: Key | null) => void): UI {
+const wide = () => innerWidth > 760 && innerHeight > 480;
+
+export function createUI(root: HTMLElement, onSelect: (k: Key | null) => void, onLayout: () => void): UI {
   const head = el("header", "st-head");
   const h1 = el("h1", "", "The dev team's apartment");
   const sub = el("p", "st-sub", HOME_NAME);
   const back = el("a", "st-back", "Back to the game");
   back.href = "../";
-  head.append(h1, sub, back);
+  const row = el("div", "st-hrow");
+  row.append(h1, back);
+  head.append(row, sub);
 
   const note = el("p", "st-note", "The dev team are AI agents. Who's working on what is live from GitHub; the walking around, coffee breaks and TV are just for fun.");
   const chip = el("div", "st-chip");
@@ -44,20 +50,23 @@ export function createUI(root: HTMLElement, onSelect: (k: Key | null) => void): 
 
   const side = el("aside", "st-side");
   side.setAttribute("aria-labelledby", "st-list-h");
-  const toggle = el("button", "st-toggle", "Who's doing what");
+  const h2 = el("h2"), toggle = el("button", "st-toggle"), state = el("span", "st-fold");
   toggle.type = "button";
-  toggle.setAttribute("aria-expanded", "false");
+  toggle.id = "st-list-h";
   toggle.setAttribute("aria-controls", "st-list");
-  const h2 = el("h2", "", "Who's doing what");
-  h2.id = "st-list-h";
+  toggle.append("Who's doing what", state);
+  h2.append(toggle);
   const list = el("ul", "st-list");
   list.id = "st-list";
-  side.append(toggle, h2, list);
-  toggle.addEventListener("click", () => {
-    const open = !side.classList.contains("open");
+  side.append(h2, list);
+  const fold = (open: boolean) => {
     side.classList.toggle("open", open);
     toggle.setAttribute("aria-expanded", String(open));
-  });
+    state.textContent = open ? "Hide" : "Show";
+    onLayout();
+  };
+  toggle.addEventListener("click", () => fold(!side.classList.contains("open")));
+  fold(wide());
 
   const rows = new Map<Key, { btn: HTMLButtonElement; line: HTMLSpanElement; text: string }>();
   for (const m of TEAM) {
@@ -130,6 +139,7 @@ export function createUI(root: HTMLElement, onSelect: (k: Key | null) => void): 
       chip.classList.toggle("on", on);
       chip.textContent = on ? (at ? `Live data paused (last update ${ago(at)})` : "Live data paused") : "";
     },
+    coverRight: () => (wide() && side.classList.contains("open") ? side.getBoundingClientRect().width + 12 : 0),
     select(k) {
       selected = k;
       for (const [key, r] of rows) r.btn.setAttribute("aria-pressed", String(key === k));
