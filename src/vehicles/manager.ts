@@ -250,7 +250,7 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
       bit(px, py + 0.2, pz, ox * sp + Math.cos(a) * sp * 0.5, 2 + Math.random() * 3, oz * sp + Math.sin(a) * sp * 0.5, 0.14 + Math.random() * 0.14, 1.6 + Math.random(), false, i % 3 ? _bc : trimCol);
     }
     if (v > 12) for (let i = 0; i < 4 * lowQ; i++) bit(px, py + 0.5, pz, ox * 3 + Math.random() * 4 - 2, 2 + Math.random() * 2, oz * 3 + Math.random() * 4 - 2, 0.07, 0.9, false, glassCol);
-    if (v > 4) for (let i = 0; i < Math.min(7, v / 2.5); i++) puff(px + (Math.random() - 0.5), pz + (Math.random() - 0.5), 0.35 + v * 0.015, 0.8, false);
+    if (v > 4) for (let i = 0; i < Math.min(5, v / 3); i++) puff(px + (Math.random() - 0.5), pz + (Math.random() - 0.5), 0.35 + v * 0.012, 0.7, false);
     // the jolt: bounce up and lean away from the hit (sideways hits roll it, nose and tail hits pitch it)
     c.jolt = Math.min(0.28, v * 0.016); c.joltT = 0;
     const k = Math.min(0.3, v * 0.018);
@@ -266,10 +266,11 @@ export function createVehicles(scene: Scene, quality: Quality, opts: VehiclesOpt
     const l = listenerPos(), d = inIt || !l ? 0 : Math.hypot(l.x - c.x, l.z - c.z);
     if (d > 120) return; // nobody sees it from there
     const lowQ = quality === "low" ? 0.5 : 1, r = Math.max(spec.width, spec.length) * 0.5;
-    const n = Math.round(Math.min(10, 2 + v) * lowQ), sparks = Math.round(Math.min(18, v * 2.2) * lowQ), bits = v > 3 ? Math.round(Math.min(8, (v - 2) * 1.2) * lowQ) : 0;
+    // see-through dust is what costs on slow screens (8 players at a crash): a few puffs as it's thrown and at the first landing only
+    const n = k < 2 ? Math.round(Math.min(5, 1 + v * 0.5) * lowQ) : 0, sparks = Math.round(Math.min(18, v * 2.2) * lowQ), bits = v > 3 ? Math.round(Math.min(8, (v - 2) * 1.2) * lowQ) : 0;
     for (let i = 0; i < n; i++) {
       const a = ((i + Math.random() * 0.5) / n) * Math.PI * 2, rr = r * (0.6 + Math.random() * 0.5);
-      puff(c.x + Math.cos(a) * rr, c.z + Math.sin(a) * rr, 0.4 + v * 0.07, 0.8 + v * 0.06, false);
+      puff(c.x + Math.cos(a) * rr, c.z + Math.sin(a) * rr, 0.35 + v * 0.05, 0.7 + v * 0.04, false);
     }
     const gy = groundY(c.x, c.z) + 0.15;
     for (let i = 0; i < sparks; i++) {
