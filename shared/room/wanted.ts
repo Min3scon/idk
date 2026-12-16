@@ -104,6 +104,15 @@ export const FORCE: CarModel[][] = [[], ["police"], ["police", "police"], ["poli
 export const BLOCK_STARS = 3, BLOCK_AHEAD = 80, BLOCK_EVERY = 25_000, BLOCK_MS = 40_000;
 /** From 2 stars cruisers within RAM_R m of a wanted driver leave the road to box them in and ram (PIT). */
 export const RAM_STARS = 2, RAM_R = 45;
+/** 1-2 star cruisers chase no faster than this: 90% of a starter sedan, so good driving loses a low-star chase (GitHub #32). */
+export const LOW_CHASE = 0.9 * (carSpec("sedan")?.topSpeed ?? 21);
+/** A police unit's top speed (m/s). VEH3 made cars faster: 3+ stars chase flat out (a cruiser does 34 m/s), 1-2 stars at
+ *  most LOW_CHASE, searching slower still. */
+export function chaseTop(model: CarModel, stars: number, chasing: boolean): number {
+  if (model === "tank") return 8;
+  const top = carSpec(model)?.topSpeed ?? 20;
+  return !chasing ? top * 0.55 : stars >= 3 ? top : Math.min(top * 0.8, LOW_CHASE);
+}
 /** Crimes serious enough that the police shoot (Jack's playtest: otherwise they only ever arrest). */
 const LETHAL = new Set<CrimeKind>(["shoot", "bullet", "explosion"]);
 /** Cops on foot keep at least this far apart (m). */
@@ -785,8 +794,7 @@ export class WantedModule implements RoomModule {
     }
     const chasing = !!p && !!h && (atB || (h.seen && !pin)) && !u.leaving;
     if (!u.foot && car) {
-      // VEH3 made cars faster: 3+ stars chase flat out (a cruiser does 34 m/s), 1-2 stars a bit slower, searching slower still.
-      const top = u.model === "tank" ? 8 : (carSpec(u.model)?.topSpeed ?? 20) * (!chasing ? 0.55 : h!.stars >= 3 ? 1 : 0.8);
+      const top = chaseTop(u.model, h?.stars ?? 0, chasing);
       // 2+ stars and the target drives within RAM_R: leave the road to box them in and ram.
       const pc = chasing && h!.stars >= RAM_STARS && u.model !== "tank" && p!.inCar && Math.hypot(p!.x - car.x, p!.z - car.z) < RAM_R ? cars.get(p!.inCar) : undefined;
       // Never drive into someone on foot: brake to a stop while anyone is in the bubble ahead.

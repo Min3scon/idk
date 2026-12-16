@@ -224,6 +224,7 @@ export class CarsModule implements RoomModule {
     if (!spec || speed < RUN_OVER_MIN) return false;
     const t = kind === "player" ? this.api.player(id) : kind === "npc" ? this.api.mod<NpcsModule>("npcs")?.get(id) : undefined;
     if (!t || (kind === "player" && (id === p.id || (t as Player).inCar || (t as Player).aboard))) return false; // aboard: riding inside the Rover
+    if (kind === "npc" && (t as { anim?: string }).anim === "drive") return false; // a cop at the wheel of a cruiser that rams you isn't run over (GitHub #32)
     if (!carHits(car.x, car.z, car.ry, spec.length, spec.width, t.x, t.z, 0.45 + 2 + speed * 0.25)) return false;
     if (now - (this.hitAt.get(id) ?? 0) < 800) return false;
     if (this.hitAt.size > 200) this.hitAt.clear();
