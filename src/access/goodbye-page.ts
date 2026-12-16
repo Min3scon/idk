@@ -9,37 +9,37 @@ export const goodbyeCss = () => `
 @font-face { font-family: "Nunito"; src: url("${asset("fonts/nunito-italic-var.woff2")}") format("woff2"); font-weight: 200 1000; font-style: italic; font-display: block; }
 @font-face { font-family: "Hand"; src: url("${asset("fonts/caveat-700.woff2")}") format("woff2"); font-weight: 700; font-display: block; }
 
-/* 1rem is 16px at 1280 wide and scales with the window, so the spread keeps its shape at 1920 */
+/* the spread is 80rem x 45rem at most: 1rem is 16px at 1280x720 and scales with the window, so it always fits one screen */
 :root { --ink: #1b0f2e; --text: #2a1d3a; --bg: #fff1d6; --plum: #3a2a63; --soft: #6a5196; --pen: #1d1529; --gold: #c98a12; }
-html { font-size: clamp(14px, 1.25vw, 30px); background: var(--bg); }
+html { font-size: min(1.25vw, 2.2222vh); background: var(--bg); }
 * { box-sizing: border-box; }
 html, body { margin: 0; color: var(--ink); }
-body { font-family: "Nunito", "Trebuchet MS", sans-serif; font-weight: 600; }
+body { font-family: "Nunito", "Trebuchet MS", sans-serif; font-weight: 600; min-height: 100vh; display: grid; align-items: center; }
 
-.page { overflow-x: clip; display: grid; grid-template-columns: minmax(0, 1fr) 46rem; grid-template-rows: auto 1fr auto; grid-template-areas: "col pola" "col jack" "foot foot"; column-gap: 2.6rem; padding: 1.7rem 2rem 1.5rem 2.6rem; }
+.page { overflow-x: clip; width: 100%; max-width: 80rem; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) 39rem; grid-template-rows: auto auto 1fr; grid-template-areas: "col pola" "col jack" "col foot"; column-gap: 2.5rem; padding: 1.4rem 2rem 1.1rem 2.5rem; }
 
 /* group 1: the big logo on its own, the line under it */
-.logo { display: block; width: 27.5rem; max-width: 100%; height: auto; margin-left: -.1rem; }
-.over { margin: .85rem 0 0; font-family: "Bowlby One", Impact, sans-serif; font-weight: 400; font-size: 1.2rem; white-space: nowrap; line-height: 1.18; letter-spacing: .01em; color: var(--ink); }
+.logo { display: block; width: 21rem; max-width: 100%; height: auto; margin-left: -.1rem; }
+.over { margin: .7rem 0 0; font-family: "Bowlby One", Impact, sans-serif; font-weight: 400; font-size: 1.2rem; white-space: nowrap; line-height: 1.18; letter-spacing: .01em; color: var(--ink); }
 .over span { display: block; }
 
 /* group 2: the letter */
-.words { margin-top: 2.1rem; max-width: 34rem; }
-.words p { margin: 0 0 .78rem; font-size: 1rem; line-height: 1.56; color: var(--text); text-wrap: pretty; }
-.words .lead { font-size: 1.1rem; font-weight: 800; color: var(--ink); margin-bottom: .55rem; }
+.words { margin-top: 1.5rem; }
+.words p { margin: 0 0 .62rem; font-size: 1.06rem; line-height: 1.47; color: var(--text); text-wrap: pretty; }
+.words .lead { font-size: 1.14rem; font-weight: 800; color: var(--ink); margin-bottom: .45rem; }
 .words .close { margin-bottom: .1rem; }
-.sig { margin: 0; text-align: right; font-style: italic; font-size: 1.22rem; line-height: 1.3; font-weight: 700; color: var(--plum); letter-spacing: .005em; }
+.sig { margin: 0; text-align: right; font-style: italic; font-size: 1.26rem; line-height: 1.3; font-weight: 700; color: var(--plum); letter-spacing: .005em; }
 .sig small { font-size: .82em; font-weight: 600; color: var(--soft); }
 .col { grid-area: col; } .pola { grid-area: pola; } .jack { grid-area: jack; } .foot { grid-area: foot; }
 /* Jack's own line sits under the photo, like a note added later */
-.jack { align-self: start; margin: 1.75rem 1.2rem 0 2.6rem; }
-.jack .q { margin: 0 0 .15rem; font-size: 1.04rem; line-height: 1.55; font-weight: 700; color: var(--ink); text-indent: -.48em; }
+.jack { align-self: start; margin: 1.3rem .6rem 0 1.8rem; }
+.jack .q { margin: 0 0 .1rem; font-size: 1.1rem; line-height: 1.48; font-weight: 700; color: var(--ink); text-indent: -.48em; }
 .jack .q::before, .jack .q::after { font-family: "Bowlby One", Impact, sans-serif; color: var(--gold); }
 .jack .q::before { content: "\\201C"; margin-right: .12em; }
 .jack .q::after { content: "\\201D"; margin-left: .08em; }
 
 /* group 3: the print, taped to the page */
-.pola { position: relative; align-self: start; margin: 1.75rem 0 0; padding: .8rem .8rem 0; border-radius: .12rem;
+.pola { position: relative; align-self: start; margin: 1.3rem 0 0; padding: .8rem .8rem 0; border-radius: .12rem;
   background: #f9f6ef url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.75' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='linear' slope='.07'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23p)'/%3E%3C/svg%3E");
   transform: rotate(1.6deg);
   box-shadow: 0 .05rem .1rem rgba(70, 45, 20, .22), 0 .35rem .7rem rgba(70, 45, 20, .12), 0 1.4rem 2.4rem -.4rem rgba(70, 45, 20, .22), .2rem 2.6rem 3.6rem -1.4rem rgba(70, 45, 20, .3); }
@@ -49,12 +49,12 @@ body { font-family: "Nunito", "Trebuchet MS", sans-serif; font-weight: 600; }
 .img::after { content: ""; position: absolute; inset: 0; z-index: 1; box-shadow: inset 0 0 0 1px rgba(40, 20, 12, .3), inset 0 .1rem .35rem rgba(40, 20, 12, .28); pointer-events: none; }
 .names { position: absolute; inset: 0; z-index: 2; margin: 0; padding: 0; list-style: none; }
 .names li { position: absolute; transform: translateX(-50%) rotate(var(--r)); text-align: center; font-family: "Hand", cursive; font-weight: 700; color: var(--pen); line-height: .98; }
-/* 8 people across ~710px: 15px names only just clear each other, so the names are set a hair tight */
-.names b { display: block; font-weight: 700; font-size: 2.16cqw; letter-spacing: -.012em; white-space: nowrap; }
-.names span { display: block; font-size: 1.86cqw; line-height: .92; margin-top: .1cqw; text-wrap: balance; opacity: .92; }
+/* 8 people across ~600px: 14px names only just clear each other, so the names are set a hair tight */
+.names b { display: block; font-weight: 700; font-size: 2.34cqw; letter-spacing: -.012em; white-space: nowrap; }
+.names span { display: block; max-width: calc(var(--j) * 1cqw); margin: .1cqw auto 0; font-size: 2cqw; line-height: .92; margin-top: .1cqw; text-wrap: balance; opacity: .92; }
 .names i { font-style: normal; }
 .key { display: none; }
-figcaption { height: 4.2rem; padding: 1.15rem .3rem 0; font-family: "Hand", cursive; font-weight: 700; font-size: 1.62rem; line-height: 1; color: var(--pen); transform: rotate(-.9deg); transform-origin: left top; }
+figcaption { height: 3.9rem; padding: 1.05rem .3rem 0; font-family: "Hand", cursive; font-weight: 700; font-size: 1.55rem; line-height: 1; color: var(--pen); transform: rotate(-.9deg); transform-origin: left top; }
 /* masking tape over two corners: see-through, torn ends, a soft shadow */
 .tape { position: absolute; z-index: 3; top: -.75rem; width: 7.6rem; height: 1.9rem;
   background: linear-gradient(180deg, rgba(240, 230, 204, .8), rgba(228, 214, 182, .74)), repeating-linear-gradient(90deg, rgba(255, 255, 255, .08) 0 2px, rgba(0, 0, 0, .03) 2px 4px);
@@ -63,12 +63,13 @@ figcaption { height: 4.2rem; padding: 1.15rem .3rem 0; font-family: "Hand", curs
 .tape.l { left: -1.9rem; transform: rotate(-34deg); top: .3rem; }
 .tape.r { right: -1.6rem; transform: rotate(31deg); top: .1rem; }
 
-.foot { margin: 2.4rem 0 0; text-align: right; font-size: .84rem; font-weight: 700; color: var(--soft); }
+.foot { align-self: end; margin: 1rem 0 0; text-align: right; font-size: .84rem; font-weight: 700; color: var(--soft); }
 
 /* phone: one column, the photo straight after the line, first names on it and the full names and jobs written under it */
-@media (max-width: 699px) {
+@media (max-width: 1099px) {
   html { font-size: 16px; }
-  .page { display: flex; flex-direction: column; padding: 34px 20px 28px; }
+  body { display: block; }
+  .page { max-width: 600px; display: flex; flex-direction: column; padding: 34px 20px 28px; }
   .col { display: contents; }
   header { order: 1; } .pola { order: 2; } .words { order: 3; } .jack { order: 4; margin: 40px 0 0; } .foot { order: 5; }
   .logo { width: min(330px, 92%); }
@@ -127,21 +128,21 @@ export const goodbyeHtml = () => `
     <div class="img" style="aspect-ratio: 1800 / 1200">
       <img class="pic" src="${asset("goodbye/photo.jpg")}" alt="The House Money dev team lined up in front of the Lucky Rover at sunset">
       <ul class="names" aria-label="Who's who, written on the photo">
-        <li style="left:17.98%;top:89.27%;width:9.23cqw;--r:-1.6deg"><b>Sam<i> Novak</i></b> <span>Vehicles engineer</span></li>
-        <li style="left:28.41%;top:89.27%;width:9.23cqw;--r:1.1deg"><b>Priya<i> Raman</i></b> <span>Technical lead</span></li>
-        <li style="left:39.09%;top:89.27%;width:9.48cqw;--r:-0.5deg"><b>Daniel<i> Cho</i></b> <span>Trust and safety</span></li>
-        <li style="left:50%;top:89.5%;width:9.71cqw;--r:1.7deg"><b>Jack<i></i></b> <span>Product owner</span></li>
-        <li style="left:60.91%;top:89.27%;width:9.48cqw;--r:-1.2deg"><b>Hana<i> Sato</i></b> <span>Technical artist</span></li>
-        <li style="left:71.59%;top:89.27%;width:9.24cqw;--r:0.6deg"><b>Lena<i> Fischer</i></b> <span>Performance engineer</span></li>
-        <li style="left:82.03%;top:89.27%;width:9.24cqw;--r:-1.8deg"><b>Tomás<i> Reyes</i></b> <span>World engineer</span></li>
-        <li style="left:10.66%;top:51.32%;width:9.53cqw;--r:1.4deg"><b>Maya<i> Okafor</i></b> <span>Producer</span></li>
-        <li style="left:21.39%;top:51.09%;width:9.53cqw;--r:-0.4deg"><b>Leo<i> Marchetti</i></b> <span>Game director</span></li>
-        <li style="left:32.52%;top:50.94%;width:8.73cqw;--r:1.5deg"><b>Ellie<i> Brooks</i></b> <span>Community manager</span></li>
-        <li style="left:42.44%;top:50.94%;width:8.73cqw;--r:-0.9deg"><b>Kai<i> Morgan</i></b> <span>Police and NPC engineer</span></li>
-        <li style="left:57.84%;top:50.94%;width:9.13cqw;--r:0.4deg"><b>Jonas<i> Weber</i></b> <span>Network engineer</span></li>
-        <li style="left:68.17%;top:50.94%;width:9.13cqw;--r:-1.4deg"><b>Ruth<i> Adeyemi</i></b> <span>QA lead</span></li>
-        <li style="left:78.5%;top:50.94%;width:8.97cqw;--r:0.9deg"><b>Ines<i> Duarte</i></b> <span>Combat engineer</span></li>
-        <li style="left:88.67%;top:50.94%;width:8.97cqw;--r:-0.6deg"><b>Omar<i> Haddad</i></b> <span>Release manager</span></li>
+        <li style="left:17.72%;top:89.27%;width:9.83cqw;--j:9.83;--r:-1.6deg"><b>Sam<i> Novak</i></b> <span>Vehicles engineer</span></li>
+        <li style="left:28.34%;top:89.27%;width:10.44cqw;--j:9.43;--r:1.1deg"><b>Priya<i> Raman</i></b> <span>Technical lead</span></li>
+        <li style="left:39.42%;top:89.27%;width:10.23cqw;--j:10.23;--r:-0.5deg"><b>Daniel<i> Cho</i></b> <span>Trust and safety</span></li>
+        <li style="left:50%;top:89.5%;width:8.92cqw;--j:8.92;--r:1.7deg"><b>Jack<i></i></b> <span>Product owner</span></li>
+        <li style="left:60.12%;top:89.27%;width:8.97cqw;--j:8.97;--r:-1.2deg"><b>Hana<i> Sato</i></b> <span>Technical artist</span></li>
+        <li style="left:71.21%;top:89.27%;width:11.35cqw;--j:11.19;--r:0.6deg"><b>Lena<i> Fischer</i></b> <span>Performance engineer</span></li>
+        <li style="left:83.2%;top:89.27%;width:10.79cqw;--j:10.79;--r:-1.8deg"><b>Tomás<i> Reyes</i></b> <span>World engineer</span></li>
+        <li style="left:9.4%;top:51.32%;width:10.44cqw;--j:6.8;--r:1.4deg"><b>Maya<i> Okafor</i></b> <span>Producer</span></li>
+        <li style="left:20.76%;top:51.09%;width:12.26cqw;--j:10.8;--r:-0.4deg"><b>Leo<i> Marchetti</i></b> <span>Game director</span></li>
+        <li style="left:33.12%;top:50.94%;width:11.35cqw;--j:9.79;--r:1.5deg"><b>Ellie<i> Brooks</i></b> <span>Community manager</span></li>
+        <li style="left:44.11%;top:50.94%;width:10.19cqw;--j:10.19;--r:-0.9deg"><b>Kai<i> Morgan</i></b> <span>Police and NPC engineer</span></li>
+        <li style="left:55.9%;top:50.94%;width:11.39cqw;--j:11.39;--r:0.4deg"><b>Jonas<i> Weber</i></b> <span>Network engineer</span></li>
+        <li style="left:67.52%;top:50.94%;width:11.35cqw;--j:6;--r:-1.4deg"><b>Ruth<i> Adeyemi</i></b> <span>QA lead</span></li>
+        <li style="left:79.32%;top:50.94%;width:10.55cqw;--j:10.55;--r:0.9deg"><b>Ines<i> Duarte</i></b> <span>Combat engineer</span></li>
+        <li style="left:90.67%;top:50.94%;width:10.44cqw;--j:10.15;--r:-0.6deg"><b>Omar<i> Haddad</i></b> <span>Release manager</span></li>
       </ul>
     </div>
     <figcaption><span class="cap">The House Money dev team, one gloriously chaotic week</span>
