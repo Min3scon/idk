@@ -1,7 +1,6 @@
 // Network block. GitHub Pages has no server, so the page checks its own public IP before any game code
-// loads. It fails closed (no answer from any provider means no game), and a blocked browser stays blocked
-// for 12 hours even if the lookup is later interfered with. Open tabs recheck every 2 minutes, and a changed
-// "force" id in version.json reloads them at once.
+// loads, on every visit (nothing is remembered between visits). It fails closed (no answer from any provider
+// means no game). Open tabs recheck every 2 minutes, and a changed "force" id in version.json reloads them at once.
 import { maskTo, parseIp, ruleKey } from "./ip";
 import { RULES, SALT, type Rule } from "./rules";
 import { showRestricted } from "./restricted";
@@ -12,8 +11,7 @@ const PROVIDERS = [
   "https://ipv4.icanhazip.com/",
   "https://ipinfo.io/ip",
 ];
-const FLAG = "hm.access.blockedUntil";
-const STICKY_MS = 12 * 3600_000;
+const OLD_FLAG = "hm.access.blockedUntil"; // the old 12-hour memory: cleared so devices that have it check again
 const RECHECK_MS = 2 * 60_000;
 const FORCE_MS = 30_000;
 
@@ -53,22 +51,12 @@ export async function publicIps(timeoutMs = 5000): Promise<string[]> {
   return got.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
 }
 
-function stickyUntil(): number {
-  try { return Number(localStorage.getItem(FLAG)) || 0; } catch { return 0; }
-}
-function setSticky(until: number) {
-  try { localStorage.setItem(FLAG, String(until)); } catch { /* storage off: the network check still runs */ }
-}
-
-export async function checkAccess(now = Date.now()): Promise<Verdict> {
-  if (stickyUntil() > now) return { ok: false, reason: "network" };
+export async function checkAccess(): Promise<Verdict> {
+  try { localStorage.removeItem(OLD_FLAG); } catch { /* storage off: nothing to clear */ }
   const ips = await publicIps();
   if (!ips.length) return { ok: false, reason: "unchecked" };
   for (const ip of ips) {
-    if (await ipBlocked(ip)) {
-      setSticky(now + STICKY_MS);
-      return { ok: false, reason: "network" };
-    }
+    if (await ipBlocked(ip)) return { ok: false, reason: "network" };
   }
   return { ok: true };
 }
