@@ -513,3 +513,99 @@ test("a cruiser that can only get 12-25 m from a robber standing still parks and
   }
   assert.ok(closest < 3, `a cop reached Ann (${closest.toFixed(1)} m)`);
 });
+
+/** GitHub #34: Ann (2 stars) seen by a cop at the door of the first house, walks in; police on. */
+async function goneIn() {
+  const { DOORS, interiorFor } = await import("../interiors");
+  const { TOWN_BUILDINGS } = await import("../town");
+  const B = TOWN_BUILDINGS.findIndex((b, i) => b.style === "house" && !!DOORS[i]), d = DOORS[B]!, it = interiorFor(B);
+  const s = setup();
+  s.wanted.dispatch = true;
+  s.put(s.a, d.x, d.z);
+  const watcher = s.npc("cop", d.x + Math.sin(d.ry) * 7, d.z + Math.cos(d.ry) * 7);
+  s.wanted.set(s.a, 2);
+  s.advance(300);
+  s.room.handle(s.a, { t: "enter", building: B });
+  const r = it.bounds, inside = () => [...s.npcs.all()].filter((n) => n.kind === "cop" && n.x >= r.minX && n.x <= r.maxX && n.z >= r.minZ && n.z <= r.maxZ).length;
+  const atDoor = () => [...s.npcs.all()].filter((n) => n.kind === "cop" && n !== watcher && n.anim !== "drive" && Math.hypot(n.x - d.x, n.z - d.z) < 3.5).length;
+  return { s, B, d, it, inside, atDoor };
+}
+
+test("GitHub #34: seen going indoors, the police come in after you (two at most, one waits at the door) and cuff you there; waiting it out never clears the stars", async () => {
+  const { s, inside, atDoor } = await goneIn();
+  assert.ok(s.of("radio").some((m) => m.ev === "inside"), "the radio says they saw you go in");
+  let most = 0, door = 0, held = 0;
+  for (let t = 0; t < 120_000 && s.wanted.stars(s.a); t += 200) {
+    s.advance(200);
+    most = Math.max(most, inside());
+    if (inside()) door = Math.max(door, atDoor());
+    else if (!most) held = s.of("wanted").filter((m) => m.id === s.a && m.searching).length; // nobody in yet
+  }
+  assert.ok(s.of("wanted").some((m) => m.id === s.a && m.door), "the HUD is told they saw you go in");
+  assert.equal(held, 0, "no search (so no clearing) while the police were on their way in");
+  assert.equal(s.of("escaped").length, 0, "no escape by waiting indoors");
+  assert.equal(s.of("busted").length, 1, "a cop came in and cuffed her");
+  assert.ok(most >= 1 && most <= 2, `${most} cops came in (1-2)`);
+  assert.ok(door >= 1, "and at least one waited at the door");
+});
+
+test("GitHub #34: seen going in, then hidden out of sight (a cupboard, the fridge...): they search room by room, give up, walk out, and only then are you clear", async () => {
+  const { s, it, inside } = await goneIn();
+  const { blockedAt } = await import("../interiors");
+  const { hideSpot } = await import("./wanted");
+  // the hiding spot furthest from every room's middle and doorway (where a searching cop walks)
+  let spot = { x: 0, z: 0 }, far = 0;
+  for (const f of it.furniture) for (const [ux, uz] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) {
+    const x = f.x + ux * (Math.max(f.w, f.d) / 2 + 0.4), z = f.z + uz * (Math.max(f.w, f.d) / 2 + 0.4);
+    if (blockedAt(x, z, 0.35) || !hideSpot(x, z, it.bounds)) continue;
+    let m = Infinity;
+    for (const r of it.rooms) m = Math.min(m, Math.hypot((r.minX + r.maxX) / 2 - x, (r.minZ + r.maxZ) / 2 - z));
+    for (const o of it.doors) m = Math.min(m, Math.hypot(o.x - x, o.z - z));
+    if (m > far) { far = m; spot = { x, z }; }
+  }
+  assert.ok(far > 1, "a hiding spot out of the way");
+  s.advance(200);
+  s.put(s.a, spot.x, spot.z); // slipped off before any cop got in
+  let cameIn = false, clearedWithCopsIn = false;
+  for (let t = 0; t < 150_000 && s.wanted.stars(s.a); t += 200) {
+    s.advance(200);
+    if (inside()) cameIn = true;
+    if (!s.wanted.stars(s.a) && inside()) clearedWithCopsIn = true;
+  }
+  assert.ok(cameIn, "the police came in looking");
+  assert.equal(s.of("escaped").length, 1, "lost them");
+  assert.equal(s.of("busted").length, 0);
+  assert.ok(!clearedWithCopsIn, "the stars cleared only once every cop had walked back out");
+  const ev = s.of("radio").map((m) => m.ev);
+  assert.ok(ev.indexOf("gaveup") >= 0 && ev.indexOf("gaveup") < ev.indexOf("escaped"), `they gave up first (${ev.join(", ")})`);
+});
+
+test("GitHub #34: nobody saw you go in: no cop comes in and the search runs out as before", async () => {
+  const { DOORS, interiorFor } = await import("../interiors");
+  const { TOWN_BUILDINGS } = await import("../town");
+  const B = TOWN_BUILDINGS.findIndex((b, i) => b.style === "house" && !!DOORS[i]), d = DOORS[B]!, r = interiorFor(B).bounds;
+  const s = setup();
+  s.wanted.dispatch = true;
+  s.put(s.a, d.x, d.z);
+  s.wanted.set(s.a, 2);
+  s.advance(1500);
+  s.room.handle(s.a, { t: "enter", building: B });
+  let cameIn = false, t = 0;
+  for (; t < 60_000 && s.wanted.stars(s.a); t += 200) { s.advance(200); for (const n of s.npcs.all()) if (n.kind === "cop" && n.x >= r.minX && n.x <= r.maxX && n.z >= r.minZ && n.z <= r.maxZ) cameIn = true; }
+  assert.ok(!cameIn, "nobody followed her in");
+  assert.equal(s.of("escaped").length, 1, "the search ran out");
+  assert.ok(t <= 26_000, `in the usual 24 s (${t / 1000} s)`);
+  assert.ok(!s.of("wanted").some((m) => m.id === s.a && m.door));
+});
+
+test("GitHub #34: indoors the police see you only within the same building, round no wall, and tucked in a hiding spot only up close", async () => {
+  const { DOORS, interiorFor } = await import("../interiors");
+  const { clearLine, hideSpot } = await import("./wanted");
+  const B = DOORS.findIndex((d) => !!d), it = interiorFor(B), d = DOORS[B]!;
+  assert.ok(clearLine(it.exit.x, it.exit.z, it.exit.x + 1, it.exit.z - 2), "same room");
+  assert.ok(!clearLine(d.x, d.z, it.exit.x, it.exit.z), "the street can't see indoors");
+  assert.ok(!clearLine(it.exit.x, it.exit.z, it.bounds.minX - 1, it.exit.z), "nor past the outer wall");
+  const f = it.furniture.find((k) => k.kind === "wardrobe" || k.kind === "fridge" || k.kind === "cabinet")!;
+  assert.ok(hideSpot(f.x, f.z, it.bounds), "next to a cupboard is a hiding spot");
+  assert.equal(hideSpot(f.x, f.z, null), "", "only indoors");
+});

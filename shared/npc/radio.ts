@@ -2,7 +2,7 @@
 // POL4: they say what the police know: the street they last saw you on, and your clothes or your car.
 import type { Look } from "../protocol";
 
-export type RadioEv = "dispatch" | "lost" | "spotted" | "hiding" | "roadblock" | "heli" | "escaped" | "stolen";
+export type RadioEv = "dispatch" | "lost" | "spotted" | "hiding" | "roadblock" | "heli" | "escaped" | "stolen" | "inside" | "gaveup";
 
 const LINES: Record<RadioEv, string[]> = {
   dispatch: [
@@ -17,6 +17,9 @@ const LINES: Record<RadioEv, string[]> = {
   roadblock: ["Roadblock's up on {street}. Nobody gets past. Probably.", "Cruisers parked across {street}. It's serious now."],
   heli: ["Chopper Bubbles is airborne! Shine the big light!", "Air support's up. Smile for the spotlight, {name}."],
   escaped: ["Suspect lost. Who wants donuts?", "We'll get 'em next time. Back to the donut shop.", "Calling it. {name} is too slippery."],
+  // GitHub #34: they saw you go into a building, and they give up on it
+  inside: ["{name} just ran inside on {street}! I'm going in, you watch the door.", "Suspect's gone indoors on {street}. Nobody leaves that building!"],
+  gaveup: ["Nobody in here. Checked every cupboard. Back to the cars.", "Building's clear. Must've been a different door. Pack it up."],
   stolen: ["That's one of OUR cruisers! {name} is joyriding in it on {street}!", "Somebody nicked a cruiser! All units: it's {name}. Lights on, the cheek of it."],
 };
 

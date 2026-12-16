@@ -4,9 +4,8 @@
 // pedestrian it touched with npc_promote; the room hands back the new id so it can hide its local copy.
 
 import type { Anim, ClientMsg, Look } from "../protocol";
-import { onRoad, townBlocked } from "../town";
-import { interiorFor, slotOf } from "../interiors";
-import { overlaps } from "../colliders";
+import { onRoad } from "../town";
+import { DOORS, blockedAt, slotOf } from "../interiors";
 import { carjacked, hurt, makeNpc, npcName, provoke, react, scare, stepNpc, type DamageKind, type Npc, type NpcKind, type NpcState, type NpcWorld } from "../npc/sim";
 import { SHOUT, seeded, shovedBy } from "../npc/life";
 import { randomLook } from "../look";
@@ -71,10 +70,7 @@ export const NPC_SEP = 0.7;
 /** Solid for an NPC: the city, parked cars, or inside a building's interior slot its walls and furniture
  *  (the city's colliders don't reach out there, so everyone in there used to be boxed in). */
 function solid(x: number, z: number, r: number, cars: () => CarsModule | undefined): boolean {
-  const i = slotOf(x, z);
-  if (i < 0) return townBlocked(x, z, r) || !!cars()?.blocks(x, z, r);
-  const it = interiorFor(i), b = it.bounds;
-  return x - r < b.minX || x + r > b.maxX || z - r < b.minZ || z + r > b.maxZ || it.solids.some((c) => overlaps(c, x, z, r));
+  return blockedAt(x, z, r) || (slotOf(x, z) < 0 && !!cars()?.blocks(x, z, r));
 }
 
 /** What a ped says when hurt, by what hurt them (a random line out of context reads as a bug). */
@@ -288,7 +284,13 @@ export class NpcsModule implements RoomModule {
 
   private nearest(n: Npc) {
     let d = Infinity;
-    for (const p of this.api.players()) if (p.connected) d = Math.min(d, Math.hypot(p.x - n.x, p.z - n.z));
+    for (const p of this.api.players()) {
+      if (!p.connected) continue;
+      d = Math.min(d, Math.hypot(p.x - n.x, p.z - n.z));
+      // inside a building the street round its door stays alive too (GitHub #34: the police waiting at the door)
+      const door = p.realm ? DOORS[slotOf(p.x, p.z)] : null;
+      if (door) d = Math.min(d, Math.hypot(door.x - n.x, door.z - n.z));
+    }
     return d;
   }
 

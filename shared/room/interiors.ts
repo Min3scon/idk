@@ -113,6 +113,7 @@ export class InteriorsModule implements RoomModule {
     const night = this.time().night >= 0.5;
     // Shut for the night (nobody on an "always" shift): being in here is trespass.
     if (night && !homes?.opens(p.id, b) && !it.spawns.some((s) => s.when === "always")) this.wanted(p, "trespass", b);
+    this.api.mod<WantedModule>("wanted")?.entered?.(p.id, b); // #34: a cop who saw you go in follows you in
     // a crew home: nobody else lives here now, and it's a safe spot (unseen, the police lose you)
     if (home) this.api.mod<WantedModule>("wanted")?.hide?.(p.id);
     else this.populate(it, night);

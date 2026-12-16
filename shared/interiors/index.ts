@@ -9,7 +9,7 @@
 // hugs the walls (clear of door zones, N/S walls first, then W/E between them) and the middle gets a grid with 1 m
 // aisles, so every room, container and spawn stays reachable by construction (shared/interiors.test.ts floods it).
 
-import type { Collider } from "../colliders";
+import { overlaps, type Collider } from "../colliders";
 import { CASINO_SHELL, DEALERSHIP, PLACES, TOWN_BUILDINGS, townBlocked, type Place, type PlaceKind, type Rect, type TownBuilding } from "../town";
 
 export type InteriorKind = "house" | "apartment" | "office" | "shop" | "warehouse" | "diner" | "bar" | "bank" | "police" | "hospital" | "mansion" | "trailer" | "chapel";
@@ -525,6 +525,83 @@ export function generateInterior(i: number): Interior {
   const door = DOORS[i] ?? { x: b.x, z: b.z, ry: 0 };
   const name = place?.name ?? b.sign ?? plan.label;
   return { building: i, kind, sub: kind === "shop" ? place?.kind ?? null : null, name, seed: b.seed, bounds, height: plan.h, rooms, walls, doors, windows, furniture, containers, spawns, exit: { x: ex, z: bounds.maxZ - 1.2 }, door, solids };
+}
+
+/** Solid for someone on foot at (x, z): the city's colliders, or inside an interior's slot its walls, furniture and
+ *  outer edge (the city's colliders don't reach out there). */
+export function blockedAt(x: number, z: number, r: number): boolean {
+  const i = slotOf(x, z);
+  if (i < 0) return townBlocked(x, z, r);
+  const it = interiorFor(i), b = it.bounds;
+  if (x - r < b.minX || x + r > b.maxX || z - r < b.minZ || z + r > b.maxZ) return true;
+  for (const c of it.solids) if (overlaps(c, x, z, r)) return true;
+  return false;
+}
+
+/** The segment from (ax, az) along (dx, dz) (t 0..1) crosses rect r (slab test). */
+function segHits(ax: number, az: number, dx: number, dz: number, r: Rect): boolean {
+  let t0 = 0, t1 = 1;
+  if (Math.abs(dx) < 1e-9) { if (ax < r.minX || ax > r.maxX) return false; }
+  else {
+    const u = (r.minX - ax) / dx, v = (r.maxX - ax) / dx;
+    t0 = Math.max(t0, Math.min(u, v)); t1 = Math.min(t1, Math.max(u, v));
+  }
+  if (Math.abs(dz) < 1e-9) { if (az < r.minZ || az > r.maxZ) return false; }
+  else {
+    const u = (r.minZ - az) / dz, v = (r.maxZ - az) / dz;
+    t0 = Math.max(t0, Math.min(u, v)); t1 = Math.min(t1, Math.max(u, v));
+  }
+  return t0 <= t1;
+}
+
+/** No wall of interior it between a and b (walls only: you can see over a sofa). */
+export function wallsClear(it: Interior, ax: number, az: number, bx: number, bz: number): boolean {
+  for (const w of it.walls) if (segHits(ax, az, bx - ax, bz - az, w)) return false;
+  return true;
+}
+
+/** Inside doorways: a point SIDE m off the wall on each side of every inner doorway (doors[0] leads out to the street),
+ *  and which of them see each other. Built once per interior. */
+const SIDE = 0.5, MAX_NODES = 256;
+const navs = new WeakMap<Interior, { x: Float64Array; z: Float64Array; see: Uint8Array }>();
+function navOf(it: Interior) {
+  let v = navs.get(it);
+  if (v) return v;
+  const n = Math.min(MAX_NODES, (it.doors.length - 1) * 2), x = new Float64Array(n), z = new Float64Array(n), see = new Uint8Array(n * n);
+  for (let k = 0; k < n; k++) {
+    const d = it.doors[1 + (k >> 1)], s = k & 1 ? SIDE : -SIDE;
+    x[k] = d.axis === "z" ? d.x + s : d.x; z[k] = d.axis === "x" ? d.z + s : d.z;
+  }
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) see[i * n + j] = see[j * n + i] = wallsClear(it, x[i], z[i], x[j], z[j]) ? 1 : 0;
+  navs.set(it, (v = { x, z, see }));
+  return v;
+}
+const DIST = new Float64Array(MAX_NODES), PREV = new Int16Array(MAX_NODES), DONE = new Uint8Array(MAX_NODES);
+
+/** Where someone in interior it at (x, z) heads next to reach (gx, gz) (GitHub #34: police chasing you indoors): straight
+ *  there with no wall in the way, else the next doorway on the shortest way round (Dijkstra over the doorways).
+ *  Writes into out. */
+export function nextStep(it: Interior, x: number, z: number, gx: number, gz: number, out: { x: number; z: number }) {
+  out.x = gx; out.z = gz;
+  if (wallsClear(it, x, z, gx, gz)) return out;
+  const { x: nx, z: nz, see } = navOf(it), n = nx.length;
+  for (let i = 0; i < n; i++) { DIST[i] = wallsClear(it, x, z, nx[i], nz[i]) ? Math.hypot(nx[i] - x, nz[i] - z) : Infinity; PREV[i] = -1; DONE[i] = 0; }
+  let best = Infinity, last = -1;
+  for (;;) {
+    let i = -1;
+    for (let k = 0; k < n; k++) if (!DONE[k] && DIST[k] < Infinity && (i < 0 || DIST[k] < DIST[i])) i = k;
+    if (i < 0 || DIST[i] >= best) break;
+    DONE[i] = 1;
+    if (wallsClear(it, nx[i], nz[i], gx, gz)) { const c = DIST[i] + Math.hypot(gx - nx[i], gz - nz[i]); if (c < best) { best = c; last = i; } }
+    for (let j = 0; j < n; j++) if (!DONE[j] && see[i * n + j]) { const c = DIST[i] + Math.hypot(nx[j] - nx[i], nz[j] - nz[i]); if (c < DIST[j]) { DIST[j] = c; PREV[j] = i; } }
+  }
+  if (last < 0) return out; // no way round found: straight at it (steering slides along the wall)
+  let k = last, next = -1;
+  while (PREV[k] >= 0) { next = k; k = PREV[k]; }
+  // already standing on the first point: the one after it
+  if (Math.hypot(nx[k] - x, nz[k] - z) < 0.3) { if (next >= 0) { out.x = nx[next]; out.z = nz[next]; } return out; }
+  out.x = nx[k]; out.z = nz[k];
+  return out;
 }
 
 const cache = new Map<number, Interior>();

@@ -115,7 +115,7 @@ export const wantedSystem: System = {
     } else if (m.t === "car") {
       if (m.car.owner === "police" && !m.gone) police.set(m.car.id, { x: m.car.x, z: m.car.z });
       else police.delete(m.car.id);
-    } else if (m.t === "wanted" && m.id === ctx.net.myId) { myStars = m.stars; setStars(m.stars, m.searching, m.ms, m.hide, m.cuff); }
+    } else if (m.t === "wanted" && m.id === ctx.net.myId) { myStars = m.stars; setStars(m.stars, m.searching, m.ms, m.hide, m.cuff, m.door); }
     else if (m.t === "welcome") { myStars = 0; setStars(0, false); police.clear(); }
     else if (m.t === "radio" && m.id === ctx.net.myId) radio(m.text);
     else if (m.t === "escaped" && m.id === ctx.net.myId) { confetti(document.body, 60); playSound("bigwin"); } // the card is the combat HUD's
