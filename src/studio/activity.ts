@@ -66,7 +66,7 @@ export function parseRoadmap(body: string | null | undefined): Row[] {
     if (cells.length !== 4 || !line.trim().startsWith("|") || /^-+$/.test(cells[0].replace(/[:\s]/g, "")) || cells[0].toLowerCase() === "order") continue;
     const [order, report, owner, state] = cells;
     const n = /#(\d+)/.exec(report);
-    rows.push({ order, report, issue: n ? Number(n[1]) : undefined, owners: owner.split(",").map((s) => BY_NAME.get(s.trim())).filter((k): k is Key => !!k), owner, state });
+    rows.push({ order, report, issue: n ? Number(n[1]) : undefined, owners: named(owner), owner, state });
   }
   return rows;
 }

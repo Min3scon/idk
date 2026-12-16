@@ -83,6 +83,12 @@ test("a meeting ends with minutes on #44, or 30 min after its last update; a #44
   assert.equal(state(old, "2026-12-16T12:40:00Z"), "testing", "only the first line counts");
 });
 
+test("owners: roster names anywhere in an Owner(s) line or a roadmap cell", () => {
+  assert.deepEqual(ownersInComment("**Status: in progress**\n\nOwners: Hana Sato (Technical artist) and Lena Fischer (Performance engineer). Version 1 is live."), ["art", "perf"]);
+  assert.deepEqual(ownersInComment("Owner: Hana Sato, Technical artist. Lena Fischer helps later."), ["art"], "only the Owner sentence");
+  assert.deepEqual(parseRoadmap("| 1 | #47 apartment page | Hana Sato and Lena Fischer (screens) | In progress |")[0].owners, ["art", "perf"]);
+});
+
 test("several jobs: the one in progress first, then the newest status", () => {
   const d = real();
   d.issues.unshift({ number: 47, title: "[Owner request] The dev team's live apartment page (/dev)", labels: [{ name: "🔨 in progress" }], body: "", created_at: "2026-12-16T13:20:00Z", updated_at: "2026-12-16T13:20:00Z" });
