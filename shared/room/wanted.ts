@@ -185,6 +185,8 @@ const solid = (x: number, z: number) => townBlocked(x, z, 1);
 
 const police = (n: Npc) => n.kind === "cop" || n.kind === "army";
 const up = (n: Npc) => n.mood !== "ko" && n.mood !== "dead";
+/** A guard at their post indoors (bank, station staff): never shoved about (#34). */
+const posted = (n: Npc) => n.mood === "busy" && slotOf(n.x, n.z) >= 0;
 
 /** Nothing solid between a and b (sampled every 2 m). */
 export function clearLine(ax: number, az: number, bx: number, bz: number) {
@@ -672,13 +674,13 @@ export class WantedModule implements RoomModule {
       const a = foot[i], b = foot[j], dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz);
       if (d >= COP_GAP) continue;
       const k = d > 0.01 ? (COP_GAP - d) / 2 / d : 0, ux = d > 0.01 ? dx * k : COP_GAP / 2, uz = d > 0.01 ? dz * k : 0;
-      if (!blockedAt(a.x - ux, a.z - uz, 0.3)) { a.x -= ux; a.z -= uz; }
-      if (!blockedAt(b.x + ux, b.z + uz, 0.3)) { b.x += ux; b.z += uz; }
+      if (!posted(a) && !blockedAt(a.x - ux, a.z - uz, 0.3)) { a.x -= ux; a.z -= uz; }
+      if (!posted(b) && !blockedAt(b.x + ux, b.z + uz, 0.3)) { b.x += ux; b.z += uz; }
     }
     for (const p of this.api.players()) {
       if (!p.connected || p.inCar || p.aboard) continue; // indoors too: cops follow you in (#34)
       for (const n of foot) {
-        if (p.realm && n.mood === "busy") continue; // indoors: a guard at their post stays put
+        if (posted(n)) continue;
         const dx = n.x - p.x, dz = n.z - p.z;
         if (dx >= COP_SPACE || dx <= -COP_SPACE || dz >= COP_SPACE || dz <= -COP_SPACE) continue;
         const d = Math.hypot(dx, dz);
