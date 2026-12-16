@@ -1,0 +1,106 @@
+// Network block. GitHub Pages has no server, so the page checks its own public IP before any game code
+// loads. It fails closed (no answer from any provider means no game), and a blocked browser stays blocked
+// for 12 hours even if the lookup is later interfered with. Open tabs recheck every 2 minutes, and a changed
+// "force" id in version.json reloads them at once.
+import { maskTo, parseIp, ruleKey } from "./ip";
+import { RULES, SALT, type Rule } from "./rules";
+import { showRestricted } from "./restricted";
+
+const PROVIDERS = [
+  "https://api.ipify.org?format=json",
+  "https://api4.ipify.org?format=json",
+  "https://ipv4.icanhazip.com/",
+  "https://ipinfo.io/ip",
+];
+const FLAG = "hm.access.blockedUntil";
+const STICKY_MS = 12 * 3600_000;
+const RECHECK_MS = 2 * 60_000;
+const FORCE_MS = 30_000;
+
+export type Verdict = { ok: true } | { ok: false; reason: "network" | "unchecked" };
+
+async function sha256hex(s: string): Promise<string> {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export async function ipBlocked(ip: string, rules: readonly Rule[] = RULES): Promise<boolean> {
+  const p = parseIp(ip);
+  if (!p) return false;
+  for (const r of rules) {
+    if (r.v !== p.v) continue;
+    if ((await sha256hex(SALT + ruleKey({ v: p.v, n: maskTo(p.n, r.bits, p.v), bits: r.bits }))) === r.h) return true;
+  }
+  return false;
+}
+
+async function ask(url: string, signal: AbortSignal): Promise<string> {
+  const res = await fetch(url, { cache: "no-store", signal, credentials: "omit" });
+  if (!res.ok) throw new Error(String(res.status));
+  const text = (await res.text()).trim();
+  const ip = text.startsWith("{") ? String((JSON.parse(text) as { ip?: unknown }).ip ?? "") : text;
+  if (!parseIp(ip)) throw new Error("not an ip");
+  return ip;
+}
+
+/** The visitor's public IPv4, from whichever provider answers first; null if none answer in time. */
+export async function publicIp(timeoutMs = 5000): Promise<string | null> {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), timeoutMs);
+  try {
+    return await Promise.any(PROVIDERS.map((u) => ask(u, ctl.signal)));
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    ctl.abort();
+  }
+}
+
+function stickyUntil(): number {
+  try { return Number(localStorage.getItem(FLAG)) || 0; } catch { return 0; }
+}
+function setSticky(until: number) {
+  try { localStorage.setItem(FLAG, String(until)); } catch { /* storage off: the network check still runs */ }
+}
+
+export async function checkAccess(now = Date.now()): Promise<Verdict> {
+  if (stickyUntil() > now) return { ok: false, reason: "network" };
+  const ip = await publicIp();
+  if (!ip) return { ok: false, reason: "unchecked" };
+  if (await ipBlocked(ip)) {
+    setSticky(now + STICKY_MS);
+    return { ok: false, reason: "network" };
+  }
+  return { ok: true };
+}
+
+/** Run before any game code: true means the page may load. */
+export async function gate(): Promise<boolean> {
+  const v = await checkAccess();
+  if (!v.ok) {
+    showRestricted(v.reason);
+    return false;
+  }
+  watch();
+  return true;
+}
+
+function watch() {
+  // Mid-game, only a positive match reloads: a dropped lookup shouldn't throw a crew out of a game.
+  setInterval(async () => {
+    const v = await checkAccess();
+    if (!v.ok && v.reason === "network") location.reload();
+  }, RECHECK_MS);
+  if (import.meta.env.DEV) return;
+  // All bundles sit in assets/, so ../version.json is the site root for the game and for /dev/ alike.
+  const url = new URL("../version.json", import.meta.url);
+  setInterval(async () => {
+    try {
+      const res = await fetch(`${url.href}?t=${Date.now()}`, { cache: "no-store" });
+      if (!res.ok) return;
+      const { force } = (await res.json()) as { force?: string };
+      if (force && force !== __FORCE_ID__) location.reload();
+    } catch { /* offline: try again */ }
+  }, FORCE_MS);
+}
