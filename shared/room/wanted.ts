@@ -126,8 +126,9 @@ export const HIDE_IN_R = 0.7, HIDE_IN_SIGHT = 2;
 /** Police who saw you go into a building: at most IN_MAX follow you in, and the rest of up to IN_MAX + DOOR_MAX cops
  *  (units sent after you) wait at the door. */
 export const IN_MAX = 2, DOOR_MAX = 2;
-/** A searching cop indoors tries a new room after this long. */
-const ROOM_MS = 8000;
+/** A searching cop indoors tries a new room after this long; once the police give up, a cop who can't find the way
+ *  out is out anyway after OUT_MS; no cop got in within HOLD_MS of last seeing you: the search starts anyway. */
+const ROOM_MS = 8000, OUT_MS = 10_000, HOLD_MS = 60_000;
 /** A hiding spot at (x, z) ("" = none): an alley, a gas station's car wash, inside the Rover, or indoors in a wardrobe,
  *  fridge... Police there only make you out up close (SIGHT_CHANGED, HIDE_IN_SIGHT indoors), the helicopter not at all,
  *  and the search runs twice as fast. */
@@ -185,13 +186,18 @@ const solid = (x: number, z: number) => townBlocked(x, z, 1);
 const police = (n: Npc) => n.kind === "cop" || n.kind === "army";
 const up = (n: Npc) => n.mood !== "ko" && n.mood !== "dead";
 
-/** Nothing solid between a and b (sampled every 2 m); indoors, no wall between them in the same building (#34). */
+/** Nothing solid between a and b (sampled every 2 m). */
 export function clearLine(ax: number, az: number, bx: number, bz: number) {
-  const i = slotOf(ax, az);
-  if (i >= 0 || slotOf(bx, bz) >= 0) return i === slotOf(bx, bz) && wallsClear(interiorFor(i), ax, az, bx, bz);
   const d = Math.hypot(bx - ax, bz - az), steps = Math.floor(d / 2);
   for (let i = 1; i < steps; i++) if (townBlocked(ax + ((bx - ax) * i) / steps, az + ((bz - az) * i) / steps, 0.05)) return false;
   return true;
+}
+
+/** A cop's view from a to b: clearLine in the city; indoors (#34) only within the same building, round no wall. */
+export function seeLine(ax: number, az: number, bx: number, bz: number) {
+  const slot = slotOf(ax, az);
+  if (slot < 0 && slotOf(bx, bz) < 0) return clearLine(ax, az, bx, bz);
+  return slot === slotOf(bx, bz) && wallsClear(interiorFor(slot), ax, az, bx, bz);
 }
 
 export class WantedModule implements RoomModule {
@@ -228,13 +234,14 @@ export class WantedModule implements RoomModule {
   /** #34, per tick: units sent into the building a wanted player was seen going into; per player, how many cops are in
    *  there, waiting at its door, and on that job; door spots taken per building. */
   private jobs = new Set<Unit>();
-  private inN = new Map<string, number>();
-  private doorN = new Map<string, number>();
+  private inN = new Map<number, number>();
+  private doorN = new Map<number, number>();
   private jobN = new Map<string, number>();
   private doorK = new Map<number, number>();
   /** Cop id -> the building whose door they're waiting at; cop id -> where they're searching indoors. */
   private watch = new Map<string, number>();
   private inWay = new Map<string, { x: number; z: number; t: number }>();
+  private outBy = new Map<string, number>();
 
   init(api: RoomApi) {
     this.api = api;
@@ -375,13 +382,13 @@ export class WantedModule implements RoomModule {
 
   /** Can any cop (or the helicopter) see p right now? */
   private sees(p: Player, h: Heat): boolean {
-    const r = p.realm && h.hide ? HIDE_IN_SIGHT : !this.cruiser(p) && (this.changed(p, h) || h.hide) ? SIGHT_CHANGED : SIGHT;
+    const r = p.realm && !p.aboard && h.hide ? HIDE_IN_SIGHT : !this.cruiser(p) && (this.changed(p, h) || h.hide) ? SIGHT_CHANGED : SIGHT;
     for (const n of this.api.mod<NpcsModule>("npcs")?.all() ?? []) {
       if (!police(n) || !up(n) || Math.abs(n.x - p.x) > r || Math.abs(n.z - p.z) > r) continue;
       const d = Math.hypot(n.x - p.x, n.z - p.z);
       // searching: they look where they're facing (GTA V's cones), and hear anyone right next to them
       if (d > r || (h.searching && d > HEAR_SIGHT && Math.abs(wrap(Math.atan2(p.x - n.x, p.z - n.z) - n.ry)) > CONE)) continue;
-      if (clearLine(n.x, n.z, p.x, p.z)) return true;
+      if (seeLine(n.x, n.z, p.x, p.z)) return true;
     }
     return !!this.heli && !p.realm && !h.hide && Math.hypot(this.heli.x - p.x, this.heli.z - p.z) <= Math.min(r, HELI_SIGHT);
   }
@@ -395,16 +402,16 @@ export class WantedModule implements RoomModule {
     for (const [pid, h] of this.heat) {
       const p = this.api.player(pid);
       if (!p || !h.stars) continue;
-      h.hide = hideSpot(p.x, p.z, p.aboard ? RV_ID : p.realm);
+      const b = p.realm ? slotOf(p.x, p.z) : -1;
+      h.hide = b >= 0 && h.door !== b ? "" : hideSpot(p.x, p.z, p.aboard ? RV_ID : p.realm); // #34: nobody knows you're in here: nothing changes
       const sees = p.connected && this.sees(p, h);
       h.seeMs = sees ? h.seeMs + dt * 1000 : 0;
       h.seen = sees && (!h.searching || h.seeMs >= REACT_MS); // a searching cop takes a moment to be sure it's you
       if (!h.seen && p.connected && this.api.mod<CombatModule>("combat")?.isDowned(p.id)) h.seen = true; // down: they know where you fell
       if (h.seen) this.spot(p, h);
       // #34: out of the building they knew you were in, they stop knowing; seen inside one, they know you're in there
-      const b = p.realm ? slotOf(p.x, p.z) : -1;
       if (b !== h.door) { h.door = -1; h.quit = false; }
-      if (h.seen && b >= 0) { h.door = b; h.quit = false; h.ix = p.x; h.iz = p.z; }
+      if (h.seen && b >= 0 && DOORS[b]) { h.door = b; h.quit = false; h.ix = p.x; h.iz = p.z; }
       if (Number.isNaN(h.lx) || Math.hypot(p.x - h.lx, p.z - h.lz) > 20) { h.lx = p.x; h.lz = p.z; h.vx = h.vz = 0; } // first look / teleport
       const k = Math.min(1, dt * 4);
       h.vx += ((p.x - h.lx) / dt - h.vx) * k; h.vz += ((p.z - h.lz) / dt - h.vz) * k;
@@ -430,11 +437,12 @@ export class WantedModule implements RoomModule {
       const at = street(p.x, p.z), out = h.searching && Math.hypot(at.x - h.x, at.z - h.z) > searchR(h.stars);
       const rate = (this.changed(p, h) ? 2 : 1) * (h.hide ? 2 : 1) * (out ? 2 : 1), total = searchMs(h.stars);
       // #34: they saw you go in: no search (so no clearing) until a cop is inside looking for you, while any are on the way
-      const known = h.door >= 0 && !h.quit, inside = this.inN.get(p.id) ?? 0, held = known && !inside && !!this.jobN.get(p.id);
+      const known = h.door >= 0 && !h.quit, inside = p.realm ? this.inN.get(slotOf(p.x, p.z)) ?? 0 : 0;
+      const held = known && !inside && !!this.jobN.get(p.id) && now - h.seenAt < HOLD_MS; // no cop got in for a minute: the search starts anyway
       if (!h.seen && !held) h.prog += dt * 1000 * rate;
       if (h.prog >= total) {
         // searched long enough: they give up on the building, and you're clear once every cop in there has walked out
-        if (known) { h.quit = true; this.bark(p, h, "gaveup"); h.barkAt = now; }
+        if (known) { h.quit = true; if (inside) { this.bark(p, h, "gaveup"); h.barkAt = now; } }
         if (!inside) { this.escape(p, h); continue; }
         h.prog = total;
       }
@@ -489,7 +497,7 @@ export class WantedModule implements RoomModule {
     if (h.aim && now >= h.fireAt) {
       const n = npcs.get(h.aim), d = n ? Math.hypot(n.x - p.x, n.z - p.z) : Infinity;
       h.aim = ""; h.rest = now + TASER_REST_MS;
-      if (n && up(n) && !stunned && d <= TASER_R + 0.5 && clearLine(n.x, n.z, p.x, p.z)) {
+      if (n && up(n) && !stunned && d <= TASER_R + 0.5 && seeLine(n.x, n.z, p.x, p.z)) {
         p.koUntil = now + STUN_MS;
         this.api.send(null, { t: "punch", by: n.id, target: p.id, hp: 0, ko: true, koUntil: p.koUntil, dx: quant((p.x - n.x) / (d || 1)), dz: quant((p.z - n.z) / (d || 1)) });
         npcs.say(n.id, "ZAP! Stay down!");
@@ -503,7 +511,7 @@ export class WantedModule implements RoomModule {
       if (d < best) { best = d; near = n; }
     }
     // 2+ stars: a cop in taser range stops, shouts and aims first (Q3: no more cuffs from 4 m away).
-    if (near && h.stars >= 2 && !stunned && !h.aim && now >= h.rest && best > ARREST_R && best <= TASER_R && clearLine(near.x, near.z, p.x, p.z)) {
+    if (near && h.stars >= 2 && !stunned && !h.aim && now >= h.rest && best > ARREST_R && best <= TASER_R && seeLine(near.x, near.z, p.x, p.z)) {
       h.aim = near.id; h.fireAt = now + TASER_AIM_MS;
       npcs.say(near.id, "Taser! TASER!");
     }
@@ -583,7 +591,7 @@ export class WantedModule implements RoomModule {
       near.length = 0;
       for (const u of this.units) if (u.foot && u.for === pid) for (const id of u.cops) {
         const n = npcs!.get(id);
-        if (n && up(n) && Math.abs(n.x - p.x) < 12 && Math.abs(n.z - p.z) < 12 && clearLine(n.x, n.z, p.x, p.z)) near.push(n);
+        if (n && up(n) && Math.abs(n.x - p.x) < 12 && Math.abs(n.z - p.z) < 12 && seeLine(n.x, n.z, p.x, p.z)) near.push(n);
       }
       this.closeD.set(pid, closeLimit(p.x, p.z, near));
       // #34: in a building: count the cops in there and at its door; if they saw p go in, the first of p's units (up to
@@ -591,11 +599,14 @@ export class WantedModule implements RoomModule {
       const b = p.realm ? slotOf(p.x, p.z) : -1;
       if (b < 0) continue;
       let i = 0, a = 0, job = 0;
+      const count = !this.inN.has(b); // per building: two wanted players in one still get IN_MAX cops in all
       for (const u of this.units) {
-        for (const id of u.cops) { const n = npcs!.get(id); if (n && up(n)) { if (slotOf(n.x, n.z) === b) i++; else if (this.watch.get(id) === b) a++; } }
-        if (h.door === b && !h.quit && u.for === pid && !u.post && !u.leaving && job < IN_MAX + DOOR_MAX) { this.jobs.add(u); job += u.cops.length; }
+        if (count) for (const id of u.cops) { const n = npcs!.get(id); if (n && up(n)) { if (slotOf(n.x, n.z) === b) i++; else if (this.watch.get(id) === b) a++; } }
+        // the tank's driver never gets out
+        if (h.door === b && !h.quit && u.for === pid && !u.post && !u.leaving && u.model !== "tank" && (!job || job + u.cops.length <= IN_MAX + DOOR_MAX)) { this.jobs.add(u); job += u.cops.length; }
       }
-      this.inN.set(pid, i); this.doorN.set(pid, a); this.jobN.set(pid, job);
+      if (count) { this.inN.set(b, i); this.doorN.set(b, a); }
+      this.jobN.set(pid, job);
     }
     for (const u of this.units) {
       if (u.post || u.leaving) continue;
@@ -667,6 +678,7 @@ export class WantedModule implements RoomModule {
     for (const p of this.api.players()) {
       if (!p.connected || p.inCar || p.aboard) continue; // indoors too: cops follow you in (#34)
       for (const n of foot) {
+        if (p.realm && n.mood === "busy") continue; // indoors: a guard at their post stays put
         const dx = n.x - p.x, dz = n.z - p.z;
         if (dx >= COP_SPACE || dx <= -COP_SPACE || dz >= COP_SPACE || dz <= -COP_SPACE) continue;
         const d = Math.hypot(dx, dz);
@@ -724,7 +736,7 @@ export class WantedModule implements RoomModule {
     let car = u.car ? cars.get(u.car) : undefined;
     if (!car || car.wreck || car.hp === 0 || car.owner !== "police") { car = undefined; u.car = null; u.foot = true; } // gone, burnt or stolen (VEH3)
     const cops: Npc[] = [];
-    for (const id of u.cops) { const n = npcs.get(id); if (n && n.mood !== "dead") cops.push(n); }
+    for (const id of u.cops) { const n = npcs.get(id); if (n && n.mood !== "dead") cops.push(n); else this.forgetCop(id); }
     u.cops = cops.map((n) => n.id);
     if (!cops.length) { if (car?.driver?.startsWith("n:")) { car.driver = null; cars.changed(car.id); } return false; }
     for (const n of cops) if (n.mood !== "idle" && up(n)) { n.mood = "idle"; n.until = Infinity; } // woke up: back to work
@@ -748,7 +760,7 @@ export class WantedModule implements RoomModule {
     let tx = u.wx, tz = u.wz;
     // #34: sent into the building they saw p go into (to its door, then in or waiting there); p indoors otherwise:
     // nobody on the street can see them, so search round the door as usual
-    const atB = this.jobs.has(u) && !u.leaving, pin = !!p?.realm;
+    const atB = this.jobs.has(u) && !u.leaving && !!p && !!h && u.for === p.id && h.door >= 0 && !!DOORS[h.door], pin = !!p?.realm;
     if (u.leaving || !p || !h) { if (!u.leaving) u.leaving = now + 15_000; tx = ux + (ux - (p?.x ?? 0)) * 4; tz = uz + (uz - (p?.z ?? 0)) * 4; }
     else if (atB) { const d = DOORS[h.door]!; tx = d.x; tz = d.z; }
     else if (h.seen && !pin) {
@@ -817,25 +829,32 @@ export class WantedModule implements RoomModule {
         const foot = nb >= 0 ? here && h!.seen : onFoot;
         const pd = foot ? Math.hypot(p!.x - n.x, p!.z - n.z) : Infinity;
         if (foot && h!.aim === n.id) { n.anim = "aimPistol"; n.ry = Math.atan2(p!.x - n.x, p!.z - n.z); continue; } // taser: stand still and aim
-        let gx = backToCar ? car!.x : tx, gz = backToCar ? car!.z : tz, door: { x: number; z: number } | null = null;
+        let gx = backToCar ? car!.x : tx, gz = backToCar ? car!.z : tz, waitAt: { x: number; z: number } | null = null;
         if (nb >= 0) {
           const it = interiorFor(nb);
-          if (!here) { gx = it.exit.x; gz = it.exit.z; if (Math.hypot(gx - n.x, gz - n.z) < 1.2) { this.goOut(n, nb); continue; } }
-          else if (!foot) { const w = this.searchIn(n, it, h!, now); gx = w.x; gz = w.z; } // lost you: where they last saw you, then room by room
-          else this.inWay.delete(n.id);
+          if (!here) { // back out of the front door (a cop who can't find the way is out anyway after OUT_MS)
+            gx = it.exit.x; gz = it.exit.z;
+            const by = this.outBy.get(n.id) ?? now + OUT_MS;
+            this.outBy.set(n.id, by);
+            if (now >= by || Math.hypot(gx - n.x, gz - n.z) < 1.2) { this.goOut(n, nb); continue; }
+          } else {
+            this.outBy.delete(n.id);
+            if (!foot) { const w = this.searchIn(n, it, h!, now); gx = w.x; gz = w.z; } // lost you: where they last saw you, then room by room
+            else this.inWay.delete(n.id);
+          }
         } else if (atB) {
           // at the door: the first goes in, the next waits outside, the next goes in... (IN_MAX in, the rest at the door)
-          const b = h!.door, d = DOORS[b]!, i = this.inN.get(p!.id) ?? 0, a = this.doorN.get(p!.id) ?? 0, w = this.watch.get(n.id) === b;
+          const b = h!.door, d = DOORS[b]!, i = this.inN.get(b) ?? 0, a = this.doorN.get(b) ?? 0, w = this.watch.get(n.id) === b;
           if (w && i > 0) {
             const k = this.doorK.get(b) ?? 0, side = (k % 2 ? 1 : -1) * (1.3 + Math.floor(k / 2) * 1.3);
             this.doorK.set(b, k + 1);
             gx = d.x + Math.sin(d.ry) * 2.2 + Math.cos(d.ry) * side; gz = d.z + Math.cos(d.ry) * 2.2 - Math.sin(d.ry) * side;
-            door = d;
+            waitAt = d;
           } else {
             gx = d.x; gz = d.z;
             if (Math.hypot(d.x - n.x, d.z - n.z) < 1.6) {
-              if (w || (i < IN_MAX && i <= a)) { this.goIn(n, b); this.inN.set(p!.id, i + 1); if (w) this.doorN.set(p!.id, a - 1); continue; }
-              this.watch.set(n.id, b); this.doorN.set(p!.id, a + 1);
+              if (w || (i < IN_MAX && i <= a)) { this.goIn(n, b); this.inN.set(b, i + 1); if (w) this.doorN.set(b, a - 1); continue; }
+              this.watch.set(n.id, b); this.doorN.set(b, a + 1);
             }
           }
         } else this.watch.delete(n.id);
@@ -845,12 +864,12 @@ export class WantedModule implements RoomModule {
           if (pd <= (this.closeD.get(p!.id) ?? Infinity)) { cuffSpot(n.x, n.z, p!.x, p!.z, p!.ry, this.slot(p!.id), SPOT); gx = SPOT.x; gz = SPOT.z; }
           else { hangSpot(n.x, n.z, p!.x, p!.z, onRoad, SPOT); gx = SPOT.x; gz = SPOT.z; }
         }
-        if (nb >= 0) { nextStep(interiorFor(nb), n.x, n.z, gx, gz, SPOT); gx = SPOT.x; gz = SPOT.z; } // round the walls, through the doorways
+        if (nb >= 0) { nextStep(interiorFor(nb), n.x, n.z, gx, gz, SPOT); gx = SPOT.x; gz = SPOT.z; } // round the walls, through the doorways (gx, gz were copied in first)
         const d = Math.hypot(gx - n.x, gz - n.z), speed = !chasing || (nb >= 0 && !foot) ? COP_SEARCH : pd < 3.5 ? COP_CLOSE : u.model === "swat" ? SWAT_RUN : COP_RUN;
         if (d > 0.3) { n.anim = speed > 3 ? "run" : "walk"; steer(n, this.world, (gx - n.x) / d, (gz - n.z) / d, Math.min(speed, d / dt), dt, false); }
         else n.anim = "idle";
         if (foot && pd < 12 && d <= 0.3) n.ry = Math.atan2(p!.x - n.x, p!.z - n.z);
-        else if (door && d <= 0.3) n.ry = Math.atan2(door.x - n.x, door.z - n.z); // waiting: eyes on the door
+        else if (waitAt && d <= 0.3) n.ry = Math.atan2(waitAt.x - n.x, waitAt.z - n.z); // waiting: eyes on the door
       }
       if (backToCar && car && Math.hypot(car.x - cops[0].x, car.z - cops[0].z) < 3) {
         u.foot = false; u.drive = onto(this.roads(), car.x, car.z, car.ry);
@@ -869,7 +888,9 @@ export class WantedModule implements RoomModule {
   }
   /** #34: out of building b's front door onto the street. */
   private goOut(n: Npc, b: number) {
-    const d = DOORS[b]!;
+    const d = DOORS[b];
+    this.outBy.delete(n.id);
+    if (!d) return;
     n.x = d.x + Math.sin(d.ry) * 1.2; n.z = d.z + Math.cos(d.ry) * 1.2; n.ry = d.ry;
     this.inWay.delete(n.id);
   }
@@ -883,8 +904,9 @@ export class WantedModule implements RoomModule {
     }
     return w;
   }
-  /** A unit is gone: forget its cops' door posts and indoor searches. */
-  private forget(u: Unit) { for (const id of u.cops) { this.watch.delete(id); this.inWay.delete(id); } return false; }
+  /** A unit is gone (or one of its cops): forget their door posts, indoor searches and ways out. */
+  private forget(u: Unit) { for (const id of u.cops) this.forgetCop(id); return false; }
+  private forgetCop(id: string) { this.watch.delete(id); this.inWay.delete(id); this.outBy.delete(id); }
 
   /** From 3 stars the police shoot (through the combat damage path); the tank lobs slow, dodgeable shells. */
   private shoot(u: Unit, cops: Npc[], p: Player, h: Heat, now: number) {
@@ -908,7 +930,7 @@ export class WantedModule implements RoomModule {
     if (!u.foot) return;
     for (const n of cops) {
       const d = Math.hypot(p.x - n.x, p.z - n.z);
-      if (!up(n) || d > 35 || !clearLine(n.x, n.z, p.x, p.z)) continue;
+      if (!up(n) || d > 35 || !seeLine(n.x, n.z, p.x, p.z)) continue;
       n.anim = swat ? "aimRifle" : "aimPistol";
       n.ry = Math.atan2(p.x - n.x, p.z - n.z);
       const hit = this.api.rng() < clamp(0.75 - d / 50, 0.15, 0.7) + (h.stars >= 4 ? 0.1 : 0);

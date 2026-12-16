@@ -562,7 +562,7 @@ export function wallsClear(it: Interior, ax: number, az: number, bx: number, bz:
 
 /** Inside doorways: a point SIDE m off the wall on each side of every inner doorway (doors[0] leads out to the street),
  *  and which of them see each other. Built once per interior. */
-const SIDE = 0.5, MAX_NODES = 256;
+export const SIDE = 0.5, MAX_NODES = 64;
 const navs = new WeakMap<Interior, { x: Float64Array; z: Float64Array; see: Uint8Array }>();
 function navOf(it: Interior) {
   let v = navs.get(it);

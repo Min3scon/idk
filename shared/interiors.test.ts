@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DOORS, SEARCH_RANGE, generateInterior, interiorFor, nextStep, slotOf, wallsClear, type Interior } from "./interiors";
+import { DOORS, MAX_NODES, SEARCH_RANGE, generateInterior, interiorFor, nextStep, slotOf, wallsClear, type Interior } from "./interiors";
 import { PLACES, TOWN_BUILDINGS, townBlocked } from "./town";
 
 /** Grid flood fill from the exit for a player of radius 0.3: returns "is there a reachable spot within r of (x, z)". */
@@ -135,6 +135,7 @@ test("GitHub #34: from the entrance, nextStep finds the way into every room thro
       assert.ok(k < 400, `building ${i} (${it.kind}): never reached the ${room.kind}`);
     }
   }
+  for (let i = 0; i < DOORS.length; i++) if (DOORS[i]) assert.ok((interiorFor(i).doors.length - 1) * 2 <= MAX_NODES, `building ${i}: more doorways than the way-finder holds`);
   assert.ok(!wallsClear(interiorFor(sample[0]), interiorFor(sample[0]).bounds.minX - 1, interiorFor(sample[0]).exit.z, interiorFor(sample[0]).exit.x, interiorFor(sample[0]).exit.z), "an outer wall blocks the view");
 });
 

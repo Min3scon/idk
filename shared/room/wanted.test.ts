@@ -609,3 +609,17 @@ test("GitHub #34: indoors the police see you only within the same building, roun
   assert.ok(hideSpot(f.x, f.z, it.bounds), "next to a cupboard is a hiding spot");
   assert.equal(hideSpot(f.x, f.z, null), "", "only indoors");
 });
+
+test("GitHub #34 review: a unit sent to the door and then handed to another wanted player doesn't break the police (host kept ticking)", async () => {
+  const { WANTED_CAPS } = await import("./wanted");
+  const { s } = await goneIn();
+  const units = () => (s.wanted as unknown as { units: { for?: string }[] }).units;
+  for (let k = 0; k < 40 && units().filter((u) => u.for === s.a).length < 2; k++) s.advance(500);
+  assert.ok(units().filter((u) => u.for === s.a).length >= 2, "both of Ann's units are on the way");
+  WANTED_CAPS.low = true; // fewer units in all: one of Ann's is handed to Ben
+  try {
+    s.wanted.set(s.b, 3);
+    s.advance(5000);
+  } finally { WANTED_CAPS.low = false; }
+  assert.ok(s.wanted.stars(s.b) === 3 && units().some((u) => u.for === s.b), "Ben has police after him");
+});
