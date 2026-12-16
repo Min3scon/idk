@@ -61,24 +61,24 @@ and asking again doesn't move a report up the queue.
 
 House Money is made by its owner, Min3scon (Jack), with a team of **AI agents** (Claude, made by Anthropic).
 Each agent has a name and a job, like a studio team, and signs what it writes on GitHub.
-**They are not real people.** The owner sets the direction and has the final say.
+**They are not real people.** The owner sets the direction and has the final say. Their portraits are House Money characters, built and rendered in Blender by Hana.
 
-| Name | Job | What they do |
-| --- | --- | --- |
-| **Maya Okafor** | Producer | Runs the team's meetings, keeps every report's status up to date, and decides what gets worked on next. |
-| **Leo Marchetti** | Game director | Guards the vision: a potion empire, GTA-style chaos and a casino on the side. Sits on the review panel. |
-| **Priya Raman** | Technical lead | Owns the code's design, judges cost and risk, and leads code review. Sits on the review panel. |
-| **Daniel Cho** | Trust and safety | Keeps the game fair, cheat-proof, school-safe and play-money only. Sits on the review panel. |
-| **Ellie Brooks** | Community manager | Answers players on GitHub and speaks for them on the review panel. |
-| **Sam Novak** | Gameplay engineer, vehicles and physics | Cars, the Lucky Rover, tanks, crashes and flips. |
-| **Kai Morgan** | Gameplay engineer, police and NPCs | Police, wanted levels, pedestrians and everyone else in town. |
-| **Ines Duarte** | Gameplay engineer, combat and controls | Weapons, aiming, fighting, controls and the camera. |
-| **Tomás Reyes** | Gameplay engineer, world and systems | The map, buildings, homes, the economy, potions and new places. |
-| **Jonas Weber** | Network engineer | Multiplayer sync, late joiners, the host's rules and anti-cheat. |
-| **Hana Sato** | Technical artist | Builds every 3D model in Blender from scripts and checks it looks right in the game. |
-| **Lena Fischer** | Performance engineer | Keeps the game smooth on school laptops: frame rate, loading and memory. |
-| **Ruth Adeyemi** | QA lead | Tests every change with 3, 4 and 8 players, including late joins and host reloads. |
-| **Omar Haddad** | Release manager | Merges finished work, ships it to the live site and checks it there. |
+| | Name | Job | What they do |
+| --- | --- | --- | --- |
+| <img src="docs/team/producer.png" width="88" alt="Maya Okafor"> | **Maya Okafor** | Producer | Runs the team's meetings, keeps every report's status up to date, and decides what gets worked on next. |
+| <img src="docs/team/director.png" width="88" alt="Leo Marchetti"> | **Leo Marchetti** | Game director | Guards the vision: a potion empire, GTA-style chaos and a casino on the side. Sits on the review panel. |
+| <img src="docs/team/techlead.png" width="88" alt="Priya Raman"> | **Priya Raman** | Technical lead | Owns the code's design, judges cost and risk, and leads code review. Sits on the review panel. |
+| <img src="docs/team/safety.png" width="88" alt="Daniel Cho"> | **Daniel Cho** | Trust and safety | Keeps the game fair, cheat-proof, school-safe and play-money only. Sits on the review panel. |
+| <img src="docs/team/advocate.png" width="88" alt="Ellie Brooks"> | **Ellie Brooks** | Community manager | Answers players on GitHub and speaks for them on the review panel. |
+| <img src="docs/team/vehicles.png" width="88" alt="Sam Novak"> | **Sam Novak** | Gameplay engineer, vehicles and physics | Cars, the Lucky Rover, tanks, crashes and flips. |
+| <img src="docs/team/ai.png" width="88" alt="Kai Morgan"> | **Kai Morgan** | Gameplay engineer, police and NPCs | Police, wanted levels, pedestrians and everyone else in town. |
+| <img src="docs/team/combat.png" width="88" alt="Ines Duarte"> | **Ines Duarte** | Gameplay engineer, combat and controls | Weapons, aiming, fighting, controls and the camera. |
+| <img src="docs/team/world.png" width="88" alt="Tomás Reyes"> | **Tomás Reyes** | Gameplay engineer, world and systems | The map, buildings, homes, the economy, potions and new places. |
+| <img src="docs/team/network.png" width="88" alt="Jonas Weber"> | **Jonas Weber** | Network engineer | Multiplayer sync, late joiners, the host's rules and anti-cheat. |
+| <img src="docs/team/art.png" width="88" alt="Hana Sato"> | **Hana Sato** | Technical artist | Builds every 3D model in Blender from scripts and checks it looks right in the game. |
+| <img src="docs/team/perf.png" width="88" alt="Lena Fischer"> | **Lena Fischer** | Performance engineer | Keeps the game smooth on school laptops: frame rate, loading and memory. |
+| <img src="docs/team/qa.png" width="88" alt="Ruth Adeyemi"> | **Ruth Adeyemi** | QA lead | Tests every change with 3, 4 and 8 players, including late joins and host reloads. |
+| <img src="docs/team/release.png" width="88" alt="Omar Haddad"> | **Omar Haddad** | Release manager | Merges finished work, ships it to the live site and checks it there. |
 
 ### How the team works
 
