@@ -240,6 +240,27 @@ test("run-overs: the host checks the driver, speed and reach, then hurts and fli
   assert.ok(s.mod<CarsModule>("cars").blocks(car.x, car.z + 2, 0.4), "walkers can't stand in a car");
 });
 
+test("GitHub #32: bumping a police car doesn't run over the cops sitting in it (no cop-hurting stars)", () => {
+  const s = setup();
+  s.promote({ local: 3 });
+  const [car] = s.cars();
+  const move = (z: number, speed: number) => s.room.handle(s.a, { t: "car_move", x: car.x, z, ry: 0, speed });
+  const npcs = s.mod<RoomModule & { spawn(kind: string, x: number, z: number): { id: string; hp: number; anim: string } }>("npcs");
+  s.advance(1000); move(car.z - 0.4, 14); s.advance(100); move(car.z + 1, 14);
+  const driver = npcs.spawn("cop", car.x, car.z + 3.5);
+  driver.anim = "drive"; // at the wheel of a cruiser right in front
+  const hp = driver.hp;
+  s.room.handle(s.a, { t: "car_hit", kind: "npc", id: driver.id });
+  s.advance(300);
+  assert.equal(driver.hp, hp, "the cop in the car isn't hurt (so no cop-hurting crime)");
+  s.advance(1000); move(car.z + 2.4, 14);
+  const walker = npcs.spawn("cop", car.x, car.z + 3.5);
+  walker.anim = "idle";
+  s.room.handle(s.a, { t: "car_hit", kind: "npc", id: walker.id });
+  s.advance(300);
+  assert.ok(walker.hp < hp, "a cop on foot still gets run over");
+});
+
 // ---- Z24: crashes dent the side they hit, big hits flip the car, all on the host
 const wallHit = (mass: number, v: number) => (0.5 * mass * v * v) / 1000; // kJ the client sim reports
 
