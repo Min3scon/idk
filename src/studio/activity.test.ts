@@ -115,6 +115,16 @@ test("everyone free: nothing in progress or testing, no meeting, no decision", (
   assert.equal(list.length, 14);
 });
 
+test("labels left behind when work paused are not work: everyone is free 2 hours after the last activity", () => {
+  const latest = Math.max(...ISSUES.map((i) => at(i.updated_at)));
+  assert.deepEqual(new Set(mapActivity(real(), latest + 2 * 3600_000 + 60_000).map((a) => a.state)), new Set(["free"]));
+  const d = real();
+  const i30 = d.issues.find((i) => i.number === 30)!;
+  i30.updated_at = new Date(latest + 2 * 3600_000).toISOString(); // a fresh status update on #30 brings its owner back
+  const a = of(mapActivity(d, latest + 2 * 3600_000 + 60_000));
+  assert.deepEqual([a.vehicles.state, a.vehicles.issue], ["working", 30]);
+});
+
 test("a new unlabelled report pulls the panel in and Maya to triage", () => {
   const d = real();
   d.issues.unshift({ number: 46, title: "[Bug] Sofa eats my phone", labels: [{ name: "bug" }], body: "", created_at: "2026-12-16T14:58:00Z", updated_at: "2026-12-16T14:58:00Z" });

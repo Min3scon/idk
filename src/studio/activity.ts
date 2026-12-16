@@ -27,6 +27,9 @@ export const ROADMAP = 44;
 /** A "team meeting in progress" status counts while it was updated this recently (and no minutes came after it). */
 export const MEETING_MS = 30 * 60_000;
 export const REVIEW_MS = 20 * 60_000;
+/** An in-progress or testing label is only work while its issue saw activity (a status update, a comment) this
+ *  recently: a label left behind when work paused is not work. */
+export const LIVE_MS = 2 * 3600_000;
 const STATUS = ["queued", "reviewing", "in progress", "testing", "fixed (live)", "on hold", "won't do"];
 
 const t = (s: string) => Date.parse(s) || 0;
@@ -105,10 +108,11 @@ export function mapActivity(data: GhData, now: number): Activity[] {
   const title = (n: number) => shortTitle(rows.find((r) => r.issue === n && /progress|testing|retest/i.test(r.state)) ?? rows.find((r) => r.issue === n), byNum.get(n));
 
   // owned work: the roadmap's active rows for the issue (else all its rows) plus the latest status comment's Owner line
+  const live = (i: GhIssue) => now - t(i.updated_at) < LIVE_MS;
   const jobs = new Map<Key, Job[]>();
   for (const i of issues) {
     const stage = statusOf(i);
-    if (stage !== "in progress" && stage !== "testing") continue;
+    if ((stage !== "in progress" && stage !== "testing") || !live(i)) continue;
     const mine = rows.filter((r) => r.issue === i.number), active = mine.filter((r) => /progress|testing|retest/i.test(r.state));
     const owners = new Set((active.length ? active : mine).flatMap((r) => r.owners));
     const c = comments.find((c) => numOf(c) === i.number && ownersInComment(c.body).length);
@@ -125,7 +129,7 @@ export function mapActivity(data: GhData, now: number): Activity[] {
   const waiting = issues.filter((i) => i.number !== ROADMAP && (!statusOf(i) || statusOf(i) === "reviewing")).sort((a, b) => t(b.created_at) - t(a.created_at))[0];
   const decided = comments.find((c) => /^\s*#*\s*Dev team decision/i.test(c.body) && now - t(c.created_at) < REVIEW_MS);
   const review = waiting?.number ?? (decided ? numOf(decided) : undefined);
-  const testing = issues.filter((i) => statusOf(i) === "testing").sort((a, b) => rank(a.number) - rank(b.number))[0];
+  const testing = issues.filter((i) => statusOf(i) === "testing" && live(i)).sort((a, b) => rank(a.number) - rank(b.number))[0];
 
   return TEAM.map(({ key }) => {
     const a: Activity = { key, state: "free" };
