@@ -39,7 +39,7 @@ async function ask(url: string, signal: AbortSignal): Promise<string> {
   if (!res.ok) throw new Error(String(res.status));
   const text = (await res.text()).trim();
   const ip = text.startsWith("{") ? String((JSON.parse(text) as { ip?: unknown }).ip ?? "") : text;
-  if (!parseIp(ip)) throw new Error("not an ip");
+  if (parseIp(ip)?.v !== 4) throw new Error("not an IPv4 address"); // rules are IPv4; an IPv6 answer must not win the race
   return ip;
 }
 

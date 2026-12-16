@@ -1,11 +1,14 @@
 import { defineConfig, type Plugin } from "vite";
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 
 // Every build gets a unique id. Open tabs poll dist/version.json and reload when it changes,
 // so a deploy updates everyone (see src/update.ts).
 const BUILD_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-// Changing force-reload.txt and deploying reloads every open tab at once (src/access/gate.ts).
-const FORCE_ID = readFileSync(new URL("./force-reload.txt", import.meta.url), "utf8").trim();
+// Open tabs reload at once when this changes (src/access/gate.ts): edit force-reload.txt, or change the
+// blocked networks in rules.ts, which already-open tabs would otherwise never see.
+const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
+const FORCE_ID = createHash("sha256").update(read("./force-reload.txt") + read("./src/access/rules.ts")).digest("hex").slice(0, 16);
 
 const versionFile = (): Plugin => ({
   name: "version-file",
