@@ -16,16 +16,16 @@ html { font-size: min(1.25vw, 2.2222vh); background: var(--bg); }
 html, body { margin: 0; color: var(--ink); }
 body { font-family: "Nunito", "Trebuchet MS", sans-serif; font-weight: 600; min-height: 100vh; display: grid; align-items: center; }
 
-.page { overflow-x: clip; width: 100%; max-width: 80rem; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) 39rem; grid-template-rows: auto auto 1fr; grid-template-areas: "col pola" "col jack" "col foot"; column-gap: 2.5rem; padding: 1.4rem 2rem 1.1rem 2.5rem; }
+.page { overflow-x: clip; width: 100%; max-width: 80rem; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) 39rem; grid-template-rows: auto auto 1fr; grid-template-areas: "col pola" "col jack" "col foot"; column-gap: 2rem; padding: 1rem 1.6rem .8rem 2.4rem; }
 
 /* group 1: the big logo on its own, the line under it */
 .logo { display: block; width: 21rem; max-width: 100%; height: auto; margin-left: -.1rem; }
-.over { margin: .7rem 0 0; font-family: "Bowlby One", Impact, sans-serif; font-weight: 400; font-size: 1.2rem; white-space: nowrap; line-height: 1.18; letter-spacing: .01em; color: var(--ink); }
+.over { margin: .55rem 0 0; font-family: "Bowlby One", Impact, sans-serif; font-weight: 400; font-size: 1.2rem; white-space: nowrap; line-height: 1.18; letter-spacing: .01em; color: var(--ink); }
 .over span { display: block; }
 
 /* group 2: the letter */
-.words { margin-top: 1.5rem; }
-.words p { margin: 0 0 .62rem; font-size: 1.06rem; line-height: 1.47; color: var(--text); text-wrap: pretty; }
+.words { margin-top: .95rem; }
+.words p { margin: 0 0 .42rem; font-size: 1.06rem; line-height: 1.4; color: var(--text); text-wrap: pretty; }
 .words .lead { font-size: 1.14rem; font-weight: 800; color: var(--ink); margin-bottom: .45rem; }
 .words .close { margin-bottom: .1rem; }
 .sig { margin: 0; text-align: right; font-style: italic; font-size: 1.26rem; line-height: 1.3; font-weight: 700; color: var(--plum); letter-spacing: .005em; }
@@ -118,7 +118,8 @@ export const goodbyeHtml = () => `
       <p class="lead">Thank you for one gloriously chaotic week.</p>
       <p>You piled into the Lucky Rover, stole cars you had no business driving, brewed potions that should never have existed, outran the police (sometimes), dodged the loan shark and lost a fortune at The House betting money you didn't have. You found bugs we didn't know were possible, sent ideas we'd never have thought of, and somehow kept coming back for&nbsp;more.</p>
       <p>Honestly, we didn't know if anyone would care. Then you played it all week, laughed at the ridiculous bits and made it better every day. Watching you enjoy something we built from nothing felt a bit like magic. It showed us we can make something people genuinely love, and that made every late night worth&nbsp;it.</p>
-      <p>The Rover's parked for good now, and the lights are off at The House. We'll miss it more than we'd like to&nbsp;admit.</p>
+      <p>The Rover's parked for good now, and the lights are off at The House. This one stays with us, and so do you. Before you close this page, take a&nbsp;second.</p>
+      <p>That was House&nbsp;Money.</p>
       <p class="close">Keep your chips. Lose the police. See you on the&nbsp;road,</p>
       <p class="sig">The House Money dev team</p>
     </section>
